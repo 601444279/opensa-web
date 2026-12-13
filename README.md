@@ -81,7 +81,7 @@ pnpm dev
 
 ## 三、macOS 一键启停（已自备服务端时）
 
-如果你在 macOS 上已经把兼容服务端放进本仓库的 `upstream/` 目录：
+如果你在 macOS 上已经把兼容服务端放进本仓库的 `upstream/` 目录（配套测试版本为 `BismarckDD/Stoneage` 的 `master` 分支 `2f73680`，放入 `upstream/BismarckDD-Stoneage/`，编译脚本会自动应用 `tools/server_build/patches/` 下的补丁）：
 
 - 双击 **`开始游戏.command`**：自动编译/启动服务端与网页三件套，并自动打开浏览器。
 - 双击 **`停止游戏.command`**：先自动存档再安全关闭全部服务，不占内存，下次打开接着玩。

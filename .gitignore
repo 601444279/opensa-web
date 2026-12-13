@@ -7,9 +7,9 @@ __pycache__/
 .DS_Store
 
 # External game assets & HD packs (user-provided)
-data/
-design/
-upstream/
+/data/
+/design/
+/upstream/
 
 # Local saves & backups
 存档备份/
