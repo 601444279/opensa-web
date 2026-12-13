@@ -1,0 +1,975 @@
+// 状态条、道具栏、宠物栏的临时界面（只求能用，正式界面以后由设计岗位做）。
+import type { StatusStore, Item } from '../net/status.ts';
+import { EQUIP_SLOTS } from '../net/status.ts';
+import { toGbk } from '../net/saproto.ts';
+import { claimSlot, uiUrl, meta, imgButton, showBottomLine } from './skin.ts';
+import { attrBars, paintAttr } from './bars.ts';
+import { loadPetBase, petGrowth, gradeTip } from './petgrowth.ts';
+import { sfx } from '../sfx.ts';
+
+const EQUIP_NAMES = ['头', '身体', '手', '饰品1', '饰品2', '腰带', '盾', '鞋', '手套'];
+/** 道具种类名（服务端 include/item.h 的 ITEM_CATEGORY） */
+const TYPE_NAMES: Record<number, string> = {
+  0: '拳套（武器）', 1: '斧（武器）', 2: '棍（武器）', 3: '枪（武器）', 4: '弓（武器）', 5: '盾', 6: '头盔', 7: '铠甲／衣服',
+  8: '手环（饰品）', 9: '乐器（饰品）', 10: '项链（饰品）', 11: '戒指（饰品）', 12: '腰带（饰品）', 13: '耳环（饰品）', 14: '鼻环（饰品）', 15: '护身符（饰品）',
+  16: '杂物', 17: '回旋镖（武器）', 18: '投掷物（武器）', 19: '投掷物（武器）', 20: '料理', 24: '腰带', 25: '盾', 26: '鞋', 27: '手套', 30: '合成素材',
+};
+/** 道具能在什么时候用（服务端 ITEM_FIELD：0 都行 1 战斗中 2 平时） */
+/** 平时用、要选道具的宠物技能 */
+const MERGE_SKILLS = /加工|料理|合成|炼金/;
+const FIELD_NAMES = ['战斗中和平时都能用', '只能在战斗中用', '只能在平时用'];
+/** 装备前后对比看的数值 */
+const BONUS_KEYS = [['atk', '攻击'], ['def', '防御'], ['quick', '敏捷'], ['charm', '魅力'], ['maxHp', '耐久力上限'], ['maxMp', '气力上限']] as const;
+/** 道具种类 -> 装备位（照服务端 item.c 的 ITEM_getEquipPlace；饰品先放饰品1，满了放饰品2） */
+export function equipSlotOf(type: number, items: (Item | null)[]): number {
+  if ([0, 1, 2, 3, 4, 17, 18, 19].includes(type)) return 2;   // 拳套、斧、棍、枪、弓、回旋镖、投掷物
+  if (type === 6) return 0;
+  if (type === 7) return 1;
+  if (type >= 8 && type <= 15) {
+    // 服务端不让同时戴两件同种饰品（char_item.c 的 CHAR_moveItemFromItemBoxToEquip：另一格是同种就不准换）：
+    // 已经戴着同种的，就换下那一件；否则先放空格，都满了换饰品1（M8 实测：护身符+红玉的手环时双击杉的手环没反应）
+    if (items[3]?.type === type) return 3;
+    if (items[4]?.type === type) return 4;
+    return items[3] ? (items[4] ? 3 : 4) : 3;
+  }
+  return ({ 24: 5, 25: 6, 26: 7, 27: 8 } as Record<number, number>)[type] ?? -1;
+}
+
+/** 道具/宠物图标：图号先按"地图图素编号"换成图片编号（和静态 NPC 一样），再取图 */
+const iconCache = new Map<number, Promise<string | null>>();
+export function iconUrl(no: number): Promise<string | null> {
+  let p = iconCache.get(no);
+  if (!p) {
+    p = fetch(`/api/spr/${no}.json`).then((r) => (r.ok ? r.json() : null)).then((d) => {
+      const bmp = d?.still?.bmp ?? (d?.actions ? (Object.values(Object.values(d.actions)[0] as Record<string, { frames: { bmp: number }[] }>)[0]?.frames[0]?.bmp) : null);
+      return bmp != null ? `/api/gfx/${bmp}.png` : null;
+    }).catch(() => null);
+    iconCache.set(no, p);
+  }
+  return p;
+}
+/** 道具图原尺寸和偏移（造型的静止图），原版道具图按自己的偏移画在格子中心 */
+type IconInfo = { url: string; w: number; h: number; ox: number; oy: number };
+const iconInfoCache = new Map<number, Promise<IconInfo | null>>();
+function iconInfo(no: number): Promise<IconInfo | null> {
+  let p = iconInfoCache.get(no);
+  if (!p) {
+    p = fetch(`/api/spr/${no}.json`).then((r) => (r.ok ? r.json() : null)).then((d) => {
+      const f = d?.still ?? (d?.actions ? (Object.values(Object.values(d.actions)[0] as Record<string, { frames: IconInfo[] & { bmp: number }[] }>)[0]?.frames[0]) : null);
+      return f ? { url: `/api/gfx/${f.bmp}.png`, w: f.w, h: f.h, ox: f.ox, oy: f.oy } : null;
+    }).catch(() => null);
+    iconInfoCache.set(no, p);
+  }
+  return p;
+}
+/** 原版字色表（loadrealbin.h FontPal，_SA_VERSION_25）：道具名按道具自带的颜色号上色 */
+export const FONT_PAL = ['#ffffff', '#00ffff', '#ff00ff', '#4848fa', '#ffea39', '#a0f43a', '#b53817', '#a0a0a4', '#a6caf0', '#c0dcc0'];
+/** 人物转生数文字与色号（原版 menu.cpp TransmigrationStr / Transmigrationcolor；0 转不显示，1~5 转显示 壹~伍） */
+const TRANS_STR = ['', '壹', '贰', '参', '肆', '伍'];
+const TRANS_COL = [0, 4, 5, 3, 6, 2];
+/** 宠物名字按转生数上色（原版色板 FONT_PAL：0 转白、1 转黄、2 转绿） */
+const PET_TRANS_COL = [0, 4, 5];
+const petNameColor = (trn = 0) => FONT_PAL[PET_TRANS_COL[Math.max(0, Math.min(2, trn))]] ?? FONT_PAL[0];
+/** 道具窗格子中心（底图 26455 里的像素）：装备位按原版 InitItem 的 _ITEM_EQUIP_EXTRA 排法，下面背包 5×3 一页 */
+const EQUIP_XY: [number, number][] = [[107, 34], [107, 83], [56, 83], [157, 34], [56, 34], [107, 132], [157, 83], [157, 132], [56, 132]];
+const BAG_X0 = 52, BAG_Y0 = 200, BAG_DX = 51, BAG_DY = 48, BAG_PAGE = 15;
+function iconImg(no: number): HTMLImageElement {
+  const img = document.createElement('img');
+  img.className = 'icon';
+  iconUrl(no).then((u) => { if (u) img.src = u; });
+  return img;
+}
+
+export class Panels {
+  private bar: HTMLDivElement;
+  private inv: HTMLDivElement;
+  private petBox: HTMLDivElement;
+  private status: StatusStore;
+  /** 用道具；target 照原版 ID 包：0 自己、1~5 第几只宠物（+1）、6~10 第几个队友（+6）（server gmsv_server_recv.c Callfromcli_Util_getTargetCharaindex） */
+  onUseItem: (slot: number, target?: number) => void = () => {};
+  onMoveItem: (from: number, to: number) => void = () => {};
+  onSelectPet: (no: number) => void = () => {};
+  /** 骑上第 no 只宠物；-1 是下来 */
+  onRide: (no: number) => void = () => {};
+  onSkillUp: (stat: number) => void = () => {};
+  /** 宠物改名（发 KN，空串恢复原名） */
+  onRenamePet: (no: number, name: string) => void = () => {};
+  /** 自己写称号（发 FT，空串清空） */
+  onSetTitle: (title: string) => void = () => {};
+  /** 人物状态窗右上的职业图标点了（开关职业技能窗） */
+  onProfession: () => void = () => {};
+  /** 状态栏上额外的按钮（声音、画质），文字每次重画时现取 */
+  extraButtons: { label: () => string; click: () => void }[] = [];
+  private charBox: HTMLDivElement;
+  /** 改名/改称号共用的小窗（原版 menu.cpp pActMenuWnd3，底图 CG_NAME_CHANGE_WND = 26049） */
+  private nameBox: HTMLDivElement;
+  private nameMode: { mode: 'title' } | { mode: 'pet'; petNo: number } | null = null;
+
+  constructor(host: HTMLElement, status: StatusStore) {
+    this.status = status;
+    this.bar = el('div', 'statusbar');
+    this.inv = el('div', 'panel'); this.inv.id = 'inventory'; this.inv.hidden = true;
+    this.petBox = el('div', 'panel'); this.petBox.id = 'pets'; this.petBox.hidden = true;
+    this.charBox = el('div', 'panel'); this.charBox.id = 'character'; this.charBox.hidden = true;
+    this.nameBox = el('div', 'panel'); this.nameBox.id = 'nameChange'; this.nameBox.hidden = true;
+    host.append(this.bar, this.inv, this.petBox, this.charBox, this.nameBox);
+    this.bar.hidden = true;
+    window.addEventListener('keydown', (e) => {
+      if ((e.target as HTMLElement).tagName === 'INPUT') return;
+      if (e.key === 'i' || e.key === 'I') this.toggle(this.inv);
+      if (e.key === 'p' || e.key === 'P') this.toggle(this.petBox);
+      if (e.key === 'c' || e.key === 'C') this.toggle(this.charBox);
+    });
+  }
+
+  show() { this.bar.hidden = false; this.render('P'); }
+  /** Esc 用（ui/esc.ts）：道具、宠物、人物三个窗，以及改名/改称号小窗 */
+  boxOpen(k: 'items' | 'pets' | 'status') { return !this.box(k).hidden; }
+  closeBox(k: 'items' | 'pets' | 'status') { const b = this.box(k); if (!b.hidden) this.toggle(b); }
+  get nameOpen() { return !this.nameBox.hidden; }
+  closeName(silent = false) {
+    const wasOpen = !this.nameBox.hidden;
+    this.nameBox.hidden = true;
+    this.nameMode = null;
+    if (wasOpen) {
+      showBottomLine('');
+      if (!silent) sfx.no(203);
+    }
+  }
+  private box(k: 'items' | 'pets' | 'status') { return k === 'items' ? this.inv : k === 'pets' ? this.petBox : this.charBox; }
+  toggle(box: HTMLDivElement) {
+    // 原版同一边一次只开一个窗口：道具窗在右边，人物、宠物在左边（skin.ts 的 claimSlot）
+    if (box.hidden) claimSlot(box === this.inv ? 'right' : 'left', box, () => {
+      box.hidden = true;
+      if (box === this.charBox && this.nameMode?.mode === 'title') this.closeName(true);
+      if (box === this.petBox && this.nameMode?.mode === 'pet') this.closeName(true);
+      this.onOpenChange(this.which(box), false);
+    });
+    box.hidden = !box.hidden;
+    if (box.hidden) {
+      if (box === this.charBox && this.nameMode?.mode === 'title') this.closeName(true);
+      if (box === this.petBox && this.nameMode?.mode === 'pet') this.closeName(true);
+    }
+    this.onOpenChange(this.which(box), !box.hidden);
+    this.render(box === this.inv ? 'I' : box === this.petBox ? 'K' : 'C');
+  }
+  private which(box: HTMLDivElement) { return box === this.inv ? 'items' : box === this.petBox ? 'pets' : 'status'; }
+  /** 窗口右上角的“关闭” */
+  private closeBtn(box: HTMLDivElement) { const b = el('button', 'sk-close', '关闭'); b.onclick = () => this.toggle(box); return b; }
+  /** 底部菜单用：开关道具、宠物、人物窗 */
+  toggleItems() { this.toggle(this.inv); }
+  togglePets() { this.toggle(this.petBox); }
+  toggleStatus() { this.toggle(this.charBox); }
+  /** 窗口开关时通知（底部菜单的按钮跟着按下/弹起） */
+  onOpenChange: (which: 'items' | 'pets' | 'status', open: boolean) => void = () => {};
+  get inventoryOpen() { return !this.inv.hidden; }
+
+  render(kind: string) {
+    if (kind === 'P') { this.afterEquip(); this.renderBar(); if (!this.charBox.hidden) this.renderChar(); if (!this.petBox.hidden) this.renderPets(); }
+    if ((kind === 'C' || kind === 'R') && !this.charBox.hidden) this.renderChar();
+    if (kind === 'W' && !this.petBox.hidden) this.renderPets();
+    if (kind === 'I' && !this.inv.hidden) this.renderInventory();
+    if (kind === 'K' && !this.petBox.hidden) this.renderPets();
+  }
+
+  private renderBar() {
+    const p = this.status.player;
+    if (p.maxHp == null) return;
+    this.bar.replaceChildren();
+    this.bar.append(
+      // 血、气、经验原版只在人物状态窗里写数字，这里不再画条
+      el('b', '', `${p.name ?? ''}  Lv${p.level}`),
+      el('span', 'gold', `石币 ${p.gold}`),
+    );
+    const btns = el('span', 'btns');
+    const b1 = el('button', '', '道具(I)'); b1.onclick = () => this.toggle(this.inv);
+    const b2 = el('button', '', '宠物(P)'); b2.onclick = () => this.toggle(this.petBox);
+    const pts = this.status.skillUpPoints;
+    const b3 = el('button', pts > 0 ? 'hot' : '', pts > 0 ? `人物(C) +${pts}` : '人物(C)'); b3.onclick = () => this.toggle(this.charBox);
+    btns.append(b3, b1, b2);
+    for (const x of this.extraButtons) { const b = el('button', '', x.label()); b.onclick = () => x.click(); btns.append(b); }
+    this.bar.append(btns);
+  }
+
+  /** 道具窗选中的格子、背包第几页 */
+  private invSel = -1;
+  private invPage = 0;
+  private renderInventory() {
+    if (document.documentElement.classList.contains('skin') && meta(26455)) return this.renderInvSkin();
+    const box = this.inv;
+    box.replaceChildren(el('div', 'title', '道具'), this.closeBtn(this.inv));
+    const detail = el('div', 'detail');
+    const grid = el('div', 'grid');
+    const items = this.status.items;
+    for (let slot = EQUIP_SLOTS; slot < Math.max(items.length, EQUIP_SLOTS + 15); slot++) {
+      const it = items[slot];
+      const cell = el('div', 'cell');
+      cell.dataset.slot = String(slot);
+      if (it) {
+        cell.append(iconImg(it.gfx), el('span', 'name', it.name + (it.pile > 1 ? ` ×${it.pile}` : '')));
+        cell.onclick = () => this.showDetail(detail, it);
+      }
+      grid.append(cell);
+    }
+    const eq = el('div', 'equip');
+    for (let slot = 0; slot < EQUIP_SLOTS; slot++) {
+      const it = items[slot];
+      const s = el('span', it ? 'on' : '', `${EQUIP_NAMES[slot]}：${it ? it.name : '—'}`);
+      s.dataset.slot = String(slot);
+      if (it) s.onclick = () => this.showDetail(detail, it);
+      eq.append(s);
+    }
+    const p = this.status.player;
+    const sum = el('div', 'eqsum', `现在：攻击 ${p.atk ?? '—'}　防御 ${p.def ?? '—'}　敏捷 ${p.quick ?? '—'}　魅力 ${p.charm ?? '—'}（已算上装备）`);
+    box.append(eq, sum);
+    if (this.equipNote) box.append(el('div', 'bonus', this.equipNote));
+    box.append(grid, detail);
+  }
+
+  private showDetail(detail: HTMLDivElement, it: Item) {
+    const items = this.status.items, p = this.status.player;
+    const eqSlot = it.slot < EQUIP_SLOTS ? it.slot : equipSlotOf(it.type, items);
+    const info: string[] = [];
+    info.push(`种类：${TYPE_NAMES[it.type] ?? `其他（${it.type}）`}${eqSlot >= 0 ? `，装在「${EQUIP_NAMES[eqSlot]}」` : ''}`);
+    if (it.name2) info.push(`效果：${it.name2}`);
+    if (it.level > 0) info.push(`${eqSlot >= 0 ? '装备' : '使用'}等级：${it.level} 级${(p.level ?? 0) < it.level ? `（你现在 ${p.level} 级，还不够）` : ''}`);
+    if (eqSlot < 0 && FIELD_NAMES[it.field]) info.push(FIELD_NAMES[it.field]);
+    if (it.durability) info.push(`耐久：${it.durability}`);
+    if (it.pile > 1) info.push(`叠了 ${it.pile} 个`);
+    detail.replaceChildren(el('b', '', it.name), el('div', 'memo', it.memo || '（没有说明）'), el('div', 'facts', info.join('\n')));
+    if (this.equipNote) detail.append(el('div', 'bonus', this.equipNote));
+    if (it.slot < EQUIP_SLOTS) {
+      const off = el('button', '', '卸下');
+      off.onclick = () => {
+        let to = -1;
+        for (let i = EQUIP_SLOTS; i < Math.max(items.length, EQUIP_SLOTS + 15); i++) if (!items[i]) { to = i; break; }
+        if (to < 0) { this.equipNote = '道具栏满了，卸不下来'; this.renderInventory(); return; }
+        this.beforeEquip(`卸下「${it.name}」`);
+        this.onMoveItem(it.slot, to);
+      };
+      detail.append(off);
+      return;
+    }
+    if (eqSlot >= 0) {
+      const tooLow = (p.level ?? 0) < it.level;
+      const cur = items[eqSlot];
+      // 按钮上只写“装备”（固定字是图），装到哪、换下什么写在旁边
+      const on = el('button', '', '装备');
+      on.disabled = tooLow;
+      on.onclick = () => { this.beforeEquip(`装上「${it.name}」`); this.onMoveItem(it.slot, eqSlot); };
+      detail.append(on, el('span', 'sk-note', tooLow ? `　要 ${it.level} 级才能装` : `　装到「${EQUIP_NAMES[eqSlot]}」${cur ? `，换下${cur.name}` : ''}`));
+    } else {
+      const tg = this.useTargets(it);
+      if (tg) {
+        // 原版 ITEM_TARGET_OTHER 这类道具（肉、药……）用之前要选对象（menu.cpp 14897：打开状态窗“使用对象”页）。12-11 老板：肉没法给宠物用
+        detail.append(el('span', 'sk-note', '给谁用：'));
+        for (const [label, t] of tg) { const b = el('button', '', label); b.onclick = () => this.onUseItem(it.slot, t); detail.append(b); }
+        if (!tg.length) detail.append(el('span', 'sk-note', '身边没有能用的对象'));
+      } else {
+        const use = el('button', '', '使用');
+        use.onclick = () => this.onUseItem(it.slot);
+        detail.append(use);
+      }
+    }
+  }
+
+  /**
+   * 道具窗照原版 7.0 版面（menu.cpp 道具窗 case 0，_ITEM_EQUIP_EXTRA + _NEW_ITEM_ + _PET_ITEM）：整张底图 26455（292×440）。
+   * 上面左边 3×3 装备位（人形各部位），右边 Stone 牌下面的框写石币；中间背包 5×3 一页、三页（左边三个小页签）；
+   * 下面木条写选中道具的名字和耐久度（等级不够名字变红），再下面写说明。原版单击拿起、拖到别处放下，双击使用/装备；
+   * 这里单击选中（青色框，下面出说明），双击使用、装备或卸下。最底下一条写我们加的：装上会怎样、装完数值变化（老板定保留）。
+   */
+  private renderInvSkin() {
+    const box = this.inv, items = this.status.items, p = this.status.player;
+    box.classList.add('sk-full');
+    box.replaceChildren();
+    const pos = (e: HTMLElement, x: number, y: number, w?: number, h?: number) => {
+      e.style.left = `calc(var(--u) * ${x})`; e.style.top = `calc(var(--u) * ${y})`;
+      if (w != null) e.style.width = `calc(var(--u) * ${w})`;
+      if (h != null) e.style.height = `calc(var(--u) * ${h})`;
+      return e;
+    };
+    const txt = (v: unknown, x: number, y: number, w: number, align = 'left', color = '') => {
+      const t = pos(el('span', 'sv', v == null ? '' : String(v)), x, y, w);
+      t.style.textAlign = align; if (color) t.style.color = color;
+      box.append(t);
+      return t;
+    };
+    const bagSlots = Math.max(items.length - EQUIP_SLOTS, BAG_PAGE);
+    const pages = Math.max(1, Math.min(3, Math.ceil(bagSlots / BAG_PAGE)));
+    if (this.invPage >= pages) this.invPage = 0;
+    const cell = (slot: number, cx: number, cy: number) => {
+      const it = items[slot];
+      const c = pos(el('div', 'sk-cell'), cx - 24, cy - 24, 48, 47);
+      c.dataset.slot = String(slot);
+      if (it) {
+        iconInfo(it.gfx).then((m) => {
+          if (!m) return;
+          const im = document.createElement('img'); im.src = m.url; im.alt = ''; im.draggable = false;
+          pos(im, 24 + m.ox, 24 + m.oy, m.w, m.h);
+          c.prepend(im);
+        });
+        if (it.pile > 1) c.append(pos(el('span', 'sv pile', String(it.pile)), 34, 18, 20));
+        c.title = it.name;
+        c.onclick = () => { this.invSel = slot; this.equipNote = ''; this.renderInventory(); };
+        c.ondblclick = (e) => { this.lastXY = [e.clientX, e.clientY]; this.invAct(it); };
+      }
+      if (slot === this.invSel) c.classList.add('sel');
+      box.append(c);
+    };
+    for (let i = 0; i < EQUIP_SLOTS; i++) cell(i, EQUIP_XY[i][0], EQUIP_XY[i][1]);
+    for (let k = 0; k < BAG_PAGE; k++) {
+      const slot = EQUIP_SLOTS + this.invPage * BAG_PAGE + k;
+      cell(slot, BAG_X0 + (k % 5) * BAG_DX, BAG_Y0 + Math.floor(k / 5) * BAG_DY);
+    }
+    // 背包页签（原版 _NEW_ITEM_ 三页，画在背包左边）：高清包里没有原版的页签图，用小石片写页码
+    if (pages > 1) for (let i = 0; i < pages; i++) {
+      const t = pos(el('button', 'sk-page' + (i === this.invPage ? ' on' : ''), String(i + 1)), 2, 176 + i * 50, 18, 44);
+      t.onclick = () => { this.invPage = i; this.invSel = -1; this.renderInventory(); };
+      box.append(t);
+    }
+    // 石币：Stone 牌下面的框，右对齐（原版 %7d）
+    txt(p.gold ?? 0, 198, 88, 74, 'right');
+    // 人物装备 / 宠物装备页签：宠物装备没做
+    const petTab = pos(el('div', 'sk-hit'), 2, 98, 18, 52);
+    petTab.title = '宠物装备';
+    petTab.onclick = () => showBottomLine('宠物装备还没做');
+    box.append(petTab);
+    const it = this.invSel >= 0 ? items[this.invSel] : null;
+    if (it) {
+      const low = (p.level ?? 0) < it.level;
+      txt(it.name, 35, 330, 132, 'left', low ? FONT_PAL[6] : FONT_PAL[it.color] ?? '#fff');
+      if (it.durability) txt(`耐久度(${it.durability})`, 160, 330, 106, 'right', low ? FONT_PAL[6] : FONT_PAL[it.color] ?? '#fff');
+      const memo = pos(el('div', 'sv memo', it.memo || ''), 35, 357, 238, 34);
+      box.append(memo);
+    }
+    // 最底下一条（我们加的）：装备对比结果，或者选中道具双击会做什么
+    let hint = this.equipNote;
+    if (!hint && it) {
+      const eqSlot = it.slot < EQUIP_SLOTS ? it.slot : equipSlotOf(it.type, items);
+      if (it.slot < EQUIP_SLOTS) hint = '双击卸下';
+      else if (eqSlot >= 0) hint = (p.level ?? 0) < it.level ? `要 ${it.level} 级才能装` : `双击装到「${EQUIP_NAMES[eqSlot]}」${items[eqSlot] ? `，换下${items[eqSlot]!.name}` : ''}`;
+      else hint = this.useTargets(it) ? '双击选给谁用（自己、宠物、队友）' : `双击使用（${FIELD_NAMES[it.field] ?? ''}）`;
+    }
+    txt(hint, 35, 391, 238, 'left').classList.add('hint');
+    // 最底下一条：原版右边是關閉钮（mx+60, y+422），左边那个“叠加”钮是私服加的（55246，高清包没有），不做
+    box.append(imgButton(26042, null, 214, 421, 'abs', '关闭', '关闭道具窗', () => this.toggle(this.inv)));
+  }
+  /** 双击道具：装备位上的卸下，能装的装上，其他的使用 */
+  private invAct(it: Item) {
+    const items = this.status.items;
+    if (it.slot < EQUIP_SLOTS) {
+      let to = -1;
+      for (let i = EQUIP_SLOTS; i < Math.max(items.length, EQUIP_SLOTS + BAG_PAGE); i++) if (!items[i]) { to = i; break; }
+      if (to < 0) { this.equipNote = '道具栏满了，卸不下来'; this.renderInventory(); return; }
+      this.beforeEquip(`卸下「${it.name}」`);
+      this.onMoveItem(it.slot, to);
+      return;
+    }
+    const eqSlot = equipSlotOf(it.type, items);
+    if (eqSlot >= 0) {
+      if ((this.status.player.level ?? 0) < it.level) { this.equipNote = `要 ${it.level} 级才能装`; this.renderInventory(); return; }
+      this.beforeEquip(`装上「${it.name}」`);
+      this.onMoveItem(it.slot, eqSlot);
+      return;
+    }
+    if (this.useTargets(it)) { this.invSel = it.slot; this.pickTarget(it); return; }
+    this.onUseItem(it.slot);
+  }
+  private lastXY: [number, number] = [0, 0];
+  private targetPop: HTMLDivElement | null = null;
+  /** 选使用对象的小窗：原版是打开状态窗“使用对象”页（menu.cpp 14897）去点名字，这里直接在鼠标旁边弹一列名字，点了就用（12-11 老板要更快） */
+  private pickTarget(it: Item) {
+    this.targetPop?.remove();
+    const tg = this.useTargets(it) ?? [];
+    const pop = document.createElement('div');
+    pop.className = 'sk-win sk-targetpop';
+    const h = document.createElement('div'); h.className = 'title'; h.textContent = `「${it.name}」给谁用？`; pop.append(h);
+    if (!tg.length) { const n = document.createElement('div'); n.textContent = '身边没有能用的对象'; pop.append(n); }
+    const close = () => { pop.remove(); if (this.targetPop === pop) this.targetPop = null; window.removeEventListener('pointerdown', outside, true); window.removeEventListener('keydown', esc, true); };
+    for (const [label, t] of tg) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+      b.onclick = () => { close(); this.onUseItem(it.slot, t); };
+      pop.append(b);
+    }
+    const outside = (e: PointerEvent) => { if (!pop.contains(e.target as Node)) close(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    setTimeout(() => { window.addEventListener('pointerdown', outside, true); window.addEventListener('keydown', esc, true); });
+    const [x, y] = this.lastXY;
+    pop.style.left = `${Math.min(x + 8, innerWidth - 180)}px`;
+    pop.style.top = `${Math.min(y + 8, innerHeight - 40 - tg.length * 34)}px`;
+    document.body.append(pop);
+    this.targetPop = pop;
+  }
+  /** 道具要选对象时列出能选的（原版 pc.h ITEM_TARGET_*：1 OTHER 自己/宠物/队友，6 不含自己，7 不含自己和宠物）；不用选返回 null */
+  private useTargets(it: Item): [string, number][] | null {
+    if (it.target !== 1 && it.target !== 6 && it.target !== 7) return null;
+    const out: [string, number][] = [];
+    if (it.target === 1) out.push(['自己', 0]);
+    if (it.target !== 7) this.status.pets.forEach((pet, i) => { if (pet && i < 5) out.push([pet.freeName || pet.name, i + 1]); });
+    const me = this.status.player.name;
+    this.status.party.forEach((m, i) => { if (m && m.name !== me) out.push([m.name, i + 6]); });
+    return out;
+  }
+
+  /** 装备前记下数值，服务端发回新数值（P 状态）后算出加成写进 equipNote */
+  private equipNote = '';
+  private equipBefore: { what: string; at: number; v: Record<string, number> } | null = null;
+  private beforeEquip(what: string) {
+    const p = this.status.player as Record<string, unknown>;
+    const v: Record<string, number> = {};
+    for (const [k] of BONUS_KEYS) v[k] = Number(p[k] ?? 0);
+    this.equipBefore = { what, at: Date.now(), v };
+  }
+  private afterEquip() {
+    const b = this.equipBefore;
+    if (!b) return;
+    if (Date.now() - b.at > 5000) { this.equipBefore = null; return; }
+    const p = this.status.player as Record<string, unknown>;
+    const diff = BONUS_KEYS.map(([k, label]) => {
+      const d = Number(p[k] ?? 0) - b.v[k];
+      return d ? `${label} ${b.v[k]}→${Number(p[k])}（${d > 0 ? '+' : ''}${d}）` : '';
+    }).filter(Boolean);
+    this.equipBefore = null;
+    this.equipNote = `${b.what}：${diff.length ? diff.join('，') : '数值没有变化'}`;
+    if (!this.inv.hidden) this.renderInventory();
+  }
+
+  /** 人物窗当前是哪一页：原版人物窗下面有“队伍”钮（26080），点了换成伙伴窗，伙伴窗有“返回” */
+  private charPage: 'main' | 'group' = 'main';
+  /** 人物面板：数值以服务端为准；有升级点数时每项后面出 + 按钮 */
+  private renderChar() {
+    if (this.charPage === 'group') return this.renderGroup();
+    if (document.documentElement.classList.contains('skin') && meta(26386)) return this.renderCharSkin();
+    const p = this.status.player, box = this.charBox, pts = this.status.skillUpPoints;
+    const who = el('div', 'sk-who', `${p.name ?? ''}　Lv${p.level ?? ''}`);
+    const trn = p.transmigration ?? 0;
+    if (trn >= 1 && trn <= 5) {
+      const badge = el('span', '', `　${TRANS_STR[trn]}转`);
+      badge.style.color = FONT_PAL[TRANS_COL[trn]];
+      who.append(badge);
+    }
+    box.replaceChildren(el('div', 'title', '人物状态'), this.closeBtn(this.charBox), who);
+    const titleRow = el('div', 'sk-who', `称号：${p.freeName || '（无）'} `);
+    const tb = el('button', '', '改变称号'); tb.onclick = () => this.toggleName({ mode: 'title' });
+    titleRow.append(tb);
+    box.append(titleRow);
+    const grid = el('div', 'stats');
+    const row = (label: string, v: unknown, stat = -1) => {
+      grid.append(el('span', 'k', label), el('span', 'v', String(v ?? '—')));
+      if (stat >= 0 && pts > 0) { const b = el('button', 'plus', '+'); b.title = `加一点${label}`; b.onclick = () => this.onSkillUp(stat); grid.append(b); }
+      else grid.append(el('span', ''));
+    };
+    row('耐久力', `${p.hp}/${p.maxHp}`); row('气力', `${p.mp}/${p.maxMp}`); row('经验', `${p.exp}/${p.maxExp}`);
+    row('体力', p.vital, 0); row('腕力', p.str, 1); row('耐力', p.tgh, 2); row('速度', p.dex, 3);
+    row('攻击', p.atk); row('防御', p.def); row('敏捷', p.quick); row('魅力', p.charm);
+    // 属性：原版人物窗是四根条（menu.cpp），不是一行字
+    box.append(grid, attrBars([p.earth, p.water, p.fire, p.wind]), el('div', pts > 0 ? 'pts hot' : 'pts', pts > 0 ? `还有 ${pts} 点能力点可以分配（点 + 加一点）` : '升级后会得到能力点数'));
+    const g = el('button', 'sk-group sk-26080 noskin', '队伍'); g.style.setProperty('--img', `url(${uiUrl(26080)})`); g.onclick = () => { this.charPage = 'group'; this.renderChar(); };
+    box.append(g);
+  }
+
+  /**
+   * 人物状态窗照原版 7.0 新版面（menu.cpp MENU_STATUS case 0，_NEWPANEL）：整张底图 26386（272×430，方向 D 高清版），
+   * 窗口在 (4,4)。每个数字摆在底图上对应字牌的右边（坐标是底图里的像素）：
+   *   原版代码里按窗口中心算的东西（加点钮 UP!、LEVEL UP POINT 牌和剩余点数、改變稱號钮、头像）照代码算，和底图对得上；
+   *   按“一行一行往下加”算的数字，8.0 的底图比这份源码往下挪了 45 左右，就照底图的字牌摆。
+   * 职业等级照原版写在 (177,113)「職業等級」字牌右边；职业大图标（29281 勇士 / 29282 巫师 / 29283 猎人）放在右上的方框里，点了开职业技能窗。
+   * 原版有、这里空着的：英雄称号、“狀態說明”页（抗性、炼金，要另外的协议）。
+   */
+  private renderCharSkin() {
+    const p = this.status.player, box = this.charBox, pts = this.status.skillUpPoints;
+    box.classList.add('sk-full');
+    box.replaceChildren();
+    const txt = (v: unknown, x: number, y: number, w: number, align: 'left' | 'right' | 'center' = 'right', cls = '', color = '') => {
+      const t = el('span', 'sv ' + cls, v == null ? '' : String(v));
+      t.style.left = `calc(var(--u) * ${x})`; t.style.top = `calc(var(--u) * ${y})`; t.style.width = `calc(var(--u) * ${w})`; t.style.textAlign = align;
+      if (color) t.style.color = color;
+      box.append(t);
+      return t;
+    };
+    // 图片按钮：(x, y) 是按钮图左上角在底图里的位置
+    const btn = (up: number, down: number | null, x: number, y: number, label: string, tip: string, fn: () => void) => {
+      const m = meta(up) ?? { ox: 0, oy: 0 };
+      const b = imgButton(up, down, x - m.ox, y - m.oy, 'abs', label, tip, fn);
+      box.append(b);
+      return b;
+    };
+    // 头像（原版 pc.faceGraNo，画在 (216,168)+窗口，图自己居中）：放在右边方框里
+    if (this.status.face) {
+      const face = document.createElement('img'); face.className = 'sk-face'; face.alt = '';
+      iconUrl(this.status.face).then((u) => { if (u) face.src = u; });
+      box.append(face);
+    }
+    txt(p.name, 10, 31, 150, 'center');
+    txt(p.dp, 188, 31, 64);
+    // 转生数（原版 menu.cpp:371-373、10491-10492：0 转不显示，1~5 转显示 壹~伍 及原版色号；7.0 底图 26386 原位压着改变称号钮，改摆同行右侧空白处）
+    const trn = p.transmigration ?? 0;
+    if (trn >= 1 && trn <= 5) txt(TRANS_STR[trn], 220, 56, 40, 'center', '', FONT_PAL[TRANS_COL[trn]]);
+    txt(p.level, 46, 106, 40);
+    txt(p.exp, 60, 131, 92);
+    txt(p.maxExp, 60, 155, 92);
+    txt(p.hp, 60, 180, 44); txt(p.maxHp, 115, 180, 40);
+    txt(p.mp, 52, 205, 44);
+    txt(p.atk, 52, 230, 44); txt(p.def, 52, 254, 44); txt(p.quick, 52, 278, 44); txt(p.charm, 52, 303, 44);
+    // 地水火风：原版 x+159、每点 0.8 像素、每根往下 20（四个属性字牌右边）
+    [p.earth, p.water, p.fire, p.wind].forEach((v, k) => {
+      const n = Math.max(0, Math.min(100, v ?? 0));
+      if (!n) return;
+      const b = paintAttr(el('i', 'sk-attr'), k);
+      b.style.left = 'calc(var(--u) * 171)'; b.style.top = `calc(var(--u) * ${224 + k * 20})`; b.style.width = `calc(var(--u) * ${n * 0.8})`;
+      box.append(b);
+    });
+    // BASE STATUS：体力、腕力 / 耐力、速度
+    txt(p.vital, 60, 360, 40); txt(p.str, 180, 361, 40);
+    txt(p.tgh, 60, 380, 40); txt(p.dex, 180, 382, 40);
+    if (pts > 0) {
+      // 有剩余点数：LEVEL UP POINT 牌（压在 BASE STATUS 字上，原版就是这样）、黄字点数、四个 UP! 钮
+      const plate = document.createElement('img'); plate.className = 'sk-pic'; plate.src = uiUrl(26075); plate.alt = '';
+      Object.assign(plate.style, { position: 'absolute', left: 'calc(var(--u) * 79)', top: 'calc(var(--u) * 337)', width: 'calc(var(--u) * 112)', height: 'calc(var(--u) * 17)' });
+      box.append(plate);
+      txt(pts, 196, 338, 30, 'right', 'yel');
+      const names = ['体力', '腕力', '耐力', '速度'];
+      [[110, 357], [230, 357], [110, 377], [230, 377]].forEach(([x, y], k) => btn(26076, 26077, x, y, `加${names[k]}`, `把一点能力点加到${names[k]}上（还剩 ${pts} 点）`, () => this.onSkillUp(k)));
+    }
+    const prof = this.status.prof;
+    if (prof.cls >= 1 && prof.cls <= 3) {
+      txt(prof.level, 177, 106, 40, 'left');   // 原版 (177,113) 是字的基线附近，这里 top 对齐别的数字
+      box.append(imgButton(29280 + prof.cls, null, 233, 95, 'abs', '职业技能', '打开职业技能窗。', () => this.onProfession()));
+    }
+    // 自己写的称号（原版 menu.cpp:10434 _NEWPANEL 摆在改变称号钮右边、转生数左边）
+    if (p.freeName) txt(p.freeName, 90, 56, 126, 'left');
+    btn(26078, 26079, 8, 52, '改变称号', '自己写一行称号（最多 6 个汉字或 12 个英文）', () => this.toggleName({ mode: 'title' }));
+    btn(26080, null, 40, 408, '队伍', '看自己、宠物和队友的血和气', () => { this.charPage = 'group'; this.renderChar(); });
+    btn(26042, null, 152, 408, '关闭', '关闭人物状态窗', () => this.toggle(this.charBox));
+  }
+
+  /** 伙伴窗（原版 menu.cpp 人物窗第 2 页，CG_STATUS_WND_GROUP_WND）：只写数字，没有条。
+   *  先是自己（名字、气、血/最大血），再是每只宠物（名字、血/最大血），再是队友（名字、气、血/最大血）。 */
+  private renderGroup() {
+    const p = this.status.player, box = this.charBox;
+    box.classList.remove('sk-full');
+    box.replaceChildren(el('div', 'title', '队伍'), this.closeBtn(this.charBox));
+    const list = el('div', 'grouplist');
+    const row = (name: string, mp: number | null, hp: number, maxHp: number) => {
+      list.append(el('span', 'n', name), el('span', 'v', mp == null ? '' : `气 ${mp}`), el('span', 'v', `血 ${hp}/${maxHp}`));
+    };
+    row(p.name ?? '', p.mp ?? 0, p.hp ?? 0, p.maxHp ?? 0);
+    for (const pet of this.status.pets) if (pet) row(pet.freeName || pet.name, null, pet.hp, pet.maxHp);
+    for (const m of this.status.party) if (m && m.name !== p.name) row(m.name, m.mp, m.hp, m.maxHp);
+    const back = el('button', 'sk-group', '返回'); back.onclick = () => { this.charPage = 'main'; this.renderChar(); };
+    box.append(list, back);
+  }
+
+  /** 宠物窗哪一页（原版 petWndNo）：0 一览、1 宠物状况、2 宠物技能；petNo 是状况/技能页看的那只 */
+  private petPage: 'list' | 'status' | 'skills' = 'list';
+  private petNo = 0;
+  /** 宠物状态：0 休息 1 等待 4 邮件，另外出战、骑乘看 battlePet / ridePetNo */
+  private petStateOf(no: number) {
+    if (this.status.player.ridePetNo === no) return 'ride';
+    if (this.status.battlePet === no) return 'battle';
+    return ({ 1: 'standby', 4: 'mail' } as Record<number, string>)[this.status.petState[no]] ?? 'rest';
+  }
+  /** 点状态钮：照原版 menu.cpp 宠物一览窗的切换顺序
+   *  休息 → 等待（最多 4 只）→ 出战（没有出战的、血大于 0）→ 邮件（还没有邮件宠物）→ 休息；回休息时能骑就骑上（原版 checkRidePet） */
+  private cyclePet(no: number) {
+    const pet = this.status.pets[no]; if (!pet) return;
+    const st = this.petStateOf(no), states = this.status.petState;
+    const hasMail = states.some((v, i) => v === 4 && i !== no);
+    const toRest = () => {
+      const p = this.status.player;
+      if ((p.ridePetNo ?? -1) < 0 && (p.learnride ?? 0) >= pet.level && (p.level ?? 0) + 5 > pet.level && pet.ai >= 100) this.onRide(no);
+      this.onPetState(no, 0);
+    };
+    if (st === 'mail') toRest();
+    else if (st === 'ride') { this.onRide(-1); this.onPetState(no, 0); }
+    else if (st === 'battle') { this.onSelectPet(-1); if (!hasMail) this.onPetState(no, 4); else toRest(); }
+    else if (st === 'standby') {
+      if (this.status.battlePet < 0 && pet.hp > 0) this.onSelectPet(no);
+      else if (!hasMail) this.onPetState(no, 4); else toRest();
+    } else {
+      const standby = states.filter((v) => v === 1).length;
+      if (standby < 4) this.onPetState(no, 1); else if (!hasMail) this.onPetState(no, 4);
+    }
+    setTimeout(() => this.renderPets(), 50);
+  }
+  onPetState: (no: number, st: number) => void = () => {};
+
+  /** 宠物窗照原版（menu.cpp 宠物窗 case 0/1/2）：一览 26044、状况 26045、技能 26130，都是整张底图，窗口在 (4,4) */
+  private renderPetsSkin() {
+    const box = this.petBox, pets = this.status.pets, p = this.status.player;
+    box.classList.add('sk-full'); box.dataset.page = this.petPage;
+    box.replaceChildren();
+    const k = kit(box);
+    const have = pets.map((x, i) => (x ? i : -1)).filter((i) => i >= 0);
+    if (this.petPage !== 'list' && !pets[this.petNo]) this.petPage = 'list';
+    const step = (d: number) => {
+      if (!have.length) return;
+      if (this.nameMode?.mode === 'pet') this.closeName(true);
+      const i = have.indexOf(this.petNo);
+      this.petNo = have[(i + d + have.length) % have.length];
+      this.renderPets();
+    };
+    if (this.petPage === 'list') {
+      // 一览：每只两行，名字一行、Lv/耐久一行，按有的宠物往下排（原版 y 每只加 51）；左边状态钮，右边地水火风小图标
+      const BTN: Record<string, number> = { rest: 26052, battle: 26053, standby: 26054, mail: 26055, ride: 26247 };
+      const COL: Record<string, string> = { rest: FONT_PAL[0], standby: FONT_PAL[1], battle: FONT_PAL[4], mail: FONT_PAL[5], ride: FONT_PAL[4] };
+      const TIP: Record<string, string> = { rest: '休息中，点一下改成等待', standby: '等待中，点一下设为出战', battle: '出战中，点一下收回', mail: '邮件宠物，点一下改回休息', ride: '骑乘中，点一下下来' };
+      have.forEach((no, row) => {
+        const pet = pets[no]!, st = this.petStateOf(no), y = 31 + row * 51, col = COL[st];
+        const name = k.txt(pet.freeName || pet.name, 69, y, 140, 'center', petNameColor(pet.transmigration));
+        name.classList.add('link'); name.title = '看这只宠物的状况';
+        name.onclick = () => { this.petNo = no; this.petPage = 'status'; this.renderPets(); };
+        k.btn(BTN[st], null, 11, y - 2, `宠物${no + 1}状态`, TIP[st], () => this.cyclePet(no));
+        // 地水火风：有的属性按顺序最多画两个，大于 50 用大图标
+        const atr: number[] = [];
+        [[pet.earth, 25120, 25122], [pet.water, 25123, 25125], [pet.fire, 25126, 25128], [pet.wind, 25129, 25131]].forEach(([v, big, sml]) => { if (v > 0) atr.push(v > 50 ? big : sml); });
+        atr.slice(0, 2).forEach((g, j) => { const m = meta(g) ?? { w: 16, h: 16 }; k.pic(g, 228 + j * 16 - m.w / 2, y + 8 - m.h / 2); });
+        k.txt(pet.level, 119, y + 24, 21, 'right', col);
+        k.txt(pet.hp, 175, y + 24, 28, 'right', col);
+        k.txt(pet.maxHp, 224, y + 24, 28, 'right', col);
+      });
+      if (!have.length) {
+        k.txt('你没有宠物', 76, 31, 150, 'left');
+        k.btn(26042, null, 96, 291, '关闭', '关闭宠物窗', () => this.toggle(this.petBox));
+      } else {
+        k.btn(26056, null, 40, 291, '宠物状况', '看宠物的详细状况', () => { this.petNo = have[0]; this.petPage = 'status'; this.renderPets(); });
+        k.btn(26042, null, 152, 291, '关闭', '关闭宠物窗', () => this.toggle(this.petBox));
+      }
+      return;
+    }
+    const pet = pets[this.petNo]!;
+    if (this.petPage === 'status') {
+      // 宠物状况（26045）：右上画宠物，左边一列数字，右边地水火风条（每点 0.8 像素）
+      k.sprite(pet.gfx, 200, 144);
+      k.txt(pet.freeName || pet.name, 15, 36, 150, 'left', petNameColor(pet.transmigration));
+      k.btn(26058, 26059, 40, 61, '更改姓名', '给宠物改名字（最多 16 个字，留空恢复原名）', () => this.onClickRenamePet(this.petNo));
+      k.txt(pet.level, 72, 85, 21);
+      k.txt(pet.exp < 0 ? '' : pet.exp, 46, 109, 56); k.txt(pet.maxExp, 46, 133, 56);
+      k.txt(pet.hp, 68, 157, 28); k.txt(pet.maxHp, 115, 157, 28, 'left');
+      k.txt(pet.atk, 72, 181, 21); k.txt(pet.def, 72, 205, 21); k.txt(pet.quick, 72, 229, 21); k.txt(pet.ai, 72, 253, 21);
+      [pet.earth, pet.water, pet.fire, pet.wind].forEach((v, j) => {
+        const n = Math.max(0, Math.min(100, v ?? 0)); if (!n) return;
+        const b = paintAttr(el('i', 'sk-attr'), j);
+        box.append(k.pos(b, 181, 186 + j * 24, n * 0.8));
+      });
+      k.btn(26046, null, 152, 281, '宠物技能', '看这只宠物的技能', () => { if (this.nameMode?.mode === 'pet') this.closeName(true); this.petPage = 'skills'; this.renderPets(); });
+      k.btn(26180, 26181, 46, 312, '上一只', '上一只宠物', () => step(-1));
+      k.btn(26182, 26183, 90, 312, '下一只', '下一只宠物', () => step(1));
+      k.btn(26043, null, 152, 312, '回上一页', '回到宠物一览', () => { if (this.nameMode?.mode === 'pet') this.closeName(true); this.petPage = 'list'; this.renderPets(); });
+      box.append(growthStrip(pet, () => { if (this.petPage === 'status' && !this.petBox.hidden) this.renderPets(); }));
+      return;
+    }
+    // 宠物技能（26130）：七条技能栏（26131~），名字一行一个，指着的那条下面写说明；加工、料理这类平时用的技能点了选道具合成
+    const skills = this.status.petSkills[this.petNo] ?? [];
+    const wm = meta(26130) ?? { ox: -136, oy: -174 };
+    for (let i = 0; i < (pet.maxSkill || 7) && i < 7; i++) { const m = meta(26131 + i); if (m) k.pic(26131 + i, -wm.ox + m.ox, -wm.oy + m.oy); }
+    k.txt(pet.freeName || pet.name, 12, 32, 200, 'left', petNameColor(pet.transmigration));
+    const memo = k.pos(el('div', 'sv memo'), 32, 252, 220, 60); box.append(memo);
+    skills.forEach((sk) => {
+      const t = k.txt(sk.name, 57, 59 + sk.slot * 25, 190, 'left', sk.field === 1 ? FONT_PAL[7] : FONT_PAL[0]);
+      t.classList.add('link');
+      t.onmouseenter = () => { memo.textContent = sk.memo; };
+      if (sk.field === 2 && MERGE_SKILLS.test(sk.name)) t.onclick = () => { this.merge = { pet: this.petNo, skill: sk.slot, name: sk.name, picked: [] }; this.mergeNote = ''; this.renderPets(); };
+    });
+    k.btn(26180, 26181, 40, 322, '上一只', '上一只宠物', () => step(-1));
+    k.btn(26182, 26183, 84, 322, '下一只', '下一只宠物', () => step(1));
+    k.btn(26043, null, 146, 322, '回上一页', '回到宠物状况', () => { this.petPage = 'status'; this.merge = null; this.renderPets(); });
+    // 合成选道具（我们的做法，原版是开道具窗选）：贴在宠物窗右边
+    if (this.merge?.pet === this.petNo || this.mergeNote) {
+      const side = el('div', 'sk-win sk-side');
+      if (this.merge?.pet === this.petNo) side.append(this.mergeBox());
+      if (this.mergeNote) side.append(el('div', 'bonus', this.mergeNote));
+      box.append(side);
+    }
+  }
+
+  private renderPets() {
+    if (document.documentElement.classList.contains('skin') && meta(26044)) return this.renderPetsSkin();
+    const box = this.petBox;
+    box.replaceChildren(el('div', 'title', '宠物'), this.closeBtn(this.petBox));
+    const pets = this.status.pets;
+    if (!pets.some(Boolean)) box.append(el('div', '', '还没有宠物'));
+    pets.forEach((pet, no) => {
+      if (!pet) return;
+      const card = el('div', 'petcard');
+      const row = el('div', 'petrow');
+      row.dataset.no = String(no);
+      const petName = el('b', '', pet.freeName || pet.name);
+      petName.style.color = petNameColor(pet.transmigration);
+      row.append(iconImg(pet.gfx), petName, el('span', '', `  Lv${pet.level}`));
+      const rb = el('button', '', '改名'); rb.onclick = () => this.onClickRenamePet(no); row.append(rb);
+      if (this.status.battlePet === no) row.append(el('em', 'tag', '出战中'));
+      else if (this.status.player.ridePetNo !== no) { const b = el('button', '', '设为出战'); b.onclick = () => this.onSelectPet(no); row.append(b); }
+      // 骑宠：服务端只认学过骑乘（learnride ≥ 宠物等级）、忠诚 100、人物造型有对应骑乘图的宠物，不行会在聊天框说原因
+      if (this.status.player.ridePetNo === no) { row.append(el('em', 'tag', '骑乘中')); const b = el('button', '', '下来'); b.onclick = () => this.onRide(-1); row.append(b); }
+      else if (this.status.battlePet !== no && (this.status.player.ridePetNo ?? -1) < 0) { const b = el('button', '', '骑乘'); b.onclick = () => this.onRide(no); row.append(b); }
+      card.append(row);
+      card.append(el('div', 'petstats', `血 ${pet.hp}/${pet.maxHp}　气 ${pet.mp}/${pet.maxMp}　经验 ${pet.exp < 0 ? "—" : pet.exp}/${pet.maxExp}`));
+      card.append(el('div', 'petstats', `攻 ${pet.atk}　防 ${pet.def}　敏 ${pet.quick}`));
+      card.append(attrBars([pet.earth, pet.water, pet.fire, pet.wind]));   // 原版宠物窗也是四根条
+      card.append(loyaltyRow(pet.ai));
+      const skills = this.status.petSkills[no] ?? [];
+      const sk = el('div', 'skills');
+      sk.append(el('span', 'k', `技能（${skills.length}/${pet.maxSkill || 7}）：`));
+      if (!skills.length) sk.append(el('span', '', '无'));
+      for (const k of skills) {
+        const t = el('span', 'skill', k.name); t.title = k.memo; sk.append(t);
+        // 加工、料理这类平时用的技能（场合 2）：点了选道具合成
+        if (k.field === 2 && MERGE_SKILLS.test(k.name)) {
+          const b = el('button', 'use', `用${k.name}`);
+          b.onclick = () => { this.merge = { pet: no, skill: k.slot, name: k.name, picked: [] }; this.mergeNote = ''; this.renderPets(); };
+          sk.append(b);
+        }
+      }
+      card.append(sk);
+      if (this.merge?.pet === no) card.append(this.mergeBox());
+      box.append(card);
+    });
+    if (this.mergeNote) box.append(el('div', 'bonus', this.mergeNote));
+  }
+
+  /** 点宠物改名按钮（原版 menu.cpp:11480-11515：changeNameFlag==0 时播 220 拒绝） */
+  private onClickRenamePet(no: number) {
+    const pet = this.status.pets[no];
+    if (!pet) return;
+    if (pet.changeName === 0) {
+      sfx.no(220);
+      showBottomLine('这只宠物不能改名');
+      return;
+    }
+    this.toggleName({ mode: 'pet', petNo: no });
+  }
+
+  /** 开关改名/改称号小窗（原版 menu.cpp:10363-10390、11482-11511：同窗再点一次关掉） */
+  private toggleName(next: { mode: 'title' } | { mode: 'pet'; petNo: number }) {
+    const same = this.nameMode && this.nameMode.mode === next.mode
+      && (next.mode === 'title' || (this.nameMode.mode === 'pet' && this.nameMode.petNo === next.petNo));
+    if (!this.nameBox.hidden && same) { this.closeName(); return; }
+    this.nameMode = next;
+    sfx.no(202);
+    this.renderNameBox();
+  }
+
+  /** 改名/改称号小窗：原版 menu.cpp:10700-10735、13814-13840 共用底图 CG_NAME_CHANGE_WND (26049)、确定 26093、取消 26050 */
+  private renderNameBox() {
+    const m = this.nameMode;
+    if (!m) return;
+    const box = this.nameBox;
+    const isPet = m.mode === 'pet';
+    const pet = isPet ? this.status.pets[m.petNo] : null;
+    if (isPet && !pet) { this.closeName(true); return; }
+    const initial = isPet ? (pet!.freeName || pet!.name) : (this.status.player.freeName ?? '');
+    const hintText = isPet ? '最多 16 个字，留空恢复原名' : '最多 6 个汉字或 12 个英文';
+    const skin = document.documentElement.classList.contains('skin') && !!meta(26049);
+
+    box.dataset.mode = m.mode;
+    box.replaceChildren();
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.autocomplete = 'off';
+    input.value = initial;
+    input.placeholder = hintText;
+    if (isPet) input.maxLength = 16;
+
+    const errLine = el('div', 'hint', '');
+    const setErr = (msg: string) => {
+      input.classList.toggle('bad', !!msg);
+      if (!skin) errLine.textContent = msg;
+      showBottomLine(msg);
+    };
+
+    const submit = () => {
+      const val = input.value;
+      const err = validateNameInput(m.mode, val);
+      if (err) { sfx.no(220); setErr(err); input.focus(); return; }
+      if (isPet) this.onRenamePet(m.petNo, val);
+      else this.onSetTitle(val);
+      this.closeName();
+    };
+
+    // 输入法组字期间不把回车当提交、不把 Esc 当关窗（macOS / 中文 IME 兼容）
+    let composing = false;
+    input.addEventListener('compositionstart', () => { composing = true; });
+    input.addEventListener('compositionend', () => { composing = false; });
+    input.addEventListener('input', () => { if (input.classList.contains('bad')) setErr(''); });
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.isComposing || composing || e.keyCode === 229) return;
+      if (e.key === 'Enter') { e.preventDefault(); submit(); }
+      else if (e.key === 'Escape') { e.preventDefault(); this.closeName(); }
+    });
+
+    if (skin) {
+      box.classList.add('sk-full');
+      const k = kit(box);
+      input.className = 'sk-namein';
+      box.append(k.pos(input, 20, 26, 232, 20));
+      // 按钮坐标照原版 menu.cpp:10730-10733、13835-13838（x=20,y=60；OK 锚点 x+60,y+7，Cancel 锚点 x+170,y+7，按钮 80×16 偏移 -40,-8）
+      k.btn(26093, null, 40, 59, '确定', isPet ? '确认修改宠物名字' : '确认修改称号', submit);
+      k.btn(26050, null, 150, 59, '取消', '取消修改', () => this.closeName());
+    } else {
+      box.classList.remove('sk-full');
+      const bar = el('div', 'buttons');
+      const ok = el('button', '', '确定'); ok.onclick = submit;
+      const no = el('button', '', '取消'); no.onclick = () => this.closeName();
+      bar.append(ok, no);
+      box.append(el('div', 'title', isPet ? '更改宠物姓名' : '改变称号'), input, errLine, bar);
+    }
+
+    box.hidden = false;
+    setTimeout(() => { input.focus(); input.select(); });
+  }
+
+  /** 宠物加工/料理：选 2 样以上道具交给服务端合成（服务端 item_gen.c ITEM_mergeItem_merge：
+   *  道具要能合成，料理要全是食材；身上至少空一格；战斗中不能用） */
+  onPetSkill: (pet: number, skill: number, data: string) => void = () => {};
+  private merge: { pet: number; skill: number; name: string; picked: number[] } | null = null;
+  private mergeNote = '';
+  private mergeBefore: string[] | null = null;
+  private mergeBox() {
+    const m = this.merge!, items = this.status.items;
+    const wrap = el('div', 'merge');
+    wrap.append(el('div', 'k', `${m.name}：勾选要合成的道具（至少 2 样，身上要留一格空位）`));
+    const list = el('div', 'mlist');
+    for (let slot = EQUIP_SLOTS; slot < items.length; slot++) {
+      const it = items[slot];
+      if (!it) continue;
+      const lab = el('label', 'mitem');
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = m.picked.includes(slot);
+      cb.onchange = () => { m.picked = cb.checked ? [...m.picked, slot] : m.picked.filter((x) => x !== slot); go.disabled = m.picked.length < 2; };
+      lab.append(cb, document.createTextNode(it.name));
+      list.append(lab);
+    }
+    const go = el('button', '', `开始${m.name}`);
+    go.disabled = m.picked.length < 2;
+    go.onclick = () => {
+      this.mergeBefore = this.status.items.map((x) => (x ? x.name : ''));
+      this.mergeNote = `${m.name}中……`;
+      sfx.no(115); this.onPetSkill(m.pet, m.skill, m.picked.join('|'));
+      this.merge = null;
+      this.renderPets();
+    };
+    const cancel = el('button', '', '取消');
+    cancel.onclick = () => { this.merge = null; this.renderPets(); };
+    wrap.append(list, go, cancel);
+    return wrap;
+  }
+  /** 服务端回了 PS：成功就对比道具栏，说出用掉了什么、做出了什么 */
+  petSkillResult(ok: number) {
+    const before = this.mergeBefore;
+    this.mergeBefore = null;
+    if (!before) return;
+    const finish = () => {
+      if (!ok) { this.mergeNote = '没有做成（这些道具不能合成，或者身上没有空位）。聊天栏可能有服务端的说明'; this.renderPets(); return; }
+      const after = this.status.items.map((x) => (x ? x.name : ''));
+      const gone: string[] = [], got: string[] = [];
+      for (let i = EQUIP_SLOTS; i < Math.max(before.length, after.length); i++) {
+        if (before[i] === after[i]) continue;
+        if (before[i]) gone.push(before[i]);
+        if (after[i]) got.push(after[i]);
+      }
+      this.mergeNote = `✓ 做成了「${got.join('、') || '？'}」，用掉了 ${gone.join('、') || '—'}`;
+      this.renderPets();
+      if (!this.inv.hidden) this.renderInventory();
+    };
+    setTimeout(finish, 600);   // 道具栏的更新（I 状态）和 PS 回复前后脚到，等一下再对比
+  }
+
+}
+
+/** 忠诚：原版宠物窗只写数字（menu.cpp sprintf "%3d"），没有条和说明字。
+ *  （算法备查，服务端 battle.c BATTLE_PetLoyalCheck、char.c：忠诚 = 人物等级×魅力×1.1 ÷（宠物等级×难驯度）×100，最多 100，
+ *   再加平时攒的：升级 +5、陪你打赢 +0.01、打赢比自己高的 +0.2、被回复 +0.1、被复活 +3；倒下 -5、被你打 -2。80 以下战斗里会按概率不听指挥。） */
+/** 照原版整张底图的窗口里摆东西的小工具：坐标都是底图里的像素（1 倍） */
+export function kit(box: HTMLElement) {
+  const pos = <T extends HTMLElement>(e: T, x: number, y: number, w?: number, h?: number): T => {
+    e.style.left = `calc(var(--u) * ${x})`; e.style.top = `calc(var(--u) * ${y})`;
+    if (w != null) e.style.width = `calc(var(--u) * ${w})`;
+    if (h != null) e.style.height = `calc(var(--u) * ${h})`;
+    return e;
+  };
+  /** 一段字：(x, y) 左上角，w 宽，align 对齐，color 原版字色 */
+  const txt = (v: unknown, x: number, y: number, w: number, align = 'right', color = '') => {
+    const t = pos(el('span', 'sv', v == null ? '' : String(v)), x, y, w);
+    t.style.textAlign = align; if (color) t.style.color = color;
+    box.append(t);
+    return t;
+  };
+  /** 图片按钮：(x, y) 是按钮图左上角 */
+  const btn = (up: number, down: number | null, x: number, y: number, label: string, tip: string, fn: () => void) => {
+    const m = meta(up) ?? { ox: 0, oy: 0 };
+    const b = imgButton(up, down, x - m.ox, y - m.oy, 'abs', label, tip, fn);
+    box.append(b);
+    return b;
+  };
+  /** 一张界面图：(x, y) 是图的左上角 */
+  const pic = (g: number, x: number, y: number) => {
+    const m = meta(g) ?? { w: 0, h: 0 };
+    const im = document.createElement('img'); im.className = 'sk-pic'; im.src = uiUrl(g); im.alt = ''; im.draggable = false;
+    im.style.position = 'absolute';
+    box.append(pos(im, x, y, m.w, m.h));
+    return im;
+  };
+  /** 造型的静止图（宠物、道具），(ax, ay) 是脚底锚点 */
+  const sprite = (no: number, ax: number, ay: number) => {
+    const im = document.createElement('img'); im.className = 'sk-spr'; im.alt = ''; im.draggable = false;
+    iconInfo(no).then((m) => { if (m) { im.src = m.url; pos(im, ax + m.ox, ay + m.oy, m.w, m.h); } });
+    box.append(im);
+    return im;
+  };
+  return { pos, txt, btn, pic, sprite };
+}
+
+function loyaltyRow(ai: number | undefined) {
+  return el('div', 'loyal', `忠诚 ${ai == null ? '—' : String(ai).padStart(3)}`);
+}
+
+/** 校验宠物名 / 称号（对照服务端 common/gmsv_server_recv.c:836-839、2095-2129、2502-2519 及原版 chat.cpp:986） */
+function validateNameInput(mode: 'pet' | 'title', val: string): string {
+  // 服务端 checkStringErr 拦截 ASCII <= 0x20（空格/控制符）、0x7f、'、;；协议状态包分隔与转义拦截 |、\
+  if (/[\x00-\x20\x7f'|\\;]/.test(val)) return `${mode === 'pet' ? '名字' : '称号'}不能含空格或 | \\ ' ; 等符号`;
+  if (mode === 'pet') {
+    if ([...val].length > 16) return '宠物名字最多 16 个字';
+  } else {
+    if (toGbk(val).length > 12) return '称号太长（最多 6 个汉字或 12 个英文）';
+  }
+  return '';
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+/** 宠物状况窗下面那一条（12-10 老板要，原版没有）：每升一级 血/攻/防/敏 的成长率、同种的 下限/平均/上限、打分。
+ *  算法见 petgrowth.ts；模板数据第一次用时才拉，拉到了 again() 重画一次 */
+export function growthStrip(pet: import('../net/status.ts').Pet, again: () => void): HTMLElement {
+  const wrap = el('div', 'sk-win pg-strip');
+  if (!pet.petId && !pet.ylv) { wrap.append(el('div', 'pg-note', '成长率：服务端没给数据（要补丁 0075 的服务端）')); return wrap; }
+  const r = petGrowth(pet);
+  if (!r.base && pet.petId) { loadPetBase().then(() => { if (petGrowth(pet).base) again(); }); }
+  const head = el('div', 'pg-head');
+  head.append(el('span', 'pg-t', '成长率（每升一级）'));
+  if (r.grade) {
+    const g = el('span', 'pg-grade', r.grade.name); g.style.color = r.grade.color; g.style.borderColor = r.grade.color;
+    g.title = gradeTip(r); head.append(g);
+    g.onmouseenter = () => showBottomLine(gradeTip(r).split('\n')[0]);
+  }
+  wrap.append(head);
+  const f = (v: number | undefined) => (v === undefined ? '—' : v.toFixed(2));
+  const tb = el('div', 'pg-tab');
+  tb.append(...['', '这只', '同种下限', '平均', '上限'].map((x) => el('span', 'pg-h', x)));
+  ['血', '攻', '防', '敏'].forEach((n, k) => {
+    tb.append(el('span', 'pg-h', n), el('span', 'pg-v', r.growth ? f(r.growth[k]) : '—'),
+      el('span', '', f(r.ref?.min[k])), el('span', '', f(r.ref?.avg[k])), el('span', '', f(r.ref?.max[k])));
+  });
+  if (r.growth) wrap.append(tb);
+  const note = r.note ?? (r.from === 'estimate' ? '老宠物没记抓到时的数值，按 1 级估算' : `从抓到时 ${r.fromLv} 级算起`);
+  if (!r.growth) { wrap.append(el('div', 'pg-note', note)); if (r.ref) { wrap.append(tb); } }
+  else wrap.append(el('div', 'pg-note', note));
+  return wrap;
+}

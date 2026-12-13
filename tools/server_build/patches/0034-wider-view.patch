@@ -1,0 +1,46 @@
+--- a/server/gmsv/include/char_base.h	2026-12-09 21:01:51
++++ b/server/gmsv/include/char_base.h	2026-12-09 21:02:02
+@@ -74,8 +74,12 @@
+ #define CHAR_CONFUSIONSTRING "陷入恐慌"
+ #define CHAR_RECOVERCONFUSIONSTRING "恢复正常"
+ 
+-#define CHAR_DEFAULTSEESIZ 20
+-#define MAP_CHAR_DEFAULTSEESIZ (CHAR_DEFAULTSEESIZ + 4)
++/* 补丁 0034：看得见的范围（以自己为中心的边长，格）。原版 20（前后左右各 10 格），够 640x480 的窗口；
++   网页画面大得多，默认缩放下 1920x1080 一屏到 18 格、2560x1440 到 24 格，边上的人要走近才冒出来。
++   改成 64（各 32 格），多留几格给画面边外露出半个身子的人。
++   地图块发送范围不跟着变：还是原来的 24（服务端 MAP_GETMAXSIZE 45 封顶，网页客户端地图也不靠它画）。 */
++#define CHAR_DEFAULTSEESIZ 64
++#define MAP_CHAR_DEFAULTSEESIZ 24
+ 
+ typedef enum {
+   CHAR_HEAD,
+--- a/server/gmsv/char/char.c	2026-12-09 21:01:51
++++ b/server/gmsv/char/char.c	2026-12-09 21:02:07
+@@ -5135,7 +5135,7 @@
+   int fd;
+   int i, j, x, y, fl;
+   char introduction[512 * 2];
+-  char c_msg[1024 * 4];
++  char c_msg[1024 * 16]; /* 补丁 0034：视野变大，人多的村子 4K 装不下（装不下的人就不发了）。发送缓冲 64K，转义后也够 */
+   int strpos = 0;
+   int objects_seen = 0;
+   int characters_seen = 0;
+@@ -6992,13 +6992,14 @@
+ }
+ static void CHAR_setMyPosition_sendData(int char_index, int prev_x, int prev_y,
+                                         int x, int y) {
+-  int CurrentObjCollection[CHAR_DEFAULTSEESIZ * CHAR_DEFAULTSEESIZ * 10];
+-  int PrevObjCollection[CHAR_DEFAULTSEESIZ * CHAR_DEFAULTSEESIZ * 10];
++  /* 补丁 0034：视野变大后这两个表各 160K，放静态区不占栈（服务端单线程，不会同时进来） */
++  static int CurrentObjCollection[CHAR_DEFAULTSEESIZ * CHAR_DEFAULTSEESIZ * 10];
++  static int PrevObjCollection[CHAR_DEFAULTSEESIZ * CHAR_DEFAULTSEESIZ * 10];
+   int curcnt, prevcnt;
+   int objindex;
+   int fl;
+   char introduction[512];
+-  char c_msg[1024 * 4];
++  char c_msg[1024 * 16]; /* 补丁 0034：同上，一步走进视野的人变多 */
+   char buf[64];
+   int strpos;
+   int fd;

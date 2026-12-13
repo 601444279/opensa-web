@@ -1,0 +1,19 @@
+--- a/shared/lua51/llex.c	2026-12-08 23:02:52
++++ b/shared/lua51/llex.c	2026-12-08 23:02:52
+@@ -416,12 +416,14 @@
+           read_numeral(ls, seminfo);
+           return TK_NUMBER;
+         }
+-        else if (isalpha(ls->current) || ls->current == '_') {
++        /* 补丁 0007：游戏脚本里用中文当变量名和函数名（原版服务端的 Lua 改过词法），
++           这里把 0x80 以上的字节（中文的组成字节）也当成名字里的字母。 */
++        else if (isalpha(ls->current) || ls->current == '_' || ls->current >= 0x80) {
+           /* identifier or reserved word */
+           TString *ts;
+           do {
+             save_and_next(ls);
+-          } while (isalnum(ls->current) || ls->current == '_');
++          } while (isalnum(ls->current) || ls->current == '_' || ls->current >= 0x80);
+           ts = luaX_newstring(ls, luaZ_buffer(ls->buff),
+                                   luaZ_bufflen(ls->buff));
+           if (ts->tsv.reserved > 0)  /* reserved word? */

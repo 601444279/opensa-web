@@ -1,0 +1,427 @@
+#!/usr/bin/env python3
+"""
+素材服务：新客户端所有图片和地图都从这里按"原版编号"取。
+
+  GET /api/gra/<图号>.png        按原版源码里的“图号”（StockDispBuffer 用的编号，比如职业技能图标 29201~）取图：先换成图片编号再同 /api/gfx。
+  GET /api/gfx/<图片编号>.png    一张图。先找高清替换包，没有就现解原版图（解过的会缓存）。加 ?orig=1 只要原版图（客户端“原图/高清”切换用）。
+  GET /api/floors.json            全部地图名（服务端地图文件头）、无条件传送 [从图,x,y,到图,x,y]、遇敌区域 [图,x1,y1,x2,y2]
+  GET /api/petbase.json           宠物模板的成长数据（运行中服务端 setup.cf 指的 enemybase 文件）：名字、造型、初始倍数、四项基础成长、成长档；客户端算成长率和打分用
+  GET /api/map/<地图编号>.json   一张地图：宽高、每格的地表和物件、每格能不能走、事件格（传送点等），以及用到的图片的尺寸和偏移。
+  GET /api/spr/<造型编号>.json   一个角色/宠物造型的全部动作和每帧用的图。
+  GET /api/bmap/<战场编号>.json  战斗背景：客户端 data/battleMap/battle<编号>.sabex 的 33×33 格地表编号，以及用到的图片的尺寸和偏移（M6）。
+  GET /api/sound/bgm/<文件名>.wav、/api/sound/se/<文件名>.wav   原版的背景音乐和音效（客户端 data/bgm、data/se 里的 WAV，原样给）。
+  GET /api/ui/<路径>              方向 D 正式界面图（design/ui-v1/d-hd/ 下的 png 和 manifest.json、game/labels.json，原样给；M6）
+
+高清替换包的约定：把重绘好的图放到 data/hd_pack/gfx/<图片编号>.png，这里就会优先用它。
+（倍率等细节等真正开始批量替换时再定，现在只留这个入口。）
+
+用法：python3 game/asset_server.py        默认端口 5174，只监听本机
+环境变量：SA_CLIENT_DIR 原版客户端目录；SA_ASSET_PORT 端口；SA_GMSV_DIR 运行中的服务端 gmsv 目录（默认 upstream/_run/gmsv）
+"""
+import io
+import json
+import os
+import re
+import struct
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools" / "extractor"))
+from sa_unpack import StoneAgeArchive  # noqa: E402
+sys.path.insert(0, str(ROOT / "tools" / "server_build"))
+import map_fix  # noqa: E402
+
+UI_DIR = ROOT / "design" / "ui-v1" / "d-hd"   # 方向 D 正式界面图（M6）
+
+CLIENT_DIR = Path(os.environ.get("SA_CLIENT_DIR", str(Path.home() / "Downloads/石器时代8.0/客户端")))
+PORT = int(os.environ.get("SA_ASSET_PORT", "5174"))
+SERVER_DATA = Path(os.environ.get("SA_SERVER_DATA", str(Path.home() / "Downloads/石器时代8.0/服务端/gmsv/data")))
+# 原版图解出来的缓存（不进版本库）。12-09 调色板照原版改过（sa_unpack.load_palette），换了目录名，旧的 gfx/ 里是错色的图
+CACHE_DIR = ROOT / "data" / "unpacked_raw" / "gfx_pal2"
+HD_DIR = ROOT / "data" / "hd_pack" / "gfx"           # 高清替换包
+
+print("读取原版素材索引…", flush=True)
+ARC = StoneAgeArchive(str(CLIENT_DIR / "data"))
+LOCK = threading.Lock()  # 解包器读同一个大文件，串行着用
+print(f"图片 {len(ARC.adrn_map)} 张，地图图素 {len(ARC.map_no_to_bmp)} 种，造型 {len(ARC.spr_index)} 个", flush=True)
+
+# 每张图的"能不能走"标记（索引记录第 30 字节起的 2 字节，解包器没读这个字段）。
+# 规则照原版客户端 system/map.cpp 的 readHitMap：取值 %100 后，0=挡路，1=能走，2=强制能走。
+HIT = {}
+# 同一个字段 /100 是“前后排序类型”（原版 loadrealbin.cpp realGetPrioType）：1、3 有特殊规则，见 world.ts 的 partCoversChar
+PRIO = {}
+for _f in ARC.adrn_files:   # 基础包 adrn_138 加 8.0 扩展包 sbin/adrn_N
+  _raw = _f.read_bytes()
+  for _off in range(0, len(_raw) - 79, 80):
+    _bmp = struct.unpack_from("<I", _raw, _off)[0]
+    if _bmp in HIT:
+        continue
+    _v = struct.unpack_from("<H", _raw, _off + 30)[0]
+    HIT[_bmp] = _v % 100
+    if _v >= 100:
+        PRIO[_bmp] = _v // 100
+del _raw
+
+
+# 服务端的传送点表（data/map/mapwarp.txt，每行 条件:条件:起点地图,x,y:终点地图,x,y:…）。
+# 原版服务端没开"走路时自动发地图"，客户端靠本地地图缓存知道哪里是传送格；整合包后加的出口本地地图里没有，
+# 所以这里直接从服务端数据里把起点标成传送格（事件 3），踩上去发 EV，去哪由服务端决定。
+WARPS = {}
+try:
+    for _line in (SERVER_DATA / "map" / "mapwarp.txt").read_bytes().decode("gbk", "replace").splitlines():
+        _p = _line.split(":")
+        if len(_p) >= 4:
+            _src = _p[2].split(",")
+            if len(_src) == 3 and all(t.strip().lstrip("-").isdigit() for t in _src):
+                _f, _x, _y = (int(t) for t in _src)
+                WARPS.setdefault(_f, set()).add((_x, _y))
+except OSError:
+    print("没找到服务端的传送点表，只用地图文件里的传送格", flush=True)
+print(f"传送点表：{sum(len(v) for v in WARPS.values())} 个起点", flush=True)
+
+
+# 全部地图名和无条件传送（M5-4 任务面板写“去哪”、M5-5 大地图跨图带路用）。
+# 地图名取服务端地图文件头：'LS2MAP' + 2 字节地图号（大端）+ 32 字节名字（GBK，'|' 后面是别的标记）。
+# 传送只收 mapwarp.txt 里条件为 NONE:NULL 的（要道具、要等级的关卡由 NPC 把守，不在这里）。
+GMSV_DIR = Path(os.environ.get("SA_GMSV_DIR", str(ROOT / "upstream" / "_run" / "gmsv")))
+
+
+def _petbase():
+    """宠物模板（服务端 char/enemy.c enemytemp_callback 的读法）：前 6 列是名字和 5 个合成素材名，第 7 列起是整数
+    （模板号、INITNUM、LVUPPOINT、体力/腕力/耐力/速度 基础成长、……、IMGNUMBER 在第 7+30 列）。
+    成长档 rank 照 ENEMY_getRank：四项基础合计 >=100 是 0、>=95 是 1、>=90 是 2、>=85 是 3、>=80 是 4，其余 5
+    （CHAR_PetLevelUp 每级乘 4.5~5.0 … 5.5~6.0）。本服没开 _BT_PET、_PET_ENEMY_DEVELOP_UP，setup.cf 的 BTPET、PetEnemyDevelopUp 不起作用。"""
+    cf = {}
+    setup = GMSV_DIR / "setup.cf"
+    if setup.exists():
+        for line in setup.read_bytes().decode("gbk", "replace").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                cf[k.strip().lower()] = v.strip()
+    f = GMSV_DIR / cf.get("enemybasefile", "./data/enemybase1.txt").lstrip("./")
+    if not f.exists():
+        f = SERVER_DATA / "enemybase1.txt"
+
+    def num(c, i):
+        try:
+            return int(float(c[i]))
+        except (ValueError, IndexError):
+            return 0
+    out = []
+    for line in f.read_bytes().decode("gbk", "replace").splitlines():
+        c = line.split(",")
+        if line.startswith("#") or len(c) < 37:
+            continue
+        base = [num(c, 9), num(c, 10), num(c, 11), num(c, 12)]
+        rank = next((i for i, n in enumerate((100, 95, 90, 85, 80)) if sum(base) >= n), 5)
+        out.append({"no": num(c, 6), "name": c[0], "gfx": num(c, 36), "init": num(c, 7), "lvup": num(c, 8), "base": base, "rank": rank})
+    return {"file": str(f.relative_to(ROOT)) if f.is_relative_to(ROOT) else f.name, "pets": out}
+
+
+def _floors():
+    names, edges = {}, []
+    # 用服务端实际读的那份（同号多个文件用后读到的；清单挪走的私服地图不算），见 map_fix.floor_files
+    for no, f in map_fix.floor_files(SERVER_DATA).items():
+        try:
+            with f.open("rb") as fh:
+                head = fh.read(40)
+        except OSError:
+            continue
+        names[no] = head[8:40].split(b"\0")[0].decode("gbk", "replace").split("|")[0]
+    # 私服改掉的地图名改回官服的（和服务端运行数据一样，照 tools/server_build/私服内容清单.txt 的 rename 行）
+    try:
+        for line in (ROOT / "tools" / "server_build" / "私服内容清单.txt").read_text(encoding="utf-8").splitlines():
+            p = line.split("#", 1)[0].split()
+            if len(p) == 4 and p[0] == "rename" and p[1].startswith("map/"):
+                for no, nm in names.items():
+                    if p[2] in nm:
+                        names[no] = nm.replace(p[2], p[3])
+    except OSError:
+        pass
+    try:
+        for line in (SERVER_DATA / "map" / "mapwarp.txt").read_bytes().decode("gbk", "replace").splitlines():
+            p = line.strip().split(":")
+            if len(p) < 4 or (p[0], p[1]) != ("NONE", "NULL"):
+                continue
+            try:
+                a = [int(t) for t in p[2].split(",")]
+                b = [int(t) for t in p[3].split(",")]
+            except ValueError:
+                continue
+            if len(a) == 3 and len(b) == 3:
+                edges.append(a + b)
+    except OSError:
+        pass
+    # 遇敌区域（原地挂机看这一格会不会遇敌用）：服务端 char/encount.c 读 data/encount.txt，
+    # 每行 编号,地图,x1,y1,x2,y2,遇敌率下限,上限,…；格子落在框里（含边）就按那一行的遇敌率在走路时判
+    enc = []
+    for d in (GMSV_DIR / "data", SERVER_DATA):
+        f = d / "encount.txt"
+        if not f.is_file():
+            continue
+        for line in f.read_bytes().decode("gbk", "replace").splitlines():
+            p = line.split("#", 1)[0].split(",")
+            try:
+                fl, x1, y1, x2, y2, lo, hi = (int(t) for t in p[1:8])
+            except (ValueError, IndexError):
+                continue
+            if hi > 0:
+                enc.append([fl, min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)])
+        break
+    return {"names": names, "warps": edges, "encount": enc}
+
+
+FLOORS = _floors()
+print(f"地图名 {len(FLOORS['names'])} 个，无条件传送 {len(FLOORS['warps'])} 条", flush=True)
+
+
+def hit_of(bmp: int) -> int:
+    if 369715 <= bmp <= 369847 or bmp == 369941 or 369641 <= bmp <= 369654:
+        return 1  # 原版客户端里写死的几段"强制能走"地表
+    return HIT.get(bmp, 1)
+
+
+def block_grid(w, h, tiles, objs):
+    """算出每格能不能走：0 能走，1 挡路。照原版客户端 readHitMap。"""
+    hm = [0] * (w * h)
+    small_block = {1, 2, 5, 6, 9, 10}
+    for i in range(h):
+        for j in range(w):
+            t = tiles[i * w + j]
+            if t > 99 or 60 <= t <= 79:
+                b = ARC.map_no_to_bmp.get(t)
+                hit = hit_of(b) if b is not None else 1
+                if hit == 0 and hm[i * w + j] != 2:
+                    hm[i * w + j] = 1
+                elif hit == 2:
+                    hm[i * w + j] = 2
+            elif t == 0 or t in small_block:
+                if hm[i * w + j] != 2:
+                    hm[i * w + j] = 1
+            elif t == 4:
+                hm[i * w + j] = 2
+    for i in range(h):
+        for j in range(w):
+            o = objs[i * w + j]
+            if o > 99:
+                b = ARC.map_no_to_bmp.get(o)
+                if b is None:
+                    continue
+                hit = hit_of(b)
+                if hit not in (0, 2):
+                    continue
+                info = ARC.adrn_map.get(b)
+                hx, hy = (info[6], info[7]) if info else (1, 1)
+                for k in range(max(1, hy)):
+                    for l in range(max(1, hx)):
+                        y, x = i - k, j + l
+                        if 0 <= y and x < w:
+                            if hit == 2:
+                                hm[y * w + x] = 2
+                            elif hm[y * w + x] != 2:
+                                hm[y * w + x] = 1
+            elif 60 <= o <= 79:
+                b = ARC.map_no_to_bmp.get(o)
+                hit = hit_of(b) if b is not None else 1
+                if hit == 0 and hm[i * w + j] != 2:
+                    hm[i * w + j] = 1
+                elif hit == 2:
+                    hm[i * w + j] = 2
+            elif o in small_block:
+                if hm[i * w + j] != 2:
+                    hm[i * w + j] = 1
+            elif o == 4:
+                hm[i * w + j] = 2
+    return [1 if v == 1 else 0 for v in hm]
+
+
+def bmp_meta(bmp_no: int):
+    info = ARC.adrn_map.get(bmp_no)
+    if not info:
+        return None
+    _addr, _size, ox, oy, w, h, east, south, _map_no = info
+    m = {"bmp": bmp_no, "w": w, "h": h, "ox": ox, "oy": oy}
+    # 地图物件和人物谁挡谁要用（原版 map.cpp checkPrioPartsVsChar）：占地格数 ax/ay（atari_x/atari_y）、排序类型 pt、能不能走 hit
+    if east > 1 or south > 1:
+        m["ax"], m["ay"] = east, south
+    if PRIO.get(bmp_no):
+        m["pt"] = PRIO[bmp_no]
+    if hit_of(bmp_no) != 1:
+        m["hit"] = hit_of(bmp_no)
+    return m
+
+
+def gfx_png(bmp_no: int, orig: bool = False):
+    hd = HD_DIR / f"{bmp_no}.png"
+    if hd.exists() and not orig:
+        return hd.read_bytes(), True
+    cached = CACHE_DIR / f"{bmp_no}.png"
+    if cached.exists():
+        return cached.read_bytes(), False
+    with LOCK:
+        res = ARC.decode_bitmap(bmp_no)
+    if not res:
+        return None, False
+    img, _meta = res
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    data = buf.getvalue()
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    cached.write_bytes(data)
+    return data, False
+
+
+def map_json(floor: int):
+    path = None
+    for name in (f"{floor}.dat", f"{floor}.DAT"):
+        if (CLIENT_DIR / "map" / name).exists():
+            path = CLIENT_DIR / "map" / name
+            break
+    # 地表和物件以服务端地图为准：原版客户端进图后服务端按格发过来（M 指令），客户端照写进自己的 .dat（system/map.cpp writeMap），
+    # 整合包客户端 .dat 里私服自己加的摆设玩家其实看不到。服务端那份再按 私服内容清单.txt 去掉私服摆设（tools/server_build/map_fix.py）
+    srv = map_fix.display(SERVER_DATA, floor)
+    if not path and not srv:
+        return None
+    events = []
+    if path:
+        raw = path.read_bytes()
+        w, h = struct.unpack_from("<II", raw, 0)
+        n = w * h
+        tiles = list(struct.unpack_from(f"<{n}H", raw, 8))
+        objs = list(struct.unpack_from(f"<{n}H", raw, 8 + n * 2))
+        # 第三层是事件层（原版 system/map.cpp 的 readMap），低 12 位：1=NPC 2=遇敌 3=传送 4=门 6/7/8=早/午/晚才开的传送
+        if len(raw) >= 8 + n * 6 and (not srv or (srv[0], srv[1]) == (w, h)):
+            for i, e in enumerate(struct.unpack_from(f"<{n}H", raw, 8 + n * 4)):
+                if e & 0x0FFF:
+                    events.append([i % w, i // w, e & 0x0FFF])
+    if srv:
+        w, h, tiles, objs = srv
+    else:
+        _, ranges = map_fix.rules()
+        objs = [0 if any(a <= v <= b for a, b in ranges) else v for v in objs]
+    have = {(x, y) for x, y, _ in events}
+    for x, y in sorted(WARPS.get(floor, ())):
+        if (x, y) not in have:
+            events.append([x, y, 3])
+    gfx = {}
+    for no in set(tiles) | set(objs):
+        if no == 0:
+            continue
+        bmp = ARC.map_no_to_bmp.get(no)
+        meta = bmp_meta(bmp) if bmp is not None else None
+        if meta:
+            gfx[str(no)] = meta
+    return {"floor": floor, "w": w, "h": h, "tiles": list(tiles), "objs": list(objs), "block": block_grid(w, h, tiles, objs), "events": events, "gfx": gfx}
+
+
+def bmap_json(no: int):
+    """战斗背景（原版 game/battle_map.cpp ReadBattleMap）：文件头 "SAB "，后面 33×33 个地表编号（高位在前），
+    第 i 行第 j 个画在 (-416 + 32*(i+j), 272 + 24*(i-j))，原版 640×480 画面坐标。编号超出 0~219 原版用 0 号。"""
+    if not 0 <= no < 220:
+        no = 0
+    path = CLIENT_DIR / "data" / "battleMap" / f"battle{no:02d}.sabex"
+    if not path.exists():
+        return None
+    raw = path.read_bytes()
+    tiles = list(struct.unpack_from(">1089H", raw, 4))
+    gfx = {}
+    for t in set(tiles):
+        bmp = ARC.map_no_to_bmp.get(t) if t else None
+        meta = bmp_meta(bmp) if bmp is not None else None
+        if meta:
+            gfx[str(t)] = meta
+    return {"no": no, "tiles": tiles, "gfx": gfx}
+
+
+def spr_json(spr_no: int):
+    with LOCK:
+        anims = ARC.get_sprite_anims(spr_no)
+    if not anims:
+        # 10 万以下的编号不是动画造型，而是一张静态图（很多站着不动的 NPC 用这种）
+        bmp = ARC.map_no_to_bmp.get(spr_no)
+        meta = bmp_meta(bmp) if bmp is not None else None
+        return {"spr": spr_no, "still": meta} if meta else None
+    actions = {}
+    for a in anims:
+        frames = []
+        for f in a["frames"]:
+            meta = bmp_meta(f["bmpNo"])
+            if meta:
+                frames.append({**meta, "dx": f["dx"], "dy": f["dy"], **({"snd": f["snd"]} if f.get("snd") else {})})
+        if frames:
+            actions.setdefault(str(a["action"]), {})[str(a["dir"])] = {"time": a["time"], "frames": frames}
+    return {"spr": spr_no, "actions": actions}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _send(self, code, body: bytes, ctype: str, extra=None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        if code == 200 and "Cache-Control" not in (extra or {}):  # 图片可以缓存；地图和造型的数据开发期常改，不缓存
+            self.send_header("Cache-Control", "max-age=3600" if ctype in ("image/png", "audio/wav") else "no-store")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, obj):
+        if obj is None:
+            return self._send(404, b'{"error":"not found"}', "application/json")
+        self._send(200, json.dumps(obj, separators=(",", ":")).encode(), "application/json")
+
+    def do_GET(self):  # noqa: N802
+        s = re.fullmatch(r"/api/sound/(bgm|se)/([a-z0-9_]+)\.wav", self.path.split("?")[0])
+        if s:
+            f = CLIENT_DIR / "data" / s.group(1) / f"{s.group(2)}.wav"
+            if not f.is_file():
+                return self._send(404, b"not found", "text/plain")
+            return self._send(200, f.read_bytes(), "audio/wav")
+        u = re.fullmatch(r"/api/ui/([A-Za-z0-9_/.-]+\.(png|json))", self.path.split("?")[0])
+        if u:
+            f = (UI_DIR / u.group(1)).resolve()
+            if ".." in u.group(1) or not f.is_file() or UI_DIR.resolve() not in f.parents:
+                return self._send(404, b"not found", "text/plain")
+            # 界面图会重出（tools/ui_d），每次问一下有没有改（按文件修改时间）
+            tag = f'"{int(f.stat().st_mtime)}-{f.stat().st_size}"'
+            if self.headers.get("If-None-Match") == tag:
+                return self._send(304, b"", "image/png", {"ETag": tag, "Cache-Control": "no-cache"})
+            return self._send(200, f.read_bytes(), "image/png" if u.group(2) == "png" else "application/json", {"ETag": tag, "Cache-Control": "no-cache"})
+        if self.path.split("?")[0] == "/api/floors.json":
+            return self._json(FLOORS)
+        if self.path.split("?")[0] == "/api/petbase.json":
+            return self._json(_petbase())
+        m = re.fullmatch(r"/api/(gfx|gra|map|spr|bmap)/(\d+)\.(png|json)", self.path.split("?")[0])
+        if not m:
+            return self._send(404, b"not found", "text/plain")
+        kind, num = m.group(1), int(m.group(2))
+        if kind == "gra":
+            b = ARC.map_no_to_bmp.get(num)
+            if b is None:
+                return self._send(404, b"not found", "text/plain")
+            kind, num = "gfx", b
+        try:
+            if kind == "gfx":
+                data, is_hd = gfx_png(num, "orig=1" in self.path.partition("?")[2].split("&"))
+                if data is None:
+                    return self._send(404, b"not found", "text/plain")
+                return self._send(200, data, "image/png", {"X-SA-HD": "1" if is_hd else "0"})
+            if kind == "map":
+                return self._json(map_json(num))
+            if kind == "bmap":
+                return self._json(bmap_json(num))
+            return self._json(spr_json(num))
+        except Exception as e:  # 单个素材坏了不该拖垮服务
+            return self._send(500, str(e).encode(), "text/plain")
+
+    def log_message(self, *_):
+        pass
+
+
+if __name__ == "__main__":
+    print(f"素材服务已启动：http://127.0.0.1:{PORT}/api/…", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

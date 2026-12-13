@@ -1,0 +1,38 @@
+--- a/server/gmsv/item/item_event.c	2026-12-08 22:42:30
++++ b/server/gmsv/item/item_event.c	2026-12-08 22:42:30
+@@ -597,7 +597,10 @@
+                                 "藉由%s%s的魅力减低%d", "藉由%s%s的忠诚度减低%d",
+                                 ""};
+ 
+-char *aszKeyString[] = {"体", "气", "魅", "忠", ""};
++/* 补丁 0003：道具参数（itemset6.txt 第 4 列，如“体 100”）是 GBK 编码，源码转成 UTF-8 后
++   这里的中文关键字永远匹配不上，回复药在地图上用了没反应。改回 GBK 字节：体 气 魅 忠。
++   后面 p + 2 跳过关键字，本来就是按 GBK 两字节算的。 */
++char *aszKeyString[] = {"\xCC\xE5", "\xC6\xF8", "\xF7\xC8", "\xD6\xD2", ""};
+ int aHealInt[] = {CHAR_HP, CHAR_MP, CHAR_CHARM, CHAR_VARIABLEAI, -1};
+ int aHealMaxWork[] = {CHAR_WORKMAXHP, CHAR_WORKMAXMP, -1, -1, -1};
+ 
+@@ -857,7 +860,7 @@
+     power[j] = 0;
+     recovery[j] = 0;
+   }
+-  if ((p = strstr(arg, "全")) != NULL) {
++  if ((p = strstr(arg, "\xC8\xAB")) != NULL) { /* 补丁 0003：GBK 的“全” */
+     HealFlg = (1 << BD_KIND_HP);
+     if (CHAR_getInt(toindex, CHAR_WHICHTYPE) == CHAR_TYPEPET) {
+     } else {
+--- a/server/gmsv/battle/battle_item.c	2026-12-08 22:42:30
++++ b/server/gmsv/battle/battle_item.c	2026-12-08 22:42:30
+@@ -235,9 +235,10 @@
+   if (!ITEM_CHECKINDEX(item_index))
+     return;
+   arg = ITEM_getChar(item_index, ITEM_ARGUMENT);
+-  if ((p = strstr(arg, "体")) != NULL) {
++  /* 补丁 0003：道具参数是 GBK，关键字用 GBK 字节（体、气），战斗里用回复药才认得出来 */
++  if ((p = strstr(arg, "\xCC\xE5")) != NULL) {
+     kind = BD_KIND_HP;
+-  } else if ((p = strstr(arg, "气")) != NULL) {
++  } else if ((p = strstr(arg, "\xC6\xF8")) != NULL) {
+     kind = BD_KIND_MP;
+   } else
+ #ifdef _ITEM_UNBECOMEPIG

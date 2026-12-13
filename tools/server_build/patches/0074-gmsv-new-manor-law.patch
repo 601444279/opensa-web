@@ -1,0 +1,12 @@
+--- a/server/gmsv/include/version.h
++++ b/server/gmsv/include/version.h
+@@ -73,6 +73,9 @@
+ #endif
+ #define _FMVER21           // (可开放) 家族职掌功能
+ #define _PERSONAL_FAME     // (可开放) Arminius 8.30 家族个人声望
++/* 补丁 0074（庄园批，12-10）：新庄园规则（家族气势、挑战庄园排程）。saac 早就开着（saac/include/version.h:22），gmsv 没开，两边不一致；
++   官方泄露版 gmsv（AthenaCN-StoneAge_Original/gmsv/src/include/version.h:497）和 saac 都开。会在人物存档末尾多一个 momentum 键（按键名存，老存档缺这个键就当 0） */
++#define _NEW_MANOR_LAW     // 新庄园规则(开放)
+ // -------------------------------------------------------------------
+ //专案：石器活动自动化    人员：晓威、家麟
+ 

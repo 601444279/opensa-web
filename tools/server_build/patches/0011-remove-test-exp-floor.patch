@@ -1,0 +1,16 @@
+--- a/server/gmsv/battle/battle.c	2026-12-08 23:48:30
++++ b/server/gmsv/battle/battle.c	2026-12-08 23:48:30
+@@ -3611,10 +3611,9 @@
+           -1) {
+     baseExp = 0;
+   }
+-  // 2026.09.07 增加经验
+-  else if (baseExp < 1e6) {
+-    baseExp = 1e6;
+-  }
++  /* 补丁 0011：源码作者在这里留了一段测试用的代码（注释“2026.09.07 增加经验”）：
++     每场战斗得到的经验不足 100 万就按 100 万给，1 级角色打一场就跳到五六十级。
++     删掉，经验恢复按实际打的敌人算。 */
+   totalAddExp += baseExp; /* 基础经验作为加成基数 */
+ #ifdef _ITEM_ADDEQUIPEXP
+   if (CHAR_CHECKINDEX(midx)) {

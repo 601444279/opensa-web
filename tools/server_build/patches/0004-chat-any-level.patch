@@ -1,0 +1,18 @@
+--- a/server/common/gmsv_server_recv.c	2026-12-08 22:54:04
++++ b/server/common/gmsv_server_recv.c	2026-12-08 22:54:04
+@@ -1130,13 +1130,8 @@
+   y = CHAR_getInt(char_index, CHAR_Y);
+   CHAR_setMyPosition(char_index, x, y, TRUE);
+ 
+-  if (CHAR_getInt(char_index, CHAR_LV) < 5 &&
+-      message[strlen(message) - 1] != ']') {
+-    CHAR_talkToCli(char_index, -1, "你的等级小于5级,目前只能说hi", CHAR_COLORYELLOW);
+-    CHAR_Talk(client_fd, char_index, "P|hi", color, area);
+-  } else {
+-    CHAR_Talk(client_fd, char_index, message, color, area);
+-  }
++  /* 补丁 0004：原来 5 级以下只能说 "hi"（防新号刷屏），单机版不需要，任何等级都能正常说话 */
++  CHAR_Talk(client_fd, char_index, message, color, area);
+ 
+   //}
+ }

@@ -1,0 +1,41 @@
+--- a/server/gmsv/npc/npcgen.c	2026-12-09 21:29:41
++++ b/server/gmsv/npc/npcgen.c	2026-12-09 21:29:41
+@@ -31,8 +31,10 @@
+   NPC_GEN_NO_POSITION,
+   NPC_GEN_DEFAULT_CHAR_FAILED,
+   NPC_GEN_CHAR_ARRAY_FULL,
+-  NPC_GEN_OBJECT_ARRAY_FULL
++  NPC_GEN_OBJECT_ARRAY_FULL,
++  NPC_GEN_WARP_BY_MAPWARP /* 补丁 0035：传送点 NPC 交给 mapwarp.txt（补丁 0006），不是失败 */
+ } NPC_GenerateResult;
++static int npc_warp_by_mapwarp = 0;
+ 
+ static NPC_GenerateResult npc_generate_result = NPC_GEN_OK;
+ 
+@@ -307,6 +309,13 @@
+     Object obj;
+     char_index = CHAR_initCharOneArray(&one);
+     if (char_index == -1) {
++      /* 补丁 0035：开了 __MAP_WARP_POINT 后传送点 NPC 的初始化（WarpInit）故意返回失败，传送改由 mapwarp.txt 管。
++         以前这两千多条也记成 NPC_INIT_FAIL / char_array_full，看着像 NPC 没生出来，其实传送点都在 mapwarp.txt 里。单独计数，不再报失败。 */
++      if (strcmp(one.charfunctable[CHAR_INITFUNC].string, "WarpInit") == 0) {
++        npc_generate_result = NPC_GEN_WARP_BY_MAPWARP;
++        npc_warp_by_mapwarp++;
++        return FALSE;
++      }
+       /* 补丁 0005：这里失败不一定是数组满了，NPC 自己的初始化函数返回失败也会走到这里。
+          打一行日志写清是哪种 NPC（初始化函数名）、在哪张地图，方便排查。 */
+       if (npcgen_log_detail)
+@@ -407,10 +416,11 @@
+   }
+   if (checkall == TRUE) {
+     print("[NPC_GEN_TRACE] rules=%d template_attempts=%d generated=%d "
++          "warp_by_mapwarp=%d "
+           "time_rejected=%d invalid_enemy_count=%d invalid_config=%d "
+           "no_position=%d default_char_failed=%d char_array_full=%d "
+           "object_array_full=%d\n",
+-          NPC_createnum, templateAttempts, npcCreated, timeRejected,
++          NPC_createnum, templateAttempts, npcCreated, npc_warp_by_mapwarp, timeRejected,
+           invalidEnemyCount, failureCounts[NPC_GEN_INVALID_CONFIG],
+           failureCounts[NPC_GEN_NO_POSITION],
+           failureCounts[NPC_GEN_DEFAULT_CHAR_FAILED],

@@ -1,0 +1,31 @@
+--- a/server/common/gmsv_server_recv.c	2026-12-09 08:10:08
++++ b/server/common/gmsv_server_recv.c	2026-12-09 08:10:08
+@@ -47,8 +47,27 @@
+ 
+ extern struct FM_PKFLOOR fmpkflnum[FAMILY_FMPKFLOOR];
+ 
+-/* The current client transports protocol strings as UTF-8. */
++/* 补丁 0016：游戏数据和我们的新客户端都用 GBK 传名字，源码作者这里只认 UTF-8，
++   中文角色名、宠物改名都会被当成“非法字符”拒掉。改成 GBK 或 UTF-8 任一种合法就放行。 */
++static BOOL isValidUtf8CharacterNameStrict(const char *name);
++static BOOL isValidGbkCharacterName(const char *name) {
++  const unsigned char *p = (const unsigned char *)name;
++  while (*p != '\0') {
++    if (*p <= 0x20 || *p == 0x7f || *p == 0x80 || *p == 0xff)
++      return FALSE;
++    if (*p < 0x80) { p++; continue; }
++    if (p[1] < 0x40 || p[1] == 0x7f || p[1] == 0xff)   /* 含 p[1]=='\0' */
++      return FALSE;
++    p += 2;
++  }
++  return TRUE;
++}
+ static BOOL isValidUtf8CharacterName(const char *name) {
++  return isValidUtf8CharacterNameStrict(name) || isValidGbkCharacterName(name);
++}
++
++/* The current client transports protocol strings as UTF-8. */
++static BOOL isValidUtf8CharacterNameStrict(const char *name) {
+   const unsigned char *p = (const unsigned char *)name;
+ 
+   while (*p != '\0') {

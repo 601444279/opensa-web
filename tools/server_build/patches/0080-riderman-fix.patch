@@ -1,0 +1,17 @@
+# 补丁 0080（草稿）：修复骑乘训练师特级班学完后仍可重复缴费的问题
+# 原因：
+# npc_riderman.c:374 判断是否学过特级班写了 > 200，但 398 行写入的是 200，导致已学特级班的玩家再点特级班会被重复扣 20000 石币。
+# 客户端：无需改动。
+
+--- a/server/gmsv/npc/npc_riderman.c
++++ b/server/gmsv/npc/npc_riderman.c
+@@ -371,7 +371,8 @@
+     // 学习  Lv All
+     if (newwin == 9) {
+       int charImg = CHAR_getInt(talkerindex, CHAR_BASEBASEIMAGENUMBER);
+-      if (CHAR_getInt(talkerindex, CHAR_LEARNRIDE) > 200) {
++      /* 补丁 0080（补完批）：特级班设置 CHAR_LEARNRIDE=200，原版写 > 200 导致学完后可重复扣 20000 石币 */
++      if (CHAR_getInt(talkerindex, CHAR_LEARNRIDE) >= 200) {
+         GmsvServer_WN_send(
+             fd, WINDOW_MESSAGETYPE_MESSAGE, WINDOW_BUTTONTYPE_OK, -1, -1,
+             makeEscapeString("\n\n你已经学会特级班了呀。\n不需要再学了。", buf,

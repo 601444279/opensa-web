@@ -1,0 +1,39 @@
+--- a/server/gmsv/legacy_util.c	2026-12-09 07:26:00
++++ b/server/gmsv/legacy_util.c	2026-12-09 07:26:08
+@@ -1,4 +1,5 @@
+ #include "util.h"
++#include <stdlib.h> /* 补丁 0015：getenv */
+ 
+ #include "config_file.h"
+ 
+@@ -171,6 +172,10 @@
+   address.sin_family = AF_INET;
+   address.sin_port = htons(port);
+   address.sin_addr.s_addr = htonl(INADDR_ANY);
++  /* 补丁 0015：环境变量 SA_BIND_ADDR 指定只在哪个地址上开端口（Mac 上直接运行时设成 127.0.0.1，
++     只给本机用）；不设就和原来一样所有地址都开（Docker 里要这样，端口才映射得出来）。 */
++  if (getenv("SA_BIND_ADDR") && *getenv("SA_BIND_ADDR"))
++    address.sin_addr.s_addr = inet_addr(getenv("SA_BIND_ADDR"));
+   if (bind(fd, (struct sockaddr *)&address, sizeof(address)) < 0 ||
+       listen(fd, 5) < 0) {
+     close(fd);
+--- a/server/saac/tcp_struct.c	2026-12-09 07:26:00
++++ b/server/saac/tcp_struct.c	2026-12-09 07:26:08
+@@ -1,6 +1,7 @@
+ #define __TCP_TOOL_C__
+ 
+ #include "tcp_struct.h"
++#include <stdlib.h> /* 补丁 0015：getenv */
+ #include "main.h"
+ #include "tcp_transport.h"
+ 
+@@ -92,6 +93,9 @@
+   g_local_addr.sin_family = AF_INET;
+   g_local_addr.sin_port = htons(p);
+ 
++  /* 补丁 0015：没指定地址时看环境变量 SA_BIND_ADDR（见 gmsv/legacy_util.c 同名补丁） */
++  if (!addr && getenv("SA_BIND_ADDR") && *getenv("SA_BIND_ADDR"))
++    addr = getenv("SA_BIND_ADDR");
+   if (addr) {
+     g_local_addr.sin_addr.s_addr = inet_addr(addr);
+   } else {

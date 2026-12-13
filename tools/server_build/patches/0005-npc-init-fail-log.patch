@@ -1,0 +1,50 @@
+--- a/server/gmsv/npc/npcgen.c	2026-12-08 23:02:28
++++ b/server/gmsv/npc/npcgen.c	2026-12-08 23:05:44
+@@ -183,6 +183,9 @@
+                  temp->chardata[correspondfunction[i].template].string);
+ }
+ 
++/* 补丁 0005：只在启动时整体检查那一轮（checkall）打印失败明细，平时每秒的重试不刷日志。 */
++static BOOL npcgen_log_detail = FALSE;
++
+ static BOOL NPC_generateNPC(int createindex, int createtemplateindex) {
+   Char one;
+   NPC_searchPoint sp;
+@@ -206,6 +209,16 @@
+   if (NPC_searchCreatePoint(cr, template->intdata[NPC_TEMPLATEMAKEATNOBODY],
+                             template->intdata[NPC_TEMPLATEMAKEATNOSEE], &sp,
+                             template->intdata[NPC_TEMPLATEISFLYING]) == FALSE) {
++    if (npcgen_log_detail)
++      print("[NPC_NO_POSITION] name=%s floor=%d x=%d-%d y=%d-%d walkable=%d nobody=%d nosee=%d\n",
++            cr->chardata[NPC_CREATENAME].string,
++            cr->intdata[NPC_CREATEFLOORID], cr->intdata[NPC_CREATEBORNLEFTUPX],
++            cr->intdata[NPC_CREATEBORNRIGHTDOWNX], cr->intdata[NPC_CREATEBORNLEFTUPY],
++            cr->intdata[NPC_CREATEBORNRIGHTDOWNY],
++            MAP_walkAbleFromPoint(cr->intdata[NPC_CREATEFLOORID], cr->intdata[NPC_CREATEBORNLEFTUPX],
++                                  cr->intdata[NPC_CREATEBORNLEFTUPY],
++                                  template->intdata[NPC_TEMPLATEISFLYING]),
++            template->intdata[NPC_TEMPLATEMAKEATNOBODY], template->intdata[NPC_TEMPLATEMAKEATNOSEE]);
+     npc_generate_result = NPC_GEN_NO_POSITION;
+     return FALSE;
+   }
+@@ -294,6 +307,12 @@
+     Object obj;
+     char_index = CHAR_initCharOneArray(&one);
+     if (char_index == -1) {
++      /* 补丁 0005：这里失败不一定是数组满了，NPC 自己的初始化函数返回失败也会走到这里。
++         打一行日志写清是哪种 NPC（初始化函数名）、在哪张地图，方便排查。 */
++      if (npcgen_log_detail)
++        print("[NPC_INIT_FAIL] func=%s floor=%d x=%d y=%d\n",
++              one.charfunctable[CHAR_INITFUNC].string, one.data[CHAR_FLOOR],
++              one.data[CHAR_X], one.data[CHAR_Y]);
+       npc_generate_result = NPC_GEN_CHAR_ARRAY_FULL;
+       return FALSE;
+     }
+@@ -346,6 +365,7 @@
+       lastNpcGenerationTime = NowTime;
+     }
+   }
++  npcgen_log_detail = checkall;
+   if (NPC_create == NULL || NPC_createnum <= 0) {
+     printEx("NPC NPC_create is null or create_num:%d.\n", NPC_createnum);
+     return;

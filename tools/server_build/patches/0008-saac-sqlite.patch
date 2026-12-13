@@ -1,0 +1,470 @@
+--- a/server/saac/makefile	2026-12-08 23:09:29
++++ b/server/saac/makefile	2026-12-08 23:09:29
+@@ -21,8 +21,9 @@
+ 	TARGET=/home/franklin/csa/saac/saac
+ endif
+ ifeq ($(shell uname),Linux)
+-	SQLSRC=sasql_linux.c
+-	SQL=-L /usr/lib/x86_64-linux-gnu/ -lmysqlclient -lz -lpthread
++	# 补丁 0008：账号数据库改用 SQLite（sasql_sqlite.c），不再连 MySQL
++	SQLSRC=sasql_sqlite.c
++	SQL=-L /usr/lib/x86_64-linux-gnu/ -lsqlite3 -lz -lpthread
+ 	TARGET=/home/franklin/csa/saac/saac
+ endif
+ 
+--- a/server/saac/sasql_sqlite.c	1970-01-01 07:30:00
++++ b/server/saac/sasql_sqlite.c	2026-12-08 23:09:29
+@@ -0,0 +1,453 @@
++/* 补丁 0008：账号服务端（saac）的数据库从 MySQL 换成 SQLite。
++ * 这个文件照着 sasql_linux.c 一个个函数改写，函数名、参数、返回值都不变，
++ * 别的代码不用动。数据放在 saac 运行目录下的一个文件里（文件名 = acserv.cf 里
++ * sql_DataBase 的值加 .db，默认 sa.db），第一次启动自动建表。
++ * 账号、登录、自动注册、封号锁、会员点、安全密码照常；
++ * 点卡充值、提货卡、旧密码转 MD5、清理旧账号这些运营功能单机用不到，
++ * 只留空函数并打印一行“不支持”。
++ * acserv.cf 里的 sql_IP / sql_Port / sql_ID / sql_PS 不再使用。 */
++#define _SASQL_C_
++#include "version.h"
++
++#ifdef _SASQL
++#include "acfamily.h"
++#include "main.h"
++#include "sasql.h"
++#include "util.h"
++
++#include <sqlite3.h>
++
++void MD5Digest(const char *input, unsigned int len, char *output);
++int getHash(const char *s);
++
++static sqlite3 *db = NULL;
++Config config;
++char md5string[64];
++
++static int readSqlConfig(char *path) {
++  char buf[255];
++  FILE *fp = fopen(path, "r");
++  if (fp == NULL) return -2;
++  while (fgets(buf, sizeof(buf), fp)) {
++    char command[255];
++    char param[255];
++    chop(buf);
++    easyGetTokenFromString(buf, 1, command, sizeof(command));
++    easyGetTokenFromString(buf, 2, param, sizeof(param));
++    if (strcmp(command, "sql_DataBase") == 0) {
++      snprintf(config.sql_DataBase, sizeof(config.sql_DataBase), "%s", param);
++    } else if (strcmp(command, "sql_Table") == 0) {
++      snprintf(config.sql_Table, sizeof(config.sql_Table), "%s", param);
++    } else if (strcmp(command, "sql_LOCK") == 0) {
++      snprintf(config.sql_LOCK, sizeof(config.sql_LOCK), "%s", param);
++    } else if (strcmp(command, "sql_NAME") == 0) {
++      snprintf(config.sql_NAME, sizeof(config.sql_NAME), "%s", param);
++    } else if (strcmp(command, "sql_PASS") == 0) {
++      snprintf(config.sql_PASS, sizeof(config.sql_PASS), "%s", param);
++    } else if (strcmp(command, "uLoginDay") == 0) {
++      config.uLoginDay = atoi(param);
++    } else if (strcmp(command, "openbackground") == 0) {
++      config.openbackground = atoi(param);
++    } else if (strcmp(command, "AutoReg") == 0) {
++      config.AutoReg = atoi(param);
++    }
++  }
++  fclose(fp);
++  if (config.sql_DataBase[0] == '\0') strcpy(config.sql_DataBase, "sa");
++  if (config.sql_Table[0] == '\0') strcpy(config.sql_Table, "CSAlogin");
++  if (config.sql_LOCK[0] == '\0') strcpy(config.sql_LOCK, "LOCK");
++  if (config.sql_NAME[0] == '\0') strcpy(config.sql_NAME, "username");
++  if (config.sql_PASS[0] == '\0') strcpy(config.sql_PASS, "password");
++  printf("\n账号表：%s  封锁表：%s  自动注册：%s", config.sql_Table, config.sql_LOCK,
++         config.AutoReg ? "YES" : "NO");
++  return 0;
++}
++
++/* 执行一条不返回数据的语句。成功返回 0，和 mysql_query 一样。 */
++static int exec_sql(const char *sql) {
++  char *err = NULL;
++  if (db == NULL) return 1;
++  if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
++    printf("\n数据库语句失败：%s\n  %s\n", err ? err : "?", sql);
++    sqlite3_free(err);
++    return 1;
++  }
++  return 0;
++}
++
++/* 查询第一行第一列。找到返回 1 并把值拷进 out（NULL 记成空串）；没有这一行返回 0；出错返回 -1。 */
++static int query_one(const char *sql, char *out, int outlen) {
++  sqlite3_stmt *st = NULL;
++  int rc, ret;
++  if (db == NULL) return -1;
++  if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK) {
++    printf("\n数据库查询失败：%s\n  %s\n", sqlite3_errmsg(db), sql);
++    return -1;
++  }
++  rc = sqlite3_step(st);
++  if (rc == SQLITE_ROW) {
++    const unsigned char *v = sqlite3_column_text(st, 0);
++    snprintf(out, outlen, "%s", v ? (const char *)v : "");
++    ret = 1;
++  } else if (rc == SQLITE_DONE) {
++    ret = 0;
++  } else {
++    printf("\n数据库查询失败：%s\n  %s\n", sqlite3_errmsg(db), sql);
++    ret = -1;
++  }
++  sqlite3_finalize(st);
++  return ret;
++}
++
++BOOL sasql_init(void) {
++  char path[64];
++  char *sql;
++  if (db != NULL) return TRUE;
++  if (readSqlConfig("acserv.cf")) {
++    printf("\n数据库初始化失败：读不到 acserv.cf");
++    exit(1);
++    return FALSE;
++  }
++  snprintf(path, sizeof(path), "%s.db", config.sql_DataBase);
++  if (sqlite3_open(path, &db) != SQLITE_OK) {
++    printf("\n数据库打开失败：%s %s\n", path, db ? sqlite3_errmsg(db) : "");
++    sqlite3_close(db);
++    db = NULL;
++    return FALSE;
++  }
++  sqlite3_busy_timeout(db, 3000);
++  /* 账号表只保留服务端会读写的列（MySQL 版 database.sql 里 CSAlogin 的子集）。 */
++  sql = sqlite3_mprintf(
++      "CREATE TABLE IF NOT EXISTS \"%w\" ("
++      " id INTEGER PRIMARY KEY AUTOINCREMENT,"
++      " \"%w\" TEXT NOT NULL UNIQUE,"
++      " \"%w\" TEXT NOT NULL,"
++      " IP TEXT NOT NULL DEFAULT '-',"
++      " MAC TEXT NOT NULL DEFAULT '',"
++      " RegTime TEXT NOT NULL DEFAULT (datetime('now','localtime')),"
++      " LoginTime TEXT NOT NULL DEFAULT (datetime('now','localtime')),"
++      " OnlineName TEXT,"
++      " Online INTEGER DEFAULT 0,"
++      " Path TEXT DEFAULT '',"
++      " VipPoint INTEGER DEFAULT 0,"
++      " PayPoint INTEGER DEFAULT 0,"
++      " PKPoint INTEGER DEFAULT 0,"
++      " SafePasswd TEXT DEFAULT '');"
++      "CREATE TABLE IF NOT EXISTS \"%w\" ("
++      " Name TEXT NOT NULL PRIMARY KEY,"
++      " LockTime TEXT NOT NULL DEFAULT (datetime('now','localtime')));",
++      config.sql_Table, config.sql_NAME, config.sql_PASS, config.sql_LOCK);
++  if (exec_sql(sql) != 0) {
++    sqlite3_free(sql);
++    return FALSE;
++  }
++  sqlite3_free(sql);
++  printf("\n数据库（SQLite 文件 %s）打开成功！\n", path);
++  return TRUE;
++}
++
++int sasql_mysql_query(char *sqlstr) { return exec_sql(sqlstr); }
++
++void sasql_close(void) {
++  if (db != NULL) sqlite3_close(db);
++  db = NULL;
++}
++
++BOOL sasql_ckeckStrint(char *str) {
++  int i;
++  for (i = 0; i < strlen(str); i++) {
++    if ((str[i] < 'a' || str[i] > 'z') && (str[i] < 'A' || str[i] > 'Z') &&
++        (str[i] < '0' || str[i] > '9') && (str[i] != '.') && (str[i] != '-')) {
++      return FALSE;
++    }
++  }
++  return TRUE;
++}
++
++/* 返回 0 查询失败、1 成功、2 密码错、3 未注册（和 MySQL 版一致） */
++int sasql_query(char *username, char *password) {
++  char token[64];
++  char md5str[64];
++  char *sql;
++  int r;
++  if (sasql_ckeckStrint(username) == FALSE) {
++    printf("异常字符的用户名%s\n", username);
++    return 3;
++  }
++  sql = sqlite3_mprintf("select \"%w\" from \"%w\" where \"%w\"='%q'", config.sql_PASS,
++                        config.sql_Table, config.sql_NAME, username);
++  r = query_one(sql, token, sizeof(token));
++  sqlite3_free(sql);
++  if (r < 0) return 0;
++  if (r == 0) {
++    printf("用户%s未注册！\n", username);
++    return 3;
++  }
++#ifdef _OLDPS_TO_MD5PS
++  if (strlen(token) > 16 && strlen(password) <= 16) {
++    MD5Digest(password, strlen(password), md5str);
++    if (strcmp(md5str, token) == 0) return 1;
++    printf("用户%s密码错误！\n", username);
++    return 2;
++  } else if (strlen(password) > 16 && strlen(token) <= 16) {
++    MD5Digest(token, strlen(token), md5str);
++    if (strcmp(md5str, password) == 0) return 1;
++    printf("用户%s密码错误！\n", username);
++    return 2;
++  }
++#endif
++  if (strcmp(password, token) == 0) return 1;
++  printf("用户%s密码错误！\n", username);
++  return 2;
++}
++
++#ifdef _SQL_BACKGROUND
++BOOL sasql_online(char *ID, char *username, char *IP, char *MAC, int flag) {
++  char *sql = NULL;
++  if (config.openbackground != 1) return TRUE;
++  if (ID != NULL && sasql_ckeckStrint(ID) == FALSE) {
++    printf("异常字符的用户名%s\n", ID);
++    return TRUE;
++  }
++  if (flag == 0)
++    sql = sqlite3_mprintf("update \"%w\" set Online=0 where \"%w\"='%q'", config.sql_Table,
++                          config.sql_NAME, ID);
++  else if (flag == 1)
++    sql = sqlite3_mprintf(
++        "update \"%w\" set LoginTime=datetime('now','localtime'), IP='%q', Online=0 where "
++        "\"%w\"='%q'",
++        config.sql_Table, IP ? IP : "", config.sql_NAME, ID);
++  else if (flag == 2)
++    sql = sqlite3_mprintf(
++        "update \"%w\" set LoginTime=datetime('now','localtime'), OnlineName='%q', Online=1, "
++        "Path='char/0x%x' where \"%w\"='%q'",
++        config.sql_Table, username ? username : "", getHash(ID) & 0xff, config.sql_NAME, ID);
++  else if (flag == 3)
++    sql = sqlite3_mprintf("update \"%w\" set Online=0", config.sql_Table);
++  if (sql != NULL) {
++    exec_sql(sql);
++    sqlite3_free(sql);
++  }
++  return TRUE;
++}
++#endif
++
++#ifdef _SQL_REGISTER
++BOOL sasql_register(const char *username, const char *password) {
++  char md5password[64];
++  char *sql;
++  int r;
++  if (config.AutoReg != 1) return FALSE;
++  if (sasql_ckeckStrint((char *)username) == FALSE) {
++    printf("异常字符的用户名%s\n", username);
++    return FALSE;
++  }
++  if (sasql_ckeckStrint((char *)password) == FALSE) {
++    printf("异常字符的游戏密码\n");
++    return FALSE;
++  }
++#ifdef _OLDPS_TO_MD5PS
++  MD5Digest(password, strlen(password), md5password);
++#else
++  snprintf(md5password, sizeof(md5password), "%s", password);
++#endif
++  sql = sqlite3_mprintf("INSERT INTO \"%w\" (\"%w\",\"%w\",Path) VALUES ('%q','%q','char/0x%x')",
++                        config.sql_Table, config.sql_NAME, config.sql_PASS, username,
++                        md5password, getHash(username) & 0xff);
++  r = exec_sql(sql);
++  sqlite3_free(sql);
++  printf(r == 0 ? "\n新用户注册成功！\n" : "\n新用户注册失败！\n");
++  return r == 0;
++}
++#endif
++
++BOOL sasql_check_lock(char *idip) {
++  char v[80];
++  char *sql;
++  int r;
++  if (sasql_ckeckStrint(idip) == FALSE) {
++    printf("异常字符%s\n", idip);
++    return FALSE;
++  }
++  sql = sqlite3_mprintf("select Name from \"%w\" where Name='%q'", config.sql_LOCK, idip);
++  r = query_one(sql, v, sizeof(v));
++  sqlite3_free(sql);
++  return r == 1;
++}
++
++BOOL sasql_add_lock(char *idip) {
++  char *sql;
++  int r;
++  if (sasql_ckeckStrint(idip) == FALSE) {
++    printf("异常字符%s\n", idip);
++    return FALSE;
++  }
++  sql = sqlite3_mprintf("INSERT INTO \"%w\" (Name) VALUES ('%q')", config.sql_LOCK, idip);
++  r = exec_sql(sql);
++  sqlite3_free(sql);
++  if (r == 0) printf("\n添加锁定%s成功！\n", idip);
++  return r == 0;
++}
++
++BOOL sasql_del_lock(char *idip) {
++  char *sql;
++  int r;
++  if (sasql_ckeckStrint(idip) == FALSE) {
++    printf("异常字符%s\n", idip);
++    return FALSE;
++  }
++  sql = sqlite3_mprintf("delete from \"%w\" where Name='%q'", config.sql_LOCK, idip);
++  r = exec_sql(sql);
++  sqlite3_free(sql);
++  if (r == 0) printf("\n解除锁定%s成功！\n", idip);
++  return r == 0;
++}
++
++/* 读一个整数列；找不到或出错返回 -1 */
++static int get_int_col(const char *col, const char *id) {
++  char v[32];
++  char *sql = sqlite3_mprintf("select \"%w\" from \"%w\" where \"%w\"='%q'", col,
++                              config.sql_Table, config.sql_NAME, id);
++  int r = query_one(sql, v, sizeof(v));
++  sqlite3_free(sql);
++  return r == 1 ? atoi(v) : -1;
++}
++
++/* 给一个整数列加 point，结果不能小于 0。返回新值，失败返回 -1 */
++static int add_int_col(const char *col, const char *id, int point, const char *what) {
++  char *sql;
++  int cur, r;
++  if (sasql_ckeckStrint((char *)id) == FALSE) {
++    printf("异常字符%s\n", id);
++    return -1;
++  }
++  cur = get_int_col(col, id);
++  if (cur < 0) {
++    printf("修改%s%s失败！\n", id, what);
++    return -1;
++  }
++  point += cur;
++  if (point < 0) {
++    printf("%s%s小于0\n", id, what);
++    return -1;
++  }
++  sql = sqlite3_mprintf("update \"%w\" set \"%w\"=%d where \"%w\"='%q'", config.sql_Table, col,
++                        point, config.sql_NAME, id);
++  r = exec_sql(sql);
++  sqlite3_free(sql);
++  if (r != 0) return -1;
++  printf("用户%s当前%s%d！\n", id, what, point);
++  return point;
++}
++
++#ifdef _NEW_VIP_SHOP
++int sasql_query_point(char *name) {
++  if (sasql_ckeckStrint(name) == FALSE) {
++    printf("异常字符%s\n", name);
++    return -1;
++  }
++  return get_int_col("VipPoint", name);
++}
++
++BOOL sasql_add_vippoint(char *ID, int point) { return add_int_col("VipPoint", ID, point, "会员点"); }
++
++BOOL sasql_add_Paypoint(char *ID, int point) { return add_int_col("PayPoint", ID, point, "充值点"); }
++#endif
++
++#ifdef _ITEM_PET_LOCKED
++static int get_safepasswd(char *id, char *out, int outlen) {
++  char *sql = sqlite3_mprintf("select SafePasswd from \"%w\" where \"%w\"='%q'",
++                              config.sql_Table, config.sql_NAME, id);
++  int r = query_one(sql, out, outlen);
++  sqlite3_free(sql);
++  return r;
++}
++
++char *sasql_ItemPetLocked(char *id, char *safepasswd) {
++  char v[64];
++  int r;
++  if (sasql_ckeckStrint(id) == FALSE || sasql_ckeckStrint(safepasswd) == FALSE)
++    return "无法解锁，请与本服管理员联系！";
++  r = get_safepasswd(id, v, sizeof(v));
++  if (r != 1) return "无法解锁，请与本服管理员联系！";
++  if (v[0] == '\0')
++    return "您还未设置安全锁解锁密码，为了确保安全，请输入一次六位以上密码"
++           "做为安全锁密码并劳劳记住！";
++  return strcmp(safepasswd, v) == 0 ? "安全锁已经成功解锁！" : "密码错误，安全锁无法解开！";
++}
++
++char *sasql_ItemPetLocked_Passwd(char *id, char *safepasswd) {
++  char v[64];
++  char *sql;
++  int r;
++  if (sasql_ckeckStrint(id) == FALSE || sasql_ckeckStrint(safepasswd) == FALSE)
++    return "安全密码修改失败，请与本服管理员联系！";
++  r = get_safepasswd(id, v, sizeof(v));
++  if (r < 0) return "安全密码修改失败，请与本服管理员联系！";
++  if (r == 0) return "账号不存在安全密码已存在！";
++  if (v[0] != '\0') return "安全密码已存在,无法再进行修改！";
++  sql = sqlite3_mprintf("update \"%w\" set SafePasswd='%q' where \"%w\"='%q'", config.sql_Table,
++                        safepasswd, config.sql_NAME, id);
++  r = exec_sql(sql);
++  sqlite3_free(sql);
++  return r == 0 ? "安全密码修改成功，请妥善保管你的安全密码！"
++                : "安全密码修改失败，请与本服管理员联系！";
++}
++
++/* 1 安全密码对、-1 不对或账号不存在、0 没设安全密码 */
++int sasql_ItemPetLocked_Char(char *id, char *safepasswd) {
++  char v[64];
++  int r;
++  if (sasql_ckeckStrint(id) == FALSE || sasql_ckeckStrint(safepasswd) == FALSE) return 0;
++  r = get_safepasswd(id, v, sizeof(v));
++  if (r != 1) return -1;
++  if (v[0] == '\0') return 0;
++  return strcmp(safepasswd, v) == 0 ? 1 : -1;
++}
++#endif
++
++#ifdef _ONLINE_COST
++char *sasql_OnlineCost(char *id, char *costpasswd, int fmindex, char *fmname) {
++  printf("单机版不支持在线充值卡\n");
++  return "单机版不支持充值卡。";
++}
++char *sasql_TransOnlineCost() {
++  printf("单机版不支持在线充值卡\n");
++  return "单机版不支持充值卡。";
++}
++void sasql_OnlineCost_add(int cost, int num, int point) { printf("单机版不支持生成充值卡\n"); }
++#endif
++
++#ifdef _SQL_BUY_FUNC
++char *sasql_OnlineBuy(char *id, char *costpasswd) {
++  printf("单机版不支持提货卡\n");
++  return "单机版不支持提货卡。";
++}
++void sasql_OnlineBuy_add(char *coststr, int type, int num) { printf("单机版不支持生成提货卡\n"); }
++#endif
++
++int sasql_onlinenum(char *MAC) {
++  char v[32];
++  char *sql = sqlite3_mprintf("select count(*) from \"%w\" where Online=1 and MAC='%q'",
++                              config.sql_Table, MAC ? MAC : "");
++  int r = query_one(sql, v, sizeof(v));
++  sqlite3_free(sql);
++  return r == 1 ? atoi(v) : 0;
++}
++
++#ifdef _FORMULATE_AUTO_PK
++BOOL sasql_add_FormulateAutoPk(char *ID, int point) { return add_int_col("PKPoint", ID, point, "PK点"); }
++#endif
++
++#ifdef _OLDPS_TO_MD5PS
++void sasql_OldpsToMd5ps() { printf("单机版不需要转换旧密码\n"); }
++#endif
++
++void sasql_CleanCdkey(int date) { printf("单机版不清理旧账号\n"); }
++
++void sasql_CleanLockCdkey() { printf("单机版不清理封锁账号\n"); }
++
++BOOL sasql_craete_userinfo(void) { return FALSE; }
++
++BOOL sasql_craete_lock(void) { return FALSE; }
++#endif

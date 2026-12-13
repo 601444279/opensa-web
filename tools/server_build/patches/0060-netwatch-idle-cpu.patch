@@ -1,0 +1,11 @@
+--- a/server/gmsv/net/net.c	2026-12-10 07:57:14
++++ b/server/gmsv/net/net.c	2026-12-10 07:57:14
+@@ -140,7 +140,7 @@
+ #ifdef _WIN32
+     sa_sleep(1);
+ #else
+-    usleep(1);
++    usleep(200000); /* patch 0060: was usleep(1), watchdog thread spun at ~35% CPU when idle; it only reports stalls >= 3s */
+ #endif
+     pthread_mutex_lock(&g_netwatch_mutex);
+     snapshot = g_netwatch_state;

@@ -1,0 +1,26 @@
+--- a/server/saac/include/acfamily.h	2026-12-10 07:32:35
++++ b/server/saac/include/acfamily.h	2026-12-10 07:36:24
+@@ -5,7 +5,8 @@
+ #define MAX_FAMILY 1000 // 1000
+ #define TEXT_MAX 1024
+ #define MAX_MEMBERNUM FAMILY_MAX_MEMBER
+-#define MIN_MEMBERNUM 5 // 10
++/* 补丁 0072（单机数值，12-10）：原版满 5 人才算正式成立（不成立的家族头顶不显示家族名、不能挑战庄园；PREDEL_TIME 只记时间，这份源码没有真去解散的代码）。单机只有老板一个人，改成 1。要回原版把 1 改回 5 */
++#define MIN_MEMBERNUM 1 // 原值 5（注释里更早是 10）
+ #ifdef _FIX_10_FMPOINT  // WON ADD 九大庄园
+ #define MAX_FMPOINT 2
+ #else
+--- a/server/saac/acfamily.c	2026-12-10 07:36:24
++++ b/server/saac/acfamily.c	2026-12-10 07:36:24
+@@ -1331,6 +1331,11 @@
+   time(&t1);
+   family[index].apply_time = t1;
+   family[index].predel_time = t1 + PREDEL_TIME;
++  if (family[index].fmjoinnum >= MIN_MEMBERNUM) {   /* 补丁 0072：单机 1 人就成立，建家族当场就算成立（原来要等下次 saac 重读家族表） */
++    family[index].fmsetupflag = 1;
++    family[index].setup_time = t1;
++    family[index].predel_time = -1;
++  }
+   family[index].fmmemberindex[0].charlv = fmleaderlv;
+ #ifdef _FMVER21
+   family[index].fmmemberindex[0].charflag = FMMEMBER_LEADER;

@@ -1,0 +1,41 @@
+# compare_official.py items 生成：官服底子里没有、但还被留下的数据用到，所以没拿掉的道具
+19066 鸠桃花的叶子  <- npc/my/ruieryasi/gmother.arg
+19140 元祖豆沙月饼  <- npc/party/moon/moon.arg; npc/sa80/moon/cooker
+19141 元祖莲蓉月饼  <- npc/party/moon/moon.arg; npc/sa80/moon/cooker
+19142 元祖椰蓉月饼  <- npc/party/moon/moon.arg; npc/sa80/moon/cooker
+19143 元祖雪月饼(小)  <- npc/party/moon/moon.arg; npc/sa80/moon/cooker
+19144 元祖雪月饼(中)  <- npc/party/moon/moon.arg; npc/sa80/moon/cooker
+20829 惩戒令  <- npc/my/ruieryasi/shouzhang.arg; npc/sa60/hidao2/hidao2.arg
+20831 结界之羽  <- npc/my/ruieryasi/jisi.arg
+20833 研究书第五章  <- npc/my/huangquan/book.arg; npc/my/huangquan/guiwang.arg; npc/my/ruieryasi/kenasi.arg
+20834 家书  <- npc/my/huangquan/yamanta.arg; npc/my/ruieryasi/kenasi.arg
+20835 技能学习书  <- npc/my/ruieryasi/yanjiu2.arg
+20836 信  <- npc/my/huangquan/yamanta.arg; npc/my/ruieryasi/kenasi.arg
+20837 搜捕令  <- npc/my/ruieryasi/guardleader.arg; npc/my/shenpan/beitehan0.arg; npc/my/sky/ler.arg
+20838 窃贼的足迹  <- npc/my/shenpan/beitehan0.arg; npc/my/shenpan/beitehan1.arg
+20839 研究书第三章  <- npc/my/shenpan/beitehan1.arg
+20840 研究书第三章  <- npc/my/shenpan/beitehan1.arg
+20841 研究书第三章  <- npc/my/ruieryasi/guardleader.arg; npc/my/ruieryasi/yanjiu2.arg; npc/my/shenpan/beitehan0.arg
+20854 精灵印  <- npc/my/ruieryasi/mother.arg; npc/my/ruieryasi/nitixisi.arg; npc/my/weilingbei/bei1.arg
+20855 精灵印  <- npc/my/ruieryasi/mother.arg; npc/my/ruieryasi/nitixisi.arg; npc/my/weilingbei/bei1.arg
+20856 精灵印  <- npc/my/ruieryasi/mother.arg; npc/my/ruieryasi/nitixisi.arg; npc/my/weilingbei/bei1.arg
+20857 精灵印  <- npc/my/ruieryasi/mother.arg; npc/my/ruieryasi/nitixisi.arg; npc/my/weilingbei/bei1.arg
+20858 精灵印  <- npc/my/ruieryasi/mother.arg; npc/my/ruieryasi/nitixisi.arg; npc/my/weilingbei/bei1.arg
+20859 精灵印  <- npc/my/ruieryasi/mother.arg; npc/my/ruieryasi/nitixisi.arg; npc/my/weilingbei/bei1.arg
+20860 精灵印  <- npc/my/ruieryasi/mother.arg; npc/my/ruieryasi/nitixisi.arg; npc/my/weilingbei/bei1.arg
+20861 精灵印  <- npc/my/ruieryasi/mother.arg; npc/my/ruieryasi/nitixisi.arg; npc/my/weilingbei/bei1.arg
+20862 精灵印  <- npc/my/ruieryasi/mother.arg; npc/my/ruieryasi/nitixisi.arg; npc/my/weilingbei/bei1.arg
+20863 精灵印  <- npc/my/ruieryasi/mother.arg; npc/my/ruieryasi/nitixisi.arg; npc/my/weilingbei/bei1.arg
+20864 精灵印  <- npc/my/ruieryasi/mother.arg; npc/my/ruieryasi/nitixisi.arg; npc/my/weilingbei/bei1.arg
+20865 精灵印  <- npc/my/ruieryasi/mother.arg; npc/my/ruieryasi/nitixisi.arg; npc/my/weilingbei/bei1.arg
+21182 雷尔公仔的身体  <- enemy1 雷尔宝宝
+21183 雷尔公仔的手  <- enemy1 雷尔宝宝
+21184 雷尔公仔的头  <- enemy1 雷尔宝宝
+21186 海盗公仔的身体  <- enemy1 海盗宝宝
+21187 海盗公仔的手  <- enemy1 海盗宝宝
+21188 海盗公仔的头  <- enemy1 海盗宝宝
+21194 忍者公仔的身体  <- enemy1 忍者宝宝
+21195 忍者公仔的手  <- enemy1 忍者宝宝
+21196 忍者公仔的头  <- enemy1 忍者宝宝
+30011 褐那之枪4  <- npc/giiru/event/sink/sink05a
+30012 褐那之棍4  <- npc/giiru/event/sink/sink05a

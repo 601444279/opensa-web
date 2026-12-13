@@ -1,0 +1,149 @@
+diff --git a/server/gmsv/battle/battle_event.c b/server/gmsv/battle/battle_event.c
+index 35b7fd9..e8297cc 100644
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -88,37 +88,41 @@ int MagicTbl[] = {-1, CHAR_DEFMAGICSTATUS, CHAR_MAGICSUPERWALL};
+ #endif //_MAGICSTAUTS_RESIST
+ #endif
+ 
+-char *aszStatus[] = {"NULL", "中毒", "麻痹", "睡眠", "石化", "醉酒", "混乱", "虚弱",
+-                     "剧毒", "障碍", "沉默"
++/* 补丁 0013：这张表只用来和数据里的状态关键字比较（strncmp 比前 2 字节），数据（magic.txt、
++   petskill.txt、itemset6.txt 的参数，如“毒 turn 3 成 20”）是 GBK，而且每种状态只写一个字。
++   源码转 UTF-8 时这里成了“中毒”“麻痹”这种两个字的 UTF-8，永远比不上，所有异常状态的精灵、
++   宠物技能、道具都不生效。改成 GBK 的单字：毒 麻 眠 石 醉 乱 虚 剧 障 默 …（转不了 GBK 的乱码字保持原样）。 */
++char *aszStatus[] = {"NULL", "\xB6\xBE" /* 毒 */, "\xC2\xE9" /* 麻 */, "\xC3\xDF" /* 眠 */, "\xCA\xAF" /* 石 */, "\xD7\xED" /* 醉 */, "\xC2\xD2" /* 乱 */, "\xD0\xE9" /* 虚 */,
++                     "\xBE\xE7" /* 剧 */, "\xD5\xCF" /* 障 */, "\xC4\xAC" /* 默 */
+ #ifdef _PET_SKILL_SARS // WON ADD
+                      ,
+-                     "瘟疫"
++                     "\xCE\xC1" /* 瘟 */
+ #endif
+ #ifdef _PROFESSION_SKILL // WON ADD
+                      ,
+                      "眩晕",
+                      "缠绕",
+-                     "罗",
+-                     "爆",
+-                     "忘",
+-                     "箭",
+-                     "蛊",
+-                     "针",
+-                     "挑",
+-                     "烧",
++                     "\xC2\xDE" /* 罗 */,
++                     "\xB1\xAC" /* 爆 */,
++                     "\xCD\xFC" /* 忘 */,
++                     "\xBC\xFD" /* 箭 */,
++                     "\xB9\xC6" /* 蛊 */,
++                     "\xD5\xEB" /* 针 */,
++                     "\xCC\xF4" /* 挑 */,
++                     "\xC9\xD5" /* 烧 */,
+                      "˪",
+-                     "电",
++                     "\xB5\xE7" /* 电 */,
+                      "ר",
+-                     "火",
+-                     "冰",
+-                     "雷",
+-                     "炎",
+-                     "冻",
+-                     "击"
++                     "\xBB\xF0" /* 火 */,
++                     "\xB1\xF9" /* 冰 */,
++                     "\xC0\xD7" /* 雷 */,
++                     "\xD1\xD7" /* 炎 */,
++                     "\xB6\xB3" /* 冻 */,
++                     "\xBB\xF7" /* 击 */
+ #endif
+ #ifdef _PROFESSION_ADDSKILL
+                      ,
+-                     "抗"
++                     "\xBF\xB9" /* 抗 */
+ #endif
+ };
+ 
+@@ -7298,7 +7302,7 @@ int BATTLE_S_Weaken(int battleindex, int attackNo, int defNo, int marray) {
+   int ReceveEffect, Success = 0;
+   char *pszP;
+   char szTurn[] = "turn";
+-  char szSuccess[] = "成";
++  char szSuccess[] = "\xB3\xC9"; /* 补丁 0013：GBK 的“成” */
+   magicarg = PETSKILL_getChar(marray, PETSKILL_OPTION);
+   if (magicarg == "\0") {
+     print("\n magicarg == NULL ");
+@@ -7397,7 +7401,7 @@ int BATTLE_S_Deeppoison(int battleindex, int attackNo, int defNo, int marray) {
+   int ReceveEffect, Success = 0;
+   char *pszP;
+   char szTurn[] = "turn";
+-  char szSuccess[] = "成";
++  char szSuccess[] = "\xB3\xC9"; /* 补丁 0013：GBK 的“成” */
+   magicarg = PETSKILL_getChar(marray, PETSKILL_OPTION);
+   if (magicarg == "\0") {
+     print("\n magicarg == NULL ");
+@@ -7450,7 +7454,7 @@ int BATTLE_S_Barrier(int battleindex, int attackNo, int defNo, int marray) {
+   char *magicarg;
+   int Success = 0;
+   char szTurn[] = "turn";
+-  char szSuccess[] = "成";
++  char szSuccess[] = "\xB3\xC9"; /* 补丁 0013：GBK 的“成” */
+   char *pszP;
+   char_index = BATTLE_No2Index(battleindex, attackNo); //攻方index
+   // check index
+@@ -7512,7 +7516,7 @@ int BATTLE_S_Nocast(int battleindex, int attackNo, int defNo, int marray) {
+   char *magicarg;
+   int Success = 0;
+   char szTurn[] = "turn";
+-  char szSuccess[] = "成";
++  char szSuccess[] = "\xB3\xC9"; /* 补丁 0013：GBK 的“成” */
+   char *pszP;
+   char_index = BATTLE_No2Index(battleindex, attackNo); //攻方index
+   // check index
+diff --git a/server/gmsv/battle/battle_item.c b/server/gmsv/battle/battle_item.c
+index 474252e..7a32f5f 100644
+--- a/server/gmsv/battle/battle_item.c
++++ b/server/gmsv/battle/battle_item.c
+@@ -313,7 +313,7 @@ void ITEM_useStatusChange_Battle(int char_index, int toNo, int haveitem_index) {
+   int ReceveEffect;
+   char *pszP = NULL, *arg;
+   char szTurn[] = "turn";
+-  char szSuccess[] = "成";
++  char szSuccess[] = "\xB3\xC9"; /* 补丁 0013：GBK 的“成” */
+ 
+   item_index = CHAR_getItemIndex(char_index, haveitem_index);
+   if (!ITEM_CHECKINDEX(item_index))
+diff --git a/server/gmsv/battle/battle_magic.c b/server/gmsv/battle/battle_magic.c
+index 808c046..09fb24b 100644
+--- a/server/gmsv/battle/battle_magic.c
++++ b/server/gmsv/battle/battle_magic.c
+@@ -30,7 +30,7 @@ extern int ATTMAGIC_magicnum;
+ #define D_ATTR (1.0 / (ATTR_MAX * ATTR_MAX))
+ 
+ const char szTurn[] = "turn";
+-const char szSuccess[] = "成功";
++const char szSuccess[] = "\xB3\xC9"; /* 补丁 0013：数据里是 GBK 的“成”（如“成 20”），原来的 UTF-8“成功”比不上，成功率一直按默认值算 */
+ 
+ #ifdef _FIX_MAGICDAMAGE
+ static int BATTLE_getMagicAdjustInt(int attackindex, int defindex, int MagicLv,
+diff --git a/server/gmsv/magic/magic.c b/server/gmsv/magic/magic.c
+index 0584b2e..1c0feac 100644
+--- a/server/gmsv/magic/magic.c
++++ b/server/gmsv/magic/magic.c
+@@ -679,7 +679,7 @@ int MAGIC_Barrier(int from_char_index, int to_char_index, int marray, int mp) {
+   int attackNo = 0;
+   int battleindex, Success = 0;
+   char szTurn[] = "turn";
+-  char szSuccess[] = "成";
++  char szSuccess[] = "\xB3\xC9"; /* 补丁 0013：GBK 的“成” */
+   char *pszP;
+   if (CHAR_CHECKINDEX(from_char_index) == FALSE)
+     return FALSE;
+@@ -743,7 +743,7 @@ int MAGIC_Nocast(int from_char_index, int to_char_index, int marray, int mp) {
+   int attackNo = 0;
+   int battleindex, Success = 0;
+   char szTurn[] = "turn";
+-  char szSuccess[] = "成";
++  char szSuccess[] = "\xB3\xC9"; /* 补丁 0013：GBK 的“成” */
+   char *pszP;
+ 
+   // check index

@@ -1,0 +1,14 @@
+--- a/server/common/gmsv_server_recv.c	2026-12-09 07:25:15
++++ b/server/common/gmsv_server_recv.c	2026-12-09 07:25:21
+@@ -36,6 +36,11 @@
+ #ifdef _CHATROOMPROTOCOL
+ #include "chatroom.h"
+ #endif
++/* 补丁 0014：这两个函数返回指针，这里原来没声明就调用，编译器当成返回 int，指针被截成 32 位。
++   Linux 版程序和堆都在低地址，截了也没事；Mac（Apple 芯片）上地址都在 4GB 以上，一截就崩
++   （客户端请求状态 S 时就会走到）。补上声明。 */
++char *CHAR_makeStatusString(int index, char *category);
++char *getMissionNameInfo(int char_index, char *nameinfo);
+ extern int player_online;
+ 
+ char message[256];

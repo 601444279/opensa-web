@@ -1,0 +1,20 @@
+--- a/server/common/workspace.c	2026-12-09 08:26:55
++++ b/server/common/workspace.c	2026-12-09 08:27:01
+@@ -2,12 +2,15 @@
+ 
+ #include "workspace.h"
+ 
+-char *cnv10to62(int src_input, char *output, int output_len) {
++/* 补丁 0017：原来用 int 取反，传进 0x80000000（-2147483648，状态消息里“除错模式”那一位 CHAR_P_STRING_DEBUGMODE）
++   时取反还是负数，下面拿负数去查 base[] 越界，GM 用 [gm debug on] 必崩（Mac 上崩在信号处理里卡死）。改用 64 位算。 */
++char *cnv10to62(int src_input_int, char *output, int output_len) {
++  long long src_input = src_input_int;
+   int i, j;
+   char base[] = {
+       "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"};
+   int tmp[64];
+-  int src;
++  long long src;
+   int minus;
+   int baselen = sizeof(base) - 1;
+   if (src_input < 0) {

@@ -1,0 +1,57 @@
+--- a/server/saac/main.c	2026-12-09 20:10:52
++++ b/server/saac/main.c	2026-12-09 20:10:56
+@@ -388,6 +388,12 @@
+ }
+ #endif
+ 
++#ifndef _WIN32
++/* 补丁 0032：记下是谁发的信号。saac 被外面的 kill（SIGTERM 等）关掉时原来只打“Obtained N stack frames”，
++   看着像崩了，其实是被别的进程关的；现在把信号号和发信号的进程号一起写进日志。 */
++static volatile int g_sig_from = 0;
++static void signal_with_info(int number, siginfo_t *si, void *ctx);
++#endif
+ void signal_shutdown(const int number) {
+ #ifndef _WIN32
+   if (is_fatal_signal(number)) {
+@@ -405,6 +411,11 @@
+     logErr("SAAC被CTRL+C手动中断\n");
+   } else {
+     // 只有异常的时候, 才写文件
++#ifndef _WIN32
++    logOut("SAAC收到信号 %d（%s），发信号的进程号 %d。这是被外面关掉的，不是程序自己崩溃\n", number,
++           number == SIGTERM ? "SIGTERM，kill 默认发的" : "", g_sig_from);
++    logFileToday("SAAC收到信号 %d，发信号的进程号 %d\n", number, g_sig_from);
++#endif
+     logFileToday("SAAC收到异常信号. DUMP!\n");
+     dump_error();
+   }
+@@ -465,7 +476,29 @@
+   sa_install_console_handler(signal_shutdown);
+ #endif
+   signal(SIGTERM, signal_shutdown);
++#ifndef _WIN32
++  {
++    /* 外面能发来的“关掉”类信号换成带发送者信息的处理（补丁 0032） */
++    int sigs[] = {SIGINT, SIGQUIT, SIGTRAP, SIGTERM};
++    for (unsigned i = 0; i < sizeof(sigs) / sizeof(sigs[0]); i++) {
++      struct sigaction sa;
++      memset(&sa, 0, sizeof(sa));
++      sa.sa_sigaction = signal_with_info;
++      sa.sa_flags = SA_SIGINFO;
++      sigemptyset(&sa.sa_mask);
++      sigaction(sigs[i], &sa, NULL);
++    }
++  }
++#endif
++}
++
++#ifndef _WIN32
++static void signal_with_info(int number, siginfo_t *si, void *ctx) {
++  (void)ctx;
++  g_sig_from = si ? (int)si->si_pid : 0;
++  signal_shutdown(number);
+ }
++#endif
+ 
+ int main(int argc, char **argv) {
+ #ifndef _WIN32

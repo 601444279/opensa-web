@@ -1,0 +1,25 @@
+--- a/server/gmsv/include/version.h	2026-12-10 07:32:35
++++ b/server/gmsv/include/version.h	2026-12-10 07:32:40
+@@ -134,6 +134,22 @@
+ #define _PET_TALKPRO             // (可开放) 宠物对话加强  & 改 END
+ #define _PRO_NPCFIX              // (可开放) NPC功能加强
+ #define _PRO_BATTLEENEMYSKILL    // (可开放) 战斗加强  提升NPC的AI技能
++// 补丁 0070（12-10）：人物职业照官服 8.0 开。石器 6.0/7.0 起的官服内容（原版客户端 version.h 7.0 段 _CHAR_PROFESSION，署名 WON/Syu），
++// 官方泄露版服务端 AthenaCN_Original 这几个全开。前 9 个少一个就编不过或链接不上（逐个试编过）：
++//   _PROSKILL_OPTIMUM 不开 battle_command.c 引用没声明的变量；_FIX_MAGIC_RESIST/_MAGIC_RESIST_EQUIT 不开 battle_magic.c 编不过；
++//   _TAKE_ITEMDAMAGE 不开 battle_event.c 职业技能三处调用对不上（它会把所有战斗的装备损耗换成官方 ANDY 那套“道具损坏 ITEMSET2”）；
++//   _OUTOFBATTLESKILL 不开 profession_skill.c 链接不上（协议 110/111 平时用技能）。
++// _NEWREQUESTPROTOCOL 是协议 108/109（人物状态说明页的抗性），客户端 7.0 段也开着。开了就别再关：存档里的技能格会变成职业技能编号。
++#define _CHAR_PROFESSION         // (可开放) WON ADD 人物职业
++#define _PROFESSION_SKILL        // (可开放) WON ADD 人物职业技能
++#define _PROFESSION_ADDSKILL     // (可开放) Change 追加职业技能（7.5）
++#define _NPC_WELFARE             // (可开放) 职业技能导师 functionset=welfare
++#define _PROSKILL_OPTIMUM        // 职业技能按编号查表
++#define _FIX_MAGIC_RESIST        // 职业魔法抗性
++#define _MAGIC_RESIST_EQUIT      // 职业装备抗性
++#define _TAKE_ITEMDAMAGE         // (可开放) ANDY 道具损坏 ITEMSET2
++#define _OUTOFBATTLESKILL        // (可开放) Syu ADD 非战斗时技能 Protocol
++#define _NEWREQUESTPROTOCOL      // (可开放) Syu ADD 新增 Protocol 要求能力细项
+ #define _NEW_WARPPOINT           // (可开放) 传送点多重条件判断WARP
+ #define _FIX_CHECKITEM           // (可开放) 道具不做非法检查
+ // -------------------------------------------------------------------

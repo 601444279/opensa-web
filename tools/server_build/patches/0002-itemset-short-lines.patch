@@ -1,0 +1,15 @@
+--- a/server/gmsv/item/item.c	2026-12-08 22:37:45
++++ b/server/gmsv/item/item.c	2026-12-08 22:37:45
+@@ -1107,8 +1107,10 @@
+     ret =
+         getStringFromIndexWithDelim(line, ",", read_pos, token, sizeof(token));
+     if (ret == FALSE) {
+-      data_error = TRUE;
+-      return;
++      /* 补丁 0002：数据行的字段比描述表少（整合包 itemset6.txt 每行 94 段），
++         原来整行作废，导致一件道具都读不进来（日志“物品数量: 0”）。
++         改成读到哪算哪，后面的字段用默认值。 */
++      break;
+     }
+     if (read_pos == ITEM_ID_TOKEN_INDEX)
+       item_id = atoi(token);

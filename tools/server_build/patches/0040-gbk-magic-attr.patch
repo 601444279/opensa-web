@@ -1,0 +1,24 @@
+--- a/server/gmsv/battle/battle_magic.c	2026-12-10 02:42:58
++++ b/server/gmsv/battle/battle_magic.c	2026-12-10 02:42:58
+@@ -1880,7 +1880,9 @@
+   int battleindex, power = 30;
+   int FieldAttr[] = {BATTLE_ATTR_NONE, BATTLE_ATTR_EARTH, BATTLE_ATTR_WATER,
+                      BATTLE_ATTR_FIRE, BATTLE_ATTR_WIND};
+-  char szCommand[256], *aszAttr[] = {"无", "地", "水", "火", "风"};
++  /* 补丁 0040：拿来和 magic.txt 的参数（GBK，如“地 60  turn 3”）比前 2 字节，源码转 UTF-8 后永远比不上，
++     属性改变的精灵（大地的精灵等）全都放不出来。改成 GBK 的字。 */
++  char szCommand[256], *aszAttr[] = {"\xCE\xDE" /* 无 */, "\xB5\xD8" /* 地 */, "\xCB\xAE" /* 水 */, "\xBB\xF0" /* 火 */, "\xB7\xE7" /* 风 */};
+   char *pszP = pArg;
+   for (; attr == -1 && pszP[0] != 0; pszP++) {
+     for (i = 0; i < 5; i++) {
+@@ -2256,7 +2258,9 @@
+ int MAGIC_AttMagic_Battle(int char_index, int toNo, int magic_index, int mp) {
+   int attno, attidx, battleindex;
+   int attr = -1, i, power;
+-  char aszattr[][32] = {"地", "水", "火", "风"};
++  /* 补丁 0040：同上，攻击魔法（陨石冲击、火球……）的参数“地|250|4”是 GBK，UTF-8 的字找不到，
++     打印 not find aszattr 直接返回，玩家装了魔石也放不出来。改成 GBK 的字。 */
++  char aszattr[][32] = {"\xB5\xD8" /* 地 */, "\xCB\xAE" /* 水 */, "\xBB\xF0" /* 火 */, "\xB7\xE7" /* 风 */};
+   char buf1[256];
+   char *magicarg;
+   int magiclv = 0;

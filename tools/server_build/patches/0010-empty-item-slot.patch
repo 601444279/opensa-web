@@ -1,0 +1,27 @@
+--- a/server/gmsv/item/item.c	2026-12-08 23:45:56
++++ b/server/gmsv/item/item.c	2026-12-08 23:45:56
+@@ -912,6 +912,12 @@
+       ITEM_getDefaultItemData(item_id, item);
+       break;
+     }
++    /* 补丁 0010：字符串里没有 id（比如存档里空的 “item9=”），原来照样返回成功，
++       调用方就拿一块没初始化的内存当道具用：新开服时是一件 id=0 的幽灵道具，
++       同一次开服里有人登出过之后则是一串乱码，存档后再也读不回来（“制作人物错误”）。
++       没有 id 就当没有这件道具。 */
++    if (item_id == -1)
++      return FALSE;
+     readindex = 1;
+   }
+ #else
+--- a/server/gmsv/char/char_base.c	2026-12-08 23:45:56
++++ b/server/gmsv/char/char_base.c	2026-12-08 23:45:56
+@@ -2421,7 +2421,8 @@
+     if (strncmp(firstToken, ITEMRESERVESTRING, strlen(ITEMRESERVESTRING)) ==
+         0) {
+       int item_index;
+-      if (strcmp(secondToken, "0") == 0)
++      /* 补丁 0010：空的 “itemN=” 和 “0” 一样表示这格没道具 */
++      if (strcmp(secondToken, "0") == 0 || secondToken[0] == '\0')
+         goto NEXT;
+       item_index = atoi(firstToken + strlen(ITEMRESERVESTRING));
+       int itemMax = CheckCharMaxItemChar(one);

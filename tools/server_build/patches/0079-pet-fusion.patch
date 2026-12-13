@@ -1,0 +1,32 @@
+# 补丁 0079（草稿）：开启原版宠物融合（_PET_FUSION + _NPC_FUSION + _ITEM_EDITBASES + _PET_EVOLUTION）
+# 原因：
+# 1. 老板 12-10 定开原版宠物融合；当前 2000/4000/7000 三个融合助手已刷新但因 _NPC_FUSION 未开说不上话。
+# 2. 只开 _PET_FUSION/_NPC_FUSION 会因缺少 _PET_EVOLUTION 无法编译，且宠物蛋需要 _ITEM_EDITBASES 喂药孵化。
+# 客户端：需新增 WN 窗口类型 40（WINDOWS_MESSAGETYPE_PETFUSION）选 2~3 只宠物并回传 "主宠槽|客宠1槽|客宠2槽"（1-based，见结果.md 第 4 节）。
+
+--- a/server/gmsv/include/version.h
++++ b/server/gmsv/include/version.h
+@@ -102,6 +102,12 @@
+ // -------------------------------------------------------------------
+ //专案 : 精灵王  人员 : 彦豪
+ #define _PET_TRANS               // (可开放) 宠物转生功能
++/* 补丁 0079（补完批，12-10 老板定开）：原版 5.0/8.0 宠物融合全套四宏（与官方泄露版 AthenaCN version.h:213-216 一致）。
++   _NPC_FUSION 依赖 _PET_EVOLUTION 的 PETFUSION_getIndexForChar/NPC_getFusionTableForBase，孵化喂蛋依赖 _ITEM_EDITBASES */
++#define _PET_FUSION              // (可开放) ANDY 宠物融合 enemybase1.txt
++#define _NPC_FUSION              // (可开放) ANDY NPC宠物融合（2000/4000/7000 融合助手）
++#define _ITEM_EDITBASES          // (可开放) ANDY 宠物蛋营养剂
++#define _PET_EVOLUTION           // (可开放) ANDY 宠物融合进化表与孵化循环
+ #define _NEW_WARPMAN             // (可开放) NPC多重WARP功能
+ #define _PET_TALK                // (可开放) 宠物对话
+ #define _PET_LIMITLEVEL          // (可开放) 特殊宠设计(玛蕾)
+--- a/server/gmsv/char/enemy.c
++++ b/server/gmsv/char/enemy.c
+@@ -2127,7 +2127,7 @@
+       continue;
+     if (CHAR_getInt(petindex, CHAR_FUSIONBEIT) != 1 ||
+         CHAR_getInt(petindex, CHAR_FUSIONRAISE) <= 0)
+-      return; // 检查是否为融合宠
++      return 0; // 检查是否为融合宠（补丁 0079：补返回值 0）
+ 
+     time_l = CHAR_getInt(petindex, CHAR_FUSIONTIMELIMIT);
+     if (time_l < 0 || time_l > checkeage) {

@@ -1,0 +1,29 @@
+--- a/server/gmsv/battle/battle_event.c	2026-12-10 02:47:27
++++ b/server/gmsv/battle/battle_event.c	2026-12-10 02:47:27
+@@ -220,17 +220,21 @@
+ #endif
+ };
+ 
++/* 补丁 0041：这张表只拿来和数据里的参数比（strncmp 前 2 字节或 strstr），数据（magic.txt 的光、镜子、
++   守护精灵“吸  turn 1”“反  turn 2”“无  turn 2”，复活精灵“100 吸 turn 1”，itemset6.txt 的道具）是 GBK 的单字。
++   源码里写成了 UTF-8 的“法术吸收”这种四个字，永远比不上：吸收、反弹、攻击无效的精灵和道具全都放不出来。
++   改成 GBK 的单字（和补丁 0013 同一个办法）；陷阱、穿刺是职业、宠物技能用的，也照样改成单字。 */
+ char *aszMagicDef[] = {"NULL",
+-                       "法术吸收",
+-                       "法术反射",
+-                       "法术消退"
++                       "\xCE\xFC" /* 吸 */,
++                       "\xB7\xB4" /* 反 */,
++                       "\xCE\xDE" /* 无 */
+ #ifdef _PROFESSION_SKILL // WON ADD 人物职业技能
+                        ,
+-                       "陷阱"
++                       "\xCF\xDD" /* 陷 */
+ #endif
+ #ifdef _PETSKILL_ACUPUNCTURE
+                        ,
+-                       "穿刺"
++                       "\xB4\xA9" /* 穿 */
+ #endif
+ };
+ 

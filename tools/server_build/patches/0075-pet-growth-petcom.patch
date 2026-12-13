@@ -1,0 +1,27 @@
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -3270,6 +3270,12 @@
+              sizeof(CHAR_statusSendBuffer) - strlength - 1, "%s|",
+              BeatitudeCheck(index, pindex, num));
+ #endif
++    /* 补丁 0075：再带上宠物模板号（enemybase 第一个整数）和成长档（0~5，CHAR_PetLevelUp 每级乘的 4.5~6.0 那一档），
++       客户端拿模板的基础成长给老宠物（没有 ylv 的）算成长率、给同种宠物打分。原版客户端不读这两项 */
++    strlength = strlen(CHAR_statusSendBuffer);
++    snprintf(CHAR_statusSendBuffer + strlength,
++             sizeof(CHAR_statusSendBuffer) - strlength - 1, "%d|%d|",
++             CHAR_getInt(pindex, CHAR_PETID), CHAR_getInt(pindex, CHAR_PETRANK));
+     return CHAR_statusSendBuffer;
+     break;
+   }
+--- a/server/gmsv/include/version.h
++++ b/server/gmsv/include/version.h
+@@ -76,6 +76,9 @@
+ /* 补丁 0074（庄园批，12-10）：新庄园规则（家族气势、挑战庄园排程）。saac 早就开着（saac/include/version.h:22），gmsv 没开，两边不一致；
+    官方泄露版 gmsv（AthenaCN-StoneAge_Original/gmsv/src/include/version.h:497）和 saac 都开。会在人物存档末尾多一个 momentum 键（按键名存，老存档缺这个键就当 0） */
+ #define _NEW_MANOR_LAW     // 新庄园规则(开放)
++/* 补丁 0075（宠物成长，12-10 老板要）：原版的“宠算”。抓到/得到宠物时记下当时的 血/攻/防/敏/等级（yhp、yatk、ydef、yquick、ylv，
++   按键名存，老存档缺这几个键就当 0），K 包末尾带给客户端，客户端算 (现在-当时)/(等级差) 的成长率（原版客户端 menu.cpp petWndNo 4）。 */
++#define _PETCOM_           // 宠物成长计算
+ // -------------------------------------------------------------------
+ //专案：石器活动自动化    人员：晓威、家麟
+ 

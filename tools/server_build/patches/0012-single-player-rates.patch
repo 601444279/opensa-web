@@ -1,0 +1,157 @@
+diff --git a/server/gmsv/battle/battle.c b/server/gmsv/battle/battle.c
+index a7d1d8e..b155cb6 100644
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -3614,6 +3614,9 @@ int BATTLE_GetExp(int char_index)
+   /* 补丁 0011：源码作者在这里留了一段测试用的代码（注释“2026.09.07 增加经验”）：
+      每场战斗得到的经验不足 100 万就按 100 万给，1 级角色打一场就跳到五六十级。
+      删掉，经验恢复按实际打的敌人算。 */
++  /* 补丁 0012：单机经验倍率（人和宠物都走这里） */
++  if (baseExp > 0)
++    baseExp = (int)((long long)baseExp * getSpExpRate() / 100);
+   totalAddExp += baseExp; /* 基础经验作为加成基数 */
+ #ifdef _ITEM_ADDEQUIPEXP
+   if (CHAR_CHECKINDEX(midx)) {
+@@ -6023,6 +6026,22 @@ int BATTLE_AddExpItem(int battle_index, int *pBidList) {
+             }
+           }
+         }
++        /* 补丁 0012：单机战斗石币。每打倒一只敌人，给出手的玩家（宠物打倒的算主人）
++           敌人等级 × SP_BATTLEGOLD × 石币倍率 的石币。原版战斗不给石币，SP_BATTLEGOLD=0 即关闭。 */
++        if (getSpBattleGold() > 0 && char_index[0] != -1) {
++          int owner = char_index[0];
++          if (CHAR_getInt(owner, CHAR_WHICHTYPE) == CHAR_TYPEPET)
++            owner = CHAR_getWorkInt(owner, CHAR_WORKPLAYERINDEX);
++          if (CHAR_CHECKINDEX(owner) &&
++              CHAR_getInt(owner, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER) {
++            int add = enemy_level * getSpBattleGold() * getSpGoldRate() / 100;
++            int g = CHAR_getInt(owner, CHAR_GOLD) + (add > 0 ? add : 1);
++            if (g > CHAR_getMaxHaveGold(owner))
++              g = CHAR_getMaxHaveGold(owner);
++            CHAR_setInt(owner, CHAR_GOLD, g);
++            CHAR_send_P_StatusString(owner, CHAR_P_STRING_GOLD);
++          }
++        }
+         CHAR_setMaxExp(enemy_index, 0);
+       }
+       CHAR_setFlg(enemy_index, CHAR_ISDIE, 1);
+diff --git a/server/gmsv/char/encount.c b/server/gmsv/char/encount.c
+index 181f2a0..be432e8 100644
+--- a/server/gmsv/char/encount.c
++++ b/server/gmsv/char/encount.c
+@@ -384,6 +384,12 @@ int ENCOUNT_getEncountPercentMin(int char_index, int floor, int x, int y) {
+   ret = ENCOUNT_getEncountAreaArray(floor, x, y);
+   if (ret != -1) {
+     ret = ENCOUNT_table[ret].encountprob_min;
++    /* 补丁 0012：单机遇敌倍率（原来有遇敌的地方至少留 1%） */
++    if (ret > 0) {
++      ret = ret * getSpEncountRate() / 100;
++      if (ret < 1)
++        ret = 1;
++    }
+     /* 玄目夫旦躲绊毛勾仃月 */
+     if (CHAR_getWorkInt(char_index, CHAR_WORK_TOHELOS_COUNT) > 0) {
+       ret =
+@@ -414,6 +420,12 @@ int ENCOUNT_getEncountPercentMax(int char_index, int floor, int x, int y) {
+   ret = ENCOUNT_getEncountAreaArray(floor, x, y);
+   if (ret != -1) {
+     ret = ENCOUNT_table[ret].encountprob_max;
++    /* 补丁 0012：单机遇敌倍率（原来有遇敌的地方至少留 1%） */
++    if (ret > 0) {
++      ret = ret * getSpEncountRate() / 100;
++      if (ret < 1)
++        ret = 1;
++    }
+     /* 玄目夫旦躲绊毛勾仃月 */
+     if (CHAR_getWorkInt(char_index, CHAR_WORK_TOHELOS_COUNT) > 0) {
+       ret =
+diff --git a/server/gmsv/char/enemy.c b/server/gmsv/char/enemy.c
+index 0bf37dd..ed852ae 100644
+--- a/server/gmsv/char/enemy.c
++++ b/server/gmsv/char/enemy.c
+@@ -956,7 +956,8 @@ int ENEMY_createEnemy(int array, int base_level) {
+   for (iloop = 0; iloop < (ENEMY_ITEMPROB10 - ENEMY_ITEM1 + 1) / 2; iloop++) {
+     if (*(p + ENEMY_ITEMPROB1 + iloop) != 0) {
+ #ifdef _FIX_ITEMPROB
+-      if (RAND(0, 999) < *(p + ENEMY_ITEMPROB1 + iloop)) {
++      /* 补丁 0012：单机掉率倍率 */
++      if (RAND(0, 999) < *(p + ENEMY_ITEMPROB1 + iloop) * getSpDropRate() / 100) {
+ #else
+       if (RAND(0, 99) < *(p + ENEMY_ITEMPROB1 + iloop)) {
+ #endif
+diff --git a/server/gmsv/config_file.c b/server/gmsv/config_file.c
+index 9422c4f..ad5a9b4 100644
+--- a/server/gmsv/config_file.c
++++ b/server/gmsv/config_file.c
+@@ -51,6 +51,8 @@ typedef struct tagServerConfig {
+   unsigned int petcharnum;   /* pet num in Game. */
+   unsigned int itemnum;      /* item num in Game. */
+   unsigned int battlenum;    /* battle num in Game. */
++  /* 补丁 0012：单机数值开关（百分比，100 = 原版），值来自仓库根目录的 单机数值.cf，由 run.sh 写进 setup.cf */
++  int sp_exprate, sp_goldrate, sp_droprate, sp_encountrate, sp_battlegold;
+ #ifdef _GET_BATTLE_EXP
+   unsigned int battleexp;
+ #endif
+@@ -508,6 +510,11 @@ ReadConf gReadConf[] = {
+     {"objnum", NULL, 0, (void *)&gServerConfig.objnum, INT},
+     {"itemnum", NULL, 0, (void *)&gServerConfig.itemnum, INT},
+     {"battlenum", NULL, 0, (void *)&gServerConfig.battlenum, INT},
++    {"SP_EXPRATE", NULL, 0, (void *)&gServerConfig.sp_exprate, INT},
++    {"SP_GOLDRATE", NULL, 0, (void *)&gServerConfig.sp_goldrate, INT},
++    {"SP_DROPRATE", NULL, 0, (void *)&gServerConfig.sp_droprate, INT},
++    {"SP_ENCOUNTRATE", NULL, 0, (void *)&gServerConfig.sp_encountrate, INT},
++    {"SP_BATTLEGOLD", NULL, 0, (void *)&gServerConfig.sp_battlegold, INT},
+ #ifdef _GET_BATTLE_EXP
+     {"battleexp", NULL, 0, (void *)&gServerConfig.battleexp, INT},
+ #endif
+@@ -1371,6 +1378,13 @@ unsigned int getItemnum(void) { return gServerConfig.itemnum; }
+ 
+ unsigned int getBattlenum(void) { return gServerConfig.battlenum; }
+ 
++/* 补丁 0012：单机数值开关。没写或写成 0 及以下时按 100（原版）算；战斗石币没写就是 0（原版战斗不给石币） */
++int getSpExpRate(void) { return gServerConfig.sp_exprate > 0 ? gServerConfig.sp_exprate : 100; }
++int getSpGoldRate(void) { return gServerConfig.sp_goldrate > 0 ? gServerConfig.sp_goldrate : 100; }
++int getSpDropRate(void) { return gServerConfig.sp_droprate > 0 ? gServerConfig.sp_droprate : 100; }
++int getSpEncountRate(void) { return gServerConfig.sp_encountrate > 0 ? gServerConfig.sp_encountrate : 100; }
++int getSpBattleGold(void) { return gServerConfig.sp_battlegold > 0 ? gServerConfig.sp_battlegold : 0; }
++
+ #ifdef _GET_BATTLE_EXP
+ unsigned int getBattleexp(void) { return gServerConfig.battleexp; }
+ void setBattleexp(int exp) {
+diff --git a/server/gmsv/include/config_file.h b/server/gmsv/include/config_file.h
+index b8b2d97..82543a8 100644
+--- a/server/gmsv/include/config_file.h
++++ b/server/gmsv/include/config_file.h
+@@ -260,6 +260,12 @@ int getMaxLevel(void);
+ 
+ #ifdef _GET_BATTLE_EXP
+ unsigned int getBattleexp(void);
++/* 补丁 0012：单机数值开关 */
++int getSpExpRate(void);
++int getSpGoldRate(void);
++int getSpDropRate(void);
++int getSpEncountRate(void);
++int getSpBattleGold(void);
+ void setBattleexp(int exp);
+ #else
+ unsigned int getBattleexp(void);
+diff --git a/server/gmsv/npc/npc_itemshop.c b/server/gmsv/npc/npc_itemshop.c
+index f130f0b..a5c0597 100644
+--- a/server/gmsv/npc/npc_itemshop.c
++++ b/server/gmsv/npc/npc_itemshop.c
+@@ -1,4 +1,5 @@
+ #include "version.h"
++#include "config_file.h" /* 补丁 0012 */
+ //
+ #include "char.h"
+ #include "char_base.h"
+@@ -1031,7 +1032,8 @@ int NPC_SellItemstrsStr(int item_index, int flg, double rate, char *argtoken,
+   char *eff;
+ 
+   cost = ITEM_getInt(item_index, ITEM_COST);
+-  cost = (int)(cost * rate);
++  /* 补丁 0012：单机石币倍率也作用在卖东西的收购价上（卖道具是原版主要的来钱路子） */
++  cost = (int)(cost * rate * getSpGoldRate() / 100.0);
+ 
+   if (sell != -1)
+     return cost;

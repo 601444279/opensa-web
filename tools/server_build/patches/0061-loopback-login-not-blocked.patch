@@ -1,0 +1,11 @@
+--- a/server/gmsv/net/net.c
++++ b/server/gmsv/net/net.c
+@@ -2336,6 +2336,8 @@
+       memcpy(&ipa, &Connect[i].sin.sin_addr, 4);
+ 
+       if (ipa == ip) {
++        /* patch 0061: 本机连接（127.x）不算：单机网页版全走本机转接层，一个停在登录/选人物画面的网页会挡住所有登录 */
++        if ((ntohl(ip) >> 24) == 127) continue;
+         return 1;
+       }
+     }

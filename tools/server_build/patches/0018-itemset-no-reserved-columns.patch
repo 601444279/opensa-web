@@ -1,0 +1,23 @@
+--- a/server/gmsv/item/item.c	2026-12-09 09:05:31
++++ b/server/gmsv/item/item.c	2026-12-09 09:05:31
+@@ -341,17 +341,9 @@
+     {"unkown9", ITEM_INTENTRY, ITEM_UNKNOWN9, NULL},
+     {"unkown10", ITEM_CHARENTRY, ITEM_UNKNOWN10, NULL},
+ #else
+-    /* itemset6 keeps these ten GF-reserved columns even in non-GF builds. */
+-    {"reserved1", ITEM_SKIPENTRY, -1, NULL},
+-    {"reserved2", ITEM_SKIPENTRY, -1, NULL},
+-    {"reserved3", ITEM_SKIPENTRY, -1, NULL},
+-    {"reserved4", ITEM_SKIPENTRY, -1, NULL},
+-    {"reserved5", ITEM_SKIPENTRY, -1, NULL},
+-    {"reserved6", ITEM_SKIPENTRY, -1, NULL},
+-    {"reserved7", ITEM_SKIPENTRY, -1, NULL},
+-    {"reserved8", ITEM_SKIPENTRY, -1, NULL},
+-    {"reserved9", ITEM_SKIPENTRY, -1, NULL},
+-    {"reserved10", ITEM_SKIPENTRY, -1, NULL},
++    /* 补丁 0018：原来这里有 reserved1~10 十个跳过列，但我们的 itemset6.txt 每行只有 94 列、没有这 10 列，
++       导致 poison 以后（抗性、useaction、登出掉落、可合成、成分名和成分值）全部往后错 10 列读，
++       全表没有一件道具“可合成”，宠物加工/料理永远失败。去掉这 10 个跳过列。 */
+ #endif
+ 
+     {"poison", ITEM_INTFUNC, ITEM_POISON, ITEM_getRandomValue},

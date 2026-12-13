@@ -1,0 +1,13 @@
+--- a/server/saac/include/acfamily.h
++++ b/server/saac/include/acfamily.h
+@@ -8,7 +8,9 @@
+ /* 补丁 0072（单机数值，12-10）：原版满 5 人才算正式成立（不成立的家族头顶不显示家族名、不能挑战庄园；PREDEL_TIME 只记时间，这份源码没有真去解散的代码）。单机只有老板一个人，改成 1。要回原版把 1 改回 5 */
+ #define MIN_MEMBERNUM 1 // 原值 5（注释里更早是 10）
+ #ifdef _FIX_10_FMPOINT  // WON ADD 九大庄园
+-#define MAX_FMPOINT 2
++/* 补丁 0073（庄园批，12-10）：这份源码写成 2，可庄园表 db_fmpoint 有 10 行（9 个老庄园 + 第十庄园），saac 读表时不查上限，2 会写出数组外。
++   官方泄露版 AthenaCN-StoneAge_Original/saac/src/acfamily.h:16 是 10；gmsv 那边庄园数 MANORNUM 也是 10 */
++#define MAX_FMPOINT 10 // 原值 2
+ #else
+ #define MAX_FMPOINT 4 // 4
+ #endif

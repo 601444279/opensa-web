@@ -1,0 +1,42 @@
+# 补丁 0077：骑宠转数按人物转数放开（老板 12-11：人 0~2 转骑 0 转宠、3~4 转骑 1 转、5 转骑 2 转），拒绝时出提示
+# 原因：
+# 1. _RIDELEVEL 未开时 config_file.c:2184 getRideTrans() 写死返回 0，导致 1 转宠也骑不了。
+# 2. family.c:2605 拒绝骑乘时直接 return 0，玩家看不到任何提示。
+# 客户端：无需改动，复用现有聊天提示。
+
+--- a/server/gmsv/config_file.c
++++ b/server/gmsv/config_file.c
+@@ -2181,7 +2181,8 @@
+ int getRideLevel(void) { return gServerConfig.ridelevel; }
+ int getRideTrans(void) { return gServerConfig.ridetrans; }
+ #else
+-int getRideTrans(void) { return 0; }
++/* 补丁 0077（补完批）：未开 _RIDELEVEL 时默认允许 0 转和 1 转宠骑乘，二转不能骑（与 setup.cf RIDETRANS=1 一致） */
++int getRideTrans(void) { return 1; }
+ #endif
+ #ifdef _REVLEVEL
+ char *getRevLevel(void) { return (gServerConfig.revlevel > 0) ? "是" : "否"; }
+--- a/server/gmsv/char/family.c
++++ b/server/gmsv/char/family.c
+@@ -2602,8 +2602,19 @@
+   }
+ #endif
+ #ifdef _PET_2TRANS
+-  if (CHAR_getInt(petindex, CHAR_TRANSMIGRATION) > getRideTrans())
+-    return 0;
++  /* 补丁 0077（老板 12-11 定，单机规则，原版是宠物二转后一律不能骑）：
++     人物 0~2 转能骑 0 转宠、3~4 转能骑 1 转宠、5 转能骑 2 转宠 */
++  {
++    int ct = CHAR_getInt(meindex, CHAR_TRANSMIGRATION);
++    int maxPet = ct >= 5 ? 2 : (ct >= 3 ? 1 : 0);
++    if (CHAR_getInt(petindex, CHAR_TRANSMIGRATION) > maxPet) {
++      CHAR_talkToCli(meindex, -1,
++                     maxPet == 0 ? "人物 3 转以后才能骑 1 转宠物！"
++                                 : (maxPet == 1 ? "人物 5 转以后才能骑 2 转宠物！" : "这只宠物无法骑乘！"),
++                     CHAR_COLORYELLOW);
++      return 0;
++    }
++  }
+ #endif
+   // 2026.09.16 根据人物ID和宠物ID获取骑宠形象NO
+   int rideGraNo = RIDEPET_getRideImage(meindex, petindex);

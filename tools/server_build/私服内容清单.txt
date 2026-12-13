@@ -1,0 +1,187 @@
+# 私服整合包加的、要从运行数据里拿掉的东西（由 remove_private.py 在 run.sh 启动时执行；理由和拿不准的项见仓库根目录 路线图-去私服.md）
+# 删掉某一行再重启服务端，那一项就恢复。
+
+# ---- 私服作者“龙zoro”的整套：VIP 区、VIP 商店、声望兑换、就职/退职 ----
+file npc/longzoro
+
+# ---- npc/my/：私服作者自己加的 NPC（目录名就是 my）。下面这些是便利/商城/送东西/私服副本，拿掉 ----
+file npc/my/money        # 发钱员
+file npc/my/bbi          # 百变大师（变身）
+file npc/my/class        # 冲值NPC（市集 1090）
+file npc/my/tiancai      # 练级传送NPC、懒人专用
+file npc/my/vip          # 会员颁发人、会员审核人
+file npc/my/mmly         # 1转MM传送师A/B、市集传送员
+file npc/my/yucunpc      # 特殊道具/特殊装备贩卖员、证函项链专卖、融合药贩卖员、新素材贩卖
+file npc/my/xingxing     # 腾龙星（7 个）、石器村守卫
+file npc/my/sixzbox      # 潘多拉、宠装试用NPC、偷走首饰的盒子
+file npc/my/qpet         # Q宠兑换员、酷比
+file npc/my/jineng       # Q宠训练师、特殊训练师（魔王区）
+file npc/my/mowang       # 魔王竞技场 147~157、新手刷骑宠NPC、声望兑换、炼狱兑换、融合客体NPC
+file npc/my/autopk       # PK系统管理员
+file npc/my/pk           # 玛丽娜丝pk区的道具屋/护士/药剂师/宠物店/寄放店（渔村医院里多出来的护士也在这）
+file npc/my/1.82npc      # 1.82任务
+file npc/my/chongji      # 特技强化训练师
+file npc/my/pet          # 爱雪石器石器大厨、卡卡沃夫/杜洛库玛/希库玛饲育员
+file npc/my/lianyu       # 炼狱一~三层副本、去炼狱/回鱼村
+file npc/my/jiangshi     # 嘉嘉大厦（香港电视剧《我和僵尸有个约会》人物：况复生、金正中……）
+file npc/my/lx           # 精灵王的舅舅、精灵王的叔叔（“想练魔法抗性找我”的陪练战斗）
+file npc/my/chengren     # 渔村的仪式的审判（要 5 转，送道具；官服的成人仪式在海底通路 10204，不动）
+file npc/my/fm10         # 家族守护神、财神送礼
+file npc/my/xiasiyang    # 岚黄/湛蓝/焰红/苍绿装备合成师、宝石大师、精练石大师、合成车间 2046
+file npc/my/shanhu4      # 珊瑚矿粉提炼、钻孔师、精炼兑换
+file npc/my/shangshen4   # 精炼师「褐那/碧华/洛炎/温特」
+file npc/my/xinxiashen   # 铁匠的徒弟（合成车间）
+file npc/my/guantou      # 罐头制作
+file npc/my/zhanshen     # 月球嫦娥、远古老萨、远古精灵王、圣兽（战神）
+
+# ---- 其他目录里的私服 NPC ----
+# 天才传送师（12-10 总经理定：流出版有，按流出版恢复）：整合包在各村、机场也加了 6 个，统一用一张谁都能传、还能去机场和瑞尔亚斯的表；
+#  流出 8.0 只在伊甸 5 城各一个、各用自己的表，要完成伊甸主线（ENDEV=4、81）才能传。transfer1~4.arg、transfer.template 两边一样
+official npc/eden3/transfer.create
+official npc/eden3/transfer.arg
+file npc/freeshop                # 特殊技能饲育员、特殊训练师、蛇的训练师、奇幻训练师（免费学技能）
+file npc/777.old                 # 旧的测试用 NPC 目录（空）
+# 皓月之境 8256 上一组伪装成「尼克斯城男性居民」的私服 VIP 商店（流出的 8.0 没有这些文件；12-10 核对 M7 的 42 件会员道具时发现）：
+#  卖骑宠证/会员申请书/声望卷的店、宠物融合、免费学宠物技能、20 级练级传送员、newvipshop。官服 sink.create 用的 sink03/04.template 留着
+file npc/giiru/event/sink/sink01.create
+file npc/giiru/event/sink/newvipshop.create
+file npc/giiru/event/sink/newvipshop.template
+file npc/giiru/event/sink/vipshop.template
+file npc/giiru/event/sink/sink032.arg
+file npc/giiru/event/sink/sink42.arg
+file npc/giiru/event/sink/sink43.arg
+file npc/giiru/event/sink/sink44.arg
+file npc/giiru/event/sink/sink49.arg
+file npc/giiru/event/sink/sinki2.arg
+file npc/giiru/event/sink/sinkon.arg
+npc npc/sainasu/windowman.create 2006 爱雪石器客服小姐
+npc npc/genout/shop_nuke1.create 2000 羽毛贩卖NPC
+
+file map/greener                 # 地图 8020「VIP房间」（12-10 文字层查到）：流出的 8.0 没有，没有任何传送点、NPC、表格通到它，整个目录只有这一张图
+cutline map/mapwarp.txt ^NONE:NULL:8020,      # 8020 唯二的传送点：从它传回渔村 2000（只有出口，没有入口）
+
+# ---- 私服改掉的官服名字，改回去 ----
+rename map/sainasu/marinasu/2000 爱雪石器渔村 玛丽娜丝渔村
+
+# ---- 第二批（12-09 晚，官服底子比对后定的；依据见 路线图-去私服.md 第四节） ----
+# 整合包独有的目录（流出的官服 8.0 数据里没有），打的怪全是私服宠物（私服宠物清单.txt 里的）
+file npc/mofacity1               # 魔法都市：恶霸、老大
+file npc/mofacity2               # 天塔：结界地/水/火/风/全使者、艾巴登之影、结界之晶
+file npc/laoying                 # 老鹰塞斯莱克、恶霸
+file npc/shunian                 # 鼠年活动：橙/绿/蓝/黄老鼠、鼠老大、大队长
+file npc/shen                    # 降临：修金修木修水修火修土、碎片神将、守卫魔兽
+file npc/shuijing                # 水晶：【一起玩管理员】、魔力兔子、很可疑的小偷、暴龙、疯狂的穆尔玛
+file npc/eden211                 # 伊甸 eden2 的另一份拷贝（同一批 NPC 又生一遍），官服只有 eden2
+file npc/lua                     # 整合包自带的另一套 lua（服务端不读它），里面有 QQ 号
+file npc/demale                  # 萨姆吉尔村的「工程人员」，文件里自己写着 #测试用
+file npc/sainasu/new.conf        # 爱雪石器客服小姐的台词（论坛网址 www.axsa.cn/bbs、客服 QQ），人已经拿掉，台词文件也挪走
+# npc/my/ 里剩下的：官服 8.0 之后（8.5 魔域）的、官服没有的
+file npc/my/sa85                 # 8.5 魔域：伐魔远征军、魔界之门、艾巴登魔军团、结界水晶（官服 8.5 才有，不是 8.0）
+file npc/my/map85                # 8.5 魔域地图 61100 的 NPC
+file npc/my/zhuansheng           # 渔村里的地/水/火/风的使者（私服扩展图造型）、精灵王处宠物店
+file npc/my/qingwa               # 青蛙王子（只在私服论坛查得到），打私服宠物「恶霸」
+file npc/my/yu                   # 渔村小俞和他父亲（流出的 8.0 数据里没有，查不到出处）
+file npc/my/magicdou             # 魔法道场 + 冰窖 1996（官服查不到；官服道场是 doujyou/）
+file npc/my/ronghe               # 融合宠研究中心 1997（官服宠物融合在 sa50/petfusion，这是另加的一处）
+
+# ===== 第三批（12-09）：lua 脚本和 NPC 台词里的私服署名 =====
+# lua 商城：data/lua/init.lua 一启动就加载 onlineshop/main.lua（私服点券商城 NPC、相本按钮改成商城）。删掉加载那一行，商城目录挪走
+cutline lua/init.lua onlineshop/main\.lua
+file lua/onlineshop
+# ablua：服务端启动时把 data/ablua 下所有 lua 都加载一遍。下面这些是私服的：
+file ablua/magic/addpaypoint.lua         # GM 命令「充值积分」
+file ablua/magic/addvippoint.lua         # GM 命令「会员点」
+file ablua/magic/attackeffect.lua        # GM 命令「攻击特效」
+file ablua/item                          # 称号道具、法宝、道具上限、攻击特效 NPC（777 号图）：都是私服道具的用法
+file ablua/equipeffectfunction.lua       # 武器名带「+14」「免气」就给人物加特效，法宝特效：私服精炼/法宝
+# 下面这些钩子代码里没人调用（对应的编译开关没开），留着也不起作用，但内容是私服的（登录送骑乘证/百变卡、查外挂、家族 1.2 倍经验、原地遇敌菜单和私服网址），一起挪走
+file ablua/freecharlogin.lua
+file ablua/freecharlogout.lua
+file ablua/freelogincheck.lua
+file ablua/freemodeexp.lua
+file ablua/freesamenu.lua
+file ablua/freecomplianceparameter.lua
+file ablua/freechartitle.lua
+# 瑞尔亚斯（my/ruieryasi，私服照官服 8.0 重做的）几个店员台词末尾带私服脚本作者的署名和 QQ
+cut npc/my/ruieryasi/jifang.arg \\n脚本制作-偷偷\s*\*?QQ[:：]28952572
+cut npc/my/ruieryasi/pet.arg \\n脚本制作-偷偷\s*\*?QQ[:：]28952572
+cut npc/my/ruieryasi/rou.arg \\n特别感谢脚本制作人-偷偷\s*QQ[:：]28952572
+cutline npc/my/ruieryasi/doctor.arg 脚本制作-偷偷\s*QQ[:：]28952572
+
+# ===== 第四批（12-09）：官服目录里被私服改过的文件，换回流出的 8.0 那份 =====
+# 依据：整合包和流出的 8.0 逐文件比过的 143 个文件里，这些能看出是整合包改的（挪 NPC 图方便、删前置任务、加奖励、删官服闲聊 NPC）。
+# 流出的 8.0 本身也混着私货，所以只换「整合包那边是私货」的；两边都看不出、或跟整合包改过的地图 2000 绑着的先不动，见 路线图-去私服.md。
+official npc/bank/bankman01.create               # 游乐场银行员从 7002 被挪到 7000 伊甸园门口
+official npc/eden1/saveking/saveking7            # 传送点从 4 个随机点固定成 1 个
+official npc/eden1/zoo2/event83a.create          # 挪了里拉拉，还在 777（会员区）多放一个
+official npc/eden2/delta/citizen.create          # 删了塔耳塔的官服闲聊居民
+official npc/eden2/nyx/nyx_citizen.create        # 删了尼克斯的官服男性居民
+official npc/genout/10000npc.create              # 删了 9 个查罕族闲聊 NPC
+official npc/genout/1000npc_m.create             # 删了萨姆吉尔 23 个闲聊/报时 NPC
+official npc/genout/1100npc_m.create             # 删了柯奥村 8 个
+official npc/genout/1300npc_m.create             # 删了 9 个
+official npc/genout/1400npc_m.create             # 删了 10 个
+official npc/genout/3000npc_m.create             # 删了 9 个
+official npc/genout/3100.create                  # 删了 9 个
+official npc/genout/3200npc_m.create             # 删了 4 个
+official npc/genout/3400npc_m.create             # 删了 5 个
+official npc/genout/4000npc_m.create             # 删了 8 个
+# 不换：npc/genout/500npc_m.create（删了 50 个闲聊 NPC 和 44 个传送点；但流出版带回几百个传送点 NPC，和 mapwarp.txt 重复，又占满角色数组把别处的传送点挤掉，见路线图）
+official npc/genout/bait_01.create               # 删了 18 个村民
+official npc/genout/bus.create                   # 删了 12 块官服路牌
+# 不换：npc/genout/dungeon02.create（删了 6 个闲聊 NPC；但流出版带回几百个传送点 NPC，和 mapwarp.txt 重复，又占满角色数组把别处的传送点挤掉，见路线图）
+# 不换：npc/genout/eden.create（删的传送点里有 9 个 mapwarp 也没有；但流出版带回几百个传送点 NPC，和 mapwarp.txt 重复，又占满角色数组把别处的传送点挤掉，见路线图）
+official npc/genout/shop_nuke1.create            # 渔村巫女被改成「羽毛贩卖NPC」并挪位置，还多加一个卖同一份货的少女
+official npc/genout/wpm_851_29_20                # 猜谜屋 1 楼直接送到 12 楼，跳过谜题
+official npc/giiru/event/event30_2               # 批量替换出错：「真实之眼」被改成「真龟之眼」
+official npc/giiru/event/sikkoku05               # 奖励从精灵王之弓加码成星光服/帽/爪三件
+official npc/heroic/heroic.create                # 在 8211 插了「黄金12宫」12 个守护和雅典娜（圣斗士题材）
+official npc/heroic/heroic_133.arg               # 改成传去黄金12宫；官服是给流星手套再送回 8200
+official npc/heroic/heroic132.arg                # 官服版（下一行删掉它里面一行私服随机奖励）
+cutline npc/heroic/heroic132.arg GetRandItem
+file npc/heroic/heroic001.arg                  # 黄金12宫第 1 宫守护（打圣斗士怪 10000），换回官服 heroic.create 后没人用了；流出版没有这个文件
+file npc/heroic/heroic002.arg                  # 黄金12宫第 2 宫守护（打圣斗士怪 10001），换回官服 heroic.create 后没人用了；流出版没有这个文件
+file npc/heroic/heroic003.arg                  # 黄金12宫第 3 宫守护（打圣斗士怪 10002），换回官服 heroic.create 后没人用了；流出版没有这个文件
+file npc/heroic/heroic004.arg                  # 黄金12宫第 4 宫守护（打圣斗士怪 10003），换回官服 heroic.create 后没人用了；流出版没有这个文件
+file npc/heroic/heroic005.arg                  # 黄金12宫第 5 宫守护（打圣斗士怪 10004），换回官服 heroic.create 后没人用了；流出版没有这个文件
+file npc/heroic/heroic006.arg                  # 黄金12宫第 6 宫守护（打圣斗士怪 10005），换回官服 heroic.create 后没人用了；流出版没有这个文件
+file npc/heroic/heroic007.arg                  # 黄金12宫第 7 宫守护（打圣斗士怪 10006），换回官服 heroic.create 后没人用了；流出版没有这个文件
+file npc/heroic/heroic008.arg                  # 黄金12宫第 8 宫守护（打圣斗士怪 10007），换回官服 heroic.create 后没人用了；流出版没有这个文件
+file npc/heroic/heroic009.arg                  # 黄金12宫第 9 宫守护（打圣斗士怪 10008），换回官服 heroic.create 后没人用了；流出版没有这个文件
+file npc/heroic/heroic010.arg                  # 黄金12宫第 10 宫守护（打圣斗士怪 10009），换回官服 heroic.create 后没人用了；流出版没有这个文件
+file npc/heroic/heroic011.arg                  # 黄金12宫第 11 宫守护（打圣斗士怪 10010），换回官服 heroic.create 后没人用了；流出版没有这个文件
+file npc/heroic/heroic012.arg                  # 黄金12宫第 12 宫守护（打圣斗士怪 10011），换回官服 heroic.create 后没人用了；流出版没有这个文件
+file npc/heroic/heroic_146.arg                  # 黄金12宫尽头雅典娜的传送，同上没人用了
+official npc/pettalk/ptalk01.arg                 # 删了宠物等级上限 LimitLevel，宠物不做任务一路升
+official npc/pettalk/ptalk06.arg                 # 同上
+official npc/poru/hero.create                    # 在 777（会员区）加了一个「萨姆吉尔」
+official npc/quiz/equiz_04                       # 去掉了要谜之箱子的条件
+official npc/sa70/risk/risk.create               # 梅尔吉从柯奥村挪到渔村
+official npc/sa75/ler/ler.create                 # 雷尔任务 NPC 从随机地牢挪到固定牢房
+official npc/sa75/ler/ler1.arg                   # 去掉前置条件
+official npc/sa75/ler/lerwarp2.arg               # 条件删到只剩等级，也不再收钥匙
+official npc/sa75/ler/lerwarp3.arg               # 9 张地牢随机点固定成 1 个
+
+# ===== 第九批（12-10）：地图上的私服摆设（老板截图：渔村海边一排石头字「WWW.AXSA.CN」）=====
+# 规则怎么改地图见 map_fix.py；素材服务（game/asset_server.py）显示地图也按这份清单改，和原版客户端一样以服务端地图为准。
+# 石头字（官方图库里的拼字石块 29500~29763）全部地图里只拿来拼私服网址：渔村 2000 五处、村长家 2006、魔法之城 8257 三处，
+# 客户端地图里还有 2013「7·0PK」、2041「LOUSIVIP」、2700「WWW.SDJQSA.CN」、12000「WWW.SHIQI.SO」；流出的 8.0 里也是「WWW.YLSA.CN」，没有一处是官服的字
+mapobj 29500 29763
+# 整合包服务端地图比流出的 8.0 多出私服摆设的：换回 8.0 的地表和物件（名字不动；8.0 那份里的石头字照上一行拿掉）
+officialmap map/longzoro/ruieryashi/84 map/80map/84          # 流冰回廊上层：多一块地垫
+officialmap map/sainasu/marinasu/1998                    # 玛丽娜丝的秘室：多了宝座、石桌、木椅
+officialmap map/EDEN/wind/7402                           # 凯拉村：村外多了营火、井、晒架
+officialmap map/longzoro/ruieryashi/7532 map/80map/7532      # 瑞尔亚斯庄园 PK 场：整个重画成石柱花坛场
+officialmap map/longzoro/ruieryashi/8117 map/80map/8117      # 沉睡洞窟-北：迷宫多开一条路
+officialmap map/longzoro/ruieryashi/8118 map/80map/8118      # 沉睡洞窟-南：迷宫改了几处
+officialmap map/longzoro/ruieryashi/8119 map/80map/8119      # 沉睡洞窟-西：多 3 个物件
+officialmap map/longzoro/ruieryashi/8123 map/80map/8123      # 黄泉之境底层：多出两块岩浆地和宝座
+officialmap map/moon/8257                                # 魔法之城：少了几个挡路格
+# 官服地图走进私服地图的无条件传送点（mapwarp.txt 里流出的 8.0 没有的行）：拿掉入口，地图文件留着（和第四节一样，进不去就行）
+cutline map/mapwarp.txt ^NONE:NULL:3030,24,52:21,                         # 3030 走进 21 嘉嘉大厦
+cutline map/mapwarp.txt ^NONE:NULL:2030,31,3[67]:24,                      # 2030 走进 24 灵灵堂清洁公司
+cutline map/mapwarp.txt ^NONE:NULL:8257,(34,3[0-3]:8262|61,25:8263|65,5[78]:8265|55,4[78]:8278),   # 魔法之城走进私服的市长家、市民家、魔法之家、第二个饲育屋
+file map/moon/8262               # 私服「魔法都市市长家」占了官服 8262 的号，服务端后读到它，官服门口（8257 55,47）走进去成了市长家；拿掉后用回 zzmap/8262 魔法饲育屋
+# 不换：渔村 2000（整张重画，传送点 2003/1997/2005/2012/2020 的位置跟着改了，医院 2005 也换了大小；总经理 12-10 定保持现状，见路线图第七节）；
+#       1995 是私服图（进不去）；7449 迷雾森林就是 8.0 的 7464 换了个号，内容一样，不动；
+#       瑞尔亚斯庄园族长家 7531、专卖店二 7538（8.0 里这个庄园用 10030 那组图，整合包挪到 7530 一组，跟家族系统绑着）不动

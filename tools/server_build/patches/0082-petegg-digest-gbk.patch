@@ -1,0 +1,14 @@
+# 补丁 0082：宠物蛋特效药（消化药）没效果
+# 原因：item_event.c 是 UTF-8，拿字面 "消"（3 字节）去比道具参数，参数来自 GBK 的 itemset6.txt（"消"=CF FB），永远不相等（Gemini 12-11 融合实测发现）。
+# 修法：改成比 GBK 字节。
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -3609,7 +3609,7 @@
+       char deltime[8];
+       char msg[1024];
+       arg = ITEM_getChar(item_index, ITEM_ARGUMENT);
+-      if (arg != "\0" && !strncmp(arg, "消", 2)) {
++      if (arg != "\0" && !strncmp(arg, "\xcf\xfb", 2)) {  /* 补丁 0082：道具参数是 GBK 的“消”(CF FB)，源码是 UTF-8，原来永远比不上，宠物蛋特效药没用 */
+         //        sscanf( arg, "消 %d", &deltime);
+         getStringFromIndexWithDelim(arg, "|", 2, deltime, sizeof(deltime));
+         time_l -= (atoi(deltime) * 60);

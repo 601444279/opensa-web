@@ -1,0 +1,20 @@
+--- a/server/gmsv/item/item.c	2026-12-08 23:25:19
++++ b/server/gmsv/item/item.c	2026-12-08 23:25:20
+@@ -1388,10 +1388,13 @@
+ #endif
+ 
+ #ifdef _ALCHEMIST
+-  char INGNAME0[16];
+-  char INGNAME1[16];
+-  strcpy(INGNAME0, ITEM_getChar(item_index, ITEM_INGNAME0));
+-  strcpy(INGNAME1, ITEM_getChar(item_index, ITEM_INGNAME1));
++  /* 补丁 0009：INGNAME0 和“天使任务”数据共用同一个字段（ITEM_ANGELMISSION = ITEM_INGNAME0），
++     里面的字符串可能超过 15 字节，原来用 16 字节的数组 strcpy 会越界，服务端直接崩溃
++     （新角色登录、发道具状态时触发）。改成大一点的数组并限长拷贝。 */
++  char INGNAME0[256];
++  char INGNAME1[256];
++  snprintf(INGNAME0, sizeof(INGNAME0), "%s", ITEM_getChar(item_index, ITEM_INGNAME0));
++  snprintf(INGNAME1, sizeof(INGNAME1), "%s", ITEM_getChar(item_index, ITEM_INGNAME1));
+   if ((INGNAME0[0] != '\0' && INGNAME1[0] != '\0') || (INGNAME0[0] == '\0')) {
+     strcpy(INGNAME0, "杂");
+   }

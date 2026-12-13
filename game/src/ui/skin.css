@@ -1,0 +1,735 @@
+/* 方向 D 正式界面（M6）：窗口一律用石框九宫格（原版 MakeWindowDisp 的 26001-26009），商店用木杆框（26021-26029），
+   按钮用石钮图，固定的字是图（skin.ts 换）。尺寸都按原版像素 × --u（skin.ts 按窗口大小算）。
+   老板定的配色：底子暖米色和木色；图上的字只用深棕和靛蓝（#26386E / #2E4070），米色描边。
+   窗口里的动态文字（对话、道具名、数值）照原版：深色半透明底上的白字带黑影。 */
+:root {
+  --u: 2px;
+  --ink: #26386E;
+  --ink2: #2E4070;
+  --brown: #4A2A16;
+  --cream: #F6E8C8;
+  --txt: #FBF3DF;
+  --txt-dim: #D9C9A3;
+  --gold: #FFE08A;
+  --fs: clamp(12px, calc(var(--u) * 6.6), 17px);
+}
+html.skin body { font-size: var(--fs); }
+
+/* ---------- 窗口：石框九宫格 ---------- */
+html.skin body .panel, html.skin body #dialog, html.skin body #shop, html.skin body #petSkillShop, html.skin body #trade, html.skin body #playerMenu, html.skin body #battleResult,
+html.skin body #disconnect .box, html.skin body .sk-win {
+  border-style: solid;
+  border-width: calc(var(--u) * 12);
+  border-image: url(/api/ui/game/frame_stone.png) 48 fill / calc(var(--u) * 12) stretch;
+  background: none;
+  border-radius: 0;
+  box-shadow: 0 calc(var(--u) * 3) calc(var(--u) * 8) rgba(0, 0, 0, .45);
+  color: var(--txt);
+  text-shadow: 1px 1px 0 #000, 0 0 2px rgba(0,0,0,.6);
+  padding: calc(var(--u) * 2) calc(var(--u) * 4);
+  box-sizing: border-box;
+}
+/* 商店用原版的细木杆框整张底图：菜单是 26140（440×160），商品列表和宠物技能店是 26139（432×420） */
+html.skin body #shop, html.skin body #petSkillShop {
+  border: 0; border-image: none; box-shadow: none;
+  background: url(/api/ui/26139.png) center / 100% 100% no-repeat;
+  height: calc(var(--u) * 420); display: flex; flex-direction: column;
+  padding: calc(var(--u) * 10) calc(var(--u) * 16) calc(var(--u) * 12);
+}
+html.skin body #shop[data-mode="menu"] {
+  background-image: url(/api/ui/26140.png);
+  width: min(calc(var(--u) * 440), calc(100vw - 16px)) !important; height: calc(var(--u) * 160);
+}
+html.skin body #shop .goods, html.skin body #petSkillShop .goods { flex: 1; overflow: auto; min-height: 0; max-height: calc(var(--u) * 210); margin-top: calc(var(--u) * 4); }
+html.skin body #shop .note { margin-top: calc(var(--u) * 14); min-height: calc(var(--u) * 60); }
+html.skin body #shop[data-mode="menu"] .note { margin-top: calc(var(--u) * 10); min-height: 0; flex: 1; }
+html.skin body #shop .buttons, html.skin body #petSkillShop .buttons { margin-top: auto; }
+
+/* 原版窗口的位置：左边的窗口在 (4,4) 宽 272，右边的道具窗在 (351,4) 宽 271（720 宽的逻辑画面里右移 80） */
+html.skin body #character, html.skin body #pets, html.skin body #quests, html.skin body .sk-left {
+  left: calc(var(--u) * 4); right: auto; top: calc(var(--u) * 4); bottom: auto;
+  width: calc(var(--u) * 272); max-width: calc(100vw - 8px);
+  max-height: calc(100vh - var(--u) * 34);
+}
+html.skin body #inventory, html.skin body .sk-right {
+  right: calc(var(--u) * 15); left: auto; top: calc(var(--u) * 4); bottom: auto;
+  width: calc(var(--u) * 272); max-width: calc(100vw - 8px);
+  max-height: calc(100vh - var(--u) * 34);
+}
+html.skin body .panel { z-index: 12; }
+html.skin body .panel .title, html.skin body .sk-title, html.skin body .sk-title-plain { margin: 0 auto calc(var(--u) * 4); }
+
+/* ---------- 标题木牌 ---------- */
+html.skin .sk-title {
+  display: block; width: calc(var(--u) * var(--w)); height: calc(var(--u) * var(--h));
+  background: var(--img) center / 100% 100% no-repeat;
+  color: transparent !important; text-shadow: none !important; font-size: 0 !important; overflow: hidden;
+}
+html.skin .sk-title-plain {
+  display: block; width: fit-content; min-width: calc(var(--u) * 72); padding: 0 calc(var(--u) * 10);
+  height: calc(var(--u) * 24); line-height: calc(var(--u) * 24); text-align: center;
+  background: url(/api/ui/game/blank_plank.png) center / 100% 100% no-repeat;
+  color: var(--brown) !important; text-shadow: 0 0 2px var(--cream), 0 0 2px var(--cream) !important; font-weight: 700;
+}
+
+/* ---------- 按钮 ---------- */
+/* 固定字的按钮：整张图（繁体字已画在图上），字留着但看不见 */
+html.skin button.sk-lbl {
+  width: calc(var(--u) * var(--w)) !important; height: calc(var(--u) * var(--h)) !important; min-width: 0;
+  padding: 0 !important; border: 0 !important; border-radius: 0 !important;
+  background: var(--img) center / 100% 100% no-repeat !important;
+  color: transparent !important; text-shadow: none !important; font-size: 0 !important; line-height: 0;
+  cursor: pointer; vertical-align: middle; flex: none;
+  filter: drop-shadow(0 1px 1px rgba(0,0,0,.45));
+}
+/* 动态文字的按钮（道具名、带数字的）：空白石钮当底，字用靛蓝 */
+html.skin button.sk-plain {
+  min-height: calc(var(--u) * 18); padding: calc(var(--u) * 1) calc(var(--u) * 8) !important;
+  border-style: solid !important; border-width: calc(var(--u) * 4) calc(var(--u) * 6) !important; border-radius: 0 !important;
+  border-image: url(/api/ui/game/blank_btn.png) 16 24 fill / calc(var(--u) * 4) calc(var(--u) * 6) stretch !important;
+  background: none !important;
+  color: var(--ink) !important; font-weight: 700; text-shadow: 0 0 2px var(--cream), 0 0 1px var(--cream) !important;
+  font-size: var(--fs); cursor: pointer; line-height: 1.3;
+  filter: drop-shadow(0 1px 1px rgba(0,0,0,.45));
+}
+html.skin button.sk-lbl:hover:not(:disabled), html.skin button.sk-plain:hover:not(:disabled), .sk-ib:hover { filter: brightness(1.12) drop-shadow(0 1px 1px rgba(0,0,0,.45)); }
+html.skin button.sk-lbl:active:not(:disabled), html.skin button.sk-plain:active:not(:disabled) { transform: translateY(1px); filter: brightness(.85) sepia(.35) hue-rotate(-20deg) saturate(1.6); }
+html.skin button.sk-lbl:disabled, html.skin button.sk-plain:disabled { filter: grayscale(.9) brightness(.75); opacity: .7; cursor: default; }
+html.skin button.sk-lbl.hot, html.skin button.sk-plain.hot { filter: drop-shadow(0 0 calc(var(--u) * 3) #ffd36a) brightness(1.1); }
+
+/* 图片按钮（常驻界面、战斗指令） */
+.sk-ib {
+  position: fixed; padding: 0; margin: 0; border: 0; background: var(--img) center / 100% 100% no-repeat; cursor: pointer;
+  z-index: 9; touch-action: manipulation;
+}
+.sk-ib > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.sk-ib:disabled { filter: grayscale(1) brightness(.7); cursor: default; }
+.sk-ib.hot { filter: drop-shadow(0 0 calc(var(--u) * 3) #ffd36a) brightness(1.15); }
+.sk-pic { position: fixed; pointer-events: none; user-select: none; z-index: 8; }
+
+/* 底部一行说明（原版 ShowBottomLineString） */
+#bottomLine {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--u) * 26); z-index: 30; pointer-events: none;
+  color: #fff; font-size: var(--fs); text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; white-space: nowrap;
+}
+#bottomLine[hidden] { display: none; }
+
+/* 窗口里的文字和表单控件 */
+html.skin body .panel input, html.skin body #dialog input, html.skin body #trade .trow select, html.skin body #trade .trow input, html.skin body #chat input {
+  background: rgba(20, 14, 8, .7); color: var(--txt); border: 1px solid #8a6a3c; border-radius: 2px;
+}
+html.skin body .panel .cell, html.skin body #trade .tcol { background: rgba(0,0,0,.28); border-color: rgba(214,184,130,.35); border-radius: 2px; }
+html.skin body .panel .cell:hover { background: rgba(255, 224, 138, .12); }
+html.skin body .panel .k, html.skin body .panel .stats .k { color: var(--txt-dim); }
+.sk-close { position: absolute; top: calc(var(--u) * 2); right: calc(var(--u) * 2); }
+
+/* 新窗口的内容（windows.ts） */
+.sk-body { display: flex; flex-direction: column; gap: calc(var(--u) * 4); }
+.sk-row { display: flex; align-items: center; gap: calc(var(--u) * 6); }
+.sk-note { color: var(--txt-dim); font-size: calc(var(--fs) * .92); margin: 0; }
+.sk-foot { display: flex; justify-content: flex-end; gap: calc(var(--u) * 6); margin-top: calc(var(--u) * 6); }
+.sk-modal { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(0,0,0,.25); }
+.sk-confirm { position: relative; min-width: calc(var(--u) * 176); max-width: calc(var(--u) * 300); }
+.sk-confirm-text { padding: calc(var(--u) * 4) calc(var(--u) * 2); text-align: center; }
+.sk-confirm .sk-foot { justify-content: center; }
+
+[hidden] { display: none !important; }
+
+/* ---------- 常驻界面（M6-1）：原版布局 ---------- */
+/* 原版地图上没有状态条：血、气、经验在“狀況”里看；有点数没分时“狀況”钮发亮 */
+html.skin body .statusbar, html.skin body #hud { display: none !important; }
+/* 小地图挪到右上石板下面（原版右上角是石板和昼夜钟） */
+html.skin body #minimap { top: calc(var(--u) * 66); right: calc(var(--u) * 4); z-index: 7;
+  border-style: solid; border-width: calc(var(--u) * 6); border-image: url(/api/ui/game/frame_stone.png) 48 fill / calc(var(--u) * 6) stretch;
+  background: none; border-radius: 0; padding: 0; }
+html.skin body #minimap .mmtitle { color: var(--txt); text-shadow: 1px 1px 0 #000; }
+/* 聊天：原版 chat.cpp 消息从 (8,400) 往上排、输入行在 (8,432)，都直接写在地图上。老板 12-10 要输入框和底部菜单做一排：
+   输入框贴画面底、24 高（和菜单木条一样），宽 --chat-w（skin.ts setScale 算，150~220），菜单在它右边；
+   输入行套窗口同一套石框九宫格（frame_stone.png）；消息还是白字黑影没有底，在输入框上面同一列，宽 220 */
+html.skin body #chat { left: calc(var(--u) * 4); bottom: 0; background: none; padding: 0; border-radius: 0;
+  width: calc(var(--u) * var(--chat-w, 220)); }
+html.skin body #chat .log { text-shadow: 1px 1px 0 #000, -1px 0 0 #000, 0 -1px 0 #000, 1px 0 0 #000; font-size: var(--fs);
+  width: calc(var(--u) * 220); max-width: calc(100vw - 16px); box-sizing: border-box;
+  max-height: calc(var(--u) * 92); padding: 0 calc(var(--u) * 7) calc(var(--u) * 2); margin-bottom: calc(var(--u) * 2); overflow-wrap: anywhere; }
+html.skin body #chat .bar { border-style: solid; border-width: calc(var(--u) * 5); box-sizing: border-box; height: calc(var(--u) * 24);
+  border-image: url(/api/ui/game/frame_stone.png) 48 fill / calc(var(--u) * 5) stretch; }
+html.skin body #chat input { display: block; margin: 0; width: 100%; box-sizing: border-box; height: calc(var(--u) * 14); padding: 0 calc(var(--u) * 2);
+  background: transparent; border: 0; border-radius: 0; outline: none; font-size: var(--fs); color: var(--txt); }
+html.skin body #chat input::placeholder { color: var(--txt-dim); }
+#hudLayer { position: fixed; inset: 0; pointer-events: none; z-index: 8; }
+#hudLayer > * { pointer-events: auto; }
+#hudLayer > .sk-pic { pointer-events: none; }
+
+/* ---------- 各窗口的大小和位置（原版坐标 × --u） ---------- */
+.sk-who { text-align: center; color: var(--gold); font-weight: 700; margin: calc(var(--u) * -2) 0 calc(var(--u) * 4); }
+/* NPC 对话框：按内容自动定宽定高（最小 180、最大不超过 560 单位和屏宽），字号比正文大一档，固定在画面下方正中 */
+html.skin body #dialog {
+  width: fit-content; min-width: min(calc(var(--u) * 180), calc(100vw - 16px)); max-width: min(calc(var(--u) * 560), calc(100vw - 16px));
+  max-height: calc(100vh - var(--u) * 50); overflow-y: auto; overflow-wrap: break-word;
+  bottom: calc(var(--u) * 30); z-index: 14; padding: calc(var(--u) * 6) calc(var(--u) * 12);
+  font-size: clamp(15px, calc(var(--u) * 8.5), 22px); line-height: 1.65;
+}
+html.skin body #dialog .speaker { color: var(--gold); font-weight: 700; margin-bottom: calc(var(--u) * 3); }
+html.skin body #dialog .line { color: var(--txt); min-height: 1.4em; }
+html.skin body #dialog .option { color: #FFF27A; padding: calc(var(--u) * 1) calc(var(--u) * 4) calc(var(--u) * 1) 1.2em; border-radius: 2px; }
+html.skin body #dialog .option:hover { background: rgba(255, 242, 122, .14); }
+html.skin body #dialog .buttons { margin-top: calc(var(--u) * 6); gap: calc(var(--u) * 6); }
+/* 商店：原版 26138 道具店窗 432×420，木杆框 */
+html.skin body #shop, html.skin body #petSkillShop { width: min(calc(var(--u) * 432), calc(100vw - 16px)); max-height: calc(100vh - var(--u) * 40); }
+html.skin body #shop .good, html.skin body #petSkillShop .good { border-bottom-color: rgba(214,184,130,.25); }
+html.skin body #shop .good img { width: calc(var(--u) * 24); height: calc(var(--u) * 24); }
+html.skin body #shop .price, html.skin body #petSkillShop .price { color: var(--gold); }
+/* 交易窗：原版 620×413，这边内容少，用 420 宽 */
+html.skin body #trade { width: min(calc(var(--u) * 420), calc(100vw - 16px)); top: calc(var(--u) * 60); z-index: 15; }
+/* 系统设定（原版 menu.cpp）：一行一个文字选项，鼠标移上去出框；黄字是“目前的音量/节奏”，青字是“回上一页” */
+html.skin body #systemWin { display: flex; flex-direction: column; }
+html.skin body #systemWin[data-page="main"] { left: calc(var(--u) * 4); top: calc(var(--u) * 4); width: calc(var(--u) * 192); height: calc(var(--u) * 384); }   /* 原版 3×7；多了回记录点、原地登出两行（原版 7.0 起的登出）和我们的画质、战斗速度，放高到 8 格 */
+html.skin body #systemWin[data-page="bgm"], html.skin body #systemWin[data-page="se"] { left: 50%; top: 50%; transform: translate(-50%, -50%); width: calc(var(--u) * 256); height: calc(var(--u) * 384); }
+html.skin body #systemWin[data-page="se"] { height: calc(var(--u) * 288); }
+/* 登出确认窗（原版 3×3 正中，标题“登出”，确定 / 不要） */
+html.skin body #systemWin[data-page="record"], html.skin body #systemWin[data-page="quit"] { left: 50%; top: 50%; transform: translate(-50%, -50%); width: calc(var(--u) * 192); height: calc(var(--u) * 144); }
+html.skin body #systemWin .sk-body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; padding: calc(var(--u) * 2) 0; }
+html.skin body #systemWin .sk-opt { min-width: calc(var(--u) * 120); padding: calc(var(--u) * 3) calc(var(--u) * 8); font: inherit; color: var(--txt); background: none; border: 1px solid transparent; cursor: pointer; white-space: pre; }
+html.skin body #systemWin .sk-opt:hover { border-color: var(--txt); }
+html.skin body #systemWin .sk-opt.aqua { color: #7ff; }
+html.skin body #systemWin .sk-optnote { color: #ff0; white-space: pre; padding: calc(var(--u) * 3) 0; }
+/* 左上“菜单”的开关窗（原版 field.cpp etcSwitch：MakeWindowDisp(16, 16, 3×5 格)，没有标题；
+   第 i 行点击框 (x+18, y+30i+23) 157×22，字在 x+20、值在 x+105；关闭钮 26042 中心在窗内 (96, 200)。框边 12，里面的坐标都减 12） */
+html.skin body #etcSwitch { position: fixed; left: calc(var(--u) * 16); top: calc(var(--u) * 16); width: calc(var(--u) * 192); height: calc(var(--u) * 240); padding: 0; z-index: 13; }
+html.skin body #etcSwitch[hidden] { display: none; }
+html.skin body #etcSwitch .sw-row { position: absolute; left: calc(var(--u) * 6); top: calc(var(--u) * (30 * var(--i) + 11)); width: calc(var(--u) * 157); height: calc(var(--u) * 22);
+  display: flex; align-items: center; padding: 0 0 0 calc(var(--u) * 2); font: inherit; color: #fff; background: none; border: 1px solid transparent; cursor: pointer; white-space: pre; }
+html.skin body #etcSwitch .sw-row:hover { border-color: #fff; }
+html.skin body #etcSwitch .sw-row span { text-align: left; }   /* 原版两列都从固定 x 起左对齐，冒号对齐靠字里的空格 */
+html.skin body #etcSwitch .sw-row span:first-child { width: calc(var(--u) * 85); }
+html.skin body #etcSwitch .sw-row .sw-nm { display: inline-block; width: 4em; font-style: normal; text-align: justify; text-align-last: justify; }
+html.skin body #etcSwitch .sw-close { position: absolute; left: calc(var(--u) * 44); top: calc(var(--u) * 180); width: calc(var(--u) * 80); height: calc(var(--u) * 16); padding: 0; border: 0;
+  background: var(--img) center / 100% 100% no-repeat; font-size: 0; cursor: pointer; }
+/* 点别的玩家弹出的小菜单 */
+html.skin body #playerMenu { padding: calc(var(--u) * 2); gap: calc(var(--u) * 2); }
+html.skin body #playerMenu .who { color: var(--gold); }
+/* 战斗结算 */
+html.skin body #battleResult { min-width: calc(var(--u) * 180); padding: calc(var(--u) * 2) calc(var(--u) * 10); }
+html.skin body #battleResult > b { margin: 0 auto calc(var(--u) * 2); }
+/* 断线提示 */
+html.skin body #disconnect .box { width: calc(var(--u) * 320); height: calc(var(--u) * 144); padding: calc(var(--u) * 18) 0; }
+html.skin body #disconnect p { color: #fff; }
+html.skin body #disconnect button { color: #ffff00; background: none !important; border: 0 !important; box-shadow: none !important; }
+/* 整张地图（原版 26081 地图窗，方向 D 石框皮 + 顶部搜索条 + 缩放按钮） */
+html.skin body #bigmap { background: rgba(0,0,0,.45); }
+html.skin body #bigmap .bmframe { position: relative; display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 3); max-width: calc(100vw - 16px); }
+html.skin body #bigmap .bmbar { padding: 0 calc(var(--u) * 2); gap: calc(var(--u) * 6); }
+html.skin body #bigmap .bmsearch input { background: rgba(20, 14, 8, .78); color: var(--txt); border: 1px solid #8a6a3c; font-size: var(--fs); }
+html.skin body #bigmap .bmsuggest { background: rgba(24, 17, 10, .96); border-color: #9c7a48; }
+html.skin body #bigmap .bmnote { color: var(--txt); text-shadow: 1px 1px 0 #000; font-size: var(--fs); }
+html.skin body #bigmap canvas { border: 1px solid rgba(156, 122, 72, .45); max-height: calc(100vh - var(--u) * 115); }
+html.skin body #bigmap .bmtools button { background: rgba(24, 17, 10, .82); color: var(--txt); border-color: #8a6a3c; text-shadow: 1px 1px 0 #000; }
+/* 列表模式按 26139 的分格摆：0~37 标题，37~97 店名，100~282 商品，288~375 说明，380~410 按钮（原图坐标） */
+html.skin body #petSkillShop > *, html.skin body #shop:not([data-mode="menu"]) > * { position: absolute; left: calc(var(--u) * 16); right: calc(var(--u) * 16); margin: 0; }
+html.skin body #petSkillShop > .title, html.skin body #shop:not([data-mode="menu"]) > .title { top: calc(var(--u) * 6); left: 50%; right: auto; transform: translateX(-50%); }
+html.skin body #petSkillShop > .sk-who, html.skin body #shop:not([data-mode="menu"]) > .sk-who { top: calc(var(--u) * 56); }
+html.skin body #petSkillShop > .list, html.skin body #shop:not([data-mode="menu"]) > .goods { top: calc(var(--u) * 102); height: calc(var(--u) * 178); max-height: none; }
+html.skin body #petSkillShop > .sk-info, html.skin body #shop:not([data-mode="menu"]) > .note { top: calc(var(--u) * 292); height: calc(var(--u) * 80); min-height: 0; }
+html.skin body #petSkillShop > .buttons, html.skin body #shop:not([data-mode="menu"]) > .buttons { top: auto; bottom: calc(var(--u) * 11); left: auto; }
+html.skin body #petSkillShop > .list { overflow: auto; }
+html.skin body #petSkillShop > .sk-info { overflow: auto; font-size: .92em; }
+html.skin body #petSkillShop > .sk-info .note { margin: 0 0 2px; }
+/* 下拉框也用深棕底（原来是系统的蓝灰） */
+html.skin body .panel select, html.skin body .sk-win select { background: rgba(20, 14, 8, .7); color: var(--txt); border: 1px solid #8a6a3c; border-radius: 2px; font: inherit; }
+
+/* ---------- 战斗（M6-3）：位置照原版 720×480 画面 ---------- */
+html.skin body #battle { display: block; padding: 0; }
+html.skin body #battle .tip { position: absolute; left: calc(var(--u) * 12); top: calc(var(--u) * 8); color: #ffe08a; font-weight: 700; text-shadow: 1px 1px 0 #000; }
+/* 不听指挥的“No!”（26509）：在宠物脚底往上 64，先弹起再落回，停一秒后消失（原版 damage_num 的走法） */
+#battle .bunit img.nixno { position: absolute; width: calc(var(--u, 1px) * 52); height: calc(var(--u, 1px) * 24); pointer-events: none; z-index: 2; animation: nixno 1.4s linear both; }
+@keyframes nixno { 0% { transform: translateY(0); animation-timing-function: ease-out; } 14.3% { transform: translateY(calc(var(--u, 1px) * -30)); animation-timing-function: ease-in; } 28.6%, 100% { transform: translateY(0); } }
+/* 战斗消息：和聊天消息同一列，白字黑影不加底。战斗时聊天框留在最上层照样能说话，聊天消息缩成 3 行（46），战斗消息摆在它上面 */
+html.skin body #battle .blog { position: absolute; left: calc(var(--u) * 4); bottom: calc(var(--u) * 76); width: min(calc(var(--u) * 220), calc(100vw - 16px)); height: auto; max-height: calc(var(--u) * 70);
+  padding: 0 calc(var(--u) * 7); box-sizing: border-box; background: none; border: 0; border-radius: 0; font-size: var(--fs);
+  text-shadow: 1px 1px 0 #000, -1px 0 0 #000, 0 -1px 0 #000, 1px 0 0 #000; overflow-wrap: anywhere; }
+html.skin body:has(#battle:not([hidden])) #chat { z-index: 21; }
+html.skin body:has(#battle:not([hidden])) #chat .log { max-height: calc(var(--u) * 46); }
+/* 指令石板放在 .cmds 里，.cmds 铺满画面但不挡点击 */
+html.skin body #battle .cmds { position: absolute; inset: 0; display: block; pointer-events: none; }
+html.skin body #battle .cmds > * { pointer-events: auto; }
+html.skin body #battle .sk-bslab .sk-pic { pointer-events: none; }
+html.skin body #battle .sk-bslab .sk-ib { z-index: 1; }
+html.skin body #battle .sk-bname { color: #fff3c4; font-weight: 700; text-align: center; line-height: calc(var(--u) * 18); z-index: 1; text-shadow: 1px 1px 0 #000; }
+html.skin body #battle .sk-bwait { position: absolute; left: calc(var(--u) * 162); top: calc(var(--u) * 58); z-index: 1; }
+/* 倒计时石头数字 */
+html.skin body #battle .sk-cnt .sk-digit { position: absolute; z-index: 2; }
+/* 子菜单：正中间的石框小窗（没有原版图时的后备）。有图时精灵 26068、宠物技能 26130、道具 26061、换宠物 26040 走下面 .bwin，职业技能 26389 走 .skillwin.pfbattle */
+html.skin body #battle .submenu { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; display: flex; flex-direction: column; align-items: stretch; gap: calc(var(--u) * 3);
+  width: calc(var(--u) * 240); max-height: calc(var(--u) * 400); overflow: auto; max-width: none;
+  border: solid calc(var(--u) * 12); border-image: url(/api/ui/game/frame_stone.png) 48 fill / calc(var(--u) * 12) stretch; padding: calc(var(--u) * 4) calc(var(--u) * 8); }
+html.skin body #battle .submenu:empty { display: none; }   /* 没有内容时不画空框（原来一直在画面中间挡着） */
+html.skin body #battle .submenu .sk-list { display: flex; flex-direction: column; gap: calc(var(--u) * 3); overflow: auto; min-height: 0; }
+/* 选技能窗 26389（300×447，只给职业技能 profession.ts 用）：木牌 y21~39，羊皮纸 39~305，木板 306~371，下面放按钮 */
+html.skin body #battle .submenu.skillwin { width: calc(var(--u) * 300); height: calc(var(--u) * 447); max-height: none; border: 0; border-image: none; padding: 0; overflow: visible;
+  background: url(/api/ui/26389.png) center / 100% 100% no-repeat; }
+html.skin body #battle .submenu.skillwin > * { position: absolute; }
+html.skin body #battle .submenu.skillwin .title { display: none; }
+html.skin body #battle .submenu.skillwin .memo { left: calc(var(--u) * 62); width: calc(var(--u) * 146); top: calc(var(--u) * 21); height: calc(var(--u) * 18); line-height: calc(var(--u) * 18);
+  color: #fff3c4; text-shadow: 1px 1px 0 #3a2212; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+html.skin body #battle .submenu.skillwin .sk-list { left: calc(var(--u) * 20); width: calc(var(--u) * 236); top: calc(var(--u) * 48); height: calc(var(--u) * 250); }
+html.skin body #battle .submenu.skillwin .sk-desc { left: calc(var(--u) * 34); width: calc(var(--u) * 210); top: calc(var(--u) * 314); height: calc(var(--u) * 52); color: #fff3c4; text-shadow: 1px 1px 0 #2a160a; overflow: hidden; font-size: .92em; }
+html.skin body #battle .submenu.skillwin .close { left: 50%; transform: translateX(-50%); top: calc(var(--u) * 392); }
+html.skin body #battle .submenu.skillwin .empty { color: #4a2a16; text-shadow: none; }
+html.skin body #battle .submenu .memo { color: var(--gold); font-weight: 700; text-align: center; }
+html.skin body #battle .submenu .sk-row { text-align: left; font: inherit; font-weight: 700; padding: calc(var(--u) * 3) calc(var(--u) * 6); border-radius: 2px; cursor: pointer;
+  background: rgba(20, 14, 8, .55); border: 1px solid rgba(214, 184, 130, .45); color: var(--txt); }
+html.skin body #battle .submenu.skillwin .sk-row { background: rgba(74, 42, 22, .1); border-color: rgba(74, 42, 22, .4); color: #3a2212; text-shadow: none; }
+html.skin body #battle .submenu .sk-row:hover:not(:disabled) { filter: brightness(1.15); }
+html.skin body #battle .submenu.skillwin .sk-row:hover:not(:disabled) { background: rgba(74, 42, 22, .22); }
+html.skin body #battle .submenu .sk-row:disabled { opacity: .45; cursor: default; }
+html.skin body #battle .submenu:not(.skillwin) .close { align-self: center; }
+html.skin body #battle .submenu .title.sk-title { align-self: center; width: calc(var(--u) * var(--w)); flex: none; }
+
+/* ---------- 登录、选人物、建角色（M6-4）：原版 640×480 背景按 --u 放大居中，两边用同一张图糊开垫底 ---------- */
+html.skin body #login { background: #1a120a; --bg: url(/api/ui/29025.png); overflow: hidden; }
+html.skin body #login[data-scr="list"] { --bg: url(/api/ui/29032.png); }
+html.skin body #login[data-scr="look"] { --bg: url(/api/ui/29030.png); }
+html.skin body #login[data-scr="make"] { --bg: url(/api/ui/29031.png); }
+html.skin body #login[data-scr="birth"] { --bg: url(/api/ui/29039.png); }
+html.skin body #login::before { content: ''; position: absolute; inset: -30px; background: var(--bg) center / cover no-repeat; filter: blur(16px) brightness(.5); }
+html.skin body #login::after { content: ''; position: absolute; left: 50%; top: 50%; width: calc(var(--u) * 640); height: calc(var(--u) * 480); transform: translate(-50%, -50%);
+  background: var(--bg) center / 100% 100% no-repeat; box-shadow: 0 0 30px rgba(0,0,0,.6); }
+/* 登录框：石框小窗，放在左边草地上（右边是插画） */
+html.skin body #login #loginForm { position: absolute; z-index: 2; left: calc(50% - var(--u) * 270); top: calc(50% - var(--u) * 90); width: calc(var(--u) * 230) !important;
+  border: solid calc(var(--u) * 12); border-image: url(/api/ui/game/frame_stone.png) 48 fill / calc(var(--u) * 12) stretch; padding: calc(var(--u) * 4) calc(var(--u) * 10);
+  gap: calc(var(--u) * 6); color: var(--txt); text-shadow: 1px 1px 0 #000; box-shadow: 0 calc(var(--u) * 3) calc(var(--u) * 8) rgba(0,0,0,.45); }
+html.skin body #login #loginForm[hidden] { display: none; }
+html.skin body #login #loginForm label { display: grid; gap: calc(var(--u) * 2); }
+html.skin body #login #loginForm input { background: rgba(20, 14, 8, .7); border: 1px solid #8a6a3c; color: var(--txt); border-radius: 2px; padding: calc(var(--u) * 3) calc(var(--u) * 5); }
+html.skin body #login #loginForm button.sk-lbl { justify-self: center; }
+html.skin body #login .hint { color: #e0d0b0; font-size: .85em; }
+html.skin body #login #msg { text-shadow: none; }
+/* 选人物、建角色：#charScreen 就是那张 640×480 的画，里面的东西用原版坐标绝对定位（charmake.ts 的 at()） */
+html.skin body #login #charScreen { position: absolute; z-index: 2; left: 50%; top: 50%; width: calc(var(--u) * 640); height: calc(var(--u) * 480); transform: translate(-50%, -50%);
+  max-height: none; overflow: visible; background: none; border: 0; border-radius: 0; padding: 0; color: #fff; text-shadow: 1px 1px 0 #000, 0 0 2px #000; }
+html.skin body #login #charScreen[hidden] { display: none; }
+html.skin body #charScreen .sk-ib { background: var(--img) center / 100% 100% no-repeat; border: 0; padding: 0; border-radius: 0; }
+html.skin body #charScreen .sk-ib.on { filter: drop-shadow(0 0 calc(var(--u) * 3) #ffd36a) brightness(1.12); }
+html.skin body #charScreen canvas { image-rendering: pixelated; }
+html.skin body #charScreen .cs-name { text-align: center; font-weight: 700; line-height: calc(var(--u) * 16); white-space: nowrap; overflow: hidden; }
+html.skin body #charScreen .cs-num, html.skin body #charScreen .cm-num { text-align: right; font-weight: 700; line-height: calc(var(--u) * 17); padding-right: calc(var(--u) * 2); box-sizing: border-box; }
+html.skin body #charScreen .cm-num { text-align: center; padding: 0; color: #3a2212; text-shadow: 0 0 2px #f6e8c8; }
+html.skin body #charScreen .cm-num.hot { color: #b0281a; }
+html.skin body #charScreen .cs-place { text-align: center; font-size: .9em; color: #fff3c4; }
+html.skin body #charScreen .cs-msg { margin: 0; text-align: center; color: #fff3c4; min-height: 0; }
+html.skin body #charScreen .cs-msg.bad { color: #ffb29a; }
+/* 选外形：石框窗 */
+/* 人物編成：名字长条、数值小格、属性条 */
+/* 选外形：篝火空地上 12 个人（原版 selCharGraNo）。点击框透明，选中的画原版那种方框；右上小窗照 selCharGraColorWin */
+html.skin body #charScreen .cm-char { pointer-events: none; image-rendering: auto; }
+html.skin body #charScreen .cm-hit { background: none !important; border: 1px solid transparent !important; border-radius: 0 !important; padding: 0 !important; min-height: 0; cursor: pointer; box-shadow: none !important; }
+html.skin body #charScreen .cm-hit:hover, html.skin body #charScreen .cm-hit.on { border-color: #ffe27a !important; }
+html.skin body #charScreen .cm-menu { box-sizing: border-box; border: solid calc(var(--u) * 10); border-image: url(/api/ui/game/frame_stone.png) 48 fill / calc(var(--u) * 10) stretch; }
+html.skin body #charScreen .cm-menu[hidden] { display: none; }
+html.skin body #charScreen .cm-menuitem { background: none !important; border: 0 !important; padding: 0 !important; min-height: 0; color: #ffe27a; font-weight: 700; text-align: left; cursor: pointer; text-shadow: 0 1px 2px #000; }
+html.skin body #charScreen .cm-menuitem:hover { color: #fff; }
+html.skin body #charScreen .cm-bottombar { background: rgba(0, 0, 0, .45); pointer-events: none; }
+html.skin body #charScreen .cm-del { z-index: 5; background: #3a2a18; background-clip: padding-box; }
+html.skin body #charScreen .cm-deltext { color: #fff; font-weight: 700; text-shadow: 0 1px 2px #000; }
+html.skin body #charScreen .cm-hit:hover, html.skin body #charScreen .cm-hit.on { border-width: calc(var(--u) * 1) !important; box-shadow: 0 0 0 1px #4a2a08, inset 0 0 0 1px #4a2a08 !important; }
+html.skin body #charScreen .cm-namein { box-sizing: border-box; font: inherit; padding: 0 calc(var(--u) * 4); border: 0; border-radius: 2px; background: rgba(255, 248, 230, .55); color: #2a160a; text-shadow: none; }
+html.skin body #charScreen .cm-namemsg { padding: 0; font-size: .85em; color: #2f6a1a; text-shadow: 0 0 2px #f6e8c8, 0 0 2px #f6e8c8; min-height: 0; }
+html.skin body #charScreen .cm-namemsg.bad { color: #b0281a; }
+html.skin body #charScreen .cm-pm { padding: 0 !important; font: 700 calc(var(--u) * 11) / 1 sans-serif; border-width: calc(var(--u) * 2) calc(var(--u) * 3) !important; min-height: 0; }
+/* 选出身地：右边木条写村名，羊皮纸写说明 */
+html.skin body #charScreen .cm-home { text-align: center; font-weight: 700; color: #3a2212; text-shadow: 0 0 2px #f6e8c8; line-height: calc(var(--u) * 24); }
+html.skin body #charScreen .cm-homememo { color: #3a2212; text-shadow: none; font-size: .92em; line-height: 1.5; }
+html.skin body #login #charScreen { font-size: calc(var(--u) * 10); }
+html.skin body #charScreen .cm-home { font-size: calc(var(--u) * 13); }
+html.skin body #charScreen .cm-homememo { font-size: calc(var(--u) * 10); }
+
+/* ---- 鼠标指针：原版鱼骨头（skin.ts 按缩放设 --cur）。原版只有这一种，按钮上、窗口里都一样；输入框留着打字的竖线 ---- */
+html, html *:not(input):not(textarea) { cursor: var(--cur,) default !important; }
+
+/* ---- 属性条（bars.ts）：照原版画法——纯色实心长条，右下两像素暗色投影（原版是错开 1、2 像素的两个暗色框），分辨率跟 --u 放大 ---- */
+html .attrbar { display: block; height: calc(var(--u) * 8); background: var(--c) !important; border-radius: 0 !important;
+  box-shadow: calc(var(--u) * 1) calc(var(--u) * 1) 0 var(--c2), calc(var(--u) * 2) calc(var(--u) * 2) 0 var(--c2) !important; }
+.attrbars { display: grid; gap: calc(var(--u) * 4); margin: calc(var(--u) * 4) 0; }
+.attrrow { display: grid; grid-template-columns: calc(var(--u) * 14) calc(var(--u) * 84) auto; align-items: center; gap: calc(var(--u) * 5); }
+.attrrow .k { color: var(--txt-dim, #c9b48a); }
+.attrslot { display: block; height: calc(var(--u) * 10); }
+.attrrow b { font-weight: 600; font-size: .9em; }
+.petcard .attrbars { grid-template-columns: 1fr 1fr; column-gap: calc(var(--u) * 12); }
+/* 人物窗“队伍”钮和伙伴页（原版 26080 钮 + 伙伴窗，只写数字） */
+.panel .sk-group { margin-top: calc(var(--u) * 6); }
+/* 原版“队伍”钮就是一张图（26080，高清版画好了“隊伍”两个字），皮肤模式直接用图，字藏起来 */
+html.skin body .panel .sk-26080 { width: calc(var(--u) * 80); height: calc(var(--u) * 16); padding: 0; border: 0; background: var(--img) center / 100% 100% no-repeat; font-size: 0; }
+.grouplist { display: grid; grid-template-columns: 1fr auto auto; gap: calc(var(--u) * 4) calc(var(--u) * 12); margin: calc(var(--u) * 6) 0; }
+.grouplist .v { font-variant-numeric: tabular-nums; text-align: right; }
+
+/* ---------- 照原版整张底图的窗口（人物状态 26386 等）：不用九宫格，底图原尺寸，里面的字和钮按底图像素摆 ---------- */
+html.skin body .panel.sk-full {
+  border: 0; border-image: none; box-shadow: none; padding: 0; overflow: visible;
+  background: var(--bg) 0 0 / 100% 100% no-repeat;
+  width: calc(var(--u) * var(--w)); height: calc(var(--u) * var(--h)); max-width: none; max-height: none;
+}
+html.skin body #character.sk-full { --bg: url(/api/ui/26386.png); --w: 272; --h: 430; width: calc(var(--u) * 272); height: calc(var(--u) * 430); max-height: none; top: calc(var(--u) * 2); }
+.sk-full .sv { position: absolute; font-size: calc(var(--u) * 12); line-height: calc(var(--u) * 14); color: #fff; white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
+.sk-full .sv.yel { color: #ffff00; }
+.sk-full .sk-face { position: absolute; left: calc(var(--u) * 184); top: calc(var(--u) * 134); width: calc(var(--u) * 64); height: calc(var(--u) * 72); object-fit: contain; }
+.sk-full .sk-attr { position: absolute; }
+html.skin body .panel.sk-full button.sk-ib { background: var(--img) center / 100% 100% no-repeat; border: 0; border-radius: 0; padding: 0; }
+html.skin body #inventory.sk-full { --bg: url(/api/ui/26455.png); --w: 292; --h: 440; width: calc(var(--u) * 292); height: calc(var(--u) * 440); max-height: none; top: calc(var(--u) * 3); right: calc(var(--u) * 16); }
+.sk-full .sk-cell { position: absolute; cursor: pointer; }
+.sk-full .sk-cell img { position: absolute; pointer-events: none; image-rendering: auto; }
+.sk-full .sk-cell.sel { outline: calc(var(--u) * 1) solid #00ffff; outline-offset: calc(var(--u) * -1); }
+.sk-full .sk-cell .pile { font-size: calc(var(--u) * 11); text-align: left; }
+.sk-full .sv.memo { white-space: normal; line-height: calc(var(--u) * 16); }
+.sk-full .sv.hint { color: #ffea39; font-size: calc(var(--u) * 11); }
+.sk-full .sk-hit { position: absolute; cursor: pointer; }
+html.skin body .panel.sk-full button.sk-page { position: absolute; padding: 0; border: calc(var(--u) * 1) solid #6b5232; border-radius: calc(var(--u) * 3) 0 0 calc(var(--u) * 3);
+  background: #b9a27a; color: #26386e; font-weight: 700; font-size: calc(var(--u) * 11); text-shadow: 0 0 2px #f6e8c8; cursor: pointer; }
+html.skin body .panel.sk-full button.sk-page.on { background: #e7cfa0; }
+html.skin body #pets.sk-full { --bg: url(/api/ui/26044.png); width: calc(var(--u) * 272); height: calc(var(--u) * 320); max-height: none; top: calc(var(--u) * 4); bottom: auto; }
+html.skin body #pets.sk-full[data-page="status"] { --bg: url(/api/ui/26045.png); height: calc(var(--u) * 332); }
+html.skin body #pets.sk-full[data-page="skills"] { --bg: url(/api/ui/26130.png); height: calc(var(--u) * 348); }
+/* 宠物改名 / 自己写称号小窗（原版 menu.cpp CG_NAME_CHANGE_WND = 26049，272×85）：摆在状态窗/宠物窗右侧，不遮挡名字和成长条 */
+html.skin body #nameChange.sk-full { --bg: url(/api/ui/26049.png); --w: 272; --h: 85; width: calc(var(--u) * 272); height: calc(var(--u) * 85); left: calc(var(--u) * 280); top: calc(var(--u) * 52); right: auto; bottom: auto; z-index: 14; }
+html.skin body #nameChange.sk-full[data-mode="pet"] { top: calc(var(--u) * 61); }
+html.skin body #nameChange.sk-full input.sk-namein { position: absolute; padding: 0 calc(var(--u) * 4); box-sizing: border-box; border: 0; border-radius: 0; background: transparent; color: #fff; font-size: calc(var(--u) * 12); line-height: calc(var(--u) * 20); outline: none; }
+html.skin body #nameChange.sk-full input.sk-namein:focus { box-shadow: 0 0 0 calc(var(--u) * 1) #00ffff; }
+html.skin body #nameChange.sk-full input.sk-namein.bad { box-shadow: 0 0 0 calc(var(--u) * 1) #ff5555; }
+.sk-full .sv.link { cursor: pointer; }
+.sk-full .sv.link:hover { text-decoration: underline; }
+.sk-full .sk-spr, .sk-full .sk-pic { position: absolute; pointer-events: none; z-index: auto; }
+.sk-full .sk-attr { height: calc(var(--u) * 8); }
+.sk-full > .sk-side { position: absolute; left: calc(100% + var(--u) * 4); top: 0; width: calc(var(--u) * 240); }
+html.skin body .panel.sk-full button.sk-page { filter: brightness(.8); }
+html.skin body .panel.sk-full button.sk-page.on { filter: none; transform: translateX(calc(var(--u) * -4)); box-shadow: 0 0 calc(var(--u) * 2) #ffe08a; }
+/* 道具窗开着时小地图让开（道具窗盖在它上面，只露出一条边） */
+body:has(#inventory:not([hidden])) #minimap { visibility: hidden; }
+html.skin body #mapWin.sk-full { --bg: url(/api/ui/26081.png); width: calc(var(--u) * 248); height: calc(var(--u) * 240); max-height: none; }
+/* 地图窗开着时小地图让开（两个都在右上） */
+body:has(#mapWin:not([hidden])) #minimap { visibility: hidden; }
+
+/* 交易窗照原版 26328（M6-9）：整张底图摆在画面正中 */
+html.skin body #trade.sk-full { --bg: url(/api/ui/26328.png); width: calc(var(--u) * 620); height: calc(var(--u) * 413); top: calc(50% - var(--u) * 207); left: calc(50% - var(--u) * 310); right: auto; bottom: auto; transform: none; z-index: 15; }
+html.skin body #trade.sk-full input.sk-gold { position: absolute; padding: 0; border: 0; border-radius: 0; background: transparent; color: #fff; text-align: right;
+  font-size: calc(var(--u) * 12); line-height: calc(var(--u) * 18); font-variant-numeric: tabular-nums; outline: none; }
+html.skin body #trade.sk-full input.sk-gold:focus { box-shadow: 0 0 0 calc(var(--u) * 1) #00ffff; }
+html.skin body .panel.sk-full button.sk-page.sk-page-r { border-radius: 0 calc(var(--u) * 3) calc(var(--u) * 3) 0; }
+html.skin body #trade.sk-full { border: 0; border-image: none; box-shadow: none; padding: 0; overflow: visible; max-width: none; max-height: none;
+  background: var(--bg) 0 0 / 100% 100% no-repeat; }
+html.skin body #trade.sk-full button.sk-ib { background: var(--img) center / 100% 100% no-repeat; border: 0; border-radius: 0; padding: 0; box-shadow: none; min-width: 0; }
+html.skin body #trade.sk-full button.sk-page { padding: 0; border: calc(var(--u) * 1) solid #6b5232; color: #3a2212; font-weight: 700; font-size: calc(var(--u) * 11); }
+/* 道具店照原版 login.cpp shopWindow1~10（M6-9）：菜单 4×3 格石框，列表 26138（CG_ITEMSHOP_WIN），数量 26140，提示 6×2 格石框，都在画面正中 */
+html.skin body #shop.sk-full { --w: 432; --h: 420; --bg: url(/api/ui/26138.png); position: fixed; display: block; border: 0; border-image: none; box-shadow: none; padding: 0; overflow: visible;
+  width: calc(var(--u) * var(--w)) !important; height: calc(var(--u) * var(--h)); max-width: none; max-height: none;
+  left: calc(50% - var(--u) * var(--w) / 2); top: calc(50% - var(--u) * var(--h) / 2); right: auto; bottom: auto; transform: none;
+  background: var(--bg) 0 0 / 100% 100% no-repeat; }
+html.skin body #shop.sk-full[data-sub="qty"] { --w: 440; --h: 160; --bg: url(/api/ui/26140.png); }
+html.skin body #shop.sk-full[data-sub="menu"] { --w: 256; --h: 144; --bg: none; }
+html.skin body #shop.sk-full[data-sub="lvl"], html.skin body #shop.sk-full[data-sub="confirm"], html.skin body #shop.sk-full[data-sub="full"], html.skin body #shop.sk-full[data-sub="rich"] { --w: 384; --h: 96; --bg: none; }
+html.skin body #shop.sk-full > .sk-frame { position: absolute; inset: 0; margin: 0; padding: 0; box-sizing: border-box; min-width: 0; max-width: none; }
+html.skin body #shop.sk-full button.sk-ib { background: var(--img) center / 100% 100% no-repeat; border: 0; border-radius: 0; padding: 0; box-shadow: none; min-width: 0; }
+html.skin body #shop.sk-full .sk-row { cursor: pointer; }
+html.skin body #shop.sk-full .sk-row:hover { outline: calc(var(--u) * 1) solid #fff; }
+html.skin body #shop.sk-full .sk-hover { position: absolute; inset: 0; pointer-events: none; }
+/* 战斗里的道具窗 26061、换宠物窗 26040（M6-9）：照原版摆在画面右边 (W-280, 160) */
+html.skin body #battle .submenu.bwin { display: block; position: absolute; transform: none; left: auto; padding: 0; gap: 0; border: 0; border-image: none; box-shadow: none; overflow: visible; max-height: none;
+  background: var(--bg) 0 0 / 100% 100% no-repeat; }
+html.skin body #battle .submenu.bwin[data-kind="item"] { --bg: url(/api/ui/26061.png); width: calc(var(--u) * 272); height: calc(var(--u) * 281); right: calc(var(--u) * 8); top: calc(var(--u) * 160); }
+html.skin body #battle .submenu.bwin[data-kind="pet"] { --bg: url(/api/ui/26040.png); width: calc(var(--u) * 256); height: calc(var(--u) * 320); right: calc(var(--u) * 17); top: calc(var(--u) * 140); }   /* 窗口 (W-280,160,271,281) 正中贴 26040 */
+html.skin body #battle .submenu.bwin[data-kind="magic"] { --bg: url(/api/ui/26068.png); width: calc(var(--u) * 272); height: calc(var(--u) * 292); right: calc(var(--u) * 9); top: calc(var(--u) * 132); }   /* 咒术窗：窗 (W-280,140,271,281) 中心往下 4 贴 26068（272×292），左上角落在 (W-281,132) */
+html.skin body #battle .submenu.bwin[data-kind="waza"] { --bg: url(/api/ui/26130.png); width: calc(var(--u) * 272); height: calc(var(--u) * 348); right: calc(var(--u) * 4); top: calc(var(--u) * 92); }   /* 宠物技能窗：窗 (364,92,272,348) 正好铺 26130 */
+html.skin body #battle .submenu.bwin button.sk-ib { background: var(--img) center / 100% 100% no-repeat; border: 0; border-radius: 0; padding: 0; box-shadow: none; min-width: 0; }
+html.skin body #battle .submenu.bwin .sv { position: absolute; font-size: calc(var(--u) * 12); line-height: calc(var(--u) * 14); color: #fff; white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
+html.skin body #battle .submenu.bwin .sv.link { cursor: pointer; }
+html.skin body #battle .submenu.bwin .sv.link:hover { text-decoration: underline; }
+html.skin body #battle .submenu.bwin .sk-cell { position: absolute; cursor: pointer; }
+html.skin body #battle .submenu.bwin .sk-cell .pile { font-size: calc(var(--u) * 11); text-align: left; }
+html.skin body #battle .submenu.bwin .sk-spr, html.skin body #battle .submenu.bwin .sk-pic { position: absolute; pointer-events: none; }
+html.skin body #battle .submenu.bwin .bw-info { position: absolute; inset: 0; pointer-events: none; }
+html.skin body #battle .submenu.bwin button.sk-page { position: absolute; padding: 0; border: calc(var(--u) * 1) solid #6b5232; border-radius: 0 calc(var(--u) * 3) calc(var(--u) * 3) 0; background: #c9a978; color: #3a2212; font-size: calc(var(--u) * 10); }
+html.skin body #battle .submenu.bwin button.sk-page.on { background: #e7cfa0; }
+html.skin body #battle .submenu.bwin:empty { display: none; }
+html.skin body #battle .submenu, html.skin body #battle .submenu.bwin { z-index: 2000; }   /* 单位按脚底 y 当层级（几百），窗口要压在上面 */
+html.skin body #battle .submenu.bwin button.sk-page { border-radius: calc(var(--u) * 3) 0 0 calc(var(--u) * 3); }
+html.skin body #trade.sk-full[data-view] { --bg: url(/api/ui/26329.png); height: calc(var(--u) * 407); top: calc(50% - var(--u) * 204); }   /* 「檢視」窗 26329（M6-9） */
+html.skin body #trade.sk-full[data-view] .sk-row { position: absolute; cursor: pointer; }
+html.skin body #trade.sk-full[data-view] .sk-row:hover, html.skin body #trade.sk-full[data-view] .sk-row.on { outline: calc(var(--u) * 1) solid #00ffff; }
+html.skin body #trade.sk-full[data-view] .sk-cell.on { outline: calc(var(--u) * 1) solid #00ffff; }
+
+/* 名片/邮件窗（M6-9，mail.ts）：照原版各子窗整张底图，左上 (4,4)；选信种类是 3×3 格石框在 (40,40)；选道具照战斗道具窗 26061 + 木牌 26072 */
+html.skin body #mailWin.sk-full { --bg: url(/api/ui/26082.png); --w: 272; --h: 440; left: calc(var(--u) * 4); top: calc(var(--u) * 4); right: auto; bottom: auto; z-index: 14; }
+html.skin body #mailWin.sk-full[data-page="send"] { --bg: url(/api/ui/26200.png); --h: 304; }
+html.skin body #mailWin.sk-full[data-page="pet"] { --bg: url(/api/ui/26201.png); --h: 440; }
+html.skin body #mailWin.sk-full[data-page="history"] { --bg: url(/api/ui/26203.png); --h: 424; }
+html.skin body #mailWin.sk-full[data-page="item"] { --bg: url(/api/ui/26061.png); --h: 281; top: calc(var(--u) * 51); }
+html.skin body #mailWin.sk-full button.sk-ib { background: var(--img) center / 100% 100% no-repeat; border: 0; border-radius: 0; padding: 0; box-shadow: none; min-width: 0; }
+html.skin body #mailWin.sk-full textarea.mail-text { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: #fff; resize: none; outline: none; box-shadow: none;
+  font: inherit; font-size: calc(var(--u) * 12); line-height: calc(var(--u) * 20); text-shadow: 1px 1px 0 #000; overflow: hidden; }
+html.skin body #mailWin.sk-full textarea.mail-text:focus { box-shadow: 0 0 0 calc(var(--u) * 1) rgba(0, 255, 255, .5); }
+html.skin body #mailWin.sk-full textarea.mail-text::placeholder { color: #a0a0a4; }
+html.skin body #mailWin.sk-full .sv.memo { white-space: normal; }
+html.skin body #mailWin.sk-full .mail-info { position: absolute; inset: 0; pointer-events: none; }
+html.skin body #mailWin.sk-full .sk-spr.mail-dim { opacity: .45; }
+html.skin body #mailWin.sk-full .sk-spr.mail-letter { animation: mail-hop .6s ease-in-out infinite alternate; }
+html.skin body #mailWin[data-page="select"] { left: calc(var(--u) * 40); top: calc(var(--u) * 40); width: calc(var(--u) * 192); height: calc(var(--u) * 144); max-height: none; padding: 0; z-index: 14; }
+html.skin body #mailWin[data-page="select"] .mail-abs { position: absolute; left: calc(var(--u) * -12); top: calc(var(--u) * -12); width: calc(var(--u) * 192); height: calc(var(--u) * 144); }
+html.skin body #mailWin[data-page="select"] .sv { position: absolute; font-size: calc(var(--u) * 12); line-height: calc(var(--u) * 14); white-space: pre; }
+html.skin body #mailWin[data-page="select"] .sv.link { cursor: pointer; }
+html.skin body #mailWin[data-page="select"] .sv.link:hover { outline: calc(var(--u) * 1) solid #fff; }
+html.skin body #mailWin[data-page="select"] button.sk-ib { position: absolute; background: var(--img) center / 100% 100% no-repeat; border: 0; border-radius: 0; padding: 0; box-shadow: none; min-width: 0; }
+@keyframes mail-hop { from { transform: translateY(0); } to { transform: translateY(calc(var(--u) * -3)); } }
+/* 信灯（26107）：有没读的信时 1 秒亮 1 秒灭；底部「郵件」钮跟着闪 */
+#hudLayer .mail-lamp { visibility: hidden; pointer-events: none; }
+#hudLayer .mail-lamp.on { visibility: visible; animation: mail-blink 2s steps(1) infinite; }
+#hudLayer .sk-ib.mail-new { animation: mail-glow 2s steps(1) infinite; }
+@keyframes mail-blink { 0% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes mail-glow { 0% { filter: drop-shadow(0 0 calc(var(--u) * 3) #ffd36a) brightness(1.25); } 50% { filter: none; } }
+/* 没皮肤的简易版 */
+#mailWin .mail-text-plain { width: 100%; box-sizing: border-box; font: inherit; }
+#mailWin .mail-body-plain { white-space: pre-wrap; word-break: break-all; }
+html.skin body #mailWin.sk-full .mail-ask { z-index: 10; }   /* 普通钮是 9 */
+html.skin body #mailWin.sk-full button.mail-ask { z-index: 11; }
+
+/* 家族、家族银行（family.ts）：照原版的石框窗（MakeWindowDisp 格数×64/48）或整张底图（26239 家族资料、26240 家族银行），字和钮按原版坐标摆 */
+.fm-win { position: fixed; z-index: 16; color: #fff; text-shadow: 1px 1px 0 #000, 0 0 2px rgba(0,0,0,.6); }
+.fm-win.fm-stone { background: rgba(28, 20, 12, .94); border: 1px solid #8a6a3c; box-sizing: border-box; }
+html.skin body .fm-win.fm-stone { background: none; border: 0; }
+.fm-win.fm-bg { background: 0 0 / 100% 100% no-repeat; }
+.fm-win > .fm-frame { position: absolute; inset: 0; margin: 0; padding: 0; box-sizing: border-box; min-width: 0; max-width: none; }
+html.skin body .fm-win > .sk-win.fm-frame { padding: 0; }
+.fm-win .sv { position: absolute; font-size: calc(var(--u) * 12); line-height: calc(var(--u) * 14); white-space: nowrap; overflow: hidden; }
+.fm-win .sv.pre { white-space: pre; }
+.fm-win .sv.memo { white-space: pre-wrap; word-break: break-all; line-height: calc(var(--u) * 30); }
+.fm-win .sv.link { cursor: pointer; }
+.fm-win .sv.link:hover { outline: calc(var(--u) * 1) solid #fff; }
+.fm-win button.sk-ib { position: absolute; background: var(--img) center / 100% 100% no-repeat; border: 0; border-radius: 0; padding: 0; box-shadow: none; min-width: 0; cursor: pointer; }
+.fm-win button.sk-ib > span { font-size: 0; }
+.fm-win button.fm-tb { position: absolute; margin: 0; }
+.fm-win .fm-input { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 0; background: rgba(0,0,0,.25); color: #fff; outline: none; resize: none;
+  font: inherit; font-size: calc(var(--u) * 12); line-height: calc(var(--u) * 30); text-shadow: 1px 1px 0 #000; box-shadow: none; }
+.fm-win input.fm-input { line-height: calc(var(--u) * 14); }
+.fm-win .fm-input:focus { box-shadow: 0 0 0 calc(var(--u) * 1) rgba(0, 255, 255, .5); }
+.fm-win .fm-input::placeholder { color: #a0a0a4; }
+.fm-win .sk-spr, .fm-win .sk-pic { position: absolute; pointer-events: none; }
+
+/* 职业（profession.ts）：职业技能窗 26352、技能店 26139、战斗选技能 26389 里的图标格 */
+.pf-win .pf-tile, .pf-win .pf-tab, .pf-icon, .pf-cross, .pfbattle .pf-tab { position: absolute; pointer-events: none; }
+.pf-win .pf-info, .pfbattle .pf-info { position: absolute; inset: 0; pointer-events: none; }
+.pf-win .sv, .pfbattle .sv { position: absolute; font-size: calc(var(--u) * 12); line-height: calc(var(--u) * 14); white-space: nowrap; overflow: hidden;
+  text-shadow: 1px 1px 0 #000, 0 0 2px rgba(0,0,0,.6); }
+.pf-win .sv.pre { white-space: pre; }
+.pf-hit, .pf-tabhit, .pf-row { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; min-width: 0; cursor: pointer; }
+.pf-hit:hover { outline: calc(var(--u) * 1) solid #fff; }
+.pf-row:hover { outline: calc(var(--u) * 1) solid #fff; }
+.pf-row > .sv { position: absolute; }
+html.skin body #battle .submenu.pfbattle > .pf-name { color: #fff; }
+html.skin body #battle .submenu.pfbattle .sv { color: inherit; }
+/* 宠物状况窗下面的成长率一条（12-10，原版没有）：贴在 26045 底下，不压原版版式 */
+html.skin body .sk-full > .pg-strip { background-color: #3a2a18; background-clip: padding-box; position: absolute; left: 0; top: calc(100% + var(--u) * 4); width: calc(var(--u) * 272); box-sizing: border-box; padding: calc(var(--u) * 4) calc(var(--u) * 8); font-size: calc(var(--u) * 11); line-height: 1.35; }
+.pg-strip .pg-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: calc(var(--u) * 2); }
+.pg-strip .pg-t { font-weight: 700; }
+.pg-strip .pg-grade { border: 1px solid; border-radius: calc(var(--u) * 3); padding: 0 calc(var(--u) * 6); font-weight: 700; cursor: help; }
+.pg-strip .pg-tab { display: grid; grid-template-columns: calc(var(--u) * 22) repeat(4, 1fr); text-align: right; column-gap: calc(var(--u) * 4); }
+.pg-strip .pg-h { opacity: .75; }
+.pg-strip .pg-tab > .pg-h:nth-child(-n+5) { font-size: calc(var(--u) * 10); }
+.pg-strip .pg-v { font-weight: 700; color: #ffe08a; }
+.pg-strip .pg-note { opacity: .75; font-size: calc(var(--u) * 10); margin-top: calc(var(--u) * 2); }
+
+/* ---------- 右上「動作」面板（ui/action_panel.ts，12-11 老板要的）：贴在右上石板下面 ---------- */
+html.skin body #actionWin { position: fixed; right: calc(var(--u) * 6); top: calc(var(--u) * 60); width: calc(var(--u) * 204); display: flex; flex-direction: column; z-index: 12; }   /* 在常驻界面（8）上面、战斗画面（20）下面 */
+html.skin body #actionWin[hidden] { display: none; }
+html.skin body #actionWin .sk-body { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 2); padding: calc(var(--u) * 4) 0; }
+html.skin body #actionWin .sk-opt { min-width: calc(var(--u) * 156); padding: calc(var(--u) * 3) calc(var(--u) * 8); font: inherit; color: var(--txt); background: none; border: 1px solid transparent; cursor: pointer; white-space: pre; }
+html.skin body #actionWin .sk-opt:hover { border-color: var(--txt); }
+html.skin body #actionWin .sk-opt.lit { color: #ffe08a; }
+html.skin body #actionWin .sk-opt.aqua { color: #7ff; }
+html.skin body #actionWin .sk-optrow { display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 2); width: calc(100% - var(--u) * 12); }
+html.skin body #actionWin .sk-optrow .sk-opt { min-width: 0; padding: calc(var(--u) * 3) calc(var(--u) * 4); flex: 1 1 auto; text-align: center; }
+html.skin body #actionWin .sk-optnote { color: #c8b890; white-space: pre; padding: calc(var(--u) * 1) 0; }
+html.skin body #actionWin .sk-actgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(var(--u) * 2); width: calc(100% - var(--u) * 12); }
+html.skin body #actionWin .sk-actgrid .sk-opt { min-width: 0; padding: calc(var(--u) * 2) calc(var(--u) * 2); text-align: center; }
+
+/* ---------- 自动捉宠「选要抓的」石框小窗（ui/auto_catch.ts） ---------- */
+html.skin body #autoCatchWin { position: fixed; right: calc(var(--u) * 6); top: calc(var(--u) * 60); width: calc(var(--u) * 240); max-height: calc(var(--u) * 360); display: flex; flex-direction: column; z-index: 13; }
+html.skin body #autoCatchWin[hidden] { display: none; }
+html.skin body #autoCatchWin .sk-body { display: flex; flex-direction: column; gap: calc(var(--u) * 4); padding: calc(var(--u) * 6) calc(var(--u) * 8); min-height: 0; }
+html.skin body #autoCatchWin .ac-head { color: #ffe08a; font-weight: 700; }
+html.skin body #autoCatchWin .ac-hint { color: #c8b890; font-size: calc(var(--u) * 10); line-height: 1.35; }
+html.skin body #autoCatchWin .ac-list { display: flex; flex-direction: column; gap: calc(var(--u) * 2); max-height: calc(var(--u) * 220); overflow-y: auto; padding-right: calc(var(--u) * 2); }
+html.skin body #autoCatchWin .ac-empty { color: #c8b890; padding: calc(var(--u) * 10) 0; text-align: center; }
+html.skin body #autoCatchWin .ac-row { display: flex; align-items: center; gap: calc(var(--u) * 6); padding: calc(var(--u) * 2) calc(var(--u) * 4); border: 1px solid transparent; cursor: pointer; }
+html.skin body #autoCatchWin .ac-row:hover { border-color: var(--txt); }
+html.skin body #autoCatchWin .ac-row.lit { color: #ffe08a; }
+html.skin body #autoCatchWin .ac-row input { margin: 0; cursor: pointer; }
+html.skin body #autoCatchWin .ac-name { flex: 1 1 auto; }
+html.skin body #autoCatchWin .ac-lv { color: #c8b890; font-size: calc(var(--u) * 10); white-space: nowrap; }
+html.skin body #autoCatchWin .ac-row.lit .ac-lv { color: #ffe08a; }
+html.skin body #autoCatchWin .ac-foot { display: flex; justify-content: center; gap: calc(var(--u) * 6); padding-top: calc(var(--u) * 2); }
+html.skin body #autoCatchWin .sk-opt { padding: calc(var(--u) * 3) calc(var(--u) * 8); font: inherit; color: var(--txt); background: none; border: 1px solid transparent; cursor: pointer; white-space: pre; }
+html.skin body #autoCatchWin .sk-opt:hover { border-color: var(--txt); }
+html.skin body #autoCatchWin .sk-opt.aqua { color: #7ff; }
+/* 「動作」钮上的开关标记（钮贴着屏幕右边，点放左上角）：自动战斗开着一个绿点，原地遇敌中钮发金光、金点一闪一闪 */
+.sk-ib.mark-ai::after, .sk-ib.mark-idle::after { content: ''; position: absolute; left: calc(var(--u) * -3); top: calc(var(--u) * -3); width: calc(var(--u) * 9); height: calc(var(--u) * 9); border-radius: 50%; background: #5f5; box-shadow: 0 0 calc(var(--u) * 3) #5f5; border: 1px solid #000; }
+.sk-ib.mark-idle { filter: drop-shadow(0 0 calc(var(--u) * 3) #ffd36a) drop-shadow(0 0 calc(var(--u) * 2) #ffb000) brightness(1.18); }
+.sk-ib.mark-idle::after { background: #ffd36a; box-shadow: 0 0 calc(var(--u) * 4) #ffd36a; animation: actMark 1s steps(2) infinite; }
+@keyframes actMark { 50% { opacity: .25; } }
+
+/* ---------- 提示条（12-11 老板：沿用现有界面皮，不要圆角胶囊、外发光、渐变）：战斗横幅、战报、“等待回合结算…”、带路、原地遇敌那行
+   一律用底部聊天输入框那种细石框（frame_stone 九宫格，边 5），字照窗口里的动态文字：米白带黑影 ---------- */
+html.skin body .sa-strip, html.skin body #idleBar, html.skin body #battle .tip, html.skin body #battle .bbanner .bline, html.skin body #battle .blog {
+  background: none; border-radius: 0; box-shadow: none;
+  border-style: solid; border-width: calc(var(--u) * 5);
+  border-image: url(/api/ui/game/frame_stone.png) 48 fill / calc(var(--u) * 5) stretch;
+  color: var(--txt); text-shadow: 1px 1px 0 #000, 0 0 2px rgba(0, 0, 0, .6);
+  padding: 0 calc(var(--u) * 6); box-sizing: border-box; font-size: var(--fs); line-height: 1.4;
+}
+html.skin body #idleBar { color: var(--gold); }
+html.skin body #navBar { position: fixed; left: 50%; top: calc(var(--u) * 26); transform: translateX(-50%); z-index: 9; pointer-events: none; white-space: nowrap; color: #ffe08a; }
+html.skin body #navBar[hidden] { display: none; }
+html.skin body:has(#idleBar:not([hidden])) #navBar { top: calc(var(--u) * 48); }
+/* 回合提示：左上一小条 */
+html.skin body #battle .tip { left: calc(var(--u) * 8); top: calc(var(--u) * 6); color: var(--gold); font-weight: 700; }
+/* 横幅：上方正中一行，字大一点，旧的淡出 */
+html.skin body #battle .bbanner { position: absolute; left: 50%; top: calc(var(--u) * 30); transform: translateX(-50%); width: max-content; max-width: calc(var(--u) * 560); z-index: 940; pointer-events: none; display: grid; }
+html.skin body #battle .bbanner .bline { grid-area: 1 / 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: calc(var(--fs) * 1.2); padding: calc(var(--u) * 1) calc(var(--u) * 10); opacity: 1; transition: opacity .35s; justify-self: center; }
+html.skin body #battle .bbanner .bline.out { opacity: 0; }
+html.skin body #battle .bbanner .bline:not(.out) { animation: blineIn .2s ease-out; }
+@keyframes blineIn { from { opacity: 0; } }
+html.skin body #battle .bbanner .sep { color: var(--txt-dim); margin: 0 calc(var(--u) * 6); }
+/* 名字：我方浅蓝、敌方橙红；数字金黄加粗；倒下/失败红，成功/胜利/复活/升级绿 */
+/* 关键字只用三种色：敌方名字浅橙、数字和好事金黄（窗口里本来的金字）、倒下/失败淡红（角色画面错误提示那种）；我方名字就是正文米白 */
+html.skin body #battle .me { color: var(--txt); }
+html.skin body #battle .foe { color: #ffc890; }
+html.skin body #battle .dmg, html.skin body #battle .good { color: var(--gold); font-weight: 700; }
+html.skin body #battle .bad { color: #ffb29a; font-weight: 700; }
+/* 战报：左下小钮，点开一卷（默认收起，回合结算不自动弹） */
+/* “战报”钮：和别处带字的钮一样，空白石钮底 + 靛蓝字；开着时压下去一点 */
+html.skin body #battle .breport { position: absolute; left: calc(var(--u) * 4); bottom: calc(var(--u) * 76); z-index: 945; cursor: pointer; font: inherit; font-size: var(--fs); font-weight: 700; line-height: 1.3;
+  border-style: solid; border-width: calc(var(--u) * 4) calc(var(--u) * 6); border-radius: 0; padding: 0 calc(var(--u) * 4);
+  border-image: url(/api/ui/game/blank_btn.png) 16 24 fill / calc(var(--u) * 4) calc(var(--u) * 6) stretch; background: none; box-shadow: none;
+  color: var(--ink); text-shadow: 0 0 2px var(--cream), 0 0 1px var(--cream); }
+html.skin body #battle .breport:hover { filter: brightness(1.08); }
+html.skin body #battle .breport.on { filter: brightness(.85); transform: translateY(1px); }
+html.skin body #battle .blog { left: calc(var(--u) * 4); bottom: calc(var(--u) * 98); width: calc(var(--u) * 260); max-height: calc(var(--u) * 200); overflow-y: auto; z-index: 945; padding: calc(var(--u) * 2) calc(var(--u) * 6); line-height: 1.45; }
+html.skin body #battle .blog[hidden] { display: none; }
+html.skin body #battle .blog > div { padding: calc(var(--u) * 1) 0; border-bottom: 1px solid rgba(214, 184, 130, .25); }
+/* 战斗结算里升级那行后面的 LvUp!（原版黄字） */
+#battleResult .lvup { display: inline; margin: 0; color: #ffe23a; font-weight: 700; text-shadow: 0 0 3px #a86b00; }
+
+/* 战斗里自动战斗开着时单独露出的「自动战斗」钮（battle.ts autoBox）：右下角，不挡战斗画面 */
+#battle .sk-autoalone { position: fixed; right: calc(var(--u) * 10); bottom: calc(var(--u) * 10); width: calc(var(--u) * 40); height: calc(var(--u) * 45); z-index: 30; }
+#battle .sk-autoalone .sk-ib { position: absolute !important; left: 0 !important; top: 0 !important; right: auto !important; bottom: auto !important; }
+
+/* 右上「原地遇敌」快捷钮（hud.ts idleBtn）：石板上 Action 钮左边的空处（Action 在 663~719、42~56；下面 66 起是小地图） */
+html.skin body #idleQuick { position: fixed; right: calc(var(--u) * 59); top: calc(var(--u) * 41); width: calc(var(--u) * 50); min-height: 0; height: calc(var(--u) * 16); font-size: calc(var(--u) * 9); line-height: 1; padding: 0 !important; z-index: 12; }
+
+/* 道具「给谁用」小窗（panels.ts pickTarget） */
+.sk-targetpop { position: fixed; z-index: 60; display: flex; flex-direction: column; gap: calc(var(--u) * 4); padding: calc(var(--u) * 8) calc(var(--u) * 10); min-width: calc(var(--u) * 120); }
+.sk-targetpop .title { font-weight: 700; margin-bottom: calc(var(--u) * 2); }
+.sk-targetpop button { width: 100%; }
+/* 商店卖东西列表：一键卖肉（ui/shop.ts） */
+html.skin body #shop .sk-meatall { position: absolute; font-size: calc(var(--u) * 9); padding: 0; cursor: pointer; }
+/* 12-11 老板：战报横幅、战报钮、空的回合提示都不显示（上面几条带 display，会压过 hidden） */
+html.skin body #battle .bbanner[hidden], html.skin body #battle .breport[hidden], html.skin body #battle .tip[hidden] { display: none; }
+/* 一键补血（ui/quick_heal.ts）：原地遇敌钮左边，同样的石头小钮 */
+html.skin body #healQuick { position: fixed; right: calc(var(--u) * 113); top: calc(var(--u) * 41); width: calc(var(--u) * 50); min-height: 0; height: calc(var(--u) * 16); font-size: calc(var(--u) * 9); line-height: 1; padding: 0 !important; z-index: 12; }
+/* M9 伙伴快捷钮与窗口（companion/panel.ts）：一键补血钮左边，同样的石头小钮 */
+html.skin body #companionQuick { position: fixed; right: calc(var(--u) * 166); top: calc(var(--u) * 41); width: calc(var(--u) * 40); min-height: 0; height: calc(var(--u) * 16); font-size: calc(var(--u) * 9); line-height: 1; padding: 0 !important; z-index: 12; }
+html.skin body #companionQuick.hot { color: #ffe08a; border-color: #ffe08a; box-shadow: 0 0 6px rgba(255, 224, 138, .45); }
+#companionWin { position: fixed; left: calc(var(--u) * 12); top: calc(var(--u) * 56); width: calc(var(--u) * 210); z-index: 14; display: flex; flex-direction: column; gap: calc(var(--u) * 6); padding: calc(var(--u) * 8) calc(var(--u) * 10); }
+#companionWin[hidden] { display: none; }
+#companionWin .cp-head { display: flex; align-items: center; justify-content: space-between; }
+#companionWin .cp-title { font-weight: 700; color: #ffe08a; font-size: calc(var(--u) * 12); }
+#companionWin .cp-card { display: flex; flex-direction: column; gap: calc(var(--u) * 5); }
+#companionWin .cp-row { display: flex; align-items: center; gap: calc(var(--u) * 6); }
+#companionWin .cp-name { color: #fff3c4; font-size: calc(var(--u) * 12); }
+#companionWin .cp-lv { color: #7ff; font-size: calc(var(--u) * 10); }
+#companionWin .cp-tag { margin-left: auto; font-size: calc(var(--u) * 9); padding: calc(var(--u) * 1) calc(var(--u) * 5); border: 1px solid rgba(214, 184, 130, .4); color: #c8b890; }
+#companionWin .cp-tag.on { color: #a0f43a; border-color: rgba(160, 244, 58, .55); }
+#companionWin .cp-bar-row { display: flex; align-items: center; gap: calc(var(--u) * 5); font-size: calc(var(--u) * 10); }
+#companionWin .cp-bar-k { width: calc(var(--u) * 24); color: #c8b890; }
+#companionWin .cp-bar-track { flex: 1; height: calc(var(--u) * 7); background: rgba(0, 0, 0, .45); border: 1px solid rgba(214, 184, 130, .35); overflow: hidden; }
+#companionWin .cp-bar-fill { height: 100%; transition: width .2s; }
+#companionWin .cp-bar-fill.hp { background: linear-gradient(90deg, #b83227, #e85a4f); }
+#companionWin .cp-bar-fill.mp { background: linear-gradient(90deg, #2768b8, #5aa0e8); }
+#companionWin .cp-bar-v { min-width: calc(var(--u) * 46); text-align: right; color: var(--txt); }
+#companionWin .cp-pet { font-size: calc(var(--u) * 10); color: #c8b890; padding: calc(var(--u) * 3) calc(var(--u) * 6); background: rgba(0, 0, 0, .2); border: 1px dashed rgba(214, 184, 130, .3); }
+#companionWin .cp-x { padding: calc(var(--u) * 2) calc(var(--u) * 7); font: inherit; font-size: calc(var(--u) * 10); color: var(--txt); background: rgba(20, 14, 8, .65); border: 1px solid rgba(214, 184, 130, .5); cursor: pointer; }
+#companionWin .cp-acts { display: flex; justify-content: flex-end; gap: calc(var(--u) * 6); }
+#companionWin .cp-btn { padding: calc(var(--u) * 3) calc(var(--u) * 10); font: inherit; font-size: calc(var(--u) * 11); color: var(--txt); background: rgba(20, 14, 8, .65); border: 1px solid rgba(214, 184, 130, .55); cursor: pointer; }
+#companionWin .cp-btn:hover:not(:disabled), #companionWin .cp-x:hover { border-color: #ffe08a; color: #ffe08a; }
+#companionWin .cp-btn.danger { color: #ffb29a; border-color: rgba(255, 178, 154, .5); }
+#companionDialog { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 35; width: min(calc(var(--u) * 320), calc(100vw - 24px)); border: solid calc(var(--u) * 12); border-image: url(/api/ui/game/frame_stone.png) 48 fill / calc(var(--u) * 12) stretch; padding: calc(var(--u) * 8) calc(var(--u) * 12); color: var(--txt); text-shadow: 1px 1px 0 #000; display: flex; flex-direction: column; gap: calc(var(--u) * 6); box-shadow: 0 calc(var(--u) * 4) calc(var(--u) * 14) rgba(0, 0, 0, .6); }
+#companionDialog[hidden] { display: none; }
+#companionDialog .speaker { color: #ffe08a; font-weight: 700; font-size: calc(var(--u) * 13); }
+#companionDialog .line { font-size: calc(var(--u) * 11); line-height: 1.5; }
+#companionDialog .cp-rename { display: flex; align-items: center; gap: calc(var(--u) * 6); font-size: calc(var(--u) * 11); }
+#companionDialog .cp-rename input { flex: 1; min-width: 0; background: rgba(20, 14, 8, .75); border: 1px solid #8a6a3c; color: var(--txt); padding: calc(var(--u) * 3) calc(var(--u) * 6); font: inherit; }
+#companionDialog .buttons { display: flex; justify-content: flex-end; gap: calc(var(--u) * 8); margin-top: calc(var(--u) * 2); }
+
+/* ---------- 宠物图鉴石框窗（ui/pokedex.ts，底部「相簿」打开） ---------- */
+#pokedexWin { position: fixed; left: 50%; top: calc(var(--u) * 28); transform: translateX(-50%); width: calc(var(--u) * 530); height: calc(var(--u) * 380); max-width: calc(100vw - 16px); max-height: calc(100vh - var(--u) * 60); display: flex; flex-direction: column; z-index: 14; box-sizing: border-box; }
+#pokedexWin[hidden] { display: none; }
+#pokedexWin .sk-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 5); padding: calc(var(--u) * 6) calc(var(--u) * 8) calc(var(--u) * 4); overflow: hidden; }
+#pokedexWin .px-top { display: flex; flex-direction: column; gap: calc(var(--u) * 4); flex-shrink: 0; }
+#pokedexWin .px-tabs { display: flex; flex-wrap: wrap; gap: calc(var(--u) * 3); }
+#pokedexWin .px-tab { padding: calc(var(--u) * 2) calc(var(--u) * 7); font: inherit; font-size: calc(var(--u) * 11); color: var(--txt); background: rgba(0, 0, 0, .25); border: 1px solid rgba(214, 184, 130, .35); cursor: pointer; line-height: 1.3; }
+#pokedexWin .px-tab:hover { border-color: var(--txt); }
+#pokedexWin .px-tab.on { color: #ffe08a; border-color: #ffe08a; background: rgba(255, 224, 138, .15); font-weight: 700; }
+#pokedexWin .px-bar { display: flex; align-items: center; gap: calc(var(--u) * 8); }
+#pokedexWin .px-search { flex: 1 1 auto; min-width: 0; padding: calc(var(--u) * 2) calc(var(--u) * 6); font: inherit; font-size: calc(var(--u) * 11); color: var(--txt); background: rgba(0, 0, 0, .32); border: 1px solid rgba(214, 184, 130, .4); outline: none; }
+#pokedexWin .px-search:focus { border-color: #ffe08a; }
+#pokedexWin .px-search::placeholder { color: #a89878; }
+#pokedexWin .px-prog { color: #ffe08a; font-size: calc(var(--u) * 11); white-space: nowrap; }
+#pokedexWin .px-main { flex: 1 1 auto; min-height: 0; display: flex; gap: calc(var(--u) * 8); overflow: hidden; }
+#pokedexWin .px-list { width: calc(var(--u) * 176); flex-shrink: 0; overflow-y: auto; display: flex; flex-direction: column; gap: calc(var(--u) * 2); padding-right: calc(var(--u) * 3); border-right: 1px solid rgba(214, 184, 130, .28); }
+#pokedexWin .px-item { display: flex; align-items: center; gap: calc(var(--u) * 5); padding: calc(var(--u) * 3) calc(var(--u) * 5); border: 1px solid transparent; cursor: pointer; background: rgba(0, 0, 0, .14); }
+#pokedexWin .px-item:hover { border-color: rgba(255, 240, 200, .55); }
+#pokedexWin .px-item.on { border-color: #ffe08a; background: rgba(255, 224, 138, .16); color: #ffe08a; }
+#pokedexWin .px-thumb-wrap { width: calc(var(--u) * 24); height: calc(var(--u) * 24); flex-shrink: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+#pokedexWin .px-thumb { max-width: 100%; max-height: 100%; object-fit: contain; image-rendering: pixelated; }
+#pokedexWin .silhouette { filter: brightness(0); opacity: .82; }
+#pokedexWin .px-nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(var(--u) * 11); }
+#pokedexWin .px-mini { display: flex; align-items: center; gap: calc(var(--u) * 3); flex-shrink: 0; }
+#pokedexWin .px-dot { width: calc(var(--u) * 6); height: calc(var(--u) * 6); border-radius: 50%; border: 1px solid rgba(0, 0, 0, .7); display: inline-block; }
+#pokedexWin .px-ride { font-size: calc(var(--u) * 9); color: #7ff; border: 1px solid rgba(127, 255, 255, .45); padding: 0 calc(var(--u) * 2); line-height: 1.2; }
+#pokedexWin .px-gotmark { font-size: calc(var(--u) * 10); color: #a0f43a; font-weight: 700; }
+#pokedexWin .px-detail { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 6); overflow-y: auto; padding-right: calc(var(--u) * 2); }
+#pokedexWin .px-dhead { display: flex; gap: calc(var(--u) * 10); align-items: flex-start; flex-shrink: 0; }
+#pokedexWin .px-stage { position: relative; width: calc(var(--u) * 96); height: calc(var(--u) * 96); flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .26); border: 1px solid rgba(214, 184, 130, .35); overflow: hidden; }
+#pokedexWin .px-big { max-width: calc(var(--u) * 86); max-height: calc(var(--u) * 86); object-fit: contain; image-rendering: pixelated; }
+#pokedexWin .px-status { position: absolute; right: calc(var(--u) * 3); top: calc(var(--u) * 2); font-size: calc(var(--u) * 9); padding: 0 calc(var(--u) * 4); line-height: 1.35; background: rgba(0, 0, 0, .65); }
+#pokedexWin .px-status.got { color: #a0f43a; }
+#pokedexWin .px-status.miss { color: #c8b890; }
+#pokedexWin .px-info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 4); }
+#pokedexWin .px-dname { display: flex; align-items: baseline; gap: calc(var(--u) * 6); font-size: calc(var(--u) * 14); color: #ffe08a; }
+#pokedexWin .px-no { font-size: calc(var(--u) * 10); color: #c8b890; }
+#pokedexWin .px-tags { display: flex; flex-wrap: wrap; gap: calc(var(--u) * 4); }
+#pokedexWin .px-tag { font-size: calc(var(--u) * 10); padding: calc(var(--u) * 1) calc(var(--u) * 5); border: 1px solid rgba(214, 184, 130, .4); background: rgba(0, 0, 0, .22); }
+#pokedexWin .px-tag.ride-yes { color: #7ff; border-color: rgba(127, 255, 255, .5); }
+#pokedexWin .px-tag.ride-no { color: #c8b890; }
+#pokedexWin .px-tag.diff-easy { color: #a0f43a; border-color: rgba(160, 244, 58, .5); cursor: help; }
+#pokedexWin .px-tag.diff-mid { color: #ffe08a; border-color: rgba(255, 224, 138, .5); cursor: help; }
+#pokedexWin .px-tag.diff-hard { color: #ffb29a; border-color: rgba(255, 178, 154, .5); cursor: help; }
+#pokedexWin .px-tag.target { color: #ff9a2e; border-color: #ff9a2e; }
+#pokedexWin .attrbars { display: flex; flex-direction: column; gap: calc(var(--u) * 2); font-size: calc(var(--u) * 10); }
+#pokedexWin .attrrow { display: flex; align-items: center; gap: calc(var(--u) * 4); }
+#pokedexWin .attrrow .k { width: calc(var(--u) * 14); color: #c8b890; }
+#pokedexWin .attrrow .attrslot { width: calc(var(--u) * 84); height: calc(var(--u) * 8); display: flex; align-items: center; }
+#pokedexWin .attrrow b { min-width: calc(var(--u) * 16); text-align: right; font-weight: 400; color: var(--txt); }
+#pokedexWin .px-sec { display: flex; flex-direction: column; gap: calc(var(--u) * 3); padding-top: calc(var(--u) * 4); border-top: 1px solid rgba(214, 184, 130, .25); }
+#pokedexWin .px-sec-t { font-size: calc(var(--u) * 11); color: #ffe08a; font-weight: 700; }
+#pokedexWin .px-grow { font-size: calc(var(--u) * 11); color: var(--txt); }
+#pokedexWin .px-muted, #pokedexWin .px-empty { color: #c8b890; font-size: calc(var(--u) * 11); padding: calc(var(--u) * 4) 0; }
+#pokedexWin .px-empty { text-align: center; padding: calc(var(--u) * 16) 0; }
+#pokedexWin .px-zlist { display: flex; flex-direction: column; gap: calc(var(--u) * 3); }
+#pokedexWin .px-zrow { display: flex; align-items: center; gap: calc(var(--u) * 6); padding: calc(var(--u) * 3) calc(var(--u) * 5); background: rgba(0, 0, 0, .2); border: 1px solid rgba(214, 184, 130, .22); }
+#pokedexWin .px-zlabel { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(var(--u) * 11); }
+#pokedexWin .px-zmeta { color: #c8b890; font-size: calc(var(--u) * 10); white-space: nowrap; }
+#pokedexWin .px-go { padding: calc(var(--u) * 2) calc(var(--u) * 8); font: inherit; font-size: calc(var(--u) * 11); color: #7ff; background: rgba(0, 0, 0, .3); border: 1px solid rgba(127, 255, 255, .5); cursor: pointer; flex-shrink: 0; }
+#pokedexWin .px-go:hover { border-color: #fff; color: #fff; background: rgba(127, 255, 255, .18); }
+#pokedexWin .px-foot { display: flex; align-items: center; justify-content: space-between; padding: calc(var(--u) * 4) calc(var(--u) * 10); border-top: 1px solid rgba(214, 184, 130, .28); }
+#pokedexWin .px-autoidle { display: flex; align-items: center; gap: calc(var(--u) * 4); font-size: calc(var(--u) * 11); color: var(--txt); cursor: pointer; }
+#pokedexWin .px-autoidle input { margin: 0; cursor: pointer; }
+#pokedexWin .sk-opt { padding: calc(var(--u) * 3) calc(var(--u) * 8); font: inherit; color: var(--txt); background: none; border: 1px solid transparent; cursor: pointer; white-space: pre; }
+#pokedexWin .sk-opt:hover { border-color: var(--txt); }
+#pokedexWin .sk-opt.aqua { color: #7ff; }

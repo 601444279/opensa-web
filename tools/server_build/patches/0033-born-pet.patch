@@ -1,0 +1,48 @@
+--- a/server/gmsv/char/char.c	2026-12-09 20:33:48
++++ b/server/gmsv/char/char.c	2026-12-09 20:33:48
+@@ -231,6 +231,9 @@
+ 
+ #ifdef _NEW_PLAYER_CF // 新手出生配置
+   int add_pet[] = {-1, -1, -1, -1, -1};
++#endif
++#if !defined(_CANCEL_BORN_PET) && !defined(_NEW_PLAYER_CF)
++  int born_pet = -1; /* 补丁 0033 */
+ #endif
+ 
+   memset(&ch, 0, sizeof(Char));
+@@ -405,6 +408,25 @@
+   }
+ #endif
+ #endif
++#if !defined(_CANCEL_BORN_PET) && !defined(_NEW_PLAYER_CF)
++  /* 补丁 0033：新角色照原版按出生村送一只 1 级“初期拥有的”宠物（enemy 1~4）。
++     这套源码把送宠物的代码整段放在 _NEW_PLAYER_CF 里，可这个开关没定义，结果新角色什么都拿不到。
++     不直接打开 _NEW_PLAYER_CF：它还会改出生点数规则、出生石币、骑宠等级，并照私服 setup.cf 的 ITEM1~4 送东西，都不是原版。 */
++  {
++    int elder = CHAR_getInt(char_index, CHAR_LASTTALKELDER);
++    int enemyid = 1;                  /* 萨姆吉尔：乌力乌力 */
++    if (elder == 1) enemyid = 2;      /* 玛丽娜丝：凯比 */
++    else if (elder == 2) enemyid = 3; /* 加加：克克尔 */
++    else if (elder == 3) enemyid = 4; /* 卡鲁它那：威伯 */
++    int enemyarray = ENEMY_getEnemyArrayFromId(enemyid);
++    int petindex = enemyarray < 0 ? -1 : ENEMY_createPetFromEnemyIndex(char_index, enemyarray);
++    if (petindex != -1) {
++      born_pet = petindex;
++      CHAR_complianceParameter(petindex);
++      CHAR_setInt(petindex, CHAR_HP, CHAR_getWorkInt(petindex, CHAR_WORKMAXHP));
++    }
++  }
++#endif
+ #ifdef _HELP_NEWHAND
+   CHAR_loginAddItemForNew(char_index);
+ #endif
+@@ -438,6 +460,9 @@
+     }
+   }
+ #endif
++#if !defined(_CANCEL_BORN_PET) && !defined(_NEW_PLAYER_CF)
++  if (born_pet != -1) CHAR_endCharOneArray(born_pet); /* 补丁 0033，和上面 _NEW_PLAYER_CF 的收尾一样 */
++#endif
+   CONNECT_setState(clifd, WHILECREATE);
+ }
+ 

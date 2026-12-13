@@ -1,0 +1,28 @@
+--- a/server/gmsv/char/char_talk.c	2026-12-09 12:03:58
++++ b/server/gmsv/char/char_talk.c	2026-12-09 12:04:06
+@@ -857,7 +857,25 @@
+   makeStringFromEscaped(messageeraseescape);
+   stringlen = strlen(messageeraseescape);
+   if (stringlen <= 0)
++    return;
++
++  /* 补丁 0019：网页客户端的任务面板（M5-4）要读事件标记。玩家说 "@quest" 时不广播，
++     只回给他自己一行 "@QS e=完成标记 n=进行中标记"，各 8 个 32 位数（事件 0~255，十六进制，逗号隔开），
++     就是 NPC 脚本里 ENDEV=n / NOWEV=n 查的那两组（npc/npcutil.c NPC_EventCheckFlg、NPC_NowEventCheckFlg）。
++     客户端收到后自己拦下，不显示在聊天框。 */
++  if (strcmp(messageeraseescape, "@quest") == 0) {
++    char qbuf[256];
++    int qi, qlen = snprintf(qbuf, sizeof(qbuf), "@QS e=");
++    for (qi = 0; qi < 8; qi++)
++      qlen += snprintf(qbuf + qlen, sizeof(qbuf) - qlen, "%s%x", qi ? "," : "",
++                       (unsigned int)CHAR_getInt(index, CHAR_ENDEVENT + qi));
++    qlen += snprintf(qbuf + qlen, sizeof(qbuf) - qlen, " n=");
++    for (qi = 0; qi < 8; qi++)
++      qlen += snprintf(qbuf + qlen, sizeof(qbuf) - qlen, "%s%x", qi ? "," : "",
++                       (unsigned int)CHAR_getInt(index, CHAR_NOWEVENT + qi));
++    CHAR_talkToCli(index, -1, qbuf, CHAR_COLORWHITE);
+     return;
++  }
+ 
+ #ifdef _FILTER_TALK
+   {

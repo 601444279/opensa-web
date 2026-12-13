@@ -1,0 +1,11 @@
+--- a/server/gmsv/char/char.c	2026-12-10 07:32:35
++++ b/server/gmsv/char/char.c	2026-12-10 07:32:40
+@@ -527,7 +527,7 @@
+ 
+ #ifdef _CHAR_PROFESSION
+     // 与人物职业不合的道具拿下
+-    if (ITEM_getInt(char_index, ITEM_NEEDPROFESSION) != 0) {
++    if (ITEM_getInt(item_index, ITEM_NEEDPROFESSION) != 0) {   /* 补丁 0071：原来传的是 char_index（角色下标当道具下标），检查乱判 */
+       if (CHAR_getInt(char_index, PROFESSION_CLASS) !=
+               ITEM_getInt(item_index, ITEM_NEEDPROFESSION) &&
+           ITEM_getInt(item_index, ITEM_NEEDPROFESSION) > 0) {

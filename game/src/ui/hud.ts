@@ -1,0 +1,162 @@
+// 常驻界面（M6-1）：照原版 system/field.cpp（地图上的按钮）和 menu.cpp（底部菜单）摆方向 D 的高清图。
+//   左上：按钮石板 28553 + 菜单/名片/组队/交易/聊天室/家族/摆摊/天使/导师钮（_SA_VERSION_25 打开导师、天使、摆摊时的那套）
+//   右上：按钮石板 26260 + 昼夜钟 + 参战/决斗/动作/帮助钮（rightUpPanelX = 504 + DISPLACEMENT_X，这里 DISPLACEMENT_X = 80）
+//   底部：木条 26012 + 地圖、狀況、寵物、道具、郵件、相簿、系統（menu.cpp 的 TASK_BAR，锚点 (320, 468)，720 宽时居中在 360）
+// 每个钮按原版的说明（ShowBottomLineString）在底部写一句；原版有、这边还没做的功能，点了在底部说“还没做”。
+import { imgButton, pic, showBottomLine, type ImgButton } from './skin.ts';
+
+export interface HudActions {
+  map: () => void; status: () => void; pets: () => void; items: () => void; mail: () => void; album: () => void; system: () => void;
+  /** 左上「名片」钮：跟面朝的玩家交换名片 */
+  card: () => void;
+  quests: () => void; menu: () => void; party: () => void; trade: () => void; chat: () => void;
+  /** 左上「家族」钮：没家族说“请先加入家族。”，有家族开家族菜单（原版 field.cpp FIELD_FUNC_CHANNEL） */
+  family: () => void;
+  /** 右上「動作」钮：开关动作面板（自动战斗、原地遇敌，ui/action_panel.ts） */
+  action: () => void;
+  /** 右上「原地遇敌」快捷钮（12-11 老板：常用，放外面一点就切） */
+  idle: () => void;
+  heal: () => void;
+}
+
+const RX = 504 + 80;   // 原版 rightUpPanelX（右边那组跟着右边走）
+/** 昼夜钟露出来的窗：“?”钮（RX+115 锚点，图宽 28、偏移 -69 → 630~658）右边到画面右边 720 */
+const CLOCK_L = 658, CLOCK_R = 720;
+/** 石板 26260 上给天色留的洞（原版就是透明洞，左边圆弧、四角圆，石框一圈）：RX+54-82 起，图里 109~159、5.5~37.75 */
+const HOLE_L = 665, HOLE_R = 715;
+/** 太阳、月亮在接缝两边各占多宽（26117/26118 接缝两边的太阳连光芒约 14） */
+const SUN_R = 15;
+
+export class Hud {
+  private root = document.createElement('div');
+  private idleBtn: HTMLButtonElement | null = null;
+  private clock: HTMLDivElement;
+  private clockImgs: HTMLImageElement[] = [];
+  private btn: Record<string, ImgButton> = {};
+  private clockTimer = 0;
+  private lamp: HTMLImageElement;
+  /** 左上、右上两组（原版 field.cpp drawFieldButtonFlag：开着任何菜单窗口时这两组都不画） */
+  private field: HTMLElement[] = [];
+
+  constructor(host: HTMLElement, a: HudActions) {
+    this.root.id = 'hudLayer';
+    this.root.hidden = true;
+    host.appendChild(this.root);
+    let fieldPart = true;
+    const add = (el: HTMLElement) => { this.root.appendChild(el); if (fieldPart) this.field.push(el); return el; };
+    const todo = (what: string) => () => showBottomLine(`${what}还没做（原版有，这一版先不开）。`);
+    const b = (key: string, up: number, down: number | null, x: number, y: number, anchor: 'tl' | 'tr' | 'bc' | 'bar', label: string, tip: string, fn: () => void) => {
+      this.btn[key] = add(imgButton(up, down, x, y, anchor, label, tip, fn)) as ImgButton;
+    };
+
+    // ---- 左上 ----
+    add(pic(28553, 163, 27, 'tl'));
+    b('menu', 26101, 26102, 52, 28, 'tl', '菜单', '游戏设定。', a.menu);
+    b('card', 26103, 26104, 52, 28, 'tl', '名片', '交换名片。', a.card);
+    b('party', 26105, 26106, 52, 28, 'tl', '组队', '加入队伍。', a.party);
+    b('trade', 26234, 26235, 114, 18, 'tl', '交易', '进行交易（面朝挨着的玩家点，或直接点那个玩家）。', a.trade);
+    b('channel', 26237, 26238, 115, 28, 'tl', '家族', '家族功能。', a.family);
+    b('chat', 26454, 26453, 141, 29, 'tl', '聊天', '说话（回车也行）。', a.chat);
+    b('vendor', 35227, 35226, 176, 19, 'tl', '摆摊', '摆摊功能。', todo('摆摊'));
+    b('angel', 35273, 35272, 272, 20, 'tl', '精灵召唤', '精灵的召唤。', todo('精灵召唤'));
+    b('teacher', 28555, 28554, 305, 20, 'tl', '导师', '导师系统。', todo('导师系统'));
+
+    // 信灯：有没读的信时在名片钮旁边一闪一闪（原版 field.cpp mailLamp：CG_FIELD_MAIL_LAMP 画在 (52,28)，1 秒亮 1 秒灭）
+    this.lamp = add(pic(26107, 52, 28, 'tl', 'sk-pic mail-lamp')) as HTMLImageElement;
+
+    // ---- 右上：石板中间有个洞，昼夜钟画在石板下面，从洞里透出来 ----
+    // 昼夜钟（原版 field.cpp drawTimeAnimeFlag）：四张 64×32 的天色图首尾相接成一条，按时间往左滑，
+    // 原版画两张（rightUpPanelX+104-X 和 +168-X），右边出了屏幕就看不见。太阳、月亮画在两张图的接缝上。
+    // 12-11 老板：“?”钮把钟挡了一半——原来这边只放一张不滑，太阳正好卡在“?”钮底下。现在照原版滑，
+    // 并且只在“?”钮右边那块窗里露出来（原版的条往左滑时会钻到按钮底下，高清按钮不透，看着像被挡）
+    this.clock = add(document.createElement('div')) as HTMLDivElement;
+    this.clock.className = 'sk-pic hud-clock';
+    const cs = this.clock.style;
+    cs.position = 'fixed'; cs.overflow = 'hidden';
+    // 盖满洞（y 5.5~37.75），上下边压在石框底下，不留缝
+    cs.right = '0'; cs.top = 'calc(var(--u) * 4.75)';
+    cs.width = `calc(var(--u) * ${CLOCK_R - CLOCK_L})`; cs.height = 'calc(var(--u) * 33.5)';
+    for (let i = 0; i < 2; i++) {
+      const im = document.createElement('img'); im.draggable = false; im.alt = '';
+      Object.assign(im.style, { position: 'absolute', top: '0', width: 'calc(var(--u) * 64)', height: 'calc(var(--u) * 33.5)' });   // 32 高拉到 33.5（不到 5%），盖满洞
+      this.clock.append(im); this.clockImgs.push(im);
+    }
+    this.drawClock();
+    // 12-11 老板：天色图不能是直角一块硬贴在石板上。照原版：天色画在石板“下面”，只从石板的洞里透出来，
+    // 石框（圆角）盖在天色边上。所以石板放在钟后面加（同一层，后加的在上）
+    add(pic(26260, RX + 54, 33, 'tr'));
+    b('join', 26111, 26112, RX + 38, 32, 'tr', '参战', '加入战斗。', todo('观战、加入别人的战斗'));
+    b('duel', 26113, 26114, RX + 38, 32, 'tr', '决斗', '跟其他玩家决斗。', todo('决斗'));
+    b('help', 26249, 26248, RX + 115, 33, 'tr', '任务', '任务查询（Q）。', a.quests);
+    b('act', 26115, 26116, RX + 68, 32, 'tr', '动作', '自动战斗、原地遇敌的开关，和人物的各种动作。', a.action);
+    // 12-11 老板：原地遇敌开关放外面，石板上 Action 钮左边一个石头小钮（位置在 skin.css #idleQuick）
+    this.idleBtn = add(document.createElement('button')) as HTMLButtonElement;
+    this.idleBtn.id = 'idleQuick';
+    this.idleBtn.textContent = '原地遇敌';
+    this.idleBtn.title = '原地遇敌（G）：点一下开 / 关。开着时钮发金光。';
+    this.idleBtn.onclick = () => a.idle();
+    // 12-11 老板：一键补血（先精灵再肉，ui/quick_heal.ts），放原地遇敌左边
+    const healBtn = add(document.createElement('button')) as HTMLButtonElement;
+    healBtn.id = 'healQuick'; healBtn.textContent = '一键补血';
+    healBtn.title = '一键补血（B）：人物和宠物先用补血精灵，气不够再吃肉，补满为止。战斗里不能用。';
+    healBtn.onclick = () => a.heal();
+
+    // ---- 底部菜单 ----
+    fieldPart = false;
+    add(pic(26012, 360, 468, 'bar'));
+    const bar: [string, number, string, string, () => void][] = [
+      ['map', 26150, '地图', '地图（Ctrl+M）：周围的地形和坐标。整张地图点哪走哪按 Tab。', a.map],
+      ['status', 26152, '状况', '人物状况（C）：数值、加点。', a.status],
+      ['pets', 26154, '宠物', '宠物（P）：出战、技能、骑乘。', a.pets],
+      ['items', 26156, '道具', '道具（I）：装备、使用。', a.items],
+      ['mail', 26158, '邮件', '名片和邮件。', a.mail],
+      ['album', 26160, '宠物图鉴', '宠物图鉴：查宠物属性、出现地区，一键去抓。', a.album],
+      ['system', 26162, '系统', '系统设定：登出、背景音乐、音效、画质。', a.system],
+    ];
+    for (const [k, g, label, tip, fn] of bar) b('tb_' + k, g, g + 1, 360, 468, 'bar', label, tip, fn);
+    this.clockTimer = window.setInterval(() => this.drawClock(), 20_000);
+  }
+
+  /** 昼夜钟：原版按服务端游戏时间 SaTime.hour（一天 0~1023）算 amPmAnimeTime = (hour + 832) % 1024，
+   *  第几张 = /256，往左滑 X = (% 256) / 4。我们没有服务端游戏时间，先把本机一天折成 0~1023 */
+  private drawClock() {
+    const d = new Date();
+    const hour = Math.floor(((d.getHours() * 60 + d.getMinutes()) / 1440) * 1024);
+    const t = (hour + 832) % 1024;
+    const i0 = Math.floor(t / 256), i1 = (i0 + 1) % 4, x = (t % 256) / 4;
+    const G = [26117, 26118, 26119, 26120];
+    // 原版：两张的接缝（太阳/月亮就画在接缝上）从画面右边 720 滑到 657，一头一尾时太阳只露一半，
+    // 贴在“?”钮边上像被挡住。这边让接缝只在窗中间那段滑（离两边各留 SUN_R），太阳、月亮任何时候都整个露出来
+    // 天色在石板底下，只有洞（665~715）里看得见：接缝在洞里滑，离洞两边各留 SUN_R
+    const seam = HOLE_R - SUN_R - (x / 64) * (HOLE_R - HOLE_L - 2 * SUN_R);
+    const left0 = seam - 64 - CLOCK_L;
+    // 右边那张往左压 0.5：屏幕缩放倍数不是整数时，两张并排会露出不到 1 像素的缝（透出后面的黑底，看着像太阳上一道线）
+    [[G[i0], left0], [G[i1], left0 + 64 - 0.5]].forEach(([g, l], k) => {
+      const im = this.clockImgs[k];
+      const src = `/api/ui/${g}.png`;
+      if (!im.src.endsWith(src)) im.src = src;
+      im.style.left = `calc(var(--u) * ${l})`;
+    });
+  }
+
+  show() { this.root.hidden = false; }
+  hide() { this.root.hidden = true; }
+  /** 底部菜单对应的窗口开着时按钮保持按下（原版就是这样） */
+  setOpen(key: string, on: boolean) { this.btn['tb_' + key]?.setOn(on); }
+  /** 开着菜单窗口时收起左上、右上两组（原版就是这样，窗口开在左上角也不会压着按钮） */
+  setFieldVisible(v: boolean) { for (const e of this.field) e.hidden = !v; }
+  /** 左上、右上的钮按下/弹起（开关窗开着时“菜单”保持按下） */
+  setBtnOn(key: string, on: boolean) { this.btn[key]?.setOn(on); }
+  /** 有没读的信：左上信灯闪，底部「郵件」钮也跟着闪 */
+  setMailLamp(on: boolean) { this.lamp.classList.toggle('on', on); this.btn.tb_mail?.classList.toggle('mail-new', on); }
+  /** 有升级点数没分：狀況钮发亮 */
+  setHot(key: string, on: boolean) { this.btn['tb_' + key]?.classList.toggle('hot', on); }
+  /** 「動作」钮上的开关标记：自动战斗开着左上角一个绿点，原地遇敌中钮发金光、点变金色一闪一闪 */
+  setActMark(ai: boolean, idleOn: boolean) {
+    const b = this.btn.act; if (!b) return;
+    b.classList.toggle('mark-ai', ai && !idleOn);
+    b.classList.toggle('mark-idle', idleOn);
+    if (this.idleBtn) { this.idleBtn.classList.toggle('hot', idleOn); this.idleBtn.textContent = idleOn ? '遇敌中' : '原地遇敌'; }
+  }
+  destroy() { clearInterval(this.clockTimer); this.root.remove(); }
+}

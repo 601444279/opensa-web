@@ -1,0 +1,12 @@
+--- a/server/gmsv/npc/npc_warp.c	2026-12-08 23:02:28
++++ b/server/gmsv/npc/npc_warp.c	2026-12-08 23:02:28
+@@ -52,6 +52,9 @@
+ 	}else	{
+ #endif
+ #ifdef __MAP_WARP_POINT
++		/* 补丁 0006：开了 __MAP_WARP_POINT 后传送点改由 mapwarp.txt 处理，这种 NPC 注定建不出来。
++		   标记成“不再生成”，免得 NPC 生成循环每秒都重建两千多个再失败。 */
++		NPC_WarpsetNeverMake( char_index );
+ 		return FALSE;
+ #endif
+ #ifdef _RECORD_NPCMAN_ //纪录

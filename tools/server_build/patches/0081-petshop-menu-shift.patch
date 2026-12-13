@@ -1,0 +1,22 @@
+# 补丁 0081：宠物店主菜单选项错位（点「领取宠物」变成「卖掉宠物」）
+# 原因：菜单首行写死起始行 3，欢迎语带换行的店（玛丽娜丝等 ps_*.txt 的 main_msg 有 \n）选项下移一行。
+# 修法：把欢迎语里的换行压成空格。客户端不用改。
+--- a/server/gmsv/npc/npc_petshop.c
++++ b/server/gmsv/npc/npc_petshop.c
+@@ -164,6 +164,16 @@
+   switch (page_no) {  // 按界面编号分发到对应 case
+   case 0:  // case 0：主菜单（寄放/领取/卖掉/使用仓库/离开）
+     NPC_MaxGoldOver(npc_index, toindex, NPC_PETSHOP_MSG_MAIN, buf);
++    /* 补丁 0081：菜单第一行的 "3" 是写死的可点起始行，默认欢迎语只占一行。
++       玛丽娜丝等店的欢迎语里带换行（含字面的反斜杠 n），选项整体下移一行，
++       点「领取宠物」会被当成「卖掉宠物」（12-11 老板的宠物被误卖）。这里把欢迎语压成一行。 */
++    {
++      char *p;
++      for (p = buf + 2; *p; p++) {
++        if (*p == '\n') *p = ' ';
++        else if (p[0] == '\\' && p[1] == 'n') { p[0] = ' '; p[1] = ' '; p++; }
++      }
++    }
+ #ifdef _NPC_DEPOTPET  // 编译开关：是否启用宠物寄养池 _NPC_DEPOTPET
+     if (!CHAR_getWorkInt(npc_index, CHAR_WORK_POOLFLG)) {  // 该 NPC 没有寄养池标志
+       sprintf(token,  // 开始拼主菜单 token

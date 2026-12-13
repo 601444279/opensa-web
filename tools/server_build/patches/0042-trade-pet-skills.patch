@@ -1,0 +1,30 @@
+--- a/server/gmsv/char/trade.c	2026-12-10 03:07:26
++++ b/server/gmsv/char/trade.c	2026-12-10 03:09:10
+@@ -17,6 +17,7 @@
+ #include "battle.h"
+ #include "npc_bus.h"
+ #include "char_talk.h"
++#include "pet_skill.h"   /* 补丁 0042：交易宠物要发技能名 */
+ #ifdef _TRADESYSTEM2	// (不可开) Syu ADD 新交易系统
+ #include "pet_skill.h"
+ #endif
+@@ -2105,6 +2106,19 @@
+ 	}
+ #else
+ 	sprintf( outmess , "%s|%d", token , CHAR_getWorkInt(petindex , CHAR_WORKMAXHP) );
++	/* 补丁 0042：老格式后面再接“技能格数|技能1~7 名字”，给客户端的交易檢視窗（原版 26329）画对方宠物的技能。
++	   原版要开 _TRADESYSTEM2 才发，那个开关连带整套新交易（每边 5 只宠、15 样道具），这里只借它的技能栏 */
++	{
++		int i;
++		char nm[256];
++		snprintf( outmess + strlen(outmess), 16, "|%d", CHAR_getInt( petindex, CHAR_SLOT));
++		for( i = 0; i < 7; i++ ){
++			int skillarray = PETSKILL_getPetskillArray( CHAR_getPetSkill( petindex, i));
++			strcat( outmess, "|");
++			if( PETSKILL_CHECKINDEX( skillarray))
++				strcat( outmess, makeEscapeString( PETSKILL_getChar( skillarray, PETSKILL_NAME), nm, sizeof(nm)));
++		}
++	}
+ #endif //_TRADESYSTEM2
+ 	return TRUE;
+ }
