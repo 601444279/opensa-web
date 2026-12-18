@@ -17,7 +17,7 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 U="$ROOT/upstream/BismarckDD-Stoneage"                 # 服务端源码和默认配置
-PACK="${SA_PACK:-$HOME/Downloads/石器时代8.0/服务端}"   # 整合包，游戏数据来源
+PACK="${SA_PACK:-$ROOT/data/orig/server}"              # 原版服务端数据来源
 R="${SA_RUN_DIR:-$ROOT/upstream/_run}"                  # 运行目录（存档在里面）；测试时可以指到一份副本
 PF="--platform linux/amd64"
 if [ -z "${SA_RUNTIME:-}" ]; then
@@ -123,13 +123,27 @@ sed -i '' -E -e "s/^MAPHEAL=.*/MAPHEAL=$(printf -- '-1,%.0s' {1..31})-1/" -e 's/
 # enemy1.txt 里有一行小标题「8隆魔王」漏了注释符 #，启动时报“文件语法错误 第3214行”；补上 #（整合包原文件不动）。
 perl -pi -e 's/^8\xc2\xa5\xc4\xa7\xcd\xf5$/#$&/' "$R/gmsv/data/enemy1.txt"
 # 老板 12-09：只要原版官服的。私服整合包加的 NPC 等按 私服内容清单.txt 挪到 gmsv/私服已拿掉/（不删，清单删一行重启就回来；理由见 路线图-去私服.md）
-python3 "$ROOT/tools/server_build/remove_private.py" "$R/gmsv/data"
+python3 "$ROOT/tools/server_build/remove_private.py" "$R/gmsv/data" || exit 1
 # 数据里混着几处繁体 Big5 的名字和台词（比如长毛象公车），按 GBK 显示是乱码；逐行换成简体 GBK，道具表掉字的名字补全（M3-1、12-10，说明在脚本开头）。
 # 要排在 remove_private.py 后面：它每次启动先把原件放回、再从原件重写道具表，排在前面补的字会被盖掉
-python3 "$ROOT/tools/server_build/fix_data_text.py" "$R/gmsv/data"
+python3 "$ROOT/tools/server_build/fix_data_text.py" "$R/gmsv/data" || exit 1
+python3 "$ROOT/tools/server_build/piggod.py" "$R/gmsv/data" || exit 1
+# 12-17 老板：加美航空点一下就全队传送（补丁 0099），飞机也不再起飞（补丁 0100）。原版奇努伊没有常驻的飞机，
+#  都是从四个村子飞过来的，飞机不飞了奇努伊就没飞机可点，这里补一架常驻（停在落点 42,84 旁边）。只加一次
+AIRF="$R/gmsv/data/npc/chatroom/airplane.create"
+if [ -f "$AIRF" ]; then
+  # 飞机生成时会被挪到航线的第 2 个点（NPC_AirSetPoint），所以单独配一条全在奇努伊的“航线”，原地不动
+  printf '%s\n' "routenum:1" "routeto1:6000,44,81;6000,44,81;6000,44,81" "routename1:奇努伊" "waittime:180" "needstone:1000" "oneway:0" \
+    | iconv -f UTF-8 -t GBK > "$R/gmsv/data/npc/chatroom/airplane_sp_kinui.arg"
+  perl -0pi -e 's/#SP-kinui-plane.*?\}\n//s' "$AIRF"   # 先删旧的再加，改了这里重启就生效
+  printf '%s\n' "#SP-kinui-plane 单机：奇努伊机场常驻一架加美航空（补丁 0099、0100）" "{" "floorid=6000" \
+    "borncenter=44,81,1,1" "movecenter=44,81,44,81" "createnum=1" "dir=4" "graphicname=100828" "name=加美航空" \
+    "enemy=airplane|file:chatroom/airplane_sp_kinui.arg" "}" | iconv -f UTF-8 -t GBK >> "$AIRF"
+fi
 # 单机数值开关：把仓库根目录 单机数值.cf 里的 SP_ 开头的几项写进 setup.cf（先删旧的再追加）。服务端靠补丁 0012 认这几项。
-sed -i '' -E '/^SP_[A-Z]+=/d' "$R/gmsv/setup.cf"
-[ -f "$ROOT/单机数值.cf" ] && grep -E '^SP_[A-Z]+=-?[0-9]+' "$ROOT/单机数值.cf" >> "$R/gmsv/setup.cf"
+#  名字里可以带数字（12-16 加 SP_LV1RATE 时发现原来只认字母，补丁 0092 那项被漏掉）
+sed -i '' -E '/^SP_[A-Z0-9]+=/d' "$R/gmsv/setup.cf"
+[ -f "$ROOT/单机数值.cf" ] && grep -E '^SP_[A-Z0-9]+=-?[0-9]+' "$ROOT/单机数值.cf" >> "$R/gmsv/setup.cf"
 # 端口：默认 19065 / 10001；另开测试服时用 SA_GAME_PORT、SA_AC_PORT 换掉（每次启动都按环境变量重写，不设就写回默认）
 sed -i '' -E -e "s/^port=.*/port=${SA_GAME_PORT:-19065}/" -e "s/^acservport=.*/acservport=${SA_AC_PORT:-10001}/" "$R/gmsv/setup.cf"
 sed -i '' -E "s/^port[[:space:]]+[0-9]+/port ${SA_AC_PORT:-10001}/" "$R/saac/acserv.cf"

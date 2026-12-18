@@ -2,12 +2,14 @@
 // 战斗交给现有的 AI 自动战斗（battle_ai.ts，挂机期间强制开 AI，停了恢复原来的开关），打完接着走。
 // 开关：G 键，或系统设定“原地挂机”；停手血量线在系统设定里调（10%~50%，默认 30%）。
 // 自己停的情况：人或出战宠物血低于停手线、身上又没有回复手段（回复耐久力的道具，或 AI 设定里够气的补血精灵）；
-// 宠物全倒了；道具栏满了；人倒了；开了对话/商店/交易；被传送（换了地图或离原地超过 3 格）；玩家自己点地走路。
+// 宠物全倒了；人倒了；开了对话/商店/交易；被传送（换了地图或离原地超过 3 格）；玩家自己点地走路。
 // 城里（不在服务端 encount.txt 的遇敌区域里）不能开。画面上方中间一行“挂机中 · 已打 N 场 · 获得经验 X”。
+import { noEnemy } from './no_enemy.ts';
 import { skey } from '../store.ts';
 import { aiMode } from './ai_mode.ts';
 import { aiSetting } from './ai_setting.ts';
 import { has, MAX_MAGIC } from './battle_ai.ts';
+import { healing } from './quick_heal.ts';
 import type { StatusStore } from '../net/status.ts';
 import type { BattleResult } from '../net/session.ts';
 
@@ -22,6 +24,8 @@ export interface IdleWorld {
   walkTo(x: number, y: number): void;
   /** 正在走、在换图、或画面冻住（战斗、开窗） */
   busy(): boolean;
+  /** 原地请服务端开战（补丁 0094） */
+  stayEncount(): void;
 }
 
 const KEY = 'sa.idleHpLine';
@@ -31,6 +35,10 @@ try { const v = Number(localStorage.getItem(skey(KEY))); if (LINES.includes(v)) 
 
 class Idle {
   on = false;
+  private lastStay = 0;
+  /** 上一场打完的时间（0 = 这次开挂后还没打过） */
+  private lastEnd = 0;
+  private wasBattle = false;
   battles = 0;
   exp = 0;
   /** 宠物拿到的经验（人物打低等级怪常常是 0，宠物有） */
@@ -73,7 +81,22 @@ class Idle {
     }
   }
 
-  toggle() { if (this.on) this.stop('原地遇敌停了：手动停止'); else void this.start(); }
+  /** 战斗里点了「开」：打完这场自动开（12-16 老板：战斗里也要能切） */
+  pendingStart = false;
+  private pendTimer = 0;
+  toggle() {
+    if (this.on) { this.stop('原地遇敌停了：手动停止'); return; }
+    if (this.pendingStart) { this.cancelPending(); this.say('原地遇敌：不开了'); return; }
+    if (this.inBattle()) {
+      this.pendingStart = true;
+      this.say('原地遇敌：这场打完就开');
+      this.pendTimer = window.setInterval(() => { if (!this.inBattle()) { this.cancelPending(); void this.start(); } }, 500);
+      for (const f of this.listeners) f();
+      return;
+    }
+    void this.start();
+  }
+  private cancelPending() { this.pendingStart = false; clearInterval(this.pendTimer); for (const f of this.listeners) f(); }
 
   async start() {
     const w = this.w, s = this.s;
@@ -95,6 +118,7 @@ class Idle {
     if (!this.other) { this.say('脚边没有能走的格子，换个地方再开原地遇敌'); return; }
     this.origin = { ...me }; this.toOther = true;
     this.battles = 0; this.exp = 0; this.petExp = 0;
+    if (noEnemy.on) { noEnemy.set(false); this.say('原地遇敌要遇怪，先把不遇敌关了'); }
     this.aiWas = aiMode.on;
     if (!aiMode.on) aiMode.set(true);
     this.on = true;
@@ -144,9 +168,7 @@ class Idle {
     if (pets.length && pets.every((x) => x!.hp <= 0)) return '宠物都倒下了';
     const bp = s.battlePet >= 0 ? s.pets[s.battlePet] : null;
     if (bp && bp.maxHp && bp.hp > 0 && bp.hp * 100 < bp.maxHp * hpLine && !heal) return `出战宠物耐久力低于 ${hpLine}%，又没有回复手段`;
-    // 道具栏：0~8 是装备，9 起是包
-    const bag = s.items.slice(9);
-    if (bag.length && bag.every((x) => x)) return '道具栏满了';
+    // 12-16 老板：道具栏满了不再停（没原版说法，包满只是捡不到掉落，打怪、经验照常）
     return '';
   }
   /** 有回复手段：包里有回复耐久力的道具，或 AI 设定的补血精灵气够 */
@@ -161,12 +183,19 @@ class Idle {
   private step() {
     const w = this.w;
     if (!this.on || !w) return;
-    if (this.inBattle()) return;
+    if (this.inBattle()) { this.wasBattle = true; return; }
+    if (this.wasBattle) { this.wasBattle = false; this.lastEnd = Date.now(); }
     const me = w.tile();
     if (!me) return;
     if (me.floor !== this.origin.floor || Math.max(Math.abs(me.x - this.origin.x), Math.abs(me.y - this.origin.y)) > 3) { this.stop('原地遇敌停了：被传送到别处了'); return; }
     const why = this.unsafe();
     if (why) { this.stop(`原地遇敌停了：${why}`); return; }
+    // 12-16 老板：别靠来回走撞遇敌（每步约 4%），每 1.5 秒请服务端直接开一场；来回走照旧，服务端没打补丁也不坏
+    const now = Date.now();
+    // 12-16 老板：留出补血时间——战后自动补血 1.5 秒后才开始（main.ts battle.onEnd），所以打完至少等 4 秒，补血进行中也等它补完
+    const restOk = !this.lastEnd || (now - this.lastEnd > 4000 && !healing());
+    if (restOk && now - this.lastStay > 1500) { this.lastStay = now; w.stayEncount(); }
+    if (!restOk) return;   // 补血期间站着别走，免得走路撞上遇敌把补血打断
     if (w.busy()) return;
     const t = this.toOther ? this.other! : this.origin;
     if (me.x === t.x && me.y === t.y) { this.toOther = !this.toOther; return; }

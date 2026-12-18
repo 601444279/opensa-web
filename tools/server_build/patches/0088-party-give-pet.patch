@@ -1,0 +1,53 @@
+# 补丁 0088：队长给队友放宠物、从队友收宠物，不走交易、不离队（接在 0087 后面）
+# 原因：12-16 老板：宠物给收也改成直接挪。
+# 修法：char_talk.c 加 "@givepet/@takepet 队里第几个 宠物栏"，照 trade.c 宠物换主人那段写，回 "@GV ok/no" 和 0087 共用。
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -857,7 +857,47 @@
+   makeStringFromEscaped(messageeraseescape);
+   stringlen = strlen(messageeraseescape);
+   if (stringlen <= 0)
++    return;
++
++  /* 补丁 0088（12-16 老板：宠物给收也改成直接挪）：队长说 "@givepet 队里第几个 宠物栏" / "@takepet 队里第几个 宠物栏"，
++   * 整只宠物换到对方宠物栏的空位，照交易里宠物换主人那段（char/trade.c 宠物<->宠物）改主人、重算、发 K/W 状态。
++   * 骑着的不挪（回 no ride），出战的先取消出战。回 "@GV ok 到了第几栏" 或 "@GV no 原因"，和 0087 共用。 */
++  if (strncmp(messageeraseescape, "@givepet ", 9) == 0 || strncmp(messageeraseescape, "@takepet ", 9) == 0) {
++    int take = messageeraseescape[1] == 't', who = -1, slot = -1, mem, from, to, pet, dst, fd;
++    char gbuf[64];
++    sscanf(messageeraseescape + 9, "%d %d", &who, &slot);
++    if (CHAR_getWorkInt(index, CHAR_WORKPARTYMODE) != CHAR_PARTY_LEADER || who <= 0 || who >= getPartyNum(index)) {
++      CHAR_talkToCli(index, -1, "@GV no party", CHAR_COLORWHITE); return;
++    }
++    mem = CHAR_getWorkInt(index, CHAR_WORKPARTYINDEX1 + who);
++    if (!CHAR_CHECKINDEX(mem)) { CHAR_talkToCli(index, -1, "@GV no party", CHAR_COLORWHITE); return; }
++    from = take ? mem : index; to = take ? index : mem;
++    if (slot < 0 || slot >= CHAR_MAXPETHAVE) { CHAR_talkToCli(index, -1, "@GV no slot", CHAR_COLORWHITE); return; }
++    pet = CHAR_getCharPet(from, slot);
++    if (!CHAR_CHECKINDEX(pet)) { CHAR_talkToCli(index, -1, "@GV no item", CHAR_COLORWHITE); return; }
++    if (CHAR_getInt(from, CHAR_RIDEPET) == slot) { CHAR_talkToCli(index, -1, "@GV no ride", CHAR_COLORWHITE); return; }
++    dst = CHAR_getCharPetElement(to);
++    if (dst < 0) { CHAR_talkToCli(index, -1, "@GV no full", CHAR_COLORWHITE); return; }
++    if (CHAR_getInt(from, CHAR_DEFAULTPET) == slot) {
++      CHAR_setInt(from, CHAR_DEFAULTPET, -1);
++      fd = getfdFromCharaIndex(from);
++      if (fd != -1) { CHAR_setWorkInt(from, CHAR_WORK_PET0_STAT + slot, 0); GmsvServer_KS_send(fd, slot, 0); }
++    }
++    CHAR_setCharPet(from, slot, -1);
++    CHAR_setCharPet(to, dst, pet);
++    CHAR_setWorkInt(pet, CHAR_WORKPLAYERINDEX, to);
++    CHAR_setChar(pet, CHAR_OWNERCDKEY, CHAR_getChar(to, CHAR_CDKEY));
++    CHAR_setChar(pet, CHAR_OWNERCHARANAME, CHAR_getChar(to, CHAR_NAME));
++    CHAR_complianceParameter(pet);
++    CHAR_setInt(pet, CHAR_PUTPETTIME, 0);
++    snprintf(gbuf, sizeof(gbuf), "K%d", slot); CHAR_sendStatusString(from, gbuf);
++    snprintf(gbuf, sizeof(gbuf), "W%d", slot); CHAR_sendStatusString(from, gbuf);
++    snprintf(gbuf, sizeof(gbuf), "K%d", dst); CHAR_sendStatusString(to, gbuf);
++    snprintf(gbuf, sizeof(gbuf), "W%d", dst); CHAR_sendStatusString(to, gbuf);
++    snprintf(gbuf, sizeof(gbuf), "@GV ok %d", dst);
++    CHAR_talkToCli(index, -1, gbuf, CHAR_COLORWHITE);
+     return;
++  }
+ 
+   /* 补丁 0087（12-16 老板：给 AI 队友道具不要每次脱离团队、交易锁定再加入）：
+    * 队长说 "@give 队里第几个 背包格" 把自己背包那格整格放进那个队友的背包，"@take 队里第几个 背包格" 从队友背包拿回来。

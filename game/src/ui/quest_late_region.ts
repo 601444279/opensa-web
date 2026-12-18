@@ -1,0 +1,852 @@
+import { itemNeed, shellNeed } from './quest_item_need.ts';
+// 任务面板：第一岛、第二岛以外地区的事件（吉鲁岛、沙姆岛、猜谜三兄弟的家、波拉岛、伊甸大陆、泪之海、英雄战场）。
+// 内容照仓库根目录 后期事件攻略-其他地区.md 整理；数据都来自服务端运行数据 upstream/_run/gmsv/data/（GBK）：
+//   NPC 摆放 npc/**/*.create（floorid + borncorner/borncenter）、事件脚本里的 EVENT/EventNo/EndSetFlg/GetItem（npc_exchangeman.c 的读法）、
+//   路上的怪 encount.txt → group1.txt → enemy1.txt、道具名 itemset6.txt；官服核对用流出 8.0 upstream/gavinlinasd-StoneAge/gmsv/data/npc。
+// 不在这里的（归别的子任务）：转生（48~53、漆黑的洞窟、40 号深红洞窟火精灵仪式、雷尔和四精灵戒指 175/176/179）、
+//   精灵王（king/event69 的 69~72、122、123，sa75/spirit 177/178/180）、就职（sa70/class 145~147）、练级建议；第二个岛的琉璃/碧青/水苍洞窟。
+// 20261217 老板定加回的六转相关（175/176、碎片、瑞尔亚斯 184~191、月宫 107/200、多莉 58~60）见 quest_late_trans6.ts。
+// 接线由主会话做：结构和 quest.ts 的 QuestDef 一样（quest.ts 没导出类型，这里抄一份同形状的）。
+// level 是基础建议（接任务门槛与路线怪等级）；必打 NPC 战斗的完整建议由 quest.ts 的 LV_FIX 补正。
+// id 都以 l 开头（lj 吉鲁、ls 沙姆、lq 猜谜、lb 波拉、ly/lh 伊甸支线和泪之海、ld 伊甸 eden1/2、lf 伊甸 eden3），不会撞上 quest.ts 里按 g 开头判断加鲁卡的排序。
+
+interface Where { floor: number; x: number; y: number; who: string }
+interface Step { text: string; where?: Where; tip?: string; /** 练级点的短名 */ place?: string }
+type Kind = 'doing' | 'todo' | 'done' | 'locked';
+interface QState { kind: Kind; step?: Step; reward?: string }
+interface Ctx { end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { name: string; shown: string; level: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string }
+interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
+
+const at = (floor: number, x: number, y: number, who: string): Where => ({ floor, x, y, who });
+
+export const LATE_REGION_QUESTS: QuestDef[] = [
+
+  // ==== 吉鲁岛、沙姆岛、猜谜三兄弟的家 ====
+  // 数据出处都在 upstream/_run/gmsv/data/npc 下，和流出 8.0 逐文件比过一样（sa70/honor/honor1.arg 只差台词编码）。
+
+  // 出处：giiru/event/garunaev1~（雪鲁/左恩巴 23/24、美鲁/加洛在没落的矿坑 5 楼 31205）、giruev2_*（帕鲁 31103(18,10)、邦恩达鲁 31003(13,5) 的 25/26）
+  {
+    id: 'lj23', title: '【吉鲁岛】美鲁娜族和加特洛族（23~26 号）', level: 45,
+    state: (c) => {
+      const paru = at(31103, 18, 10, '美鲁娜族长帕鲁'), bon = at(31003, 13, 5, '加特洛族长邦恩达鲁');
+      if (c.end(25)) return { kind: 'done', reward: '美鲁娜矿石（两种矿石 + 贝壳可找美鲁换卡鲁娜矿石）' };
+      if (c.end(26)) return { kind: 'done', reward: '加都洛矿石（两种矿石 + 贝壳可找加洛换卡鲁娜矿石）' };
+      if (c.end(23) || c.end(24)) {
+        if (c.has('邦恩达鲁的回信')) return { kind: 'doing', step: { text: '回信交给帕鲁', where: paru } };
+        if (c.has('帕鲁的信')) return { kind: 'doing', step: { text: '把信送给邦恩达鲁', where: bon } };
+        if (c.has('帕鲁的回信')) return { kind: 'doing', step: { text: '回信交给邦恩达鲁', where: bon } };
+        if (c.has('邦恩达鲁的信')) return { kind: 'doing', step: { text: '把信送给帕鲁', where: paru } };
+        return { kind: 'todo', step: { text: '找一边的族长帮忙送信', where: paru, tip: '帕鲁这边给美鲁娜矿石（25 号），邦恩达鲁那边给加都洛矿石（26 号），只能做一边' } };
+      }
+      if (c.level < 31) return { kind: 'locked', step: { text: '31 级才能接' } };
+      // 12-17 老板：到了 5 楼才发现没贝壳交不了。美鲁/加洛要身上有「不可思议的贝壳」（2414）才完成 23/24（garunaev3），
+      // 没有的话先回雪鲁/左恩巴，进行中又没贝壳他会再给一个（garunaev2 NOWEV=23&ITEM!=2414 → GetItem:2414）
+      const shell = c.has('不可思议的贝壳'), mate = shell ? '' : c.compHas('不可思议的贝壳');
+      const noShell = (who: string, w: ReturnType<typeof at>) => ({ kind: 'doing' as const, step: mate
+        ? { text: `贝壳在伙伴${mate}身上，先拿到你自己身上`, tip: '美鲁/加洛只看你自己身上有没有贝壳' }
+        : { text: `先找${who}拿不可思议的贝壳`, where: w, tip: '没有贝壳美鲁和加洛不收；任务进行中丢了贝壳，他会再给一个' } });
+      if (c.now(24)) return shell ? { kind: 'doing', step: { text: '带贝壳去矿坑 5 楼找加洛', where: at(31205, 12, 12, '加洛（没落的矿坑 5 楼）'), tip: '身上要有不可思议的贝壳。矿坑入口 300(444,494)，一路往下走' } } : noShell('左恩巴', at(31003, 16, 8, '附近的左恩巴'));
+      if (c.now(23)) return shell ? { kind: 'doing', step: { text: '带贝壳去矿坑 5 楼找美鲁', where: at(31205, 12, 11, '美鲁（没落的矿坑 5 楼）'), tip: '身上要有不可思议的贝壳。矿坑入口 300(444,494)，一路往下走' } } : noShell('雪鲁', at(31103, 16, 8, '附近的雪鲁'));
+      return { kind: 'todo', step: { text: '美鲁娜族的乌力不见了', where: at(31103, 16, 8, '附近的雪鲁'), tip: '他会给你不可思议的贝壳，去矿坑 5 楼找美鲁时要带着。美鲁娜的洞窟入口 300(448,405)；也可以去加特洛的洞窟 300(383,432) 找左恩巴 31003(16,8)，两边首奖选一只，之后五楼能抓齐' } };
+    },
+  },
+  // 出处：giiru/event/event27_*（帖尼姆 31805(19,21)、巴巴洛 (33,23)、矿工巴卡斯 sb_bac (26,23) 59~61 级）；阿斯马尔原石在 group1 带巴巴洛的许可证才出
+  {
+    id: 'lj27', title: '【吉鲁岛】阿斯玛鲁矿山的采掘权（27 号）', level: 58,
+    state: (c) => {
+      const teni = at(31805, 19, 21, '帖尼姆（阿斯玛鲁矿山 5 楼）'), baba = at(31805, 33, 23, '巴巴洛');
+      if (c.end(27)) return { kind: 'done', reward: '最上层入场许可证（以后找帖尼姆 1000 石币一张）' };
+      if (c.level < 30) return { kind: 'locked', step: { text: '30 级才能接' } };
+      if (c.has('采掘权利书')) return { kind: 'doing', step: { text: '权利书交给帖尼姆', where: teni } };
+      if (c.has('参加许可证')) return { kind: 'doing', step: { text: '和矿工巴卡斯比一场', where: at(31805, 26, 23, '矿工巴卡斯'), tip: '硬仗：单挑 59~61 级' } };
+      if (c.has('阿斯玛鲁矿石')) return { kind: 'doing', step: { text: '矿石交给巴巴洛', where: baba } };
+      if (c.has('巴巴洛的许可证')) return { kind: 'doing', step: { text: '在矿山 1~3 楼打阿斯马尔原石', tip: '带着巴巴洛的许可证才会遇到，掉阿斯玛鲁矿石', place: '阿斯玛鲁矿山 1~3 楼' } };
+      if (c.now(27)) return { kind: 'doing', step: { text: '找巴巴洛要许可证', where: baba } };
+      return { kind: 'todo', step: { text: '帖尼姆团缺一个比赛选手', where: teni, tip: '矿山入口 300(483,196)，往上走到 5 楼' } };
+    },
+  },
+  // 出处：giiru/event/event30_*（管理人 31902(9,7)、看门者 31903(39,4)）、event54/event29（精灵之石 31909(10,8)、哈恩的使者 (11,3)、真知之间 31910 只有 (8,9) 送对、精灵之木 31911(10,6)）、库伊老爷爷 30600(15,10)
+  {
+    id: 'lj29', title: '【吉鲁岛】采石场和真实之眼（29、30、54 号）', level: 62,
+    state: (c) => {
+      const kui = at(30600, 15, 10, '库伊老爷爷'), stone = at(31909, 10, 8, '精灵之石（采石场 8 楼）');
+      if (c.end(29) && c.end(30) && c.end(54)) return { kind: 'done', reward: '守护精灵的衣服、宠物摩娜西普' };
+      if (!c.end(4)) return { kind: 'locked', step: { text: '先做完成人仪式' } };
+      if (c.end(29)) return itemNeed(c, '心性之镜', kui, '库伊老爷爷在 54 号进行中、30 号完成且没镜子时可再给心性之镜') || { kind: 'doing', step: { text: '心性之镜还给库伊老爷爷', where: kui, tip: '带着心性之镜，还镜子给宠物摩娜西普' } };
+      if (c.has('真实之眼')) {
+        if (!c.now(29)) return { kind: 'doing', step: { text: '带真实之眼回精灵之石', where: stone } };
+        if (c.floor === 31910) return { kind: 'doing', step: { text: '找对的那个精灵的使者', where: at(31910, 8, 9, '精灵的使者'), tip: '只有这一个送你去精灵之间，找错了会送回 5 楼、真实之眼被收走' } };
+        return { kind: 'doing', step: { text: '找哈恩的使者进真知之间', where: at(31909, 11, 3, '哈恩的使者') } };
+      }
+      if (c.floor === 31911) return { kind: 'doing', step: { text: '和精灵之木说话', where: at(31911, 10, 6, '精灵之木') } };
+      if (c.has('心性之镜')) return { kind: 'doing', step: { text: '带着镜子在采石场 6 楼打精灵的使者', tip: '62~65 级，掉真实之眼', place: '吉鲁采石场 6 楼' } };
+      if (c.now(54)) return { kind: 'doing', step: { text: '找库伊老爷爷借心性之镜', where: kui, tip: '库伊爷的家门口 300(266,294)；达那长老 5106(25,15)、福尔德长老 5005(19,15) 也会指路' } };
+      if (c.now(30) && !c.has('采石场的钥匙')) return itemNeed(c, '采石场的钥匙', at(31902, 9, 7, '采石所管理人'), '30 号进行中丢了钥匙可再领；带着钥匙过 2 楼看门者')!;
+      if (c.now(30) || c.has('采石场的钥匙')) return { kind: 'doing', step: { text: '爬到采石场 8 楼找精灵之石', where: stone, tip: '2 楼看门者看到钥匙才放行' } };
+      return { kind: 'todo', step: { text: '采石场管理人在找帮手', where: at(31902, 9, 7, '采石所管理人'), tip: '采石场入口 300(239,98)，1 楼 31901(71,6) 进事务所' } };
+    },
+  },
+  // 出处：giiru/event/ev28_*（吉诺 31701(29,44)、各层“表示选择的图像”、奇洛斯 31705(25,21)）、ev31（6 楼 31706 五兄弟，GetPet 54/57/55/56/481）；6 楼底下 sb_5b1~5 是 64~68 级单挑
+  {
+    id: 'lj28', title: '【吉鲁岛】五兄弟的山寨（28、31 号）', level: 60,
+    state: (c) => {
+      const pick: Where[] = [
+        at(31701, 8, 5, '1 楼答案（选这块图像）'), at(31702, 43, 43, '2 楼答案（选这块图像）'), at(31703, 27, 43, '3 楼答案（选这块图像）'),
+        at(31704, 40, 22, '4 楼答案（选这块图像）'), at(31705, 17, 40, '5 楼答案（选这块图像）'),
+      ];
+      if (c.end(31)) return { kind: 'done', reward: '饰品和宠物，回山寨地下五楼可重抓五种原版宠' };
+      if (c.end(28) || c.has('智慧的结晶')) {
+        if (!c.has('智慧的结晶')) return { kind: 'doing', step: { text: '结晶丢了，回 5 楼找奇洛斯再要', where: at(31705, 25, 21, '奇洛斯') } };
+        return { kind: 'doing', step: { text: '上 6 楼，结晶交给五兄弟之一', where: at(31706, 26, 4, '五兄弟（6 楼上排）'), tip: '先打赢底下一排的一个兄弟（64~68 级）；利诺恩 / 吉诺 / 奇洛斯 / 浦洛斯 / 浦鲁德各给不同饰品和宠物，首奖选一只，之后五楼能抓齐' } };
+      }
+      if (c.level < 31) return { kind: 'locked', step: { text: '31 级才能接' } };
+      if (c.now(28)) {
+        const n = [1, 2, 3, 4, 5].findIndex((i) => !c.has(`问题${i}的答案用纸`));
+        if (n < 0) return { kind: 'doing', step: { text: '五张答案交给奇洛斯', where: at(31705, 25, 21, '奇洛斯（5 楼）'), tip: '有一张错就全部收走重来' } };
+        return { kind: 'doing', step: { text: `去 ${n + 1} 楼答第 ${n + 1} 题`, where: pick[n], tip: '别的图像给的是错答案' } };
+      }
+      return { kind: 'todo', step: { text: '吉诺要考你五道题', where: at(31701, 29, 44, '吉诺'), tip: '山寨入口 300(343,191)' } };
+    },
+  },
+  // 出处：giiru/event/sink/sink03（巴那姆湖的老人 300(407,298) 关键词装水）、sink044*（多洛加，深红洞窟 1/4/5/8 楼）、sink06（火的使者 30016 随机给装备）；空壶在 30504(10,11) 看守者处买。没有事件号，能反复做
+  {
+    id: 'ljpot', title: '【吉鲁岛】巴那姆的水壶（能反复做）', level: 70,
+    state: (c) => {
+      if (c.level < 65) return { kind: 'locked', step: { text: '65 级才能进深红的洞窟' } };
+      if (c.has('巴那姆的水壶')) return { kind: 'doing', step: { text: '装水 → 给多洛加喝 → 交火的使者', where: at(300, 407, 298, '巴那姆湖的老人'), tip: '二转后可回深红洞窟抓宠，装很多解锁克利多斯，一半胖达多，一点点胖达利；多洛加在深红洞窟 1、4、5、8 楼（喝完会换地方）；喝过的壶交 9 楼火的使者 30016(29,36) 随机换装备' } };
+      return { kind: 'todo', step: { text: '买一个巴那姆的水壶', where: at(30504, 10, 11, '巴那姆湖的看守者'), tip: '巴那姆的洞窟入口 300(383,299)' } };
+    },
+  },
+  // 出处：sa70/snake/snake（蛇王守护 9355(22,4)，三条 120 级三墀大蛇）、snake_1（三墀蛇王 9356(8,9)，奖励后 CleanFlg:165 不留完成）、
+  //       snake_2 系列（帖尼姆 / 采石所管理人 / 帕鲁各给一份协议书，邦恩达鲁给告知信件，伊拉给女神之泪）；密道守卫 5106(28,4) 要 LV>79&ENDEV=4
+  {
+    id: 'lj165', title: '【吉鲁岛】三墀蛇王的协议书（165 号）', level: 90,
+    state: (c) => {
+      if (c.has('火精灵力量封印石') || c.has('地精灵力量封印石')) return { kind: 'done', reward: '地封印石教美拉和龟系铁壁，火封印石教菲奇亚火线猎杀' };
+      if (c.level < 80 || !c.end(4)) return { kind: 'locked', step: { text: '80 级、做完成人仪式才能进达那密道' } };
+      const king = at(9356, 8, 9, '三墀蛇王');
+      if (!c.now(165) && !c.has('叁墀蛇牙') && c.count('协议书') === 0) {
+        return { kind: 'todo', step: { text: '达那长老房间的密道通往蛇王巢穴', where: at(5106, 28, 4, '密道守卫'), tip: '硬仗：门口三条 120 级三墀大蛇' } };
+      }
+      const n = c.count('协议书');
+      if (n >= 3) return { kind: 'doing', step: { text: '三份协议书交给三墀蛇王', where: king, tip: '带女神之泪得火封印石（菲奇亚），不带得地封印石（美拉和龟系）' } };
+      if (!c.end(27)) return { kind: 'doing', step: { text: '先做完阿斯玛鲁矿山的采掘权（27 号）' } };
+      if (!(c.end(29) && c.end(30))) return { kind: 'doing', step: { text: '先做完采石场（29、30 号）' } };
+      if (!(c.end(25) || c.end(26))) return { kind: 'doing', step: { text: '先做完两族送信（25 或 26 号）' } };
+      const tooth = itemNeed(c, '叁墀蛇牙', undefined, '蛇王接任务时给 3 颗蛇牙；丢失后不确定从哪拿。先取回伙伴或寄放处的蛇牙'); if (tooth) return tooth;
+      if (c.has('告知信件')) return { kind: 'doing', step: { text: '告知信件交给帕鲁换协议书', where: at(31103, 18, 10, '美鲁娜族长帕鲁') } };
+      if (n === 0) return { kind: 'doing', step: { text: '找帖尼姆要协议书', where: at(31805, 19, 21, '帖尼姆'), tip: '每份协议书收一颗蛇牙；可选：深红 9 楼伊拉收一颗换女神之泪' } };
+      if (n === 1) return { kind: 'doing', step: { text: '找采石所管理人要协议书', where: at(31902, 9, 7, '采石所管理人') } };
+      return { kind: 'doing', step: { text: '找邦恩达鲁要告知信件', where: at(31003, 13, 5, '加特洛族长邦恩达鲁') } };
+    },
+  },
+  // 出处：sa70/honor/honor1.arg（皮尔 5100(36,29)，要 LV>29&ENDEV=4）；三样材料是 enemy1 里 982/984/986 号人龙（43~46 级）掉的，出在吉鲁岛野外。没有事件号，能反复做
+  {
+    id: 'ljpil', title: '【吉鲁岛】皮尔的勇士火锅', level: 46,
+    state: (c) => {
+      const pil = at(5100, 36, 29, '皮尔（达那村）');
+      const need = ['邦奇诺的脚爪', '扬奇洛斯的手爪', '布鲁顿的牙'];
+      if (c.has('勇士火锅')) return { kind: 'done', reward: '勇士火锅（全队解沉默），一转起在吉鲁岛北部可抓普鲁夏' };
+      if (c.level < 30 || !c.end(4)) return { kind: 'locked', step: { text: '30 级、做完成人仪式' } };
+      const miss = need.filter((n) => !c.has(n));
+      if (!miss.length) return { kind: 'doing', step: { text: '三样材料交给皮尔，一转起可在吉鲁岛北部抓普鲁夏', where: pil } };
+      if (miss.length < 3) return { kind: 'doing', step: { text: `还差：${miss.join('、')}`, where: at(300, 300, 150, '吉鲁岛野外'), tip: '吉鲁岛中北部 44~46 级的人龙会掉', place: '吉鲁岛野外' } };
+      return { kind: 'todo', step: { text: '皮尔说吉鲁有更不同的成人仪式', where: pil } };
+    },
+  },
+  // 出处：sa70/wish/wish.arg（盖洛比 6000(54,76)，给富商的货物；收 1 只巨大玛恩摩换宠物忠诚肉片）；group1 带富商的货物出巨大玛恩摩（60 级），遇敌框在 300(85~233,37~195)
+  {
+    id: 'lsgai', title: '【沙姆岛】盖洛比的运货恐龙', level: 60,
+    state: (c) => {
+      const gai = at(6000, 54, 76, '盖洛比（奇努伊村）');
+      if (c.has('宠物忠诚肉片')) return { kind: 'done', reward: '宠物忠诚肉片，一转起在吉鲁岛西北可抓固力摩' };
+      if (c.level < 30 || !c.end(4)) return { kind: 'locked', step: { text: '30 级、做完成人仪式' } };
+      if (c.pets.some((p) => p.name === '巨大玛恩摩')) return { kind: 'doing', step: { text: '把巨大玛恩摩交给盖洛比，一转起解锁固力摩', where: gai } };
+      if (c.has('富商的货物')) return { kind: 'doing', step: { text: '在吉鲁岛西北角抓一只巨大玛恩摩', where: at(300, 159, 116, '吉鲁岛西北角'), tip: '带着货物才会遇到，60 级', place: '吉鲁岛西北角' } };
+      return { kind: 'todo', step: { text: '盖洛比的货运队缺运货恐龙', where: gai } };
+    },
+  },
+  // 出处：sa70/actuality/actuality1~11（第一个岛五个村各有九兄弟之一，sb_dou 40 级单挑，打赢给母亲的日记）、actuality6（欧吉姆特 6000(63,37) 换真诚的眼泪）
+  {
+    id: 'lsdia', title: '【沙姆岛】欧吉姆特和母亲的日记', level: 45,
+    state: (c) => {
+      if (c.has('真诚的眼泪')) return { kind: 'done', reward: '真诚的眼泪（复活光精灵），一转起在沙姆岛可抓华雷斯' };
+      if (c.level < 30 || !c.end(4)) return { kind: 'locked', step: { text: '30 级、做完成人仪式' } };
+      if (c.has('母亲的日记')) return { kind: 'doing', step: { text: '日记交给奇努伊村的欧吉姆特，一转起解锁华雷斯', where: at(6000, 63, 37, '欧吉姆特') } };
+      return { kind: 'todo', step: { text: '打赢一个九兄弟之一拿日记', where: at(1000, 77, 37, '九兄弟之一（萨姆吉尔村）'), tip: '萨姆吉尔、玛丽娜丝、霍特尔、柯奥、卡坦五个村都有，40 级单挑，位置会换' } };
+    },
+  },
+  // 出处：sa70/true/true1（迪克 1400(94,73) 给治愈之水，换回特效药给疯狂药草）、true2（尊尼 6000(62,53)，带三样材料单挑 80 级）；
+  //       格尔顿的肉是 enemy 977/978（吉鲁岛 40~43 级）掉的，奇宝的肉是萨伊那斯 196/197 奇宝（11~15 级）掉的
+  {
+    id: 'lsyao', title: '【沙姆岛】迪克的特效药', level: 80,
+    state: (c) => {
+      const dick = at(1400, 94, 73, '迪克（卡坦村）');
+      if (c.has('疯狂药草')) return { kind: 'done', reward: '疯狂药草，二转起在沙姆岛可抓佛克斯' };
+      if (!c.end(4)) return { kind: 'locked', step: { text: '先做完成人仪式' } };
+      if (c.has('特效药')) return { kind: 'doing', step: { text: '特效药交给迪克，二转起解锁佛克斯', where: dick } };
+      if (c.has('治愈之水')) {
+        const miss = ['格尔顿的肉', '奇宝的肉'].filter((n) => !c.has(n));
+        if (!miss.length) return { kind: 'doing', step: { text: '带三样材料打赢尊尼', where: at(6000, 62, 53, '尊尼（奇努伊村）'), tip: '80 级单挑' } };
+        return { kind: 'doing', step: { text: `还差：${miss.join('、')}`, tip: '格尔顿的肉：吉鲁岛南部 40~43 级的怪掉；奇宝的肉：萨伊那斯 11~15 级的奇宝掉' } };
+      }
+      return { kind: 'todo', step: { text: '迪克的朋友受伤了', where: dick } };
+    },
+  },
+  // 出处：seimu/event/event01_1、01_2（村中的老人 6000(73,54) 给先见之光，32→33→34 按顺序；梦见的仙人 41/42(34,25) 收）；
+  //       洞口 400(97,120) 白天进 41，晚上另一个洞口进 42（npcgen_timeman）；挡路的奇卡洛斯 / 卡卡金宝是 400/sb_muge1，54~56 级
+  {
+    id: 'ls32', title: '【沙姆岛】梦幻洞窟的先见之光（32~34 号）', level: 55,
+    state: (c) => {
+      if (c.end(34)) return { kind: 'done', reward: '空想三件套，二转起白天洞口抓毕可斯，夜间洞口抓毕卡斯' };
+      if (!c.end(4)) return { kind: 'locked', step: { text: '先做完成人仪式' } };
+      const [no, gift] = c.end(33) ? [34, '空想的衣服'] : c.end(32) ? [33, '空想的帽子'] : [32, '空想的竖琴'];
+      if (c.has('先见之光')) return { kind: 'doing', step: { text: `先见之光交给梦见的仙人（${no} 号，给${gift}）`, where: at(41, 34, 25, '梦见的仙人（梦幻的洞窟）'), tip: '洞口 400(97,120)，晚上走另一个洞口；仙人前面两只恐龙挡路要打一场（54~56 级）' } };
+      return { kind: 'todo', step: { text: `找村中的老人拿先见之光（${no} 号）`, where: at(6000, 73, 54, '村中的老人（奇努伊村）') } };
+    },
+  },
+  // 出处：extra/event/hougyoku（村子的学者 6000(58,44)，LV>59 给结晶石；交四颗宝珠给月光的手镯，交完 NpcWarp 换地方）；
+  //       宝珠怪是 group 711~714（90 级），带结晶石才出，框见 encount.txt
+  {
+    id: 'ls45', title: '【沙姆岛】四个宝珠（45 号）', level: 90,
+    state: (c) => {
+      const sage = at(6000, 58, 44, '村子的学者（奇努伊村）');
+      if (c.end(45)) return { kind: 'done', reward: '月光的手镯，三转起四处宝珠区域可抓奇朋四种' };
+      if (c.level < 60) return { kind: 'locked', step: { text: '60 级才能接' } };
+      if (!c.has('结晶石')) return { kind: c.now(45) ? 'doing' : 'todo', step: { text: '找学者要结晶石', where: sage } };
+      const orbs: [string, Where][] = [
+        ['地的宝珠', at(100, 633, 376, '萨伊那斯野外')],
+        ['水的宝珠', at(200, 170, 617, '加鲁卡野外')],
+        ['火的宝珠', at(300, 159, 116, '吉鲁岛西北角')],
+        ['风的宝玉', at(400, 75, 112, '沙姆岛南半边')],
+      ];
+      const miss = orbs.filter(([n]) => !c.has(n));
+      if (!miss.length) return { kind: 'doing', step: { text: '四颗宝珠交给学者，三转起解锁奇朋四种', where: sage } };
+      const [name, w] = miss[0];
+      return { kind: 'doing', step: { text: `打${name}（还差 ${miss.length} 颗）`, where: w, tip: '带着结晶石这一带才出宝珠怪，90 级', place: w.who } };
+    },
+  },
+  // 出处：quiz/uketuke（玛丽娜丝道场柜台 2020(18,13) 卖入场卷 A/B）、uketuke2（卡鲁它那 4020，70 级以上卖 C）、
+  //       quiz/equiz_01（魁司 44 号给会员证）、equiz_02（伊那多收会员证给金布伊；金布伊 77 级再给一张）、genout/wpm_810_28_13（进认定场）、
+  //       genout/quz_812_28_14（猜谜大师 100 题全对给谜之箱子）、equiz_04（大师的弟子 812(32,24) 收箱子给左迪洛斯）
+  {
+    id: 'lq44', title: '【猜谜屋】猜谜大师（44、47 号）', level: 45,
+    state: (c) => {
+      const top = c.level >= 70 ? 850 : 810;
+      const inado = at(top, 28, 16, '伊那多（猜谜三兄弟的家 12 楼）');
+      if (c.end(47)) return { kind: 'done', reward: '金布伊（44 号）、左迪洛斯（47 号），均为原版奖励' };
+      if (c.has('谜之箱子')) return { kind: 'doing', step: { text: '谜之箱子交给大师的弟子', where: at(812, 32, 24, '大师的弟子') } };
+      if (c.end(44)) {
+        if (c.has('猜谜专家的会员证')) return { kind: 'doing', step: { text: '进认定场，跟猜谜大师答 100 题', where: at(812, 28, 14, '猜谜大师'), tip: `12 楼 ${top}(28,13) 的人带你进认定场；100 题全对才给谜之箱子` } };
+        const kin = c.pets.find((p) => p.name === '金布伊');
+        if (kin && kin.level >= 77) return { kind: 'doing', step: { text: '带 77 级以上的金布伊找伊那多', where: inado, tip: '要先重新买票爬到 12 楼' } };
+        return { kind: 'doing', step: { text: '把金布伊练到 77 级以上', tip: '77 级以上就行' } };
+      }
+      if (c.has('猜谜专家的会员证')) return { kind: 'doing', step: { text: '会员证交给隔壁的伊那多', where: inado } };
+      if (c.level < 30) return { kind: 'locked', step: { text: '30 级才能进猜谜三兄弟的家' } };
+      if (Math.floor(c.floor / 10) >= 80 && Math.floor(c.floor / 10) <= 85) return { kind: 'doing', step: { text: '一层层答题、猜拳爬到 12 楼', where: at(top, 29, 16, '魁司（12 楼）'), tip: '每层弟子给参加券，答对 / 猜拳赢了上楼；道具交换卷可以在 12 楼兹奇那换装备' } };
+      return c.level >= 70
+        ? { kind: 'todo', step: { text: '买入场卷进猜谜三兄弟的家', where: at(4020, 18, 13, '入场卷贩售人（卡鲁它那道场）'), tip: '70 级以上买 C 票，每级 40 石币；不能组队' } }
+        : { kind: 'todo', step: { text: '买入场卷进猜谜三兄弟的家', where: at(2020, 18, 13, '入场卷贩售人（玛丽娜丝道场）'), tip: '30~49 级 A 票每级 20 石币，50~69 级 B 票每级 40；不能组队' } };
+    },
+  },
+
+  // ==== 波拉岛、伊甸的暴龙和海贼王、泪之海、英雄战场 ====
+  // 来源：poru/（避难洞窟 5500 老爷爷接，龙王 5511(17,12) 交，EndSetFlg 63）；勾玉 poru 萨姆吉尔 5501(43,5) → 孙女 1013(14,16)
+  {
+    id: 'lb63', title: '【波拉岛】救孙女（63 号）', level: 105,
+    state: (c) => {
+      if (c.end(63)) {
+        if (c.has('萨姆吉尔的勾玉')) return { kind: 'doing', step: { text: '勾玉交给老爷爷的孙女', where: at(1013, 14, 16, '老爷爷的孙女'), tip: '5 个都交换萨姆吉尔的首饰（魅+5）和 5 个英雄的祝福；1 个换 1 个祝福' } };
+        return { kind: 'done', reward: '宠物巴朵兰恩；龙王再给 2 个龙王的守护（埋炎之圣石用）' };
+      }
+      if (!c.now(63) && c.level < 80) return { kind: 'locked', step: { text: '80 级以上才能上波拉岛' } };
+      const shell = shellNeed(c); if (shell) return { ...shell, kind: c.now(63) ? 'doing' : 'todo' };
+      if (!c.now(63)) {
+        if (c.floor === 500 || (c.floor >= 5500 && c.floor <= 5538)) return { kind: 'todo', step: { text: '避难洞窟找走失孙女的老爷爷', where: at(5500, 12, 18, '走失孙女的老爷爷'), tip: '避难洞窟入口在 (355,341)' } };
+        return { kind: 'todo', step: { text: '萨姆吉尔村找黑乌力去五十年前的波拉岛', where: at(1000, 71, 48, '黑乌力'), tip: '要带不可思议的贝壳（玛丽娜丝渔村 弥生，或族长房间 雪鲁 1200 石币）' } };
+      }
+      if (c.floor === 5511) return { kind: 'doing', step: { text: '见龙王', where: at(5511, 17, 12, '龙王'), tip: '带着不可思议的贝壳' } };
+      if (c.floor === 5510) return { kind: 'doing', step: { text: '打赢龙王的守卫', where: at(5510, 53, 17, '龙王的守卫'), tip: '硬仗：120 级红暴、成长 6，加 9 只随从。带不可思议的贝壳' } };
+      if (c.floor >= 5501 && c.floor <= 5509) return { kind: 'doing', step: { text: '一路上到波拉山顶找黑乌力去龙穴', where: at(5509, 37, 35, '黑乌力'), tip: '水坝南方洞窟 (43,5) 的萨姆吉尔可交补品换勾玉，不做也行' } };
+      return { kind: 'doing', step: { text: '进水坝南方洞窟往山顶走', where: at(500, 599, 469, '水坝南方洞窟入口'), tip: '怪 90~105 级' } };
+    },
+  },
+  // 来源：poru/titan、poru/mary02（65 号：队员接，萨姆吉尔给两份公文，交队员换通行证）
+  {
+    id: 'lb65', title: '【波拉岛】泰坦部队的通行证（65 号）', level: 105,
+    state: (c) => c.end(65) ? { kind: 'done', reward: '泰坦部队的通行证' }
+      : !c.now(64) ? { kind: 'locked', step: { text: '先接 64 号（海底洞窟 玛丽娜丝）' } }
+        : c.now(65) ? (c.has('给爱丽儿队长的公文') && c.has('给米兰达队长的公文')
+          ? { kind: 'doing', step: { text: '两份公文交泰坦队队员', where: at(500, 438, 407, '泰坦队队员'), tip: '给爱丽儿队长的公文和给米兰达队长的公文都要带着' } }
+          : itemNeed(c, c.has('给米兰达队长的公文') ? '给爱丽儿队长的公文' : '给米兰达队长的公文', at(500, 306, 316, '萨姆吉尔'), '65 号进行中可找萨姆吉尔补领；先给米兰达公文，再给爱丽儿公文')!)
+          : { kind: 'todo', step: { text: '找泰坦队队员', where: at(500, 438, 407, '泰坦队队员') } },
+  },
+  // 来源：poru/team01（泰坦队长 66 接、55 交）、poru/mary04（小队长给鲁乌，EndSetFlg 66）
+  {
+    id: 'lb55', title: '【波拉岛】泰坦队·岳之圣石（66/55 号）', level: 105,
+    state: (c) => {
+      if (c.end(55)) return { kind: 'done', reward: '岳之圣石、米兰达和爱丽儿部队的通行证' };
+      if (!c.end(65)) return { kind: 'locked', step: { text: '先做完 65 号（泰坦部队的通行证）' } };
+      if (c.end(66)) {
+        const p = c.pets.find((q) => q.name.includes('鲁乌'));
+        if (!p || p.level < 30) return { kind: 'doing', step: { text: `把鲁乌练到 30 级${p ? `（现在 ${p.level} 级）` : ''}`, where: at(5532, 31, 13, '泰坦队长'), tip: '练好后连同采石鉴定书(超特级)交队长' } };
+        if (!c.has('采石鉴定书(超特级)')) {
+          if (c.compHas('采石鉴定书(超特级)')) return itemNeed(c, '采石鉴定书(超特级)')!;
+          const ore = itemNeed(c, '超特级矿石', at(10603, 45, 23, '东柯尔克坑道 3 楼'), '身上没有超特级矿石时，这里的矿工给 1 块；在 3 楼打矿石怪攒到 5 块，再找最高级矿石鉴定家换一张超特级鉴定书', 5); if (ore) return ore;
+          return { kind: 'doing', step: { text: `拿超特级矿石换采石鉴定书(超特级)（${c.count('超特级矿石')}/5）`, where: at(10605, 42, 36, '最高级矿石鉴定家'), tip: '带至少 5 块超特级矿石，鉴定书用掉后可重新采矿再换' } };
+        }
+        return { kind: 'doing', step: { text: '30 级鲁乌和鉴定书交泰坦队长', where: at(5532, 31, 13, '泰坦队长') } };
+      }
+      if (c.now(66)) return { kind: 'doing', step: { text: '找小队长领鲁乌', where: at(5532, 28, 8, '小队长') } };
+      return { kind: 'todo', step: { text: '找泰坦队长', where: at(5532, 31, 13, '泰坦队长'), tip: '驻地入口 500(451,391)' } };
+    },
+  },
+  // 来源：poru/team02（米兰达队长 67 接、56 交）、poru/mary06（小队长给迪欧，EndSetFlg 67）
+  {
+    id: 'lb56', title: '【波拉岛】米兰达队·涛之圣石（67/56 号）', level: 105,
+    state: (c) => {
+      if (c.end(56)) return { kind: 'done', reward: '涛之圣石' };
+      if (!c.end(55)) return { kind: 'locked', step: { text: '先做完泰坦队（55 号）' } };
+      if (c.end(67)) {
+        const p = c.pets.find((q) => q.name.includes('迪欧'));
+        if (!p || p.level < 30) return { kind: 'doing', step: { text: `把迪欧练到 30 级${p ? `（现在 ${p.level} 级）` : ''}`, where: at(5537, 4, 5, '米兰达队长'), tip: '练好后连同采伐许可证交队长' } };
+        if (!c.has('采伐许可证')) {
+          if (c.compHas('采伐许可证')) return itemNeed(c, '采伐许可证')!;
+          const need = itemNeed(c, '巴尔的推荐书', undefined, '樵夫巴尔在 18 号完成时只给一次推荐书；交木材商人后会收走，已经用掉或丢失后不确定从哪拿'); if (need) return need;
+          return { kind: 'doing', step: { text: '巴尔的推荐书交木材商人赛尚换采伐许可证', where: at(3000, 114, 69, '木材商人赛尚'), tip: '带着巴尔的推荐书；别把良质的木材一起带去，不然许可证会被收走' } };
+        }
+        return { kind: 'doing', step: { text: '30 级迪欧和采伐许可证交米兰达队长', where: at(5537, 4, 5, '米兰达队长') } };
+      }
+      if (c.now(67)) return { kind: 'doing', step: { text: '找小队长领迪欧', where: at(5538, 7, 9, '小队长') } };
+      return { kind: 'todo', step: { text: '找米兰达队长', where: at(5537, 4, 5, '米兰达队长'), tip: '驻地入口 500(409~411,621)' } };
+    },
+  },
+  // 来源：poru/team03（爱丽儿队长 68 接、57 交）、poru/mary05（训练师给加美，EndSetFlg 68）
+  {
+    id: 'lb57', title: '【波拉岛】爱丽儿队·岚之圣石（68/57 号）', level: 105,
+    state: (c) => {
+      if (c.end(57)) return { kind: 'done', reward: '岚之圣石、宠物斯天多斯' };
+      if (!c.end(55)) return { kind: 'locked', step: { text: '先做完泰坦队（55 号）' } };
+      if (c.end(68)) {
+        const p = c.pets.find((q) => q.name.includes('加美'));
+        if (!p || p.level < 33) return { kind: 'doing', step: { text: `把加美练到 33 级${p ? `（现在 ${p.level} 级）` : ''}`, where: at(5535, 4, 7, '爱丽儿队长'), tip: '练好后连同仙人钓竿交队长' } };
+        if (!c.has('仙人钓竿')) {
+          if (c.compHas('仙人钓竿')) return itemNeed(c, '仙人钓竿')!;
+          const rod = itemNeed(c, '曼模竿'); if (rod) return rod;
+          if (!c.has('超级姆依') && !c.has('超级海主人')) return itemNeed(c, c.compHas('超级海主人') ? '超级海主人' : '超级姆依')!;
+          return { kind: 'doing', step: { text: '白天找钓竿专家换仙人钓竿', where: at(2000, 77, 109, '钓竿专家'), tip: '带着曼模竿和超级姆依或超级海主人；可重复兑换，卡鲁它那 4000(77,93) 也有' } };
+        }
+        return { kind: 'doing', step: { text: '33 级加美和仙人钓竿交爱丽儿队长', where: at(5535, 4, 7, '爱丽儿队长') } };
+      }
+      if (c.now(68)) return { kind: 'doing', step: { text: '找训练师领加美', where: at(5533, 38, 41, '训练师') } };
+      return { kind: 'todo', step: { text: '找爱丽儿队长', where: at(5535, 4, 7, '爱丽儿队长'), tip: '500(224~226,429) 进驻地，再从 (19~20,33) 进房间' } };
+    },
+  },
+  // 来源：poru/mary13（龙王的守护换钥匙）、现代波拉岛 5541(44,7) 考古家（钥匙换炎之圣石）；没有事件号
+  {
+    id: 'lb64b', title: '【波拉岛】炎之圣石（埋龙王的守护）', level: 105,
+    state: (c) => c.end(64) || c.has('炎之圣石') ? { kind: 'done', reward: '炎之圣石' }
+      : !c.end(63) ? { kind: 'locked', step: { text: '先做完 63 号（救孙女）' } }
+        : c.has('埋龙王守护的钥匙') ? { kind: 'doing', step: { text: '去现代波拉岛找考古家挖圣石', where: at(5541, 44, 7, '考古家'), tip: '奇努伊 6000(44,81) 坐加美航空到米兰达机场；泰坦洞穴入口 5540(451,391)' } }
+          : !c.now(64) ? { kind: 'locked', step: { text: '先接 64 号（海底洞窟 玛丽娜丝）' } }
+            : c.has('龙王的守护') ? { kind: 'doing', step: { text: '龙王的守护交泰坦队队员埋起来', where: at(5532, 30, 32, '泰坦队队员'), tip: '交 2 个能挖出 2 块' } }
+              : { kind: 'doing', step: { text: '找龙王要龙王的守护', where: at(5511, 17, 12, '龙王') } },
+  },
+  // 来源：poru/mary（玛丽娜丝 5530(31,6) 接，ENDEV 63）、poru/mary01（萨姆吉尔 5530(28,8) 交四圣石，EndSetFlg 64）
+  {
+    id: 'lb64', title: '【波拉岛】四圣石（64 号）', level: 105,
+    state: (c) => {
+      if (c.end(64)) return { kind: 'done', reward: '宠物金格萨贝鲁' };
+      if (!c.end(63)) return { kind: 'locked', step: { text: '先做完 63 号（救孙女）' } };
+      if (!c.now(64)) return { kind: 'todo', step: { text: '海底洞窟找玛丽娜丝', where: at(5530, 31, 6, '玛丽娜丝'), tip: '入口 500(207,309)' } };
+      const miss = ['岳之圣石', '涛之圣石', '炎之圣石', '岚之圣石'].filter((s) => !c.has(s));
+      if (!miss.length) return { kind: 'doing', step: { text: '四块圣石交萨姆吉尔', where: at(5530, 28, 8, '萨姆吉尔') } };
+      return { kind: 'doing', step: { text: `还差：${miss.join('、')}`, where: at(500, 438, 407, '泰坦队队员'), tip: '岳＝泰坦队，涛＝米兰达队，岚＝爱丽儿队，炎＝埋龙王的守护；先从泰坦队队员的 65 号开始' } };
+    },
+  },
+  // 来源：sa50/dodo（帕加 708(130,137) 接，阿谷拔 60068(27,34) 交飞龙蛋，EndSetFlg 125；布洛多多过 49 级换库沙达号角）
+  {
+    id: 'ly125', title: '【伊甸】暴龙布洛多多（125 号）', level: 95,
+    state: (c) => {
+      if (c.end(125)) {
+        if (c.has('库沙达号角')) return { kind: 'done', reward: '宠物布洛多多、库沙达号角（魅+5）' };
+        const p = c.pets.find((q) => q.name.includes('布洛多多'));
+        if (p && p.level > 49) return shellNeed(c) || { kind: 'doing', step: { text: '布洛多多交库沙达换号角', where: at(60077, 40, 40, '库沙达'), tip: '带着不可思议的贝壳和布洛多多' } };
+        return { kind: 'done', reward: '宠物布洛多多（练过 49 级交库沙达换库沙达号角）' };
+      }
+      if (!c.end(4) || !c.end(81)) return { kind: 'locked', step: { text: '先做完成人仪式和金飞任务（81 号）' } };
+      if (c.level < 90) return { kind: 'locked', step: { text: '90 级以上才能接' } };
+      const shell = shellNeed(c); if (shell) return { ...shell, kind: c.now(125) ? 'doing' : 'todo' };
+      if (!c.now(125)) return { kind: 'todo', step: { text: '找帕加', where: at(708, 130, 137, '帕加'), tip: '要带不可思议的贝壳' } };
+      if (c.has('飞龙蛋')) return c.floor === 60068
+        ? { kind: 'doing', step: { text: '飞龙蛋交阿谷拔', where: at(60068, 27, 34, '阿谷拔') } }
+        : { kind: 'doing', step: { text: '带飞龙蛋找阿谷拔上山顶', where: at(60069, 52, 49, '阿谷拔'), tip: '萨伊洛山洞入口 705(96,11)' } };
+      if (c.has('签名板')) return { kind: 'doing', step: { text: '签名板交帕加换巧克力', where: at(708, 130, 137, '帕加') } };
+      if (c.has('暴龙秘密基地之钥')) {
+        if (c.floor === 60075) return { kind: 'doing', step: { text: '带钥匙找库沙达进基地', where: at(60075, 40, 40, '库沙达'), tip: '硬仗：暴龙 GP 团每场 5 只 120 级怪。最后到四楼找库沙达拿飞龙蛋' } };
+        if (c.floor === 60076 || c.floor === 60077) return { kind: 'doing', step: { text: '找库沙达拿飞龙蛋', where: at(60077, 40, 40, '库沙达') } };
+        const chocolate = itemNeed(c, '帕加的巧克力', undefined, '帕加用签名板换巧克力；签名板在钥匙和巧克力都没有时阿谷拔才重给，钥匙尚在时丢巧克力不确定从哪拿'); if (chocolate) return chocolate;
+        return { kind: 'doing', step: { text: '带巧克力找布洛沙达', where: at(60072, 44, 48, '布洛沙达'), tip: '库沙达洞窟入口 708(71,51)' } };
+      }
+      return { kind: 'doing', step: { text: '萨伊洛山洞四楼找阿谷拔', where: at(60066, 52, 49, '阿谷拔'), tip: '入口 705(96,11)，怪 90~95 级' } };
+    },
+  },
+  // 来源：sa50/haidao（特雷金 7209(8,4) 接；骷髅龙/海贼王/幽灵使者三个勾玉；海贼王 60079(23,81) 交，EndSetFlg 126）
+  {
+    id: 'lh126', title: '【伊甸】海贼王的考验（126 号）', level: 120,
+    state: (c) => {
+      if (c.end(126)) return { kind: 'done', reward: '海贼王的左手（攻+41）、蓝宝石、20 万石币' };
+      if (!c.end(4) || !c.end(81)) return { kind: 'locked', step: { text: '先做完成人仪式和金飞任务（81 号）' } };
+      if (c.level < 100) return { kind: 'locked', step: { text: '100 级以上才能接' } };
+      if (!c.now(126)) return { kind: 'todo', step: { text: '找特雷金', where: at(7209, 8, 4, '特雷金') } };
+      if (c.floor === 60035 || c.floor === 60079) return { kind: 'doing', step: { text: '打骷髅宝箱，再找海贼王', where: at(60035, 23, 81, '骷髅宝箱'), tip: '硬仗：海贼王 120 级、成长 6，带 4 只 100 级骷髅龙和幽灵' } };
+      if (c.has('调和的勾玉') && c.has('力量的勾玉') && c.has('自然的勾玉')) return { kind: 'doing', step: { text: '三个勾玉交幽灵使者', where: at(60009, 28, 27, '幽灵使者'), tip: '送你去水龙洞窟之三' } };
+      if (!c.has('调和的勾玉')) {
+        for (const name of ['合成服 8', '合成爪 8', '合成防具 8']) { const need = itemNeed(c, name, undefined, '需要合成装备；具体配方不确定从哪拿'); if (need) return need; }
+        return { kind: 'doing', step: { text: '合成服8、合成爪8、合成防具8 交骷髅龙', where: at(60009, 10, 104, '骷髅龙'), tip: '三件都带在自己身上；水龙洞窟入口 702(355,109)' } };
+      }
+      if (!c.has('力量的勾玉')) return { kind: 'doing', step: { text: '打赢海贼王拿力量的勾玉', where: at(60010, 34, 32, '海贼王'), tip: '水龙洞窟 (11,4) 进；海贼王 120 级' } };
+      return { kind: 'doing', step: { text: '100 级以上的砂鲨交幽灵使者', where: at(60036, 26, 34, '幽灵使者'), tip: '水龙洞窟 (21,3) 进' } };
+    },
+  },
+  // 来源：sa60/tear（夕姬 200(106,1011) 晚上接/交；817(189,513) 传送点；洛林、杰夫(140 级)、破帽子；EndSetFlg 136）
+  // 雷尔（6 转）的前置
+  {
+    id: 'lh136', title: '【泪之海】夕姬与洛林（136 号）', level: 140,
+    state: (c) => {
+      if (c.end(136)) return { kind: 'done', reward: '泪之石 ×5（加基础属性）；雷尔 6 转的前置之一' };
+      if (!c.end(4)) return { kind: 'locked', step: { text: '先做完成人仪式' } };
+      if (c.level < 80) return { kind: 'locked', step: { text: '80 级以上才能接' } };
+      const ji = at(200, 106, 1011, '夕姬');
+      if (!c.now(136)) return { kind: 'todo', step: { text: '晚上找夕姬', where: ji, tip: '只有晚上才接' } };
+      if (c.has('白星男戒') && c.has('洛林的信')) return { kind: 'doing', step: { text: '晚上把男戒和信交夕姬', where: ji } };
+      if (c.has('洛林的信')) {
+        if (c.floor === 8028) return { kind: 'doing', step: { text: '找洛林去见杰夫', where: at(8028, 10, 7, '洛林') } };
+        if (c.floor === 8029) return { kind: 'doing', step: { text: '打赢杰夫', where: at(8029, 5, 11, '杰夫'), tip: '杰夫 140 级，要带不可思议的贝壳' } };
+        if (c.floor === 8015) return { kind: 'doing', step: { text: '找破帽子拿白星男戒', where: at(8015, 10, 7, '破帽子') } };
+        return { kind: 'doing', step: { text: '带信去泪之海海底传送点', where: at(817, 189, 513, '海底传送点'), tip: '泪之海往南有 130~200 级怪区' } };
+      }
+      if (c.has('克斯林首饰')) return { kind: 'doing', step: { text: '晚上找夕姬拿洛林的信', where: ji } };
+      if (c.floor === 8027) return { kind: 'doing', step: { text: '白星女戒给洛林换首饰', where: at(8027, 10, 7, '洛林') } };
+      return { kind: 'doing', step: { text: '带白星女戒去泪之海海底传送点', where: at(817, 189, 513, '海底传送点'), tip: '先找老渔民 200(100,1018) 拿鱼鳃草；下海入口 200(100~104,1021)；往南有 130~200 级怪区' } };
+    },
+  },
+  // 来源：heroic/（萨伊那斯 100(396,186) 进；heroic1 设 Now 151，库克 heroic20 End 151，福恩奇邑 heroic40 清 151 设 Now 152，斯洛伐特 heroic60 End 152）
+  // 只收前两段（守灵者 62~119 级）；后面 121~201 级超过上限。旗标会被下一段清掉，没有“已完成”
+  {
+    id: 'ly151', title: '【英雄战场】前两段（151/152 号）', level: 120,
+    state: (c) => {
+      if (c.level < 60) return { kind: 'locked', step: { text: '第一层守灵者就有 62~79 级' } };
+      if (c.end(152) || c.now(153) || c.end(153) || c.now(154) || c.end(154)) return { kind: 'done', reward: '前两段打通了；后面守灵者 141~201 级，打完路普勒斯给流星手套' };
+      if (c.end(151)) return { kind: 'doing', step: { text: '打福恩奇邑进第二段', where: at(8203, 138, 17, '福恩奇邑'), tip: '第二段守灵者 81~119 级；走错路口回第一层' } };
+      if (c.now(152)) return { kind: 'doing', step: { text: '往下打到斯洛伐特', where: at(8212, 141, 69, '斯洛伐特'), tip: '守灵者 81~119 级' } };
+      if (c.now(151)) return { kind: 'doing', step: { text: '往下打到库克', where: at(8201, 93, 64, '库克'), tip: '守灵者 62~79 级；走错路口回第一层' } };
+      return { kind: 'todo', step: { text: '萨伊那斯进英雄战场，打第一个守灵者', where: at(8200, 216, 28, '守灵者一'), tip: '入口 100(396,186)；门口 (208,29) 有小护士' } };
+    },
+  },
+
+  // ==== 伊甸大陆：伊甸园、动物园、塔耳塔、尼克斯（npc/eden1、eden2） ====
+  // 81 伊甸寻根：npc/eden1/init/eden81.create、eden81_1~9、event81_3f/6f/7f/8f.arg；领赏 eden1 训练所 7016 布鲁斯
+  {
+    id: 'ld81', title: '【伊甸】伊甸寻根（去伊甸）', level: 85,
+    state: (c) => {
+      if (c.end(81) && !c.has('飞龙研究报告')) return { kind: 'done' }
+      if (c.end(81)) return { kind: 'doing', step: c.floor === 7000 || c.floor === 7016
+        ? { text: '飞龙研究报告交给伊甸训练所的飞龙总教练布鲁斯（伊甸园 112,62 进门）', where: at(7016, 14, 4, '飞龙总教练布鲁斯') }
+        : { text: '训练师住所里的助手送你去伊尼机场，坐飞龙航空（1 万石币）去伊甸园', where: at(5578, 32, 18, '霍特雷敦助手'), tip: '要先有 1 万石币' },
+        reward: '20 万石币' }
+      if (!c.end(4)) return { kind: 'locked', step: { text: '先做完成人仪式' } }
+      if (c.level < 81) return { kind: 'locked', step: { text: '81 级以上才能接' } }
+      if (c.has('PC团老大悔过书')) return { kind: 'doing', step: { text: 'PC团老大悔过书交给霍特雷敦', where: at(5578, 30, 24, '霍特雷敦') } }
+      if (c.now(81)) {
+        if (c.floor === 5582) return { kind: 'doing', step: { text: '打 PC 团老大（100 级 + 9 个 70~75 级手下）', where: at(5582, 58, 19, 'PC团老大'), tip: '硬仗：10 只敌人，全队准备' } }
+        if (c.floor === 5580) return { kind: 'doing', step: { text: '和 PC 团老大说话拿悔过书', where: at(5580, 58, 19, 'PC团老大') } }
+        return { kind: 'doing', step: { text: '去波拉山谷，闯过三层盗贼金刚阵（每层 2 只 70~75 级）', where: at(5576, 25, 88, 'PC团盗贼金刚阵'), tip: '山谷从波拉岛 599,468 的水坝遗迹洞窟一路往北走' } }
+      }
+      if (c.has('捕捉飞龙证明书')) return { kind: 'doing', step: { text: '抓一只飞龙（帖拉格恩/洛卡伦恩/加宝格恩/朵拉比斯），连证明书一起交给霍特雷敦', where: at(5578, 30, 24, '霍特雷敦'), tip: '吉鲁岛 122,170 进去的洞里有 80~82 级帖拉格恩、加宝格恩' } }
+      if (c.has('打工少年的推荐函')) return { kind: 'doing', step: { text: '推荐函给波拉岛的霍特雷敦助手，进训练师住所找霍特雷敦', where: at(5540, 501, 647, '霍特雷敦助手') } }
+      return { kind: 'todo', step: { text: '米兰达机场找打工名人克拉克拿推荐函', where: at(5543, 37, 31, '打工名人克拉克') } }
+    },
+  },
+  // 82 动物园跑掉的动物：npc/eden1/zoo1/event82_*（园长 7001(29,8)、布伊太郎 7001(19,46)、饲料筒 7001(43~44,7~9)）；拉斯基只能从 83 号拿
+  {
+    id: 'ld82', title: '【伊甸】动物园跑掉的动物', level: 90,
+    state: (c) => {
+      if (c.end(82)) return { kind: 'done' }
+      if (!c.end(81)) return { kind: 'locked', step: { text: '先做完伊甸寻根' } }
+      if (!c.now(82)) return { kind: 'todo', step: { text: '找动物园的沙利斯园长', where: at(7001, 29, 8, '沙利斯园长') } }
+      const lack: string[] = []
+      if (!c.pets.some(p => p.name === '雷尔胖')) lack.push('雷尔胖')
+      if (!c.pets.some(p => p.name === '波波顿' && p.level === 1)) lack.push('1 级波波顿')
+      if (!c.pets.some(p => p.name.includes('拉斯基'))) lack.push('拉斯基')
+      if (!lack.length) return { kind: 'doing', step: { text: '三只都带齐了，交给沙利斯园长', where: at(7001, 29, 8, '沙利斯园长') }, reward: '宠物布依胖' }
+      if (lack.includes('雷尔胖')) return { kind: 'doing', step: c.has('雷尔胖专用饲料')
+        ? { text: '带着雷尔胖专用饲料在伊甸园东边草地走，抓 1 级雷尔胖', where: at(7000, 125, 70, '雷尔胖出没处') }
+        : { text: '找布伊太郎拿雷尔胖专用饲料', where: at(7001, 19, 46, '布伊太郎') } }
+      if (lack.includes('1 级波波顿')) return { kind: 'doing', step: c.has('肉食性饲料二号')
+        ? { text: '带着肉食性饲料二号去伊甸园东南抓 1 级波波顿', where: at(7000, 172, 176, '波波顿出没处') }
+        : { text: '动物园库房的饲料筒拿肉食性饲料二号', where: at(7001, 43, 8, '饲料筒') } }
+      return { kind: 'doing', step: { text: '拉斯基野外没有，要做「里拉拉和拉拉」最后席格给' } }
+    },
+  },
+  // 83 里拉拉和拉拉：npc/eden1/zoo2/event83_1a（里拉拉）、event83_2a（伯特）、event83_17/18/19（地下通道少年、席格）
+  // 前提 NOWEV=71 只有宠物转生时设（npc_transmigration.c:1919），正常流程怎么满足留给精灵王那节核对
+  {
+    id: 'ld83', title: '【伊甸】里拉拉和拉拉', level: 90,
+    state: (c) => {
+      if (c.end(83) && c.has('里拉拉铠')) return { kind: 'done' }
+      if (c.end(83) && c.end(82)) {
+        if (!c.memo('白萝卜').some(m => m.includes('咬过'))) return { kind: 'doing', step: { text: c.compHas('白萝卜') ? `先从伙伴${c.compHas('白萝卜')}身上取回白萝卜，确认说明是“咬过的白萝卜”` : '先找回最后那根咬过的白萝卜', tip: '要任务最后留下的咬过的白萝卜（19715），普通萝卜不能代替；丢失后不确定从哪拿' } };
+        const shell = shellNeed(c); if (shell) return shell;
+        return { kind: 'doing', step: { text: '带最后那根白萝卜找里拉拉说“啦啦”', where: at(7000, 83, 37, '里拉拉'), tip: '带着不可思议的贝壳和说明为“咬过的白萝卜”的白萝卜' }, reward: '里拉拉铠' }
+      }
+      if (c.end(83)) return { kind: 'doing', step: { text: '拉斯基交给动物园园长（动物园跑掉的动物）', where: at(7001, 29, 8, '沙利斯园长') } }
+      if (!c.end(81) || !c.now(82)) return { kind: 'locked', step: { text: '先接动物园园长的任务' } }
+      if (!c.now(71)) return { kind: 'locked', step: { text: '要精灵王那条线做到一半才能接（71 号进行中）' } }
+      if (!c.has('不可思议的贝壳')) return { kind: 'locked', step: { text: '要带着不可思议的贝壳才听得懂里拉拉' } }
+      if (c.floor >= 60040 && c.floor <= 60045) return { kind: 'doing', step: c.floor === 60045
+        ? { text: '找席格拿拉斯基', where: at(60045, 8, 7, '席格') }
+        : { text: '往下走找席格打一场（席格+不良少年+格尔希洛，70~80 级）', where: at(60044, 8, 7, '席格') } }
+      if (c.has('上等白萝卜') || c.now(83) && c.has('白萝卜') && !c.has('伯特的铲子'))
+        return { kind: 'doing', step: { text: '照里拉拉说的去问人、打不良少年和格尔希洛拿项圈和黑色的服，每次回来对里拉拉说“啦啦”', where: at(7000, 83, 37, '里拉拉'), tip: '里拉拉说去地下通道后，从伊甸园 21,63 下去找少年' } }
+      if (!c.now(83)) return { kind: 'todo', step: { text: '找伊甸园的里拉拉，说“啦啦”', where: at(7000, 83, 37, '里拉拉') } }
+      if (!c.has('伯特的铲子')) return { kind: 'doing', step: { text: '找园丁伯特借铲子（说“铲子”）', where: at(7000, 171, 72, '园丁伯特') } }
+      if (!c.has('柯奥产的红萝卜') || !c.has('白萝卜')) return { kind: 'doing', step: { text: '萝卜田挖白萝卜，再买一根柯奥产的红萝卜', where: at(7000, 176, 73, '萝卜田'), tip: '红萝卜在 1100 楼 59,49 特产品贩卖员或塔耳塔 7118 商店买' } }
+      return { kind: 'doing', step: { text: '白萝卜和柯奥产的红萝卜交给伯特（说“啦啦”），换上等白萝卜', where: at(7000, 171, 72, '园丁伯特') } }
+    },
+  },
+  // 84/85 幻影之界：npc/eden1/saveking/saveking~saveking7、eden1/saveking2pk.arg（要精灵王线 71、72 做完）
+  {
+    id: 'ld84', title: '【伊甸】幻影之界的黑暗精灵王', level: 100,
+    state: (c) => {
+      if (c.end(84) && c.end(85)) return { kind: 'done' }
+      if (c.end(84)) return { kind: 'doing', step: c.has('奇特的石头')
+        ? { text: '奇特的石头交给流浪铸造师', where: at(7000, 147, 153, '流浪铸造师') }
+        : { text: '再进幻影之界捡一颗奇特的石头', where: at(60016, 6, 6, '奇特的石头') }, reward: '加工投掷石' }
+      if (!c.end(82) || !c.end(83) || !c.end(71) || !c.end(72)) return { kind: 'locked', step: { text: '要先做完动物园两个任务和精灵王那条线' } }
+      if (!c.now(84)) return { kind: 'todo', step: { text: '找伊甸园的神秘老人', where: at(7000, 105, 96, '神秘老人') } }
+      if (c.floor >= 60011 && c.floor <= 60034) return { kind: 'doing', step: c.floor >= 60032
+        ? { text: '打黑暗精灵王的守卫（佩露夏 100 级领头），再和黑暗精灵王说话', where: at(60034, 17, 12, '黑暗精灵王'), tip: '硬仗：阵容还含 120 级黑暗精灵王，成长最高 9、共 10 只' }
+        : c.has('奇特的石头')
+          ? { text: '石头放到入口的石柱上，传到深处', where: at(60011, 7, 4, '石柱') }
+          : { text: '找到奇特的石头捡起来', where: at(60016, 6, 6, '奇特的石头') } }
+      if (c.has('园长通行证')) return { kind: 'doing', step: { text: '拿园长通行证找守门人进幻影之界', where: at(7000, 181, 52, '幻影界守门人') } }
+      return { kind: 'doing', step: { text: '抓一只塔斯夫给找宠物的小孩换通行证', where: at(7000, 115, 157, '找宠物的小孩'), tip: '伊甸园区野外 130,65~80 有 1 级塔斯夫' } }
+    },
+  },
+  // 86/87 塔耳塔盐矿：npc/eden2/salt/salt86_01~04；香草 2401 来自 jaruga/event/event01_2（20105 咍罗山的医生）
+  {
+    id: 'ld87', title: '【伊甸】塔耳塔盐矿', level: 95,
+    state: (c) => {
+      if (c.end(86) && c.end(87)) return { kind: 'done' }
+      if (!c.end(81)) return { kind: 'locked', step: { text: '先做完伊甸寻根' } }
+      if (c.level < 91) return { kind: 'locked', step: { text: '91 级以上才能接' } }
+      if (!c.end(86)) return { kind: 'todo', step: { text: '找伊甸园民房里的盐商比兹', where: at(7019, 9, 8, '盐商比兹'), tip: '伊甸园 61,60 进门' } }
+      if (c.has('哈罗的香草')) return { kind: 'doing', step: { text: '哈罗的香草交给沙尔特', where: at(7109, 14, 12, '沙尔特') }, reward: '采盐证（能进盐矿挖岩盐卖钱）' }
+      if (c.now(87)) return { kind: 'doing', step: { text: '去哈罗山找医生拿哈罗的香草', where: at(20105, 16, 20, '咍罗山的医生') } }
+      return { kind: 'todo', step: { text: '找塔耳塔的沙尔特', where: at(7109, 14, 12, '沙尔特') } }
+    },
+  },
+  // 88/89 水怪克拉肯：npc/eden2/kraken/*（邬莉叶 7200(104,27)、卡麦叶 7200(97,26)、巴克 7001(41,4)、ev88_02/05/07.arg）
+  {
+    id: 'ld88', title: '【伊甸】尼克斯的水怪克拉肯', level: 100,
+    state: (c) => {
+      if (c.end(88) && c.end(89)) return { kind: 'done' }
+      if (!c.end(81)) return { kind: 'locked', step: { text: '先做完伊甸寻根' } }
+      if (c.level < 91) return { kind: 'locked', step: { text: '91 级以上才能接' } }
+      if (c.end(89)) return { kind: 'doing', step: { text: '回尼克斯找近卫长邬莉叶', where: at(7200, 104, 27, '近卫长邬莉叶') }, reward: '双头叉' }
+      if (!c.now(88) && !c.end(88)) return { kind: 'todo', step: { text: '找尼克斯的近卫长邬莉叶', where: at(7200, 104, 27, '近卫长邬莉叶') } }
+      if (!c.has('不可思议的贝壳')) return { kind: 'doing', step: { text: '要带不可思议的贝壳才听得懂克拉肯' } }
+      if (c.pets.some(p => p.name === '莫拉司' && p.level === 1)) return { kind: 'doing', step: c.floor >= 60201 && c.floor <= 60213
+        ? { text: '带着小水怪走到地下水路 7 层的跳点，交给克拉肯', where: at(60207, 55, 16, '跳点') }
+        : { text: '找近卫队员卡麦叶进地下水路', where: at(7200, 97, 26, '近卫队员卡麦叶') }, reward: '宠物尤里蛙' }
+      if (c.floor === 60211 || c.floor === 60209) return { kind: 'doing', step: { text: '打副园长巴克（100 级 + 4 个 75 级跟班）', where: at(c.floor, 7, 11, '副园长巴克'), tip: '硬仗：跟班成长 8，共 5 只' } }
+      return { kind: 'doing', step: { text: '找动物园的副园长巴克，打赢拿小水怪', where: at(7001, 41, 4, '副园长巴克'), tip: '先找巴克再去找克拉肯，最后邬莉叶才会给双头叉' } }
+    },
+  },
+  // 90~97、107 尼克斯的恋爱：npc/eden2/love/*（喀尔斯 7200(55,51)、莉娜 7200(83,32)、麦特 7207(5,6)、卡蜜儿 7210(3,3)、信 7213(5,6)）
+  {
+    id: 'ld92', title: '【伊甸】尼克斯的恋爱', level: 100,
+    state: (c) => {
+      if (c.end(107) || c.end(97)) return { kind: 'done' }
+      if (!c.end(81)) return { kind: 'locked', step: { text: '先做完伊甸寻根' } }
+      if (c.level < 100) return { kind: 'locked', step: { text: '100 级以上才能接' } }
+      const kurs = at(7200, 55, 51, '喀尔斯'), lina = at(7200, 83, 32, '莉娜')
+      const matt = at(7207, 5, 6, '麦特'), cam = at(7210, 3, 3, '卡蜜儿')
+      if (!c.end(92)) {
+        if (c.has('莉娜编的花圈')) return { kind: 'doing', step: { text: '花圈交给喀尔斯（说“莉娜”）', where: kurs } }
+        if (c.now(92)) return { kind: 'doing', step: { text: '找莉娜说“喀尔斯”', where: lina } }
+        return { kind: 'todo', step: { text: '找尼克斯的喀尔斯', where: kurs } }
+      }
+      const parts = '千年花、草的蔓、柔软的黏土、圣兽之鳞'
+      // 卡蜜儿线（力之手环）
+      if (c.now(93) || c.end(93) || c.now(90) || c.end(90) || c.now(91) || c.end(91)) {
+        if (c.end(91)) return { kind: 'doing', step: { text: '找卡蜜儿领谢礼', where: cam }, reward: '力之手环' }
+        if (c.has('真心项链')) return { kind: 'doing', step: { text: '真心项链交给麦特', where: matt } }
+        if (c.now(91) || c.has('心之贝壳') || c.has('力之砂')) {
+          for (const name of ['心之贝壳', '力之砂']) { const need = itemNeed(c, name, undefined, '喀尔斯收卡蜜儿写的信时同时给两样；丢其中一样后不确定从哪拿'); if (need) return need; }
+          return { kind: 'doing', step: { text: '心之贝壳和力之砂交给卡蜜儿', where: cam, tip: '两样都带在自己身上' } }
+        }
+        if (c.end(90) && c.has('卡蜜儿写的信')) return { kind: 'doing', step: { text: '卡蜜儿的信交给喀尔斯', where: kurs } }
+        if (c.has('喀尔斯写的信') && c.has('花贝项链')) return { kind: 'doing', step: { text: '项链和喀尔斯的信交给卡蜜儿', where: cam } }
+        if (c.has('花贝项链')) return { kind: 'doing', step: c.now(90) ? { text: '找喀尔斯拿信', where: kurs } : { text: '拿着项链找麦特说“卡蜜儿”', where: matt } }
+        if (c.has('花贝项链制作元件表')) {
+          for (const name of parts.split('、')) { const need = itemNeed(c, name); if (need) return need; }
+          return { kind: 'doing', step: { text: `凑齐${parts}交给喀尔斯换花贝项链`, where: kurs, tip: '四种材料和元件表都带在自己身上' } }
+        }
+        return { kind: 'doing', step: { text: '找喀尔斯说“花贝项炼”拿元件表', where: kurs } }
+      }
+      // 莉娜线（心之手环）
+      if (c.now(94) || c.end(94) || c.now(95) || c.end(95) || c.now(96) || c.end(96) || c.now(97)) {
+        if (c.has('莉娜写的信')) return { kind: 'doing', step: { text: '莉娜的信交给喀尔斯', where: kurs }, reward: '心之手环' }
+        if (c.has('喀尔斯写的信')) return { kind: 'doing', step: { text: '喀尔斯的信交给莉娜', where: lina } }
+        if (c.has('卡蜜儿写的信')) return { kind: 'doing', step: { text: '卡蜜儿的信交给喀尔斯', where: kurs } }
+        if (c.has('花贝项链')) return { kind: 'doing', step: c.now(96)
+          ? { text: '项链交给卡蜜儿', where: cam }
+          : { text: '拿着项链去看民房桌上的信', where: at(7213, 5, 6, '信') } }
+        if (c.has('花贝项链制作元件表')) {
+          for (const name of parts.split('、')) { const need = itemNeed(c, name); if (need) return need; }
+          return { kind: 'doing', step: { text: `凑齐${parts}交给莉娜换花贝项链`, where: lina, tip: '四种材料和元件表都带在自己身上' } }
+        }
+        return { kind: 'doing', step: { text: '找莉娜说“卡蜜儿”拿元件表', where: lina } }
+      }
+      return { kind: 'doing', step: { text: '二选一：找莉娜说“卡蜜儿”（拿力之手环），或先找麦特说“卡蜜儿”（拿心之手环）', where: lina } }
+    },
+  },
+  // 98~105 塔耳塔战士团：npc/eden2/fight/*（古瓜 7130(14,6)、汉斯 7129(34,16)、卡尔夫 7129(35,21)、伊吉欧 7000(155,147)、
+  // 欧司马 3008(24,13)、姆罗伊 810/830/850(23,14)、雅修 2009(18,45)、席巴恩 7134(33,5)、英嘉 7133(12,11)）、eden2/sin.arg
+  {
+    id: 'ld98', title: '【伊甸】塔耳塔战士团和古瓜', level: 105,
+    state: (c) => {
+      if (c.end(105)) return { kind: 'done' }
+      if (c.level < 101) return { kind: 'locked', step: { text: '101 级以上才能接' } }
+      if (!c.end(81) || !c.end(72) || !c.end(84)) return { kind: 'locked', step: { text: '要先做完伊甸寻根、精灵王线和幻影之界' } }
+      const hans = at(7129, 34, 16, '汉斯'), eig = at(7000, 155, 147, '伊吉欧'), eng = at(7133, 12, 11, '英嘉')
+      if (!c.end(98)) {
+        if (c.now(98)) for (const name of ['香味浓厚的香草', '新米', '毛蟹', '深海鱼', '新鲜的贝']) {
+          const shop = name === '香味浓厚的香草' ? at(7409, 20, 14, '料理商人') : name === '新米' ? at(7409, 23, 14, '料理商人') : at(7202, 11, 7, '尼克斯鱼店');
+          const need = itemNeed(c, name, shop, '商店可重复购买；五样食材都带齐再交给古瓜'); if (need) return need;
+        }
+        return { kind: c.now(98) ? 'doing' : 'todo', step: { text: c.now(98) ? '五样食材交给餐厅的古瓜' : '找塔耳塔餐厅的古瓜接委托', where: at(7130, 14, 6, '古瓜'), tip: '交付时五样食材都要带在自己身上' } }
+      }
+      if (c.end(102)) return { kind: 'doing', step: { text: '找汉斯（战士铠）或卡尔夫（战士枪）领装备，英嘉那还有地魔法戒指3', where: hans }, reward: '战士铠或战士枪' }
+      if (c.has('千年枪铠')) return { kind: 'doing', step: { text: '千年枪铠和 100 级古瓜交给汉斯', where: hans } }
+      if (c.end(100) && !c.now(101)) { const need = itemNeed(c, '尼斯特产', at(2009, 18, 45, '雅修'), '带着古瓜找雅修购买；100 号完成后丢了可再次购买'); if (need) return need; }
+      if (c.end(100)) return { kind: 'doing', step: c.now(101)
+        ? { text: '找贫民窟的席巴恩，打赢席思进英嘉房间', where: at(7134, 33, 5, '席巴恩'), tip: '席思 + 9 个不良少年，都是 70~80 级' }
+        : { text: '带着尼斯特产和 100 级古瓜找伊吉欧', where: eig } }
+      if (c.end(99)) return { kind: 'doing', step: c.pets.some(p => p.name === '古瓜' && p.level >= 100)
+        ? { text: '带着 100 级古瓜找玛丽娜丝的雅修，付 10 万石币换尼斯特产', where: at(2009, 18, 45, '雅修') }
+        : { text: '猜谜三兄弟的家 12 楼找姆罗伊拿 100 级古瓜', where: at(810, 23, 14, '姆罗伊') } }
+      if (c.pets.some(p => p.name === '古瓜' && p.level < 100)) return { kind: 'doing', step: c.now(99)
+        ? { text: '把古瓜带去加加村交给欧司马', where: at(3008, 24, 13, '欧司马') }
+        : { text: '带着古瓜找伊甸园的伊吉欧', where: eig } }
+      return { kind: 'doing', step: { text: '找战士团的汉斯拿 1 级古瓜', where: hans } }
+    },
+  },
+
+  // ==== 伊甸大陆：五城支线和 EOT（npc/eden3、sa50/eot） ====
+  // 出处：npc/eden3/offer/druve、offer/larfart（拉法特给火把、收肉）；四种肉怪 group1.txt 995~998 只在带着圣火火把 20173 时出（encount 842~845 → 60338~60341）
+  {
+    id: 'lf110', title: '【伊甸·弗烈顿】火灵祭的祭品（110 号）', level: 100,
+    state: (c) => {
+      if (c.end(110)) return { kind: 'done', reward: '熔岩斧（攻 +81，火属性）' };
+      if (!c.end(4) || !c.end(81)) return { kind: 'locked', step: { text: '先做完成人仪式（4 号）和伊甸主线（81 号）' } };
+      const dove = at(7303, 13, 10, '德夫'), larf = at(7302, 22, 21, '拉法特');
+      if (!c.now(110)) return { kind: 'todo', step: { text: '找德夫，答应替他送祭品', where: dove, tip: '91 级以上才接' } };
+      const meats: [string, Where][] = [
+        ['火山拉斯基的肉', at(60338, 25, 25, '火山洞窟 1 楼')],
+        ['火山瑞德宝的肉', at(60339, 25, 25, '火山洞窟 2 楼')],
+        ['火山耶普鲁的肉', at(60340, 25, 25, '火山洞窟 3 楼')],
+        ['火山贝洛波波的肉', at(60341, 25, 25, '火山洞窟 4 楼')],
+      ];
+      const miss = meats.filter(([m]) => !c.has(m));
+      if (!miss.length) return { kind: 'doing', step: c.has('圣火火把')
+        ? { text: '四种肉给拉法特看一眼（收走火把）', where: larf }
+        : { text: '四种肉交给德夫', where: dove } };
+      const torch = c.memo('圣火火把');
+      if (!torch.length) return { kind: 'doing', step: { text: '找祭司拉法特拿圣火火把', where: larf } };
+      if (torch.every((m) => m.includes('熄灭'))) return { kind: 'doing', step: { text: '火把灭了，回拉法特换一个', where: larf, tip: '换火把时身上的肉会被一起收走' } };
+      const [m, w] = miss[0];
+      return { kind: 'doing', step: { text: `带着火把打${m.replace('的肉', '')}（还差 ${miss.length} 种）`, where: w, tip: '火把点着时每层多出一只 120 级的肉怪，要带强宠' } };
+    },
+  },
+  // 出处：npc/eden3/warrior/zingclear（接）、warppoint.arg（60337(11,8) → 60336）、warrior20.arg（第二十队勇士 enemy 1858~1863，100 级）、hokenhow（给忠诚之心）、guard（柯亚传火精灵）、saramanda（火魔法戒指3）
+  {
+    id: 'lf111', title: '【伊甸·弗烈顿】成为火灵勇士（111 号）', level: 105,
+    state: (c) => {
+      if (c.end(111)) return { kind: 'done', reward: '忠诚之心（宠物忠诚 +50）；柜台柯亚传去火精灵那里领火魔法戒指3' };
+      if (!c.end(110)) return { kind: 'locked', step: { text: '先做完火灵祭的祭品（110 号）' } };
+      if (c.now(111)) {
+        if (c.floor === 60342) return { kind: 'doing', step: { text: '找国王赫肯豪领忠诚之心', where: at(60342, 11, 11, '赫肯豪') } };
+        return { kind: 'doing', step: { text: '进道场第 20 层，打赢第二十队勇士', where: c.floor === 60336 ? at(60336, 10, 11, '第二十队勇士') : at(60337, 11, 8, '道场入口（柜台旁）'), tip: '硬仗：5 个 100 级火灵勇士团员、成长 6。打赢送到国王那层' } };
+      }
+      return { kind: 'todo', step: { text: '找团长辛克莱尔报名火灵勇士比赛', where: at(60337, 16, 8, '辛克莱尔'), tip: '101 级以上才接' } };
+    },
+  },
+  // 出处：npc/eden3/karo/（weinan 给缎带、chara 黑豹放行、weina 接 112、sardon.arg/sardonf.arg 萨登两战、karo2 精神结晶、warppoint.arg、weina12、weinah 合成咒语、karo3 交）；咒语片段 group1.txt 1011~1014（拿着上一段才出下一段的怪）
+  {
+    id: 'lf112', title: '【伊甸·蒙达村】卡罗的回忆（112 号）', level: 95,
+    state: (c) => {
+      if (c.end(112)) return { kind: 'done', reward: '宠物萨格鲁' };
+      if (!c.end(4) || !c.end(81)) return { kind: 'locked', step: { text: '先做完成人仪式（4 号）和伊甸主线（81 号）' } };
+      const shop = at(7352, 86, 36, '伊塔工作室门口（蒙达山）');
+      if (!c.now(112)) return c.has('葳娜的缎带')
+        ? { kind: 'todo', step: { text: '晚上带着缎带找黑豹查拉，进洞找葳娜', where: at(60303, 6, 24, '黑豹查拉'), tip: '查拉放你进兽化葳娜的房间，答应她就接了任务' } }
+        : { kind: 'todo', step: { text: '白天去蒙达山洞窟找葳娜拿缎带', where: at(60302, 15, 15, '葳娜') } };
+      if (c.floor === 60343) return { kind: 'doing', step: { text: '找卡罗领谢礼', where: at(60343, 21, 22, '卡罗') } };
+      if (c.has('神圣驱魔咒语')) return { kind: 'doing', step: { text: '带着咒语再进工作室，打萨登（战斗中用咒语）', where: c.floor === 60312 ? at(60312, 22, 21, '萨登') : shop, tip: '硬仗：萨登 100 级、成长 7。打赢送到卡罗那里' } };
+      if (c.has('精神结晶')) {
+        const frag = ['咒语片段1', '咒语片段2', '咒语片段3', '咒语片段4'];
+        const n = frag.findIndex((f) => !c.has(f));
+        if (n < 0) return { kind: 'doing', step: { text: '四段咒语交给 12 年前的葳娜', where: at(60308, 40, 44, '葳娜（试炼洞窟 1 楼）') } };
+        if (c.floor >= 60308 && c.floor <= 60311) return { kind: 'doing', step: { text: `去试炼洞窟 ${n + 1} 楼打怪拿${frag[n]}`, where: at(60308 + n, 25, 25, `试炼洞窟 ${n + 1} 楼`), tip: '拿着上一段，下一层才出掉下一段的怪' } };
+        if (c.floor === 7351) return { kind: 'doing', step: { text: '找 12 年前的葳娜，进试炼洞窟', where: at(7351, 39, 46, '葳娜') } };
+        if (c.floor === 60307) return { kind: 'doing', step: { text: '踩卡罗身后的光回 12 年前', where: at(60307, 15, 14, '精神结界出口') } };
+        return { kind: 'doing', step: { text: '凑齐四段咒语', tip: '人不在 12 年前：再打一次工作室的萨登进精神结界，从 (15,14) 回 12 年前', where: shop } };
+      }
+      if (c.floor === 60307) return { kind: 'doing', step: { text: '听卡罗讲故事，拿精神结晶', where: at(60307, 15, 16, '卡罗') } };
+      return { kind: 'doing', step: { text: '进伊塔工作室打萨登', where: c.floor === 60306 ? at(60306, 22, 21, '萨登') : shop, tip: '硬仗：萨登 100 级、成长 7，打赢会被送进卡罗的精神结界' } };
+    },
+  },
+  // 出处：npc/eden3/pig/（oody 接/交、bess 接 121、raido 给莱比、ken 小猪传送兵要变身 BBI 100821 + 贝壳 2414）、karo/etar（伊塔变小猪）
+  {
+    id: 'lf113', title: '【伊甸·亚伊欧】欧弟的小猪莱比（113、121 号）', level: 90,
+    state: (c) => {
+      if (c.end(113)) return { kind: 'done', reward: '宠物乌力莱德' };
+      if (!c.end(112)) return { kind: 'locked', step: { text: '先做完卡罗的回忆（112 号）' } };
+      const oody = at(7404, 18, 11, '欧弟');
+      if (!c.now(113)) return { kind: 'todo', step: { text: '找欧弟，答应帮他找小猪', where: oody } };
+      const pig = c.pets.find((p) => p.name === '莱比');
+      if (pig) return pig.level >= 60
+        ? { kind: 'doing', step: { text: '莱比带回给欧弟', where: oody } }
+        : { kind: 'doing', step: { text: `把莱比练到 60 级（现在 ${pig.level}）`, tip: '欧弟只收 60 级以上的莱比' } };
+      if (c.end(121)) return { kind: 'doing', step: { text: '莱比不在身上：去宠物寄放处取回来', tip: '欧弟要你带着 60 级以上的莱比' } };
+      const shell = shellNeed(c); if (shell) return shell;
+      if (c.floor === 7452) return c.now(121)
+        ? { kind: 'doing', step: { text: '找猪爸爸莱多领莱比', where: at(7452, 30, 46, '莱多'), tip: '带着不可思议的贝壳' } }
+        : { kind: 'doing', step: { text: '先找猪妈妈比丝', where: at(7452, 29, 46, '比丝'), tip: '带着不可思议的贝壳' } };
+      return { kind: 'doing', step: { text: '变成小猪，找小猪肯尔进小猪森林', where: at(703, 73, 189, '小猪肯尔'), tip: '先到伊塔工作室（蒙达山 86,36）找伊塔变身，不是小猪肯尔不放行' } };
+    },
+  },
+  // 出处：npc/eden3/prince/（guardian 王宫守卫队长、buders 委托书、black/begis/jones 三封信、bekai 王子伪装的守卫、frecos.arg 王子战斗 enemy 1885 100 级、king 交）
+  {
+    id: 'lf114', title: '【伊甸·亚伊欧】寻找王子（114 号）', level: 95,
+    state: (c) => {
+      if (c.end(114)) return { kind: 'done', reward: '亚伊欧之铠（防 +54，加魔法抗性）' };
+      if (!c.end(112) || !c.end(113)) return { kind: 'locked', step: { text: '先做完 112、113 号' } };
+      if (!c.now(114)) return { kind: 'todo', step: { text: '进王宫找老臣布得耳斯', where: at(7401, 27, 10, '布得耳斯'), tip: '王宫门口找守卫队长 (86,134) 说话才进得去' } };
+      if (c.has('裘恩斯的信')) return { kind: 'doing', step: { text: '信交给伊甸园的守卫比凯', where: at(7000, 122, 135, '守卫比凯') } };
+      if (c.has('比吉斯的信')) return { kind: 'doing', step: { text: '去弗烈顿武器店找裘恩斯', where: at(7304, 16, 14, '裘恩斯') } };
+      if (c.has('布列克的信')) return { kind: 'doing', step: { text: '去塔耳塔旅馆找比吉斯', where: at(7119, 24, 14, '比吉斯') } };
+      if (c.floor === 7020) return { kind: 'doing', step: { text: '打赢王子福列克斯', where: at(7020, 7, 2, '福列克斯'), tip: '100 级，打赢他就跟你回王宫' } };
+      if (c.floor === 7411) return { kind: 'doing', step: { text: '找新国王福列克斯领谢礼', where: at(7411, 24, 8, '福列克斯') } };
+      return { kind: 'doing', step: { text: '去尼克斯找王子的朋友布列克', where: at(7200, 76, 68, '布列克') } };
+    },
+  },
+  // 出处：npc/eden3/lumberjack/（windy 风精灵接/交、warppoint3/bluestrong.arg 工头战斗、bluestrong 给命令书、warppoint1/2 + koberoll.arg 局长战斗、kobe 给悔过书）；工人、工头、局长 enemy 1887~1889 都 100 级
+  {
+    id: 'lf115', title: '【伊甸·亚伊欧】风森林的砍伐（115 号）', level: 100,
+    state: (c) => {
+      if (c.end(115)) return { kind: 'done', reward: '风魔法戒指3' };
+      if (!c.end(114)) return { kind: 'locked', step: { text: '先做完寻找王子（114 号）' } };
+      const windy = at(7449, 62, 27, '风精灵弗斯温蒂');
+      if (!c.now(115)) return { kind: 'todo', step: { text: '去迷雾森林见风精灵', where: windy } };
+      if (c.has('林务局长悔过书')) return { kind: 'doing', step: { text: '悔过书交给风精灵', where: windy } };
+      if (c.has('伐木命令书')) {
+        if (c.floor === 7015) return { kind: 'doing', step: { text: '找局长柯比罗尔拿悔过书', where: at(7015, 16, 3, '柯比罗尔') } };
+        return { kind: 'doing', step: { text: '带着命令书进林务局，打赢局长', where: c.floor === 7024 ? at(7024, 16, 3, '柯比罗尔') : at(7000, 27, 161, '林务局门口'), tip: '局长带 9 个工人，都 100 级' } };
+      }
+      if (c.floor === 7453) return { kind: 'doing', step: { text: '找工头布鲁斯壮拿伐木命令书', where: at(7453, 10, 8, '布鲁斯壮') } };
+      return { kind: 'doing', step: { text: '进伐木工头的小屋，打赢工头', where: c.floor === 7454 ? at(7454, 10, 8, '布鲁斯壮') : at(703, 334, 182, '伐木工头的小屋门口'), tip: '工头带 4 个工人，都 100 级' } };
+    },
+  },
+  // 出处：npc/eden3/princess/（naris 接 124、tori 接 116 + 给公主伊蕾丝、aqua 水魔法戒指3）、karo/kidd（吉德收 50 级以上的伊蕾丝，EndSetFlg 116）
+  {
+    id: 'lf116', title: '【伊甸·尼克斯】公主的婚事（124、116 号）', level: 90,
+    state: (c) => {
+      if (c.end(116)) return { kind: 'done', reward: '水魔法戒指3（去水灵神殿里的水精灵洞窟找阿葵丽雅领，丢了能再领）' };
+      if (!c.end(112)) return { kind: 'locked', step: { text: '先做完卡罗的回忆（112 号）' } };
+      const tori = at(7215, 24, 5, '奶妈多莉');
+      if (!c.now(124) && !c.end(124)) return { kind: 'todo', step: { text: '进尼克斯王宫找女王娜丽斯', where: at(7215, 45, 18, '娜丽斯') } };
+      if (!c.now(116)) return { kind: 'doing', step: { text: '找奶妈多莉', where: tori } };
+      if (c.now(124)) return { kind: 'doing', step: { text: '再找多莉，领公主伊蕾丝', where: tori } };
+      const p = c.pets.find((q) => q.name === '伊蕾丝');
+      if (!p) return { kind: 'doing', step: { text: '公主伊蕾丝不在身上：去宠物寄放处取回来' } };
+      if (p.level < 50) return { kind: 'doing', step: { text: `把伊蕾丝练到 50 级（现在 ${p.level}）`, tip: '吉德只收 50 级以上的公主' } };
+      return { kind: 'doing', step: { text: '公主带去伊塔工作室给吉德', where: at(60343, 23, 23, '吉德'), tip: '蒙达山 (86,36) 进工作室' } };
+    },
+  },
+  // 出处：npc/eden3/earth/earth7107_12_13（171）、eden2/fight/fight-hans（172 启动石）、seimu/event/event01_2（173 梦见的仙人）、earth/earth708_229_253 + earth60101_10_25~41（巨石像机关）+ earth60101_22_5（传送机关）、
+  //       earth60101_47_32（大地精灵 174、收威灵石）、eden2/fight/fight-engua + eden1/zoo2/event83_19（战士团卷轴）、earth700_103_127（汉斯进监牢）、earth60082/60083_13_10（团长亚克 / 英嘉）
+  {
+    id: 'lf171', title: '【伊甸·塔耳塔】团长和地精灵的威灵石（171~174 号）', level: 100,
+    state: (c) => {
+      const spirit = at(60101, 47, 32, '大地精灵'), hans = at(7129, 34, 16, '汉斯（塔耳塔战士团）');
+      // 过了传送机关落在 (15,32)，巨石像那一排在 x=10、洞口在 (6,31)
+      const past = () => c.floor === 60101 && c.x >= 14 && !c.has('石像黄珠');
+      const cave = (): Step => c.floor !== 60101
+        ? { text: '带启动石去巨石像，进地精灵洞窟', where: at(708, 229, 254, '神秘巨石像（塔耳塔城区）'), tip: '没启动石先找战士团的汉斯要' }
+        : c.has('石像黄珠') ? { text: '黄珠放进传送机关', where: at(60101, 22, 5, '传送机关'), tip: '珠子不对会被送出洞外，重新从第 1 尊开始' }
+          : { text: '按 1→2→4→8 尊的顺序点巨石像换珠子', where: at(60101, 10, 41, '第 1 尊巨石像'), tip: '空手点第 1 尊 (10,41) 拿绿珠，第 2 尊 (10,39) 换蓝，第 4 尊 (10,35) 换红，第 8 尊 (10,27) 换黄' };
+      if (c.end(171) && c.end(172) && c.end(173) && c.end(174)) {
+        if (c.has('威灵石') && c.floor !== 60101) { const need = itemNeed(c, '启动石', hans, '汉斯可补发启动石；带着启动石进巨石像，威灵石带去归还'); if (need) return need; }
+        if (c.has('威灵石')) return { kind: 'doing', step: past() ? { text: '威灵石还给大地精灵', where: spirit } : { ...cave(), tip: '威灵石还给大地精灵：' + (cave().tip ?? '') } };
+        return { kind: 'done', reward: '战士装备或光/镜/石随机一件；威灵石换一块灵石（以后带珍珠能换硬壳之石）' };
+      }
+      if (!c.end(171)) {
+        if (!c.end(81) || !c.end(86) || !c.end(87) || !c.end(105)) return { kind: 'locked', step: { text: '先做完塔耳塔盐矿和战士团（81、86、87、105 号）' } };
+        const ele = c.pets.find((p) => p.name === '玛恩摩洛斯' && p.level >= 82);
+        if (!c.now(171)) return { kind: 'todo', step: { text: '找沙尔特的助手', where: at(7107, 12, 13, '沙尔特的助手') } };
+        return ele ? { kind: 'doing', step: { text: '玛恩摩洛斯交给沙尔特的助手', where: at(7107, 12, 13, '沙尔特的助手') } }
+          : { kind: 'doing', step: { text: '带一只 82 级以上的玛恩摩洛斯（大象）', tip: '抓来练到 82 级，交出去会收走' } };
+      }
+      if (!c.now(172) && !c.end(172)) return { kind: 'doing', step: { text: '找战士团的汉斯拿启动石', where: hans } };
+      if ((!c.now(173) && !c.end(173) || !c.now(174) && !c.end(174) && c.floor !== 60101) && !c.has('启动石')) return itemNeed(c, '启动石', hans, '汉斯可补发启动石；进巨石像会收走，已进地精灵洞窟时不需要再拿')!;
+      if (!c.now(173) && !c.end(173)) return { kind: 'doing', step: { text: '带启动石找沙姆岛梦见的仙人', where: at(41, 34, 25, '梦见的仙人'), tip: '带着启动石；要先做完沙姆岛梦幻洞窟（32~34 号）' } };
+      if (!c.now(174) && !c.end(174)) {
+        if (past()) return { kind: 'doing', step: { text: '找大地精灵接任务', where: spirit } };
+        return { kind: 'doing', step: cave() };
+      }
+      if (c.now(174)) {
+        if (c.has('战士团卷轴')) return c.end(172)
+          ? { kind: 'doing', step: { text: '卷轴送给席格', where: at(60045, 8, 7, '席格（伊甸地下通道 5 层）') } }
+          : { kind: 'doing', step: { text: '卷轴送给英嘉', where: at(7133, 12, 11, '英嘉') } };
+        return { kind: 'doing', step: { text: '找英嘉，帮战士团传话', where: at(7133, 12, 11, '英嘉') } };
+      }
+      if (c.floor === 60082 || c.floor === 60083) return { kind: 'doing', step: { text: '找牢里的团长亚克', where: c.floor === 60082 ? at(60082, 13, 10, '团长亚克') : at(60083, 13, 10, '英嘉') } };
+      return { kind: 'doing', step: { text: '找汉斯进监牢救团长', where: at(700, 103, 127, '汉斯（伊甸园区）'), tip: '硬仗：5 个 80~120 级警卫、成长 8。白天去；晚上来晚了，只拿得到威灵石' } };
+    },
+  },
+  // 出处：npc/sa50/eot/（oev_0ef 报名、oev_1e~12e / oev_1f~12f 各站检查员和 KeyWord、oev_ede / oev_edf 终点）；证明石 1484~1496（E）、1515~1527（F），说明写着「通过第E-n检查点」
+  {
+    id: 'lfeot', title: '【伊甸】巡回全岛活动 EOT（能反复做）', level: 95,
+    state: (c) => {
+      const E: [Where, string][] = [
+        [at(7000, 125, 162, '检查人员 E-1'), '朵拉比斯'], [at(60003, 44, 42, '检查人员 E-2'), '英嘉'], [at(701, 244, 22, '检查人员 E-3'), '上等白萝卜'],
+        [at(7107, 23, 11, '检查人员 E-4'), '邬莉叶'], [at(707, 224, 247, '检查人员 E-5'), '火山拉斯基的肉'], [at(7300, 49, 111, '检查员 E-6'), '扑满乌力'],
+        [at(7301, 79, 65, '检查人员 E-7'), '2800'], [at(7350, 37, 34, '检查人员 E-8'), '查拉'], [at(60300, 52, 35, '检查人员 E-9'), '恩惠的精灵LV5'],
+        [at(7400, 30, 124, '检查人员 E-10'), '高梁酒'], [at(705, 90, 30, '检查人员 E-11'), '火8风2'], [at(702, 189, 41, '检查人员 E-12'), '智慧之果'],
+      ];
+      const F: [Where, string][] = [
+        [at(700, 143, 59, '检查人员 F-1'), '雷尔胖'], [at(60006, 25, 4, '检查人员 F-2'), '肉食性饲料二号'], [at(9030, 68, 75, '检查人员 F-3'), '800'],
+        [at(704, 368, 127, '检查人员 F-4'), '沙拉曼达'], [at(7352, 18, 24, '检查人员 F-5'), '红色'], [at(8030, 26, 62, '检查人员 F-6'), '拉奇鲁哥'],
+        [at(706, 227, 77, '检查人员 F-7'), '一个小时'], [at(60339, 26, 41, '检查员 F-8'), '塔斯夫'], [at(6030, 44, 51, '检查人员 F-9'), '莫拉司的肉'],
+        [at(7134, 21, 28, '检查人员 F-10'), '凯菈村'], [at(701, 307, 214, '检查人员 F-11'), '瑞德宝'], [at(7030, 31, 12, '检查人员 F-12'), '亚伊欧庄园'],
+      ];
+      const memos = c.memo('通过证明石');
+      if (!memos.length) {
+        if (!c.end(4) || !c.end(81)) return { kind: 'locked', step: { text: '先做完成人仪式（4 号）和伊甸主线（81 号）' } };
+        return { kind: 'todo', step: { text: 'EOT 柜台报名', where: at(7000, 114, 76, 'ＥＯＴ受付人员'), tip: c.end(110) ? '做完 110 号报名走 F 路线' : '走 E 路线（做完 110 号再报名走 F 路线）' } };
+      }
+      let route = c.end(110) ? 'F' : 'E', n = 0;
+      for (const m of memos) { const k = /第\s*([EF])-(\d+)/.exec(m); if (k) { route = k[1]; n = Math.max(n, +k[2]); } }
+      const list = route === 'F' ? F : E;
+      // 12-17 老板：和 SOT 一样缩短，过 3 站就能去终点领奖（tools/server_build/fix_data_text.py fix_errands）
+      if (n >= 3) return { kind: 'doing', step: { tip: `过 3 站领奖，另得 350 积分。终点旁（${route === 'F' ? '82,58' : '63,95'}）换签，萨姆吉尔村（62,92）抽宠`, text: `去 ${route} 路线终点领奖`, where: route === 'F' ? at(7200, 84, 58, 'F终点检查员') : at(7200, 61, 95, 'E终点检查员') } };
+      const [w, ans] = list[n];
+      return { kind: 'doing', step: { text: `${route} 路线第 ${n + 1} 站：找检查员说话就过（过 3 站领奖）`, where: w, tip: `原版要说口令「${ans}」，12-17 起点他说话就行` } };
+    },
+  },
+];

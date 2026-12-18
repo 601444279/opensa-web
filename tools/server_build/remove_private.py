@@ -8,6 +8,7 @@
   rename <data 下的相对路径> <旧字> <新字>      文件里把私服改的名字换回官服的（GBK 字节长度必须一样，地图文件头用）
   pet <宠物模板编号> [名字]                     私服宠物：enemybase1 删这一行；enemy1 里用它的怪删掉；group1 里摘掉这些怪，
                                                组空了删组；encount 里摘掉删掉的组（清单在 私服宠物清单.txt，由 compare_official.py 生成）
+  officialpet <宠物模板编号> [说明]             私服把官服宠物模板那一行改成别的宠（换名字、换造型）：enemybase1 这一行换回流出 8.0 里的原行
   item <道具编号> [名字]                        私服道具：itemset6 删这一行；enemy1 里掉这个道具的格子清空（清单在 私服道具清单.txt）
   cut <data 下的相对路径> <正则>                文件里删掉匹配的文字（NPC 台词里私服作者的署名、QQ 这种）；正则里不能有 #
   cutline <data 下的相对路径> <正则>            文件里删掉含匹配文字的整行（lua 入口里加载私服商城那一行）
@@ -70,7 +71,7 @@ def main(data: Path) -> None:
 
     n_file = n_npc = n_ren = n_cut = n_off = 0
     added = []
-    pets, items = set(), set()
+    pets, items, offpets = set(), set(), set()
     for raw in [l for f in LISTS if f.exists() for l in f.read_text(encoding="utf-8").splitlines()]:
         line = raw.split("#", 1)[0].strip()
         if not line:
@@ -159,6 +160,8 @@ def main(data: Path) -> None:
             pets.add(int(args[0]))
         elif kind == "item":
             items.add(int(args[0]))
+        elif kind == "officialpet":
+            offpets.add(int(args[0]))
         else:
             print(f"  看不懂的行：{raw}")
     n_map = fix_maps(data, keep_original)
@@ -168,6 +171,8 @@ def main(data: Path) -> None:
         drop_pets(data, pets, keep_original)
     if items:
         drop_items(data, items, keep_original)
+    if offpets:
+        restore_pets(data, offpets, keep_original)
     print(f"私服内容：{n_map} 张地图去掉私服摆设，拿掉 {n_file} 个文件/目录、{n_npc} 处单个 NPC，改回 {n_ren} 处名字，删掉 {n_cut} 处字，{n_off} 个文件换回官服（补进 {len(added)} 个官服台词文件）（原件在 {store.name}/，清单 {LIST.name}）")
 
 
@@ -276,6 +281,21 @@ def drop_pets(data: Path, pets: set, keep_original) -> None:
             return new
         n_enc = _rewrite(data, "encount.txt", keep_original, f_enc)
     print(f"私服宠物：模板 {n_base} 个，怪物 {n_enemy} 只，遇敌组改/删 {n_group} 个（删掉 {len(dead_group)} 个），遇敌表改 {n_enc} 行")
+
+
+def restore_pets(data: Path, ids: set, keep_original) -> None:
+    """官服宠物模板被私服改成别的宠（12-17 老板：图鉴里两个青龙）：enemybase1 那一行换回流出 8.0 的原行"""
+    off = {}
+    for ln in (OFF80 / "enemybase1.txt").read_bytes().split(b"\n"):
+        c = ln.rstrip(b"\r").split(b",")
+        if len(c) > 6 and _int(c[6]) in ids:
+            off[_int(c[6])] = c
+    miss = ids - set(off)
+    if miss:
+        print(f"  流出 8.0 里找不到这些宠物模板：{sorted(miss)}")
+    n = _rewrite(data, "enemybase1.txt", keep_original,
+                 lambda c: off[_int(c[6])] if len(c) > 6 and _int(c[6]) in off else c)
+    print(f"私服改过的官服宠物模板：换回 {n} 行")
 
 
 def drop_items(data: Path, items: set, keep_original) -> None:

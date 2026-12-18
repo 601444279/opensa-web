@@ -1,0 +1,94 @@
+diff -ruN a/server/common/gmsv_server_recv.c b/server/common/gmsv_server_recv.c
+--- a/server/common/gmsv_server_recv.c	2026-12-16 22:52:41
++++ b/server/common/gmsv_server_recv.c	2026-12-16 22:53:02
+@@ -130,6 +130,13 @@
+     }
+   } else if (to_index > 5 && to_index < 11) {
+     to_char_index = CHAR_getPartyIndex(char_index, to_index - 6);
++  } else if (to_index >= 11 && to_index < 36) {
++    // 单机补丁 0097：11 起是队友的宠物，11 + 队里第几个*5 + 宠物栏（战斗外全队互相补血）
++    int mate = CHAR_getPartyIndex(char_index, (to_index - 11) / 5);
++    if (CHAR_CHECKINDEX(mate)) {
++      to_char_index = CHAR_getCharPet(mate, (to_index - 11) % 5);
++      if (!CHAR_CHECKINDEX(to_char_index)) to_char_index = -1;
++    }
+   }
+   return to_char_index;
+ }
+diff -ruN a/server/gmsv/item/item_event.c b/server/gmsv/item/item_event.c
+--- a/server/gmsv/item/item_event.c	2026-12-16 22:52:41
++++ b/server/gmsv/item/item_event.c	2026-12-16 22:53:16
+@@ -604,6 +604,7 @@
+ int aHealInt[] = {CHAR_HP, CHAR_MP, CHAR_CHARM, CHAR_VARIABLEAI, -1};
+ int aHealMaxWork[] = {CHAR_WORKMAXHP, CHAR_WORKMAXMP, -1, -1, -1};
+ 
++void SP_PetHpNotify(int petindex, int hint);   // 单机补丁 0097
+ void ITEM_useRecovery_Field(int char_index, int toindex, int haveitem_index) {
+   int work, workmax, workmin;
+   int power[BD_KIND_END] = {0, 0, 0}, prevhp = 0, workhp = 0,
+@@ -966,6 +967,7 @@
+                                  CHAR_K_STRING_HP | CHAR_K_STRING_AI);
+       }
+     }
++    SP_PetHpNotify(toindex, char_index);   // 单机补丁 0097：队友的宠物也通知它主人
+   }
+ 
+   for (j = 0; j < BD_KIND_END; j++) {
+@@ -1021,6 +1023,24 @@
+ }
+ 
+ #endif
++
++// 单机补丁 0097：宠物在战斗外被别人（队友）补了血，把新耐久力发给它的主人
++void SP_PetHpNotify(int petindex, int hint) {
++  int cand[8], n = 0, i, j;
++  if (!CHAR_CHECKINDEX(petindex)) return;
++  cand[n++] = CHAR_getWorkInt(petindex, CHAR_WORKPLAYERINDEX);
++  cand[n++] = hint;
++  if (CHAR_CHECKINDEX(hint))
++    for (i = 0; i < 5; i++) cand[n++] = CHAR_getPartyIndex(hint, i);
++  for (j = 0; j < n; j++) {
++    if (!CHAR_CHECKINDEX(cand[j])) continue;
++    for (i = 0; i < CHAR_MAXPETHAVE; i++)
++      if (CHAR_getCharPet(cand[j], i) == petindex) {
++        CHAR_send_K_StatusString(cand[j], i, CHAR_K_STRING_HP | CHAR_K_STRING_AI);
++        return;
++      }
++  }
++}
+ 
+ void ITEM_useRecovery(int char_index, int toindex, int haveitem_index) {
+   int battlemode;
+diff -ruN a/server/gmsv/magic/magic.c b/server/gmsv/magic/magic.c
+--- a/server/gmsv/magic/magic.c	2026-12-16 22:52:41
++++ b/server/gmsv/magic/magic.c	2026-12-16 22:53:02
+@@ -186,6 +186,7 @@
+ }
+ #endif
+ 
++void SP_PetHpNotify(int petindex, int hint);
+ int MAGIC_Recovery(const int from_char_index, // 施术玩家
+                    const int to_char_index,   // 目标玩家
+                    const int magic_index,     // 魔法id
+@@ -226,7 +227,20 @@
+     // 非战斗状态使用恢复魔法
+     if (CHAR_CHECKINDEX(to_char_index) == FALSE)
+       return FALSE; // shan(对全体使用魔法的bug)，修改者jinchao+2001/12/07
+-    MAGIC_Recovery_Field(from_char_index, magic_index);
++    // 单机补丁 0097：战斗外的补血精灵补选中的人（原版只补施法的自己），宠物也能补
++    if (CHAR_getInt(to_char_index, CHAR_WHICHTYPE) == CHAR_TYPEPET) {
++      char msg[96];
++      float power = atoi(MAGIC_getChar(magic_index, MAGIC_OPTION));
++      int prev = CHAR_getInt(to_char_index, CHAR_HP), hp;
++      power = RAND((power * 0.9), (power * 1.1));
++      hp = min(prev + (int)power, CHAR_getWorkInt(to_char_index, CHAR_WORKMAXHP));
++      CHAR_setInt(to_char_index, CHAR_HP, hp);
++      SP_PetHpNotify(to_char_index, from_char_index);
++      snprintf(msg, sizeof(msg), "%s的耐久力回复%d", CHAR_getUseName(to_char_index), hp - prev);
++      CHAR_talkToCli(from_char_index, -1, msg, CHAR_COLORWHITE);
++    } else
++      MAGIC_Recovery_Field(to_char_index, magic_index);
++    CHAR_send_P_StatusString(from_char_index, CHAR_P_STRING_MP);
+   }
+   return TRUE;
+ }

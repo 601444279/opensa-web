@@ -1,5 +1,6 @@
 // 状态条、道具栏、宠物栏的临时界面（只求能用，正式界面以后由设计岗位做）。
 import type { StatusStore, Item } from '../net/status.ts';
+import { bagSlots as sortedSlots, category, groups } from './bag_view.ts';
 import { EQUIP_SLOTS } from '../net/status.ts';
 import { toGbk } from '../net/saproto.ts';
 import { claimSlot, uiUrl, meta, imgButton, showBottomLine } from './skin.ts';
@@ -64,9 +65,10 @@ function iconInfo(no: number): Promise<IconInfo | null> {
 }
 /** 原版字色表（loadrealbin.h FontPal，_SA_VERSION_25）：道具名按道具自带的颜色号上色 */
 export const FONT_PAL = ['#ffffff', '#00ffff', '#ff00ff', '#4848fa', '#ffea39', '#a0f43a', '#b53817', '#a0a0a4', '#a6caf0', '#c0dcc0'];
-/** 人物转生数文字与色号（原版 menu.cpp TransmigrationStr / Transmigrationcolor；0 转不显示，1~5 转显示 壹~伍） */
-const TRANS_STR = ['', '壹', '贰', '参', '肆', '伍'];
-const TRANS_COL = [0, 4, 5, 3, 6, 2];
+/** 人物转生数文字与色号（原版 menu.cpp TransmigrationStr / Transmigrationcolor；0 转不显示，1~5 转显示 壹~伍）。
+ *  12-17 开了六转：第 6 转显示「陆」，颜色原版客户端没有，用青色 */
+const TRANS_STR = ['', '壹', '贰', '参', '肆', '伍', '陆'];
+const TRANS_COL = [0, 4, 5, 3, 6, 2, 1];
 /** 宠物名字按转生数上色（原版色板 FONT_PAL：0 转白、1 转黄、2 转绿） */
 const PET_TRANS_COL = [0, 4, 5];
 const petNameColor = (trn = 0) => FONT_PAL[PET_TRANS_COL[Math.max(0, Math.min(2, trn))]] ?? FONT_PAL[0];
@@ -80,13 +82,57 @@ function iconImg(no: number): HTMLImageElement {
   return img;
 }
 
+/** 人物、宠物、道具窗能看的一个人：自己（id 'self'）或一个伙伴（M9，以后最多 4 个） */
+export interface PanelMember {
+  id: string;
+  name: string;
+  level: number;
+  /** 在队里（伙伴才有意义） */
+  inParty: boolean;
+  /** 人物窗称号那一行写的（伙伴写性格） */
+  note?: string;
+  /** 伙伴在服务端的人物名（队伍名单里显示的是这个，跟 name 可能不同） */
+  charName?: string;
+}
+
+/** 选人小窗的上边：点在屏幕下半就往上弹（12-16 老板：屏幕最下面一截常被 Dock 或浏览器底栏盖住，往下弹看不全），放不下再往下 */
+function popTop(y: number, h: number): number {
+  if (y > innerHeight / 2 && y - h - 8 >= 4) return y - h - 8;
+  return Math.max(4, Math.min(y + 8, innerHeight - h - 4));
+}
+
+const PET_ACTION_Y = 281;
+
 export class Panels {
   private bar: HTMLDivElement;
   private inv: HTMLDivElement;
   private petBox: HTMLDivElement;
+  /** 窗口正在看的那个人的状态；看自己时就是 selfStatus */
   private status: StatusStore;
+  private selfStatus: StatusStore;
+  /** 正在看谁：'self' 或伙伴 id */
+  viewing = 'self';
+  /** 能切换看的人（第一个是自己）。只有自己一个时不出成员牌 */
+  members: () => PanelMember[] = () => [];
+  /** 伙伴的状态（不在线返回 null） */
+  statusOf: (id: string) => StatusStore | null = () => null;
+  /** 把自己身上的道具/宠物交给某个伙伴，从伙伴身上收回 */
+  onGiveItem: (slot: number, to: string) => void = () => {};
+  onTakeItem: (from: string, slot: number) => void = () => {};
+  onGivePet: (no: number, to: string) => void = () => {};
+  onTakePet: (from: string, no: number) => void = () => {};
+  onCompanionPetTrans: (from: string, no: number) => void = () => {};
+  /** 人物窗看伙伴时左下那颗钮：在队里是“离队”，不在队里是“带路”去找他 */
+  onMemberAction: (id: string) => void = () => {};
+  /** 窗口左边那一列成员牌 */
+  private memberBar: HTMLDivElement;
+  private memberKey = '';
   /** 用道具；target 照原版 ID 包：0 自己、1~5 第几只宠物（+1）、6~10 第几个队友（+6）（server gmsv_server_recv.c Callfromcli_Util_getTargetCharaindex） */
   onUseItem: (slot: number, target?: number) => void = () => {};
+  /** 自己背包的道具给伙伴的宠物用（伙伴代用，剩下的拿回来，见 companion/manager.ts useOwnerItemOnPet） */
+  onUseItemOnCompPet: (slot: number, compId: string, petIdx: number) => void = () => {};
+  /** 把宠物丢在地上 */
+  onDropPet: (no: number) => void = () => {};
   onMoveItem: (from: number, to: number) => void = () => {};
   onSelectPet: (no: number) => void = () => {};
   /** 骑上第 no 只宠物；-1 是下来 */
@@ -107,12 +153,14 @@ export class Panels {
 
   constructor(host: HTMLElement, status: StatusStore) {
     this.status = status;
+    this.selfStatus = status;
+    this.memberBar = el('div', 'sk-members'); this.memberBar.hidden = true;
     this.bar = el('div', 'statusbar');
     this.inv = el('div', 'panel'); this.inv.id = 'inventory'; this.inv.hidden = true;
     this.petBox = el('div', 'panel'); this.petBox.id = 'pets'; this.petBox.hidden = true;
     this.charBox = el('div', 'panel'); this.charBox.id = 'character'; this.charBox.hidden = true;
     this.nameBox = el('div', 'panel'); this.nameBox.id = 'nameChange'; this.nameBox.hidden = true;
-    host.append(this.bar, this.inv, this.petBox, this.charBox, this.nameBox);
+    host.append(this.bar, this.inv, this.petBox, this.charBox, this.nameBox, this.memberBar);
     this.bar.hidden = true;
     window.addEventListener('keydown', (e) => {
       if ((e.target as HTMLElement).tagName === 'INPUT') return;
@@ -139,19 +187,66 @@ export class Panels {
   private box(k: 'items' | 'pets' | 'status') { return k === 'items' ? this.inv : k === 'pets' ? this.petBox : this.charBox; }
   toggle(box: HTMLDivElement) {
     // 原版同一边一次只开一个窗口：道具窗在右边，人物、宠物在左边（skin.ts 的 claimSlot）
-    if (box.hidden) claimSlot(box === this.inv ? 'right' : 'left', box, () => {
-      box.hidden = true;
-      if (box === this.charBox && this.nameMode?.mode === 'title') this.closeName(true);
-      if (box === this.petBox && this.nameMode?.mode === 'pet') this.closeName(true);
-      this.onOpenChange(this.which(box), false);
-    });
+    if (box.hidden) claimSlot(box === this.inv ? 'right' : 'left', box, () => this.closeBox(this.which(box)));
     box.hidden = !box.hidden;
     if (box.hidden) {
+      this.closePopup(); showBottomLine('');
       if (box === this.charBox && this.nameMode?.mode === 'title') this.closeName(true);
       if (box === this.petBox && this.nameMode?.mode === 'pet') this.closeName(true);
     }
     this.onOpenChange(this.which(box), !box.hidden);
-    this.render(box === this.inv ? 'I' : box === this.petBox ? 'K' : 'C');
+    this.render(box === this.inv ? 'I' : box === this.petBox ? 'K' : 'C', this.viewing);
+    this.renderMembers();
+  }
+
+  /** 切换窗口看的人（自己 / 伙伴）。三个窗一起换，开着的重画 */
+  setView(id: string) {
+    const st = id === 'self' ? this.selfStatus : this.statusOf(id);
+    if (!st) id = 'self';
+    if (id === this.viewing && st === this.status) { this.renderMembers(); return; }
+    this.closePopup();
+    this.viewing = id;
+    this.status = st ?? this.selfStatus;
+    this.invSel = -1; this.invPage = 0; this.petPage = 'list'; this.petNo = 0; this.charPage = 'main';
+    this.equipNote = ''; this.equipBefore = null; this.merge = null; this.mergeNote = '';
+    if (this.nameMode) this.closeName(true);
+    if (!this.charBox.hidden) this.renderChar();
+    if (!this.petBox.hidden) this.renderPets();
+    if (!this.inv.hidden) this.renderInventory();
+    this.renderMembers();
+  }
+  /** 打开人物窗并切到某人（左上“伙伴”钮用） */
+  openAs(id: string) {
+    this.setView(id);
+    if (this.charBox.hidden) this.toggle(this.charBox);
+  }
+  get viewingCompanion() { return this.viewing !== 'self'; }
+
+  /**
+   * 成员牌：人物、宠物、道具窗任一个开着、而且有伙伴时，在左边窗口右侧竖着排一列（自己在最上面），
+   * 点谁三个窗就一起换成看谁。样子照道具窗左边的页码石片。
+   */
+  renderMembers() {
+    const list = this.members();
+    const anyOpen = !this.charBox.hidden || !this.petBox.hidden || !this.inv.hidden;
+    if (this.viewing !== 'self' && !list.some((m) => m.id === this.viewing)) { this.setView('self'); return; }
+    this.memberBar.hidden = !anyOpen || list.length < 2;
+    if (this.memberBar.hidden) { this.memberKey = ''; return; }
+    const noLeft = this.charBox.hidden && this.petBox.hidden;
+    // 伙伴走一步也会通知一次，内容没变就不重画（免得鼠标指着的牌一闪一闪）
+    const key = JSON.stringify([list, this.viewing, noLeft]);
+    if (key === this.memberKey) return;
+    this.memberKey = key;
+    this.memberBar.classList.toggle('no-left', noLeft);
+    this.memberBar.replaceChildren();
+    for (const m of list) {
+      const b = el('button', 'sk-member noskin' + (m.id === this.viewing ? ' on' : '') + (m.id !== 'self' && !m.inParty ? ' away' : ''));
+      b.type = 'button';
+      b.append(el('b', '', m.id === 'self' ? '自己' : m.name), el('span', '', `Lv${m.level}`));
+      b.title = m.id === 'self' ? '看自己的状况、宠物、道具' : `看${m.name}的状况、宠物、道具${m.inParty ? '' : '（不在队里）'}`;
+      b.onclick = () => { if (m.id !== this.viewing) { sfx.no(202); this.setView(m.id); } };
+      this.memberBar.append(b);
+    }
   }
   private which(box: HTMLDivElement) { return box === this.inv ? 'items' : box === this.petBox ? 'pets' : 'status'; }
   /** 窗口右上角的“关闭” */
@@ -164,7 +259,15 @@ export class Panels {
   onOpenChange: (which: 'items' | 'pets' | 'status', open: boolean) => void = () => {};
   get inventoryOpen() { return !this.inv.hidden; }
 
-  render(kind: string) {
+  /** 状态包到了要重画。from 是谁的包（'self' 或伙伴 id）：不是窗口正在看的人，只刷新状态条和成员牌 */
+  render(kind: string, from = 'self') {
+    if (kind === 'I') this.refreshBag?.();
+    if (from !== this.viewing) {
+      if (from === 'self' && kind === 'P') this.renderBar();
+      if (kind === 'P' && !this.memberBar.hidden) this.renderMembers();
+      return;
+    }
+    if (kind === 'P' && !this.memberBar.hidden) this.renderMembers();
     if (kind === 'P') { this.afterEquip(); this.renderBar(); if (!this.charBox.hidden) this.renderChar(); if (!this.petBox.hidden) this.renderPets(); }
     if ((kind === 'C' || kind === 'R') && !this.charBox.hidden) this.renderChar();
     if (kind === 'W' && !this.petBox.hidden) this.renderPets();
@@ -173,7 +276,7 @@ export class Panels {
   }
 
   private renderBar() {
-    const p = this.status.player;
+    const p = this.selfStatus.player;
     if (p.maxHp == null) return;
     this.bar.replaceChildren();
     this.bar.append(
@@ -184,7 +287,7 @@ export class Panels {
     const btns = el('span', 'btns');
     const b1 = el('button', '', '道具(I)'); b1.onclick = () => this.toggle(this.inv);
     const b2 = el('button', '', '宠物(P)'); b2.onclick = () => this.toggle(this.petBox);
-    const pts = this.status.skillUpPoints;
+    const pts = this.selfStatus.skillUpPoints;
     const b3 = el('button', pts > 0 ? 'hot' : '', pts > 0 ? `人物(C) +${pts}` : '人物(C)'); b3.onclick = () => this.toggle(this.charBox);
     btns.append(b3, b1, b2);
     for (const x of this.extraButtons) { const b = el('button', '', x.label()); b.onclick = () => x.click(); btns.append(b); }
@@ -201,7 +304,7 @@ export class Panels {
     const detail = el('div', 'detail');
     const grid = el('div', 'grid');
     const items = this.status.items;
-    for (let slot = EQUIP_SLOTS; slot < Math.max(items.length, EQUIP_SLOTS + 15); slot++) {
+    for (const slot of sortedSlots(items)) {
       const it = items[slot];
       const cell = el('div', 'cell');
       cell.dataset.slot = String(slot);
@@ -298,6 +401,7 @@ export class Panels {
     const bagSlots = Math.max(items.length - EQUIP_SLOTS, BAG_PAGE);
     const pages = Math.max(1, Math.min(3, Math.ceil(bagSlots / BAG_PAGE)));
     if (this.invPage >= pages) this.invPage = 0;
+    const order = sortedSlots(items, pages * BAG_PAGE);
     const cell = (slot: number, cx: number, cy: number) => {
       const it = items[slot];
       const c = pos(el('div', 'sk-cell'), cx - 24, cy - 24, 48, 47);
@@ -319,7 +423,7 @@ export class Panels {
     };
     for (let i = 0; i < EQUIP_SLOTS; i++) cell(i, EQUIP_XY[i][0], EQUIP_XY[i][1]);
     for (let k = 0; k < BAG_PAGE; k++) {
-      const slot = EQUIP_SLOTS + this.invPage * BAG_PAGE + k;
+      const slot = order[this.invPage * BAG_PAGE + k];
       cell(slot, BAG_X0 + (k % 5) * BAG_DX, BAG_Y0 + Math.floor(k / 5) * BAG_DY);
     }
     // 背包页签（原版 _NEW_ITEM_ 三页，画在背包左边）：高清包里没有原版的页签图，用小石片写页码
@@ -349,12 +453,122 @@ export class Panels {
       const eqSlot = it.slot < EQUIP_SLOTS ? it.slot : equipSlotOf(it.type, items);
       if (it.slot < EQUIP_SLOTS) hint = '双击卸下';
       else if (eqSlot >= 0) hint = (p.level ?? 0) < it.level ? `要 ${it.level} 级才能装` : `双击装到「${EQUIP_NAMES[eqSlot]}」${items[eqSlot] ? `，换下${items[eqSlot]!.name}` : ''}`;
+      // 12-17 实测：签、来吉卡、探险证、通过证这类是拿去给 NPC 的，双击没反应，别写「双击使用」
+      else if (it.name.includes('探险证')) hint = '随身携带，在对应区域遇敌'
+      else if (/长毛象签|来吉卡|通过证/.test(it.name)) hint = '不能直接用，拿去找对应的 NPC';
       else hint = this.useTargets(it) ? '双击选给谁用（自己、宠物、队友）' : `双击使用（${FIELD_NAMES[it.field] ?? ''}）`;
     }
     txt(hint, 35, 391, 238, 'left').classList.add('hint');
+    this.transferBtn(box, 'item', it ? it.slot : -1, it?.name ?? '');
+    if (it) this.dropItemBtn(box, it.slot, it.name);
+    // 12-16 老板：一键整理（自己和伙伴身上的杂物一起丢，任务要的留够），放在石币下面那个空框里；看伙伴时不出
+    if (!this.viewingCompanion) box.append(imgButton(99115, null, 237, 147, 'abs', '整理背包', '按类别查看全队道具，合并各自的普通素材', () => this.showBags()));
     // 最底下一条：原版右边是關閉钮（mx+60, y+422），左边那个“叠加”钮是私服加的（55246，高清包没有），不做
     box.append(imgButton(26042, null, 214, 421, 'abs', '关闭', '关闭道具窗', () => this.toggle(this.inv)));
   }
+  /**
+   * 给伙伴 / 收回的钮（道具窗底下、宠物状况页左下）。
+   * 看自己时是“给伙伴”：只有一个伙伴直接给他，几个伙伴就在鼠标旁边弹名单选；
+   * 看伙伴时是“取回道具 / 收回宠物”：拿回自己身上。没选中道具时钮是灰的。
+   */
+  private transferBtn(box: HTMLElement, kind: 'item' | 'pet', slot: number, name: string) {
+    const others = this.members().filter((m) => m.id !== 'self');
+    if (!others.length) return;
+    const comp = this.viewingCompanion;
+    // 12-16 老板：原来写「放宠物」像是丢掉，其实是交给伙伴，改叫「给伙伴」；真要丢用宠物状况页的「丢宠物」
+    const label = comp ? (kind === 'item' ? '取回道具' : '收回宠物') : '给伙伴';
+    // 12-16 老板：风格要统一——做成跟「關閉」同一块石板的图钮（tools/ui_d/text_plates.py）
+    const g = comp ? (kind === 'item' ? 99112 : 99113) : 99110;
+    // imgButton 以中心定位，宠物技能用的是左上角坐标。
+    const [bx, by] = kind === 'item' ? [62, 421] : [52, PET_ACTION_Y - (meta(g)?.oy ?? 0)];
+    const b = imgButton(g, null, bx, by, 'abs', label, '', () => {}) as HTMLButtonElement;
+    b.classList.add('sk-transfer', `sk-transfer-${kind}`);
+    const who = comp ? this.members().find((m) => m.id === this.viewing)?.name ?? '伙伴' : others.length === 1 ? others[0].name : '伙伴';
+    b.title = comp ? `把「${name}」从${who}身上拿回来` : `把「${name}」交给${who}`;
+    if (kind === 'pet' && !comp && slot >= 0) {
+      const p = this.status.player;
+      if (p.ridePetNo === slot) { b.disabled = true; b.title = '骑着的宠物不能给，先下来'; }
+    }
+    if (slot < 0) return;   // 没选中道具时不出这颗钮
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (slot < 0 || b.disabled) return;
+      if (comp) { kind === 'item' ? this.onTakeItem(this.viewing, slot) : this.onTakePet(this.viewing, slot); return; }
+      const give = (to: string) => (kind === 'item' ? this.onGiveItem(slot, to) : this.onGivePet(slot, to));
+      if (others.length === 1) { give(others[0].id); return; }
+      this.lastXY = [e.clientX, e.clientY];
+      this.popPick(`「${name}」给谁？`, others.map((m) => [m.name, () => give(m.id)]));
+    };
+    box.append(b);
+  }
+  /** 宠物状况页的「丢宠物」：丢在脚下（原版宠物窗把宠物拖出去丢），先问一句。12-16 老板：原来和「宠物技能」同一行压住了，挪到右上「更改姓名」那一行的右边（下面两行都没空位） */
+  /** 伙伴的宠物转生（12-17 老板）：看伙伴的宠物时，80 级以上、转过不到两次的出这颗钮，位置同老板自己的「丢宠物」 */
+  private compPetTransBtn(box: HTMLElement, slot: number, pet: { level: number; transmigration?: number; name: string; freeName: string }) {
+    if (pet.level < 80 || (pet.transmigration ?? 0) > 1) return;   // 一转、二转都行（二转要老板领过第二只玛蕾菲雅，服务端查）
+    const name = pet.freeName || pet.name;
+    const b = imgButton(99116, null, 232, 69, 'abs', '宠物转生', '', () => {}) as HTMLButtonElement;
+    b.classList.add('sk-drop-pet');
+    b.title = `让精灵王祝福「${name}」（跟你自己转宠一样算满加成，不用玛蕾菲雅）`;
+    b.onclick = (e) => {
+      e.stopPropagation();
+      this.lastXY = [e.clientX, e.clientY];
+      this.popPick(`让「${name}」${(pet.transmigration ?? 0) ? '二转' : '转生'}？（转完变 1 级，能力加成按满算）`, [['转生', () => this.onCompanionPetTrans(this.viewing, slot)], ['算了', () => {}]]);
+    };
+    box.append(b);
+  }
+
+  private dropPetBtn(box: HTMLElement, slot: number, name: string) {
+    const b = imgButton(99114, null, 232, 69, 'abs', '丢宠物', '', () => {}) as HTMLButtonElement;
+    b.classList.add('sk-drop-pet');
+    b.title = `把「${name}」丢在脚下（丢了别人也能捡）`;
+    const p = this.status.player;
+    if (p.ridePetNo === slot) { b.disabled = true; b.title = '骑着的宠物不能丢，先下来'; }
+    else if (this.status.battlePet === slot) { b.disabled = true; b.title = '出战的宠物不能丢，先换下来'; }
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (b.disabled) return;
+      this.lastXY = [e.clientX, e.clientY];
+      this.popPick(`把「${name}」丢在地上？`, [['丢掉', () => this.onDropPet(slot)], ['算了', () => {}]]);
+    };
+    box.append(b);
+  }
+  /** 道具窗的「丢弃」：丢在脚下（原版把道具拖出窗口丢），先问一句；装备着的先卸下才能丢 */
+  private dropItemBtn(box: HTMLElement, slot: number, name: string) {
+    const b = imgButton(99111, null, 136, 421, 'abs', '丢弃', '', () => {}) as HTMLButtonElement;
+    b.title = `把「${name}」丢在脚下（丢了别人也能捡）`;
+    if (slot < EQUIP_SLOTS) { b.disabled = true; b.title = '装备着的先双击卸下才能丢'; }
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (b.disabled) return;
+      this.lastXY = [e.clientX, e.clientY];
+      this.popPick(`把「${name}」丢在地上？`, [['丢掉', () => this.onDropItem(slot)], ['算了', () => {}]]);
+    };
+    box.append(b);
+  }
+  onDropItem: (slot: number) => void = () => {};
+  onCleanBag: () => void = () => {};
+  /** 鼠标旁边弹一列名字选（跟选道具使用对象同一种小窗） */
+  private popPick(title: string, opts: [string, () => void][]) {
+    this.closePopup();
+    const pop = document.createElement('div');
+    pop.className = 'sk-win sk-targetpop';
+    const h = document.createElement('div'); h.className = 'title'; h.textContent = title; pop.append(h);
+    const close = () => this.closePopup();
+    for (const [label, fn] of opts) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+      b.onclick = () => { close(); fn(); };
+      pop.append(b);
+    }
+    const [x, y] = this.lastXY;
+    // 先放进页面量出真实大小再摆，免得贴着屏幕下边被切掉（12-16 老板：给伙伴的窗看不全）
+    pop.style.left = '0px'; pop.style.top = '0px';
+    document.body.append(pop);
+    const r = pop.getBoundingClientRect();
+    pop.style.left = `${Math.max(4, Math.min(x + 8, innerWidth - r.width - 4))}px`;
+    pop.style.top = `${popTop(y, r.height)}px`;
+    this.mountPopup(pop);
+  }
+
   /** 双击道具：装备位上的卸下，能装的装上，其他的使用 */
   private invAct(it: Item) {
     const items = this.status.items;
@@ -377,29 +591,123 @@ export class Panels {
     this.onUseItem(it.slot);
   }
   private lastXY: [number, number] = [0, 0];
-  private targetPop: HTMLDivElement | null = null;
-  /** 选使用对象的小窗：原版是打开状态窗“使用对象”页（menu.cpp 14897）去点名字，这里直接在鼠标旁边弹一列名字，点了就用（12-11 老板要更快） */
-  private pickTarget(it: Item) {
-    this.targetPop?.remove();
-    const tg = this.useTargets(it) ?? [];
-    const pop = document.createElement('div');
-    pop.className = 'sk-win sk-targetpop';
-    const h = document.createElement('div'); h.className = 'title'; h.textContent = `「${it.name}」给谁用？`; pop.append(h);
-    if (!tg.length) { const n = document.createElement('div'); n.textContent = '身边没有能用的对象'; pop.append(n); }
-    const close = () => { pop.remove(); if (this.targetPop === pop) this.targetPop = null; window.removeEventListener('pointerdown', outside, true); window.removeEventListener('keydown', esc, true); };
-    for (const [label, t] of tg) {
-      const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
-      b.onclick = () => { close(); this.onUseItem(it.slot, t); };
-      pop.append(b);
-    }
-    const outside = (e: PointerEvent) => { if (!pop.contains(e.target as Node)) close(); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
-    setTimeout(() => { window.addEventListener('pointerdown', outside, true); window.addEventListener('keydown', esc, true); });
-    const [x, y] = this.lastXY;
-    pop.style.left = `${Math.min(x + 8, innerWidth - 180)}px`;
-    pop.style.top = `${Math.min(y + 8, innerHeight - 40 - tg.length * 34)}px`;
+  onPileBag = () => {};
+  private dismissTarget?: () => void;
+  private refreshBag?: () => void;
+  private mountPopup(pop: HTMLDivElement) {
+    const outside = (e: PointerEvent) => { if (!pop.contains(e.target as Node)) this.closePopup(); };
+    pop.dataset.popup = '1';
+    pop.addEventListener('dismiss', () => this.closePopup());
+    window.addEventListener('pointerdown', outside, true);
+    this.dismissTarget = () => {
+      window.removeEventListener('pointerdown', outside, true);
+      pop.remove();
+    };
+  }
+  private closePopup() {
+    this.dismissTarget?.();
+    this.dismissTarget = this.refreshBag = undefined;
+    document.querySelector('.sk-cleanpop')?.remove();
+  }
+
+  private showBags() {
+    this.closePopup();
+    const pop = el('div', 'sk-win sk-targetpop team-bags');
+    const query = el('input', 'noskin');
+    query.placeholder = '查道具名、类别或伙伴名';
+    const list = el('div', 'bag-list');
+    const clear = el('button', 'sk-forceplain', '清理杂物…');
+    clear.onclick = () => { this.closePopup(); this.onCleanBag(); };
+    const back = el('button', 'sk-plain', '关闭');
+    back.onclick = () => this.closePopup();
+    const foot = el('div', 'sk-foot');
+    foot.append(clear, back);
+    pop.append(el('div', 'bag-title', '全队背包'), query, list, foot);
+    this.refreshBag = () => {
+      const sections = groups.map(g => el('section', '', g));
+      for (const m of this.members()) {
+        const st = m.id === 'self' ? this.selfStatus : this.statusOf(m.id);
+        if (!st) continue;
+        const who = m.id === 'self' ? '自己' : m.name;
+        for (const slot of sortedSlots(st.items)) {
+          const it = st.items[slot];
+          if (!it) continue;
+          const group = category(it);
+          if (!(groups[group] + it.name + who + m.name).includes(query.value.trim())) continue;
+          const row = el('button', 'noskin');
+          row.append(el('span', '', it.name + ' ×' + (it.pile || 1)), el('span', '', who));
+          row.onclick = () => {
+            if (st.items[slot] !== it) return;
+            this.closePopup();
+            this.setView(m.id);
+            if (this.status !== st) return;
+            this.invPage = Math.floor(sortedSlots(st.items).indexOf(slot) / BAG_PAGE);
+            this.invSel = slot;
+            this.renderInventory();
+          };
+          sections[group].append(row);
+        }
+      }
+      list.replaceChildren(...sections.filter(s => s.childElementCount));
+      if (!list.childElementCount) list.textContent = '没有找到道具';
+    };
+    query.oninput = this.refreshBag;
     document.body.append(pop);
-    this.targetPop = pop;
+    this.mountPopup(pop);
+    this.refreshBag();
+    this.onPileBag();
+  }
+  /**
+   * 选使用对象的小窗：原版是打开状态窗“使用对象”页（menu.cpp 14897）去点名字，这里直接在鼠标旁边弹（12-11 老板要更快）。
+   * 12-16 老板：队友多了、各自带宠物，一列排不下 → 一人一行：左边是人，右边跟着他的宠物（带血量）。
+   * 伙伴的宠物服务端不让直接对它用（目标只有自己 / 自己的宠物 / 队友），点了由伙伴代用：整格交给伙伴、伙伴对自己的宠物用一次、剩下的拿回来。
+   */
+  private pickTarget(it: Item) {
+    this.closePopup();
+    const pop = document.createElement('div');
+    pop.className = 'sk-win sk-targetpop sk-targetgrid';
+    const h = document.createElement('div'); h.className = 'title'; h.textContent = `「${it.name}」给谁用？`; pop.append(h);
+    const close = () => this.closePopup();
+    const btn = (label: string, sub: string, cls: string, fn: () => void) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = cls;
+      b.append(document.createTextNode(label));
+      if (sub) { const s = document.createElement('small'); s.textContent = sub; b.append(s); }
+      b.onclick = () => { close(); fn(); };
+      return b;
+    };
+    const hp = (p: { hp?: number; maxHp?: number } | undefined) => (p && p.maxHp ? `${p.hp ?? 0}/${p.maxHp}` : '');
+    const row = (who: HTMLButtonElement | HTMLSpanElement, pets: HTMLButtonElement[]) => {
+      const r = document.createElement('div'); r.className = 'tg-row';
+      const ps = document.createElement('div'); ps.className = 'tg-pets'; ps.append(...pets);
+      r.append(who, ps); pop.append(r);
+    };
+    const withPets = it.target !== 7;
+    const me = this.status.player;
+    let rows = 0;
+    // 自己这一行
+    const myPets: HTMLButtonElement[] = [];
+    if (withPets) this.status.pets.forEach((pet, i) => { if (pet && i < 5) myPets.push(btn(pet.freeName || pet.name, hp(pet), 'tg-pet', () => this.onUseItem(it.slot, i + 1))); });
+    if (it.target === 1 || myPets.length) {
+      const who = it.target === 1 ? btn('自己', hp(me), 'tg-who', () => this.onUseItem(it.slot, 0)) : Object.assign(document.createElement('span'), { className: 'tg-who off', textContent: '自己' });
+      row(who, myPets); rows++;
+    }
+    // 队友：伙伴的宠物由伙伴代用
+    const comps = this.members().filter((m) => m.id !== 'self');
+    this.status.party.forEach((m, i) => {
+      if (!m || m.name === me.name) return;
+      const comp = comps.find((c) => (c.charName ?? c.name) === m.name || c.name === m.name);
+      const pets: HTMLButtonElement[] = [];
+      const st = comp ? this.statusOf(comp.id) : null;
+      if (withPets && comp && st) st.pets.forEach((pet, j) => { if (pet && j < 5) pets.push(btn(pet.freeName || pet.name, hp(pet), 'tg-pet', () => this.onUseItemOnCompPet(it.slot, comp.id, j))); });
+      row(btn(comp?.name ?? m.name, m.maxHp ? `${m.hp}/${m.maxHp}` : '', 'tg-who', () => this.onUseItem(it.slot, i + 6)), pets); rows++;
+    });
+    if (!rows) { const n = document.createElement('div'); n.textContent = '身边没有能用的对象'; pop.append(n); }
+    document.body.append(pop);
+    const [x, y] = this.lastXY;
+    const r = pop.getBoundingClientRect();
+    pop.style.left = `${Math.max(4, Math.min(x + 8, innerWidth - r.width - 4))}px`;
+    pop.style.top = `${popTop(y, r.height)}px`;
+    this.mountPopup(pop);
   }
   /** 道具要选对象时列出能选的（原版 pc.h ITEM_TARGET_*：1 OTHER 自己/宠物/队友，6 不含自己，7 不含自己和宠物）；不用选返回 null */
   private useTargets(it: Item): [string, number][] | null {
@@ -501,11 +809,12 @@ export class Panels {
       iconUrl(this.status.face).then((u) => { if (u) face.src = u; });
       box.append(face);
     }
-    txt(p.name, 10, 31, 150, 'center');
+    // 看伙伴时写他的显示名（老板可能给他改过名，跟成员牌一致）
+    txt(this.viewingCompanion ? this.members().find((m) => m.id === this.viewing)?.name ?? p.name : p.name, 10, 31, 150, 'center');
     txt(p.dp, 188, 31, 64);
     // 转生数（原版 menu.cpp:371-373、10491-10492：0 转不显示，1~5 转显示 壹~伍 及原版色号；7.0 底图 26386 原位压着改变称号钮，改摆同行右侧空白处）
     const trn = p.transmigration ?? 0;
-    if (trn >= 1 && trn <= 5) txt(TRANS_STR[trn], 220, 56, 40, 'center', '', FONT_PAL[TRANS_COL[trn]]);
+    if (trn >= 1 && trn <= 6) txt(TRANS_STR[trn], 220, 56, 40, 'center', '', FONT_PAL[TRANS_COL[trn]]);
     txt(p.level, 46, 106, 40);
     txt(p.exp, 60, 131, 92);
     txt(p.maxExp, 60, 155, 92);
@@ -523,7 +832,9 @@ export class Panels {
     // BASE STATUS：体力、腕力 / 耐力、速度
     txt(p.vital, 60, 360, 40); txt(p.str, 180, 361, 40);
     txt(p.tgh, 60, 380, 40); txt(p.dex, 180, 382, 40);
-    if (pts > 0) {
+    const comp = this.viewingCompanion;
+    const me = comp ? this.members().find((m) => m.id === this.viewing) : undefined;
+    if (pts > 0 && !comp) {
       // 有剩余点数：LEVEL UP POINT 牌（压在 BASE STATUS 字上，原版就是这样）、黄字点数、四个 UP! 钮
       const plate = document.createElement('img'); plate.className = 'sk-pic'; plate.src = uiUrl(26075); plate.alt = '';
       Object.assign(plate.style, { position: 'absolute', left: 'calc(var(--u) * 79)', top: 'calc(var(--u) * 337)', width: 'calc(var(--u) * 112)', height: 'calc(var(--u) * 17)' });
@@ -535,12 +846,24 @@ export class Panels {
     const prof = this.status.prof;
     if (prof.cls >= 1 && prof.cls <= 3) {
       txt(prof.level, 177, 106, 40, 'left');   // 原版 (177,113) 是字的基线附近，这里 top 对齐别的数字
-      box.append(imgButton(29280 + prof.cls, null, 233, 95, 'abs', '职业技能', '打开职业技能窗。', () => this.onProfession()));
+      if (!comp) box.append(imgButton(29280 + prof.cls, null, 233, 95, 'abs', '职业技能', '打开职业技能窗。', () => this.onProfession()));
     }
     // 自己写的称号（原版 menu.cpp:10434 _NEWPANEL 摆在改变称号钮右边、转生数左边）
-    if (p.freeName) txt(p.freeName, 90, 56, 126, 'left');
-    btn(26078, 26079, 8, 52, '改变称号', '自己写一行称号（最多 6 个汉字或 12 个英文）', () => this.toggleName({ mode: 'title' }));
-    btn(26080, null, 40, 408, '队伍', '看自己、宠物和队友的血和气', () => { this.charPage = 'group'; this.renderChar(); });
+    if (comp) {
+      // 伙伴：称号那一行写性格；能力点升级时自动加（companion/manager.ts），这里不出加点钮；
+      // 左下“队伍”钮换成“离队”（在队里）或“召回”（不在队里，传到身边入队）
+      txt(me?.note ?? '', 12, 56, 240, 'left');
+      if (pts > 0) txt(`升级的能力点会自动加`, 79, 338, 160, 'left', 'yel');
+      const inParty = !!me?.inParty;
+      const b = el('button', 'sk-memact', inParty ? '离队' : '召回');
+      b.title = inParty ? `让${me?.name ?? '伙伴'}离队，回萨姆吉尔村广场等你` : `把${me?.name ?? '伙伴'}叫到身边，重新入队`;
+      b.onclick = () => this.onMemberAction(this.viewing);
+      box.append(b);
+    } else {
+      if (p.freeName) txt(p.freeName, 90, 56, 126, 'left');
+      btn(26078, 26079, 8, 52, '改变称号', '自己写一行称号（最多 6 个汉字或 12 个英文）', () => this.toggleName({ mode: 'title' }));
+      btn(26080, null, 40, 408, '队伍', '看自己、宠物和队友的血和气', () => { this.charPage = 'group'; this.renderChar(); });
+    }
     btn(26042, null, 152, 408, '关闭', '关闭人物状态窗', () => this.toggle(this.charBox));
   }
 
@@ -598,11 +921,12 @@ export class Panels {
   /** 宠物窗照原版（menu.cpp 宠物窗 case 0/1/2）：一览 26044、状况 26045、技能 26130，都是整张底图，窗口在 (4,4) */
   private renderPetsSkin() {
     const box = this.petBox, pets = this.status.pets, p = this.status.player;
+    // 12-16 老板：正在看的那只给了伙伴 / 丢了，先退回一览再定底图（以前底图还是状况页，一览的字压在上面错位）
+    if (this.petPage !== 'list' && !pets[this.petNo]) this.petPage = 'list';
     box.classList.add('sk-full'); box.dataset.page = this.petPage;
     box.replaceChildren();
     const k = kit(box);
     const have = pets.map((x, i) => (x ? i : -1)).filter((i) => i >= 0);
-    if (this.petPage !== 'list' && !pets[this.petNo]) this.petPage = 'list';
     const step = (d: number) => {
       if (!have.length) return;
       if (this.nameMode?.mode === 'pet') this.closeName(true);
@@ -653,11 +977,14 @@ export class Panels {
         const b = paintAttr(el('i', 'sk-attr'), j);
         box.append(k.pos(b, 181, 186 + j * 24, n * 0.8));
       });
-      k.btn(26046, null, 152, 281, '宠物技能', '看这只宠物的技能', () => { if (this.nameMode?.mode === 'pet') this.closeName(true); this.petPage = 'skills'; this.renderPets(); });
+      k.btn(26046, null, 152, PET_ACTION_Y, '宠物技能', '看这只宠物的技能', () => { if (this.nameMode?.mode === 'pet') this.closeName(true); this.petPage = 'skills'; this.renderPets(); });
       k.btn(26180, 26181, 46, 312, '上一只', '上一只宠物', () => step(-1));
       k.btn(26182, 26183, 90, 312, '下一只', '下一只宠物', () => step(1));
       k.btn(26043, null, 152, 312, '回上一页', '回到宠物一览', () => { if (this.nameMode?.mode === 'pet') this.closeName(true); this.petPage = 'list'; this.renderPets(); });
       box.append(growthStrip(pet, () => { if (this.petPage === 'status' && !this.petBox.hidden) this.renderPets(); }));
+      this.transferBtn(box, 'pet', this.petNo, pet.freeName || pet.name);
+      if (!this.viewingCompanion) this.dropPetBtn(box, this.petNo, pet.freeName || pet.name);
+      else this.compPetTransBtn(box, this.petNo, pet);
       return;
     }
     // 宠物技能（26130）：七条技能栏（26131~），名字一行一个，指着的那条下面写说明；加工、料理这类平时用的技能点了选道具合成

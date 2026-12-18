@@ -24,7 +24,7 @@ pause() { [ -t 0 ] && read -n1 -p "按任意键关闭这个窗口"; echo; }
 fail() {   # 出错时给老板看得懂的话，附上日志最后几行
   echo; echo "【没开起来】$1"
   if [ -n "${2:-}" ] && [ -f "$2" ]; then echo "—— 日志最后几行（$2）——"; tail -n 12 "$2"; echo "——"; fi
-  echo "可以先双击「停止游戏」，再双击「开始游戏」重试；还不行就把这个窗口截图发给总经理。"
+  echo "可以先双击「停止游戏」，再双击「开始游戏」重试；还不行就把这个窗口截图发到 GitHub Issues。"
   pause; exit 1
 }
 listen_pids() { lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null; }
@@ -57,6 +57,26 @@ for _p in "$SA_WEB_PORT" "$SA_GATEWAY_PORT" "$SA_ASSET_PORT"; do
     ours_web "$_pid" || fail "端口 $_p（网页要用）被别的程序「$(ps -o comm= -p "$_pid" | xargs basename)」占着。先把那个程序关掉再开游戏。"
   done
 done
+
+if [ -f base.tar.xz ] && [ ! -f data/.base-installed ]; then
+  echo "正在展开 8.0 原图、地图和服务端，请等窗口提示完成……"
+  /usr/bin/tar -xf base.tar.xz --strip-components 1 && touch data/.base-installed || fail "展开游戏数据失败。请检查磁盘空间或重新下载完整包。"
+fi
+for f in data/orig/client/data/{real_138,spr_116,sbin/real_13}.bin data/orig/server/gmsv/data/enemy1.txt upstream/BismarckDD-Stoneage/db/setup.cf upstream/gavinlinasd-StoneAge/gmsv/data/enemybase1.txt design/ui-v1/d-hd/manifest.json; do
+  [ -s "$f" ] || fail "缺少 $f。请下载完整游戏包 https://github.com/601444279/opensa-web/releases/latest 并解压，Code → Download ZIP 只有源码。"
+done
+[[ "$ROOT" != *" "* ]] || fail "请把游戏文件夹移到不含空格的路径，例如 ~/Games/opensa-web"
+xcode-select -p >/dev/null 2>&1 || fail "打开终端运行 xcode-select --install，安装完成后再双击开始游戏。"
+node -e 'process.exit(+process.versions.node.split(".")[0] < 22 ? 1 : 0)' 2>/dev/null && command -v npm >/dev/null || fail "请从 https://nodejs.org 安装 Node.js 24 LTS 后重试。"
+if ! .venv/bin/python3 -c 'from PIL import Image' 2>/dev/null; then
+  echo "正在安装图片读取工具 Pillow……"
+  /usr/bin/python3 -m venv .venv && .venv/bin/python3 -m pip install pillow || fail "Pillow 安装失败，请检查网络后重试。"
+fi
+export PATH="$ROOT/.venv/bin:$PATH"
+if [ ! -x game/node_modules/.bin/vite ] || [ ! -d game/node_modules/ws ]; then
+  echo "正在安装网页依赖……"
+  (cd game && npm ci --no-audit --no-fund) || fail "网页依赖安装失败，请检查网络后重试。"
+fi
 
 # 用哪种跑法：有 Mac 版程序就直接跑；没有就先编一次（要 Xcode 命令行工具，约 1 分钟）；编不出来用 Docker
 if [ ! -x "$BIN/gmsv" ] || [ ! -x "$BIN/saac" ]; then
@@ -91,8 +111,6 @@ if server_up; then echo "已经开着"; else
   done
   server_up || fail "等了 3 分钟游戏服务端还没准备好。" "$LOG"
 fi
-# 直接在 Mac 上跑时用不到虚拟机，还开着的话关掉省内存（只在正式那套做，测试服不动别人的虚拟机）
-[ "$SA_RUNTIME" = native ] && [ "$R" = "$ROOT/upstream/_run" ] && command -v colima >/dev/null 2>&1 && colima status >/dev/null 2>&1 && colima stop >/dev/null 2>&1
 
 echo "【最后】网页（页面、转接层、素材服务）"
 client_up() { up "$SA_WEB_PORT" && up "$SA_GATEWAY_PORT" && up "$SA_ASSET_PORT"; }

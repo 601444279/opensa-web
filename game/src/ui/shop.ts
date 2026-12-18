@@ -11,6 +11,7 @@ import { iconUrl, kit, FONT_PAL } from './panels.ts';
 import { meta, showBottomLine } from './skin.ts';
 import type { StatusStore } from '../net/status.ts';
 import { EQUIP_SLOTS } from '../net/status.ts';
+import { meatToSell } from './meat_keep.ts';
 
 interface Goods { name: string; level: number; price: number; gfx: number; info: string; key: number; count: number }
 /** 原版商店的几个小窗：数量（shopWindow3/10）、等级不够（4）、确认（5）、满了（6）、钱太多（8） */
@@ -30,6 +31,11 @@ export class ShopUI {
   onReply: (w: ServerWindow, select: number, data: string) => void = () => {};
   onOpenChange: (open: boolean) => void = () => {};
   gold: () => number = () => 0;
+  /** 队里第 i 个人（1 起）的名字。服务端补丁 0084：你当队长卖东西时队友背包也列出来，背包格 = i*100+格子，名字前标上是谁的 */
+  memberName: (i: number) => string = () => '队友';
+  /** 能买给谁（服务端补丁 0085）：第一个是你自己（idx 0），后面是队里的伙伴（idx = 队里第几个）。钱都从你身上扣 */
+  buyers: () => { idx: number; name: string; status: StatusStore }[] = () => [];
+  private buyFor = 0;
   status: StatusStore | null = null;
   private greet = '';             // 招呼语（菜单窗第二行）
   private msgs: string[] = [];    // 列表提示、问数量、等级不够、确认、满了 / 卖：列表提示、钱多、确认
@@ -40,6 +46,11 @@ export class ShopUI {
   private hover: Goods | null = null;
   /** 一键卖肉排队：一次只卖一格，等服务端回“交易完成”再卖下一格 */
   private meatQ: Goods[] = [];
+  /** 12-16 老板：进道具店自动卖多的肉（12-16 改成全卖，不留，ui/meat_keep.ts）。autoDone：这次进店已经自动卖过，免得回到菜单又卖一遍 */
+  private autoDone = false;
+  private autoSelling = false;
+  private autoFromMenu = false;   // 从菜单自动进的卖页：卖完要回菜单；直接开的卖页（比如柯奥肉店）卖完就停在列表
+  private autoGot = { n: 0, gold: 0 };
 
   constructor(host: HTMLElement) {
     this.box = document.createElement('div');
@@ -51,10 +62,21 @@ export class ShopUI {
 
   /** DialogUI.special 用：是商店窗口就接手 */
   handle(w: ServerWindow): boolean {
-    if (w.type !== WIN.SHOPMENU && w.type !== WIN.SHOPMAIN) return false;
+    // 限定商店（服务端 npc_itemshop.c 店设定里有 LIMITSHOP，比如柯奥的肉店只收肉）发类型 8，格式和 7 一样
+    const main = w.type === WIN.SHOPMAIN || w.type === WIN.LIMITSHOPMAIN;
+    if (w.type !== WIN.SHOPMENU && !main) return false;
     const p = w.text.split('|');
     if (w.type === WIN.SHOPMENU) {
       this.mode = 'menu'; this.title = p[0]; this.note = p[1] ?? ''; this.greet = p[1] ?? ''; this.goods = [];
+      if (!this.win) this.autoDone = false;   // 新进的店
+      if (!this.autoDone && this.hasExtraMeat()) {
+        // 自动去「卖」那页把多的肉卖掉，卖完回菜单（服务端回 "0" 就是回到菜单）
+        this.autoDone = true; this.autoSelling = true; this.autoFromMenu = true; this.autoGot = { n: 0, gold: 0 };
+        this.win = w; this.note = '自动卖多的肉…';
+        this.render(); this.box.hidden = false; this.onOpenChange(true);
+        this.send('2');
+        return true;
+      }
     } else if (p[1] === '0') {
       // 刚交易成功：服务端不重发列表，原版客户端是自己在本地改列表
       this.note = this.meatQ.length ? `卖肉中…还剩 ${this.meatQ.length} 格` : '交易完成';
@@ -70,19 +92,33 @@ export class ShopUI {
       for (let i = head; i + 7 <= p.length; i += 7) {
         if (!p[i]) break;
         if (this.mode === 'buy') this.goods.push({ name: p[i], level: +p[i + 2], price: +p[i + 3], gfx: +p[i + 4], info: p[i + 5], key: this.goods.length + 1, count: 0 });
-        else if (p[i + 1] === '0') this.goods.push({ name: p[i], level: 0, price: +p[i + 2], gfx: +p[i + 3], info: p[i + 4], key: +p[i + 5], count: +p[i + 6] || 1 });
+        else if (p[i + 1] === '0') {
+          const key = +p[i + 5];
+          const name = key >= 100 ? `${this.memberName(Math.floor(key / 100))}·${p[i]}` : p[i];
+          this.goods.push({ name, level: 0, price: +p[i + 2], gfx: +p[i + 3], info: p[i + 4], key, count: +p[i + 6] || 1 });
+        }
       }
     }
-    if (w.type === WIN.SHOPMAIN && p[1] !== '0') this.meatQ = [];   // 重新开了列表，旧队列作废
+    if (main && p[1] !== '0') this.meatQ = [];   // 重新开了列表，旧队列作废
     this.win = w;
     this.render();
     this.box.hidden = false;
     this.onOpenChange(true);
-    if (w.type === WIN.SHOPMAIN && p[1] === '0' && this.meatQ.length) setTimeout(() => this.sellNextMeat(), 80);
+    if (main && p[1] === '0' && this.meatQ.length) setTimeout(() => this.sellNextMeat(), 80);
+    else if (main && p[1] !== '0' && this.mode === 'sell' && !this.autoDone && !this.autoSelling) {
+      // 直接打开的卖页（没有菜单的店）：头一次打开也自动卖多的肉
+      this.autoDone = true; this.autoSelling = true; this.autoFromMenu = false; this.autoGot = { n: 0, gold: 0 };
+      this.startAutoSell();
+    } else if (main && this.autoSelling && this.mode === 'sell') {
+      if (p[1] === '0' && !this.meatQ.length) this.finishAuto();
+      else if (p[1] !== '0') this.startAutoSell();
+    } else if (main && this.autoSelling) this.finishAuto();   // 不是卖的页（不该出现）：收手
     return true;
   }
 
   private meats() { return this.mode === 'sell' ? this.goods.filter((g) => isMeat(g.name)) : []; }
+  /** 确认框里说是谁的肉：有队友的就写“你和队友身上”（补丁 0084） */
+  private meatWho() { return this.meats().some((g) => g.key >= 100) ? '你和队友身上' : '身上'; }
   private meatTotal() { return this.meats().reduce((n, g) => n + g.price * Math.max(1, g.count), 0); }
   /** 点「卖掉所有肉」：先弹确认 */
   private askSellMeat() {
@@ -100,9 +136,41 @@ export class ShopUI {
     const g = this.meatQ.shift();
     if (!g || !this.win) { this.meatQ = []; return; }
     this.send(`${g.key}|${Math.max(1, g.count)}`);
-    this.goods = this.goods.filter((x) => x !== g);
+    // 自动卖的队列里是拷贝（可能只卖一格里的几块）：按背包格找原来那行扣掉
+    const orig = this.goods.find((x) => x.key === g.key);
+    if (orig && orig !== g) orig.count -= Math.max(1, g.count);
+    this.goods = this.goods.filter((x) => x !== g && x.count > 0);
     this.note = '…';
     this.render();
+  }
+
+  /** 你和队里伙伴身上有没有多出来的肉（看背包，不用等卖的列表） */
+  private hasExtraMeat(): boolean {
+    const who = this.buyers().length ? this.buyers().map((b) => b.status) : this.status ? [this.status] : [];
+    return who.some((st) => meatToSell(st.items.flatMap((it, i) => it && i >= EQUIP_SLOTS ? [{ key: i, name: it.name, memo: it.memo, price: 0, count: it.pile || 1 }] : [])).length > 0);
+  }
+  /** 卖的列表到了：按人分组排队卖（现在不留肉，全卖） */
+  private startAutoSell() {
+    const byOwner = new Map<number, Goods[]>();
+    for (const g of this.goods) { const o = g.key >= 100 ? Math.floor(g.key / 100) : 0; byOwner.set(o, [...(byOwner.get(o) ?? []), g]); }
+    const q: Goods[] = [];
+    for (const list of byOwner.values()) {
+      for (const { s, n } of meatToSell(list.map((g) => ({ key: g.key, name: g.name, memo: g.info, price: g.price, count: g.count })))) {
+        const g = list.find((x) => x.key === s.key)!;
+        q.push({ ...g, count: n });
+      }
+    }
+    const total = q.reduce((a, g) => a + g.price * g.count, 0);
+    if (!q.length || this.gold() + total > GOLD_MAX) { this.finishAuto(); return; }
+    this.autoGot = { n: q.reduce((a, g) => a + g.count, 0), gold: total };
+    this.meatQ = q;
+    this.sellNextMeat();
+  }
+  private finishAuto() {
+    this.autoSelling = false;
+    if (this.autoGot.n) showBottomLine(`自动卖了 ${this.autoGot.n} 块肉，得 ${this.autoGot.gold} 石币`);
+    if (this.autoFromMenu) this.send('0');   // 回店铺菜单，玩家接着买东西
+    else { this.note = this.autoGot.n ? '多的肉卖掉了' : this.note; this.render(); }
   }
 
   private send(data: string) { if (this.win) this.onReply(this.win, 0, data); }
@@ -111,12 +179,13 @@ export class ShopUI {
     if (!this.win) return;
     this.send(this.mode === 'menu' ? '3' : '0');
     this.win = null;
+    this.autoDone = false; this.autoSelling = false; this.meatQ = [];
     this.box.hidden = true;
     this.onOpenChange(false);
   }
 
   private trade(g: Goods) {
-    this.send(`${g.key}|1`);
+    this.send(`${g.key}|1${this.buySuffix()}`);
     if (this.mode === 'sell') { g.count -= 1; if (g.count <= 0) this.goods = this.goods.filter((x) => x !== g); }
     this.note = '…';
     this.render();
@@ -169,14 +238,21 @@ export class ShopUI {
     bar.appendChild(close);
     if (this.mode === 'sell' && this.meats().length) {
       const mb = document.createElement('button'); mb.textContent = `卖掉所有肉（${this.meatTotal()} 石币）`;
-      mb.onclick = () => { if (this.gold() + this.meatTotal() > GOLD_MAX) { showBottomLine('钱太多了，卖不了'); return; } if (confirm(`把身上 ${this.meats().length} 格肉全卖掉，一共 ${this.meatTotal()} 石币？`)) this.startSellMeat(); };
+      mb.onclick = () => { if (this.gold() + this.meatTotal() > GOLD_MAX) { showBottomLine('钱太多了，卖不了'); return; } if (confirm(`把${this.meatWho()} ${this.meats().length} 格肉全卖掉，一共 ${this.meatTotal()} 石币？`)) this.startSellMeat(); };
       bar.appendChild(mb);
     }
     box.appendChild(bar);
   }
 
+  /** 现在买给谁：找不到（离队了）就退回自己 */
+  private buyer() {
+    const list = this.buyers();
+    return list.find((b) => b.idx === this.buyFor) ?? list[0] ?? null;
+  }
+  /** 回复里的第三段：买给队友时带上他在队里的位置 */
+  private buySuffix() { const b = this.mode === 'buy' ? this.buyer() : null; return b && b.idx > 0 ? `|${b.idx}` : ''; }
   private freeSlots(): number {
-    const items = this.status?.items ?? [];
+    const items = (this.mode === 'buy' ? this.buyer()?.status : null)?.items ?? this.status?.items ?? [];
     let n = 0;
     for (let i = EQUIP_SLOTS; i < Math.max(items.length, EQUIP_SLOTS + 15); i++) if (!items[i]) n++;
     return n;
@@ -189,7 +265,7 @@ export class ShopUI {
     if (this.mode === 'buy') {
       if (g.price > gold) return;
       if (this.freeSlots() <= 0) { this.sub = 'full'; return this.render(); }
-      if (g.level > (this.status?.player.level ?? 0)) { this.sub = 'lvl'; return this.render(); }
+      if (g.level > ((this.buyer()?.status ?? this.status)?.player.level ?? 0)) { this.sub = 'lvl'; return this.render(); }
       this.sub = 'qty';
     } else {
       if (gold + g.price > GOLD_MAX) { this.sub = 'rich'; return this.render(); }
@@ -204,7 +280,7 @@ export class ShopUI {
   }
   private commit() {
     const g = this.sel; if (!g) return;
-    this.send(`${g.key}|${this.cnt}`);
+    this.send(`${g.key}|${this.cnt}${this.buySuffix()}`);
     if (this.mode === 'sell') { g.count -= this.cnt; if (g.count <= 0) this.goods = this.goods.filter((x) => x !== g); }
     this.sel = null; this.sub = 'list';
     this.render();
@@ -232,7 +308,7 @@ export class ShopUI {
     const g = this.sel;
     if (sub === 'lvl' || sub === 'confirm' || sub === 'full' || sub === 'rich' || sub === 'meat') {
       frame();
-      const text = sub === 'meat' ? `把身上 ${this.meats().length} 格肉全卖掉，一共 ${this.meatTotal()} Ｓ，可以吗？` : sub === 'lvl' ? this.msgs[2] : sub === 'full' ? this.msgs[4] : sub === 'rich' ? this.msgs[1] : this.msgs[this.mode === 'buy' ? 3 : 2];
+      const text = sub === 'meat' ? `把${this.meatWho()} ${this.meats().length} 格肉全卖掉，一共 ${this.meatTotal()} Ｓ，可以吗？` : sub === 'lvl' ? this.msgs[2] : sub === 'full' ? this.msgs[4] : sub === 'rich' ? this.msgs[1] : this.msgs[this.mode === 'buy' ? 3 : 2];
       const tb = k.pos(Object.assign(document.createElement('div'), { className: 'sv memo', textContent: text }), 20, 20, 344, 40);
       box.append(tb);
       if (sub === 'full' || sub === 'rich') { k.btn(26094, null, 152, 64, '确定', '确定', () => { this.sub = 'list'; this.render(); }); return; }
@@ -246,7 +322,8 @@ export class ShopUI {
       // 数量窗 26140：买的时候问数量写在上面，下面「单价 x 数量 = 总价」，右下金钱
       const buy = this.mode === 'buy';
       if (buy) center(this.msgs[1], 20, 440);
-      k.txt(g.name, 16, 52, 280, 'left');
+      const bf = buy ? this.buyer() : null;
+      k.txt(bf && bf.idx > 0 ? `${g.name}（买给${bf.name}）` : g.name, 16, 52, 280, 'left');
       k.txt(`${this.cnt} 个`, 290, 52, 50, 'right');
       k.txt(`${g.price} Ｓ x ${this.cnt} = ${g.price * this.cnt} Ｓ`, buy ? 16 : 146, 82, 290, 'left');
       k.txt('金钱', 248, 120, 40, 'left'); k.txt(`${gold} Ｓ`, 288, 120, 128, 'right');
@@ -286,6 +363,14 @@ export class ShopUI {
     const hv = document.createElement('div'); hv.className = 'sk-hover'; box.append(hv);
     this.renderHover();
     k.btn(26043, null, 176, 390, '返回', '回到店铺菜单', () => this.leave());
+    // 买给谁（补丁 0085）：队里有伙伴时出这个钮，点一下换人；钱都从你身上扣，等级和背包空位按那个人算
+    const bl = this.mode === 'buy' ? this.buyers() : [];
+    if (bl.length > 1) {
+      const cur = this.buyer();
+      const bb = k.pos(Object.assign(document.createElement('button'), { className: 'sk-meatall sk-buyfor', textContent: `买给：${cur?.name ?? '你'}`, title: '点一下换人：买的东西放进他的背包，钱从你身上扣' }), 300, 390, 112, 22);
+      bb.onclick = () => { const i = bl.findIndex((b) => b.idx === cur?.idx); this.buyFor = bl[(i + 1) % bl.length].idx; this.render(); };
+      box.append(bb);
+    }
     if (this.mode === 'sell' && this.meats().length) {
       const mb = k.pos(Object.assign(document.createElement('button'), { className: 'sk-meatall', textContent: '卖掉所有肉', title: '名字以“肉”结尾的全部卖掉（会先问一次）' }), 300, 390, 112, 22);
       mb.onclick = () => this.askSellMeat();

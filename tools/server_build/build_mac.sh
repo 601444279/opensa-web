@@ -9,7 +9,10 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="${SA_BUILD_OUT:-$ROOT/upstream/_build_mac}"   # SA_BUILD_OUT：另编一份（比如 M7 编到 upstream/_build_mac_m7），不覆盖正在用的
 W="$OUT/work"
 mkdir -p "$OUT"
-rm -rf "$W" "$OUT/gmsv" "$OUT/saac" && cp -R "$ROOT/upstream/BismarckDD-Stoneage" "$W" && cd "$W" || exit 1
+# SA_SRC：原始源码在哪（工作副本里没有 upstream，就指向主目录那份）。先 cd -P 解析成真实目录再复制：
+# 12-16 出过事，工作副本里放了指向源码的软链接，cp -R 只复制了链接本身，补丁全打进了原始源码。
+SRC="$(cd -P "${SA_SRC:-$ROOT/upstream/BismarckDD-Stoneage}" && pwd)" || exit 1
+rm -rf "$W" "$OUT/gmsv" "$OUT/saac" && cp -R "$SRC" "$W" && cd "$W" || exit 1
 ln -s . shared/lua51/lua
 
 for p in "$ROOT"/tools/server_build/patches/*.patch; do

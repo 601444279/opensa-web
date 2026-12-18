@@ -1,0 +1,251 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -841,6 +841,10 @@
+ #ifdef _CHAR_TITLE_STR_
+   CHAR_TITLE_,
+ #endif
++  CHAR_CIRCUIT_COLLECTION,
++  CHAR_CIRCUIT_PITY,
++  CHAR_QUEST_HABITATS,
++  CHAR_WATER_FILL,
+   CHAR_DATAINTNUM,
+ 
+ } CHAR_DATAINT;
+@@ -2247,6 +2251,7 @@
+ // Forward declaration (defined later in this file)
+ extern int CheckCharMaxItem(int charindex);
+ extern int CheckCharMaxItemChar(Char *ch);
++int circuitBit(int pet);
+ extern char *CHAR_setintdata[CHAR_DATAINTNUM];
+ extern char *CHAR_setchardata[CHAR_DATACHARNUM];
+ 
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -1054,6 +1054,10 @@
+     "titleindex",
+ 
+ #endif
++    "lotseen",
++    "lotpity",
++    "questhabitats",
++    "waterfill",
+ };
+ 
+ char *CHAR_setchardata[CHAR_DATACHARNUM] = {
+@@ -1640,6 +1644,15 @@
+   return CHAR_chara[char_index].unionTable.indexOfPet[petindex];
+ }
+ 
++/* Stable template bits. Never reorder existing entries. */
++int circuitBit(int pet) {
++  static const int ids[] = {4,1232,1235,1233,1234,910,965,1133,800,1075,725,1076,
++    1253,1254,1278,1277,4008,4009,4010,4011,135,136,55,56,1049,1182,1177,150};
++  for (int i = 0; i < sizeof(ids)/sizeof(ids[0]); i++)
++    if (ids[i] == pet) return 1 << i;
++  return 0;
++}
++
+ INLINE int CHAR_setCharPet(int char_index, int petindex, int new_char) {
+   int ret;
+   if (!CHAR_CHECKINDEX(char_index))
+@@ -1654,6 +1667,17 @@
+     CHAR_setPetUniCode(new_char);
+ #endif
+ 
++  if (CHAR_getInt(char_index, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER) {
++    /* Include captures, gifts and existing pets leaving a slot on older saves. */
++    int bits = 0;
++    if (CHAR_CHECKINDEX(new_char))
++      bits |= circuitBit(CHAR_getInt(new_char, CHAR_PETID));
++    if (CHAR_CHECKINDEX(ret))
++      bits |= circuitBit(CHAR_getInt(ret, CHAR_PETID));
++    if (bits)
++      CHAR_setInt(char_index, CHAR_CIRCUIT_COLLECTION,
++                  CHAR_getInt(char_index, CHAR_CIRCUIT_COLLECTION) | bits);
++  }
+   CHAR_chara[char_index].unionTable.indexOfPet[petindex] = new_char;
+   return ret;
+ }
+--- a/server/gmsv/npc/npc_exchangeman.c
++++ b/server/gmsv/npc/npc_exchangeman.c
+@@ -2744,6 +2744,43 @@
+ /*----------------------------------------------------
+  * 奶矛件玄
+  ----------------------------------------------------*/
++static BOOL circuitDraw(int npc, int player, char *pool, int tier) {
++  int seen = CHAR_getInt(player, CHAR_CIRCUIT_COLLECTION);
++  int pity = CHAR_getInt(player, CHAR_CIRCUIT_PITY);
++  int chosen = 0, fresh = 0, count = 0, missing = 0, i;
++  char token[128];
++  if (tier < 1 || tier > 3) return FALSE;
++  int shift = 2 * (tier - 1);
++  int repeats = (pity >> shift) & 3;
++  for (i = 0; i < CHAR_MAXPETHAVE + CHAR_MAXPOOLPETHAVE; i++) {
++    int pet = i < CHAR_MAXPETHAVE ? CHAR_getCharPet(player, i)
++        : CHAR_getCharPoolPet(player, i - CHAR_MAXPETHAVE);
++    if (CHAR_CHECKINDEX(pet))
++      seen |= circuitBit(CHAR_getInt(pet, CHAR_PETID));
++  }
++  /* Reservoir sampling preserves repeated entries as weights in both pools. */
++  for (i = 1; getStringFromIndexWithDelim(pool, ",", i, token, sizeof(token)); i++) {
++    int id = atoi(token), bit = circuitBit(ENEMY_getEnemyTempNoFromId(id));
++    if (!bit) return FALSE;
++    if (rand() % (++count) == 0) chosen = id;
++    if (!(seen & bit) && rand() % (++missing) == 0) fresh = id;
++  }
++  if (!chosen) return FALSE;
++  int guaranteed = repeats >= 2 && fresh;
++  if (guaranteed) chosen = fresh;
++  int bit = circuitBit(ENEMY_getEnemyTempNoFromId(chosen));
++  snprintf(token, sizeof(token), "%d", chosen);
++  if (!NPC_EventAddPet(npc, player, token, 1)) return FALSE;
++  repeats = missing && (seen & bit) ? repeats + 1 : 0;
++  CHAR_setInt(player, CHAR_CIRCUIT_COLLECTION, seen | bit);
++  CHAR_setInt(player, CHAR_CIRCUIT_PITY, (pity & ~(3 << shift)) | (repeats << shift));
++  const char *msg = !missing ? "本签已集齐，正常抽取。" :
++      guaranteed ? "保底抽到了新宠！" : repeats == 2 ? "连续重复两次，下次同等签必得新宠。" :
++      repeats == 1 ? "重复一次，连续重复两次后保底。" : "抽到了新宠！";
++  CHAR_talkToCli(player, -1, (char *)msg, CHAR_COLORWHITE);
++  return TRUE;
++}
++
+ BOOL NPC_AcceptDel(int meindex, int talker, int mode) {
+ 
+   char buf[1024 * 2];
+@@ -3006,7 +3043,10 @@
+   /*--矢永玄毛馨笛允月---*/
+   if (NPC_Util_GetStrFromStrWithDelim(buf, "GetPet", buff2, sizeof(buff2)) !=
+       NULL) {
+-    if (NPC_EventAddPet(meindex, talker, buff2, 1) == FALSE) {
++    char tier[16];
++    if (NPC_Util_GetStrFromStrWithDelim(buf, "CircuitDraw", tier, sizeof(tier))
++            ? !circuitDraw(meindex, talker, buff2, atoi(tier))
++            : !NPC_EventAddPet(meindex, talker, buff2, 1)) {
+       NPC_MsgDisp(meindex, talker, 10);
+       return FALSE;
+     }
+@@ -3104,6 +3144,22 @@
+   }
+ #endif
+ 
++  if (NPC_Util_GetStrFromStrWithDelim(buf, "WaterFill", buff2, sizeof(buff2)))
++    CHAR_setInt(talker, CHAR_WATER_FILL, atoi(buff2));
++  if (NPC_Util_GetStrFromStrWithDelim(buf, "Habitat", buff2, sizeof(buff2))) {
++    int key = atoi(buff2);
++    if (key >= 5) {
++      int fill = CHAR_getInt(talker, CHAR_WATER_FILL);
++      if (fill >= 1 && fill <= 3) key = 4 + fill;
++      CHAR_setInt(talker, CHAR_WATER_FILL, 0);
++    }
++    if (key >= 1 && key <= 7) {
++      int old = CHAR_getInt(talker, CHAR_QUEST_HABITATS);
++      CHAR_setInt(talker, CHAR_QUEST_HABITATS, old | (1 << key));
++      if (!(old & (1 << key)))
++        CHAR_talkToCli(talker, -1, "已解锁新的捕捉地点，达到转数后可去图鉴查看。", CHAR_COLORWHITE);
++    }
++  }
+   if (NPC_Util_GetStrFromStrWithDelim(buf, "CircuitPoints", buff2,
+                                       sizeof(buff2)) != NULL) {
+     int points = atoi(buff2);
+--- a/server/gmsv/char/enemy.c
++++ b/server/gmsv/char/enemy.c
+@@ -20,8 +20,8 @@
+ #endif
+ #ifdef _ADD_ENCOUNT // WON ADD 增加敌遭遇触发修件
+ #include "encount.h"
++#endif
+ #include "npcutil.h"
+-#endif
+ 
+ #define ENEMY_INDEXTABLEMAXSIZE 16
+ static ENEMY_EnemyTable *ENEMY_enemy;
+@@ -1152,6 +1152,40 @@
+   return any;
+ }
+ 
++/* Bonus encounters use the existing level-one enemy rows. */
++static int questEncounter(int player, int x, int y) {
++  int floor = CHAR_getInt(player, CHAR_FLOOR);
++  int trans = CHAR_getInt(player, CHAR_TRANSMIGRATION);
++  int flags = CHAR_getInt(player, CHAR_QUEST_HABITATS);
++  int options[5], n = 0;
++  if (floor == 31705 && ((flags & (1 << 8)) || NPC_EventCheckFlg(player, 31))) {
++    static const int brothers[] = {54,55,56,57,481};
++    return brothers[RAND(0,4)];
++  }
++  if (trans >= 2 && (floor == 41 || floor == 42) && ((flags & (1 << 9)) || NPC_EventCheckFlg(player, 34)))
++    return floor == 41 ? 15172 : 15173;
++  if (trans >= 3 && floor >= 100 && floor <= 400 && ((flags & (1 << 10)) || NPC_EventCheckFlg(player, 45))) {
++    if (floor == 100 && x >= 621 && x <= 645 && y >= 341 && y <= 412) return 15164;
++    if (floor == 200 && x >= 91 && x <= 250 && y >= 564 && y <= 671) return 15165;
++    if (floor == 300 && x >= 85 && x <= 233 && y >= 37 && y <= 195) options[n++] = 15166;
++    if (floor == 400 && x <= 149 && y >= 77 && y <= 148) options[n++] = 15167;
++  }
++  if (floor == 300 && trans >= 1) {
++    if ((flags & 2) && x >= 85 && x <= 233 && y >= 37 && y <= 195) options[n++] = 15154;
++    if ((flags & 4) && y < 200) options[n++] = 15155;
++  }
++  if (floor == 400 && trans >= 1) {
++    if (flags & 8) options[n++] = 15157;
++    if (trans >= 2 && (flags & 16)) options[n++] = 15161;
++  }
++  if (floor == 30015 && trans >= 2) {
++    if (flags & 32) options[n++] = 15159;
++    if (flags & 64) options[n++] = 15160;
++    if (flags & 128) options[n++] = 15158;
++  }
++  return n ? options[RAND(0,n-1)] : -1;
++}
++
+ int *ENEMY_getEnemy(int char_index, int x, int y) {
+   int i;
+   int array;
+@@ -1181,6 +1215,16 @@
+     ENEMY_indextable[i] = -1;
+   }
+ 
++  if (RAND(1, 100) <= 5) {
++    int id = questEncounter(char_index, x, y);
++    if (id >= 0) {
++      int bonus = ENEMY_getEnemyArrayFromId(id);
++      if (bonus >= 0) {
++        ENEMY_indextable[0] = bonus;
++        return ENEMY_indextable;
++      }
++    }
++  }
+   r_max = 0;
+   for (i = 0; i < ENCOUNT_GROUPMAXNUM; i++) {
+     if (ENCOUNT_getGroupIdFromArray(array, i) != -1) {
+--- a/server/gmsv/npc/npc_gamblebank.c
++++ b/server/gmsv/npc/npc_gamblebank.c
+@@ -147,6 +147,14 @@
+ 		CHAR_setWorkInt( meindex, NPC_WORK_CURRENTTIME, NowTime.tv_sec);
+ 	}
+ #endif
++    if (work_type == 3) {
++      for (int i = 0; i < arraysizeof(GB_ITEMS); i++) {
++        if (GB_ITEMS[i].ItemId != 29110) continue;
++        CHAR_setWorkInt(talkerindex, CHAR_WORKSHOPRELEVANT, i / LIST_PAGE);
++        NPC_GambleBank_selectWindow(meindex, talkerindex, GAMBLE_MAN_CHANG1, 1);
++        return;
++      }
++    }
+ 	CHAR_setWorkInt( talkerindex, CHAR_WORKSHOPRELEVANT, 1);
+ 	NPC_GambleBank_selectWindow( meindex, talkerindex, GAMBLE_START, 1);
+ }
+--- a/server/gmsv/npc/npc_transmigration.c
++++ b/server/gmsv/npc/npc_transmigration.c
+@@ -1299,6 +1299,12 @@
+   }
+ #endif
+ 
++  /* Keep habitat access when normal quest progress resets. */
++  int habitats = CHAR_getInt(toindex, CHAR_QUEST_HABITATS);
++  if (NPC_EventCheckFlg(toindex, 31)) habitats |= 1 << 8;
++  if (NPC_EventCheckFlg(toindex, 34)) habitats |= 1 << 9;
++  if (NPC_EventCheckFlg(toindex, 45)) habitats |= 1 << 10;
++  CHAR_setInt(toindex, CHAR_QUEST_HABITATS, habitats);
+   CHAR_setInt(toindex, CHAR_ENDEVENT, 0);
+   CHAR_setInt(toindex, CHAR_ENDEVENT2, 0);
+   CHAR_setInt(toindex, CHAR_ENDEVENT3, 0);

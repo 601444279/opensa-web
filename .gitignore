@@ -6,7 +6,7 @@ __pycache__/
 *.log
 .DS_Store
 
-# External game assets & HD packs (user-provided)
+# Runtime files from the release archive and optional HD pack
 /data/
 /design/
 /upstream/
@@ -14,3 +14,8 @@ __pycache__/
 # Local saves & backups
 存档备份/
 release/
+
+/.venv/
+*.patch.new
+/hd-pack-*.zip*
+/base.tar.xz

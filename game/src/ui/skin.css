@@ -15,6 +15,9 @@
 }
 html.skin body { font-size: var(--fs); }
 
+/* 任务地区标题沿用 qsec 的颜色和分隔线，比段标题小一号。 */
+/* 分组标题样式在 index.html（12-18 重排） */
+
 /* ---------- 窗口：石框九宫格 ---------- */
 html.skin body .panel, html.skin body #dialog, html.skin body #shop, html.skin body #petSkillShop, html.skin body #trade, html.skin body #playerMenu, html.skin body #battleResult,
 html.skin body #disconnect .box, html.skin body .sk-win {
@@ -50,6 +53,10 @@ html.skin body #character, html.skin body #pets, html.skin body #quests, html.sk
   left: calc(var(--u) * 4); right: auto; top: calc(var(--u) * 4); bottom: auto;
   width: calc(var(--u) * 272); max-width: calc(100vw - 8px);
   max-height: calc(100vh - var(--u) * 34);
+}
+/* 12-18 老板：任务面板放屏幕中间（习惯在右边点任务，开在最左边不顺手），宽一点，文字不挤 */
+html.skin body #quests {
+  left: 50%; transform: translateX(-50%); width: calc(var(--u) * 320);
 }
 html.skin body #inventory, html.skin body .sk-right {
   right: calc(var(--u) * 15); left: auto; top: calc(var(--u) * 4); bottom: auto;
@@ -103,6 +110,13 @@ html.skin button.sk-lbl.hot, html.skin button.sk-plain.hot { filter: drop-shadow
   z-index: 9; touch-action: manipulation;
 }
 .sk-ib > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* 顶上图标钮：鼠标移上去在钮正下方显示中文名（hud.ts 加 hud-name） */
+#hudLayer .sk-ib.hud-name > span { width: auto; height: auto; clip: auto; overflow: visible; left: 50%; top: 100%; transform: translate(-50%, calc(var(--u) * 2)); white-space: nowrap;
+  font-size: calc(var(--u) * 10); line-height: 1.3; padding: calc(var(--u) * 1) calc(var(--u) * 4); color: #fff6dc; background: rgba(40, 24, 10, .88); border-radius: calc(var(--u) * 3); pointer-events: none; opacity: 0; transition: opacity .12s; z-index: 20; }
+#hudLayer .sk-ib.hud-name:hover > span { opacity: 1; }
+/* 贴边的不出屏：左上那组名字靠钮左边对齐，右上那组靠钮右边对齐 */
+#hudLayer .sk-ib.hud-name:not(.hud-tr) > span { left: 0; transform: translateY(calc(var(--u) * 2)); }
+#hudLayer .sk-ib.hud-name.hud-tr > span { left: auto; right: 0; transform: translateY(calc(var(--u) * 2)); }
 .sk-ib:disabled { filter: grayscale(1) brightness(.7); cursor: default; }
 .sk-ib.hot { filter: drop-shadow(0 0 calc(var(--u) * 3) #ffd36a) brightness(1.15); }
 .sk-pic { position: fixed; pointer-events: none; user-select: none; z-index: 8; }
@@ -171,9 +185,26 @@ html.skin body #dialog {
 }
 html.skin body #dialog .speaker { color: var(--gold); font-weight: 700; margin-bottom: calc(var(--u) * 3); }
 html.skin body #dialog .line { color: var(--txt); min-height: 1.4em; }
+/* 寄放店列表（dialog.ts showPool）：太长时滚动，不能寄放的灰掉 */
+html.skin body #dialog .pool-list { max-height: 50vh; overflow-y: auto; margin: calc(var(--u) * 4) 0; }
+html.skin body #dialog .line.off { opacity: .45; }
 html.skin body #dialog .option { color: #FFF27A; padding: calc(var(--u) * 1) calc(var(--u) * 4) calc(var(--u) * 1) 1.2em; border-radius: 2px; }
 html.skin body #dialog .option:hover { background: rgba(255, 242, 122, .14); }
 html.skin body #dialog .buttons { margin-top: calc(var(--u) * 6); gap: calc(var(--u) * 6); }
+/* 宠物店选宠：只扩展卡片窗，不改变普通文字窗。 */
+html.skin body #dialog.pet-dialog { width: min(960px, calc(100vw - 16px)); font-size: var(--fs); }
+#dialog .pet-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 8px; margin-top: 8px; }
+html.skin body #dialog .pet-card {
+  display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 8px;
+  border: 1px solid rgba(214,184,130,.4); border-radius: 2px; background: rgba(0,0,0,.25);
+  color: var(--txt); font: inherit; line-height: 1.4; text-shadow: inherit; overflow-wrap: anywhere;
+}
+html.skin body #dialog .pet-card img { width: 100%; height: 68px; object-fit: contain; image-rendering: pixelated; }
+html.skin body #dialog .pet-card span, html.skin body #dialog .pet-card small { font-size: .9em; }
+html.skin body #dialog .pet-card small { color: var(--txt-dim); }
+html.skin body #dialog .pet-card:hover:not(:disabled), html.skin body #dialog .pet-card:focus-visible { background: rgba(255,224,138,.12); border-color: var(--gold); }
+html.skin body #dialog .pet-card:disabled { filter: grayscale(1); opacity: .55; cursor: default; }
+html.skin body #dialog.pet-dialog .buttons { flex-wrap: wrap; }
 /* 商店：原版 26138 道具店窗 432×420，木杆框 */
 html.skin body #shop, html.skin body #petSkillShop { width: min(calc(var(--u) * 432), calc(100vw - 16px)); max-height: calc(100vh - var(--u) * 40); }
 html.skin body #shop .good, html.skin body #petSkillShop .good { border-bottom-color: rgba(214,184,130,.25); }
@@ -400,7 +431,7 @@ html.skin body #nameChange.sk-full input.sk-namein.bad { box-shadow: 0 0 0 calc(
 .sk-full .sk-attr { height: calc(var(--u) * 8); }
 .sk-full > .sk-side { position: absolute; left: calc(100% + var(--u) * 4); top: 0; width: calc(var(--u) * 240); }
 html.skin body .panel.sk-full button.sk-page { filter: brightness(.8); }
-html.skin body .panel.sk-full button.sk-page.on { filter: none; transform: translateX(calc(var(--u) * -4)); box-shadow: 0 0 calc(var(--u) * 2) #ffe08a; }
+html.skin body .panel.sk-full button.sk-page.on { filter: none; transform: none; box-shadow: 0 0 calc(var(--u) * 2) #ffe08a; }
 /* 道具窗开着时小地图让开（道具窗盖在它上面，只露出一条边） */
 body:has(#inventory:not([hidden])) #minimap { visibility: hidden; }
 html.skin body #mapWin.sk-full { --bg: url(/api/ui/26081.png); width: calc(var(--u) * 248); height: calc(var(--u) * 240); max-height: none; }
@@ -480,7 +511,8 @@ html.skin body #mailWin[data-page="select"] button.sk-ib { position: absolute; b
 /* 信灯（26107）：有没读的信时 1 秒亮 1 秒灭；底部「郵件」钮跟着闪 */
 #hudLayer .mail-lamp { visibility: hidden; pointer-events: none; }
 #hudLayer .mail-lamp.on { visibility: visible; animation: mail-blink 2s steps(1) infinite; }
-#hudLayer .sk-ib.mail-new { animation: mail-glow 2s steps(1) infinite; }
+/* 12-17：底栏郵件格改成任务；左上石板「Mail」字上的透明点击区开名片和邮件（hud.ts mailHit） */
+#mailHit { position: fixed; left: calc(var(--u) * 8); top: calc(var(--u) * 35); width: calc(var(--u) * 32); height: calc(var(--u) * 12); background: transparent; border: 0; padding: 0; min-height: 0; box-shadow: none; cursor: pointer; z-index: 9; }
 @keyframes mail-blink { 0% { opacity: 1; } 50% { opacity: 0; } }
 @keyframes mail-glow { 0% { filter: drop-shadow(0 0 calc(var(--u) * 3) #ffd36a) brightness(1.25); } 50% { filter: none; } }
 /* 没皮肤的简易版 */
@@ -562,6 +594,7 @@ html.skin body #autoCatchWin .ac-row.lit { color: #ffe08a; }
 html.skin body #autoCatchWin .ac-row input { margin: 0; cursor: pointer; }
 html.skin body #autoCatchWin .ac-name { flex: 1 1 auto; }
 html.skin body #autoCatchWin .ac-lv { color: #c8b890; font-size: calc(var(--u) * 10); white-space: nowrap; }
+html.skin body #autoCatchWin .ac-kind { margin-left: auto; padding: 0 calc(var(--u) * 4); font-size: calc(var(--u) * 10); white-space: nowrap; }
 html.skin body #autoCatchWin .ac-row.lit .ac-lv { color: #ffe08a; }
 html.skin body #autoCatchWin .ac-foot { display: flex; justify-content: center; gap: calc(var(--u) * 6); padding-top: calc(var(--u) * 2); }
 html.skin body #autoCatchWin .sk-opt { padding: calc(var(--u) * 3) calc(var(--u) * 8); font: inherit; color: var(--txt); background: none; border: 1px solid transparent; cursor: pointer; white-space: pre; }
@@ -608,56 +641,95 @@ html.skin body #battle .breport { position: absolute; left: calc(var(--u) * 4); 
   border-image: url(/api/ui/game/blank_btn.png) 16 24 fill / calc(var(--u) * 4) calc(var(--u) * 6) stretch; background: none; box-shadow: none;
   color: var(--ink); text-shadow: 0 0 2px var(--cream), 0 0 1px var(--cream); }
 html.skin body #battle .breport:hover { filter: brightness(1.08); }
-html.skin body #battle .breport.on { filter: brightness(.85); transform: translateY(1px); }
+html.skin body #battle .breport.on { filter: brightness(1.18) drop-shadow(0 0 3px gold); }
 html.skin body #battle .blog { left: calc(var(--u) * 4); bottom: calc(var(--u) * 98); width: calc(var(--u) * 260); max-height: calc(var(--u) * 200); overflow-y: auto; z-index: 945; padding: calc(var(--u) * 2) calc(var(--u) * 6); line-height: 1.45; }
 html.skin body #battle .blog[hidden] { display: none; }
 html.skin body #battle .blog > div { padding: calc(var(--u) * 1) 0; border-bottom: 1px solid rgba(214, 184, 130, .25); }
 /* 战斗结算里升级那行后面的 LvUp!（原版黄字） */
 #battleResult .lvup { display: inline; margin: 0; color: #ffe23a; font-weight: 700; text-shadow: 0 0 3px #a86b00; }
 
-/* 战斗里自动战斗开着时单独露出的「自动战斗」钮（battle.ts autoBox）：右下角，不挡战斗画面 */
+/* 右下角四个战斗开关。窗口钮直接跟随窗口，避免快捷键和互斥关窗后显示过期。 */
 #battle .sk-autoalone { position: fixed; right: calc(var(--u) * 10); bottom: calc(var(--u) * 10); width: calc(var(--u) * 40); height: calc(var(--u) * 45); z-index: 30; }
 #battle .sk-autoalone .sk-ib { position: absolute !important; left: 0 !important; top: 0 !important; right: auto !important; bottom: auto !important; }
 
+#battle .sk-autoalone .sk-ib, #battle .sk-bslab [aria-label="自动战斗"] { filter: brightness(.62) saturate(.65); }
+#battle .sk-autoalone .sk-ib[data-on="1"],
+#battle .sk-bslab [aria-label="自动战斗"][data-on="1"],
+body:has(#pets:not([hidden])) #petBattle .sk-ib,
+body:has(#pokedexWin:not([hidden])) #dexBattle .sk-ib {
+  filter: brightness(1.08) drop-shadow(0 0 calc(var(--u) * 2) #ffc956);
+}
+#battle .sk-autoalone .sk-ib:active { transform: translateY(var(--u)); }
+
+/* 战斗里的「原地遇敌」开关（battle.ts idleBtn，12-16 老板）：和自动战斗钮同款石块，放在它左边 */
+html.skin body #battle #idleBattle.sk-autoalone { right: calc(var(--u) * 54); }
+/* 战斗里的「宠物图鉴」钮（battle.ts，12-16 老板：图鉴战斗里常驻），原地遇敌钮再左边；战斗中图鉴窗要盖在战斗画面上面（战斗 20、右下钮 30） */
+html.skin body #battle #dexBattle.sk-autoalone { right: calc(var(--u) * 98); }
+body:has(#battle:not([hidden])) #pokedexWin { z-index: 32; }
+/* 战斗里的「宠物」钮（battle.ts，12-17 老板：宠物面板战斗里常驻），图鉴钮再左边；战斗中宠物窗也盖在战斗画面上面 */
+html.skin body #battle #petBattle.sk-autoalone { right: calc(var(--u) * 142); }
+body:has(#battle:not([hidden])) #pets { z-index: 32; }
+/* 12-17 老板：战斗里宠物钮也要能看伙伴的——宠物窗左边的成员牌（z 13）也提到战斗画面上面 */
+body:has(#battle:not([hidden])) .sk-members { z-index: 33; }
+/* 战斗层挡住人物和道具窗，只有宠物窗能在战斗层上方使用成员牌。 */
+body:has(#battle:not([hidden])):not(:has(#pets:not([hidden]))) .sk-members { display: none; }
+
 /* 右上「原地遇敌」快捷钮（hud.ts idleBtn）：石板上 Action 钮左边的空处（Action 在 663~719、42~56；下面 66 起是小地图） */
-html.skin body #idleQuick { position: fixed; right: calc(var(--u) * 59); top: calc(var(--u) * 41); width: calc(var(--u) * 50); min-height: 0; height: calc(var(--u) * 16); font-size: calc(var(--u) * 9); line-height: 1; padding: 0 !important; z-index: 12; }
 
 /* 道具「给谁用」小窗（panels.ts pickTarget） */
 .sk-targetpop { position: fixed; z-index: 60; display: flex; flex-direction: column; gap: calc(var(--u) * 4); padding: calc(var(--u) * 8) calc(var(--u) * 10); min-width: calc(var(--u) * 120); }
 .sk-targetpop .title { font-weight: 700; margin-bottom: calc(var(--u) * 2); }
 .sk-targetpop button { width: 100%; }
+/* 12-16 老板：选使用对象按人分行，右边跟着各自的宠物（ui/panels.ts pickTarget） */
+.sk-targetgrid { min-width: calc(var(--u) * 260); max-width: min(92vw, calc(var(--u) * 560)); max-height: 80vh; overflow-y: auto; }
+.sk-targetgrid .tg-row { display: flex; align-items: flex-start; gap: calc(var(--u) * 6); padding-top: calc(var(--u) * 4); border-top: 1px dashed rgba(90, 60, 30, .25); }
+.sk-targetgrid .tg-row:first-of-type { border-top: none; }
+.sk-targetgrid .tg-who { flex: 0 0 calc(var(--u) * 92); width: calc(var(--u) * 92); font-weight: 700; }
+.sk-targetgrid .tg-who.off { opacity: .55; text-align: center; padding: calc(var(--u) * 6) 0; }
+.sk-targetgrid .tg-pets { flex: 1; display: flex; flex-wrap: wrap; gap: calc(var(--u) * 4); }
+.sk-targetgrid .tg-pets button { width: auto; flex: 0 0 calc(50% - var(--u) * 2); min-width: calc(var(--u) * 80); }
+.sk-targetgrid button small { display: block; font-size: .78em; opacity: .7; font-weight: 400; }
 /* 商店卖东西列表：一键卖肉（ui/shop.ts） */
 html.skin body #shop .sk-meatall { position: absolute; font-size: calc(var(--u) * 9); padding: 0; cursor: pointer; }
 /* 12-11 老板：战报横幅、战报钮、空的回合提示都不显示（上面几条带 display，会压过 hidden） */
 html.skin body #battle .bbanner[hidden], html.skin body #battle .breport[hidden], html.skin body #battle .tip[hidden] { display: none; }
 /* 一键补血（ui/quick_heal.ts）：原地遇敌钮左边，同样的石头小钮 */
-html.skin body #healQuick { position: fixed; right: calc(var(--u) * 113); top: calc(var(--u) * 41); width: calc(var(--u) * 50); min-height: 0; height: calc(var(--u) * 16); font-size: calc(var(--u) * 9); line-height: 1; padding: 0 !important; z-index: 12; }
-/* M9 伙伴快捷钮与窗口（companion/panel.ts）：一键补血钮左边，同样的石头小钮 */
-html.skin body #companionQuick { position: fixed; right: calc(var(--u) * 166); top: calc(var(--u) * 41); width: calc(var(--u) * 40); min-height: 0; height: calc(var(--u) * 16); font-size: calc(var(--u) * 9); line-height: 1; padding: 0 !important; z-index: 12; }
-html.skin body #companionQuick.hot { color: #ffe08a; border-color: #ffe08a; box-shadow: 0 0 6px rgba(255, 224, 138, .45); }
-#companionWin { position: fixed; left: calc(var(--u) * 12); top: calc(var(--u) * 56); width: calc(var(--u) * 210); z-index: 14; display: flex; flex-direction: column; gap: calc(var(--u) * 6); padding: calc(var(--u) * 8) calc(var(--u) * 10); }
-#companionWin[hidden] { display: none; }
-#companionWin .cp-head { display: flex; align-items: center; justify-content: space-between; }
-#companionWin .cp-title { font-weight: 700; color: #ffe08a; font-size: calc(var(--u) * 12); }
-#companionWin .cp-card { display: flex; flex-direction: column; gap: calc(var(--u) * 5); }
-#companionWin .cp-row { display: flex; align-items: center; gap: calc(var(--u) * 6); }
-#companionWin .cp-name { color: #fff3c4; font-size: calc(var(--u) * 12); }
-#companionWin .cp-lv { color: #7ff; font-size: calc(var(--u) * 10); }
-#companionWin .cp-tag { margin-left: auto; font-size: calc(var(--u) * 9); padding: calc(var(--u) * 1) calc(var(--u) * 5); border: 1px solid rgba(214, 184, 130, .4); color: #c8b890; }
-#companionWin .cp-tag.on { color: #a0f43a; border-color: rgba(160, 244, 58, .55); }
-#companionWin .cp-bar-row { display: flex; align-items: center; gap: calc(var(--u) * 5); font-size: calc(var(--u) * 10); }
-#companionWin .cp-bar-k { width: calc(var(--u) * 24); color: #c8b890; }
-#companionWin .cp-bar-track { flex: 1; height: calc(var(--u) * 7); background: rgba(0, 0, 0, .45); border: 1px solid rgba(214, 184, 130, .35); overflow: hidden; }
-#companionWin .cp-bar-fill { height: 100%; transition: width .2s; }
-#companionWin .cp-bar-fill.hp { background: linear-gradient(90deg, #b83227, #e85a4f); }
-#companionWin .cp-bar-fill.mp { background: linear-gradient(90deg, #2768b8, #5aa0e8); }
-#companionWin .cp-bar-v { min-width: calc(var(--u) * 46); text-align: right; color: var(--txt); }
-#companionWin .cp-pet { font-size: calc(var(--u) * 10); color: #c8b890; padding: calc(var(--u) * 3) calc(var(--u) * 6); background: rgba(0, 0, 0, .2); border: 1px dashed rgba(214, 184, 130, .3); }
-#companionWin .cp-x { padding: calc(var(--u) * 2) calc(var(--u) * 7); font: inherit; font-size: calc(var(--u) * 10); color: var(--txt); background: rgba(20, 14, 8, .65); border: 1px solid rgba(214, 184, 130, .5); cursor: pointer; }
-#companionWin .cp-acts { display: flex; justify-content: flex-end; gap: calc(var(--u) * 6); }
-#companionWin .cp-btn { padding: calc(var(--u) * 3) calc(var(--u) * 10); font: inherit; font-size: calc(var(--u) * 11); color: var(--txt); background: rgba(20, 14, 8, .65); border: 1px solid rgba(214, 184, 130, .55); cursor: pointer; }
-#companionWin .cp-btn:hover:not(:disabled), #companionWin .cp-x:hover { border-color: #ffe08a; color: #ffe08a; }
-#companionWin .cp-btn.danger { color: #ffb29a; border-color: rgba(255, 178, 154, .5); }
+/* 状况、宠物共用右侧的队友牌。只开道具时移到左侧，金色箭头始终指向窗口。 */
+html.skin body .sk-members {
+  position: fixed; left: calc(var(--u) * 278); top: calc(var(--u) * 30); z-index: 13;
+  display: flex; flex-direction: column; gap: calc(var(--u) * 3);
+}
+html.skin body .sk-members[hidden] { display: none; }
+html.skin body .sk-members.no-left { left: auto; right: calc(var(--u) * 312); }
+html.skin body .sk-members button.sk-member {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  box-sizing: border-box; width: calc(var(--u) * 58); height: calc(var(--u) * 36);
+  margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none;
+  border-image: url(/api/ui/game/blank_btn.png) 16 24 fill / calc(var(--u) * 6) calc(var(--u) * 8) stretch;
+  font-family: inherit; font-size: calc(var(--u) * 11); line-height: 1.2; color: var(--ink);
+  text-shadow: 0 1px 1px var(--cream); cursor: pointer;
+  filter: brightness(.83) saturate(.85) drop-shadow(0 2px 2px #26130999);
+}
+html.skin body .sk-members button.sk-member b { max-width: 78%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.skin body .sk-members button.sk-member span {
+  font-size: calc(var(--u) * 8.5); font-weight: 700; font-variant-numeric: tabular-nums;
+  white-space: nowrap; color: var(--brown);
+}
+html.skin body .sk-members button.sk-member.away span { font-size: calc(var(--u) * 7); }
+html.skin body .sk-members button.sk-member.away span::after { content: ' 不在队'; color: #822a12; }
+html.skin body .sk-members button.sk-member:hover { filter: drop-shadow(0 2px 2px #26130999); }
+html.skin body .sk-members button.sk-member:focus-visible { outline: 2px solid var(--gold); }
+html.skin body .sk-members button.sk-member.on {
+  filter: brightness(1.09) saturate(1.15) drop-shadow(0 0 calc(var(--u) * 2) #ffd065) drop-shadow(0 2px 2px #26130999);
+}
+html.skin body .sk-members button.sk-member.on::before {
+  content: ''; position: absolute; left: calc(var(--u) * -1); top: 50%; transform: translateY(-50%);
+  border: calc(var(--u) * 4) solid transparent; border-left: 0; border-right: calc(var(--u) * 5) solid #ffbd35;
+  filter: drop-shadow(-1px 0 var(--brown)) drop-shadow(0 1px var(--brown)) drop-shadow(0 -1px var(--brown));
+}
+html.skin body .sk-members.no-left button.sk-member.on::before { left: auto; right: calc(var(--u) * -1); transform: translateY(-50%) scaleX(-1); }
+/* 看伙伴时人物窗左下的“离队 / 带路”、道具窗和宠物状况页的“放道具 / 取回道具 / 放宠物 / 收回宠物”（ui/panels.ts） */
+html.skin body .panel.sk-full button.sk-memact { position: absolute; left: calc(var(--u) * 40); top: calc(var(--u) * 406); }
 #companionDialog { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 35; width: min(calc(var(--u) * 320), calc(100vw - 24px)); border: solid calc(var(--u) * 12); border-image: url(/api/ui/game/frame_stone.png) 48 fill / calc(var(--u) * 12) stretch; padding: calc(var(--u) * 8) calc(var(--u) * 12); color: var(--txt); text-shadow: 1px 1px 0 #000; display: flex; flex-direction: column; gap: calc(var(--u) * 6); box-shadow: 0 calc(var(--u) * 4) calc(var(--u) * 14) rgba(0, 0, 0, .6); }
 #companionDialog[hidden] { display: none; }
 #companionDialog .speaker { color: #ffe08a; font-weight: 700; font-size: calc(var(--u) * 13); }
@@ -667,69 +739,183 @@ html.skin body #companionQuick.hot { color: #ffe08a; border-color: #ffe08a; box-
 #companionDialog .buttons { display: flex; justify-content: flex-end; gap: calc(var(--u) * 8); margin-top: calc(var(--u) * 2); }
 
 /* ---------- 宠物图鉴石框窗（ui/pokedex.ts，底部「相簿」打开） ---------- */
-#pokedexWin { position: fixed; left: 50%; top: calc(var(--u) * 28); transform: translateX(-50%); width: calc(var(--u) * 530); height: calc(var(--u) * 380); max-width: calc(100vw - 16px); max-height: calc(100vh - var(--u) * 60); display: flex; flex-direction: column; z-index: 14; box-sizing: border-box; }
+/* 26380 的木牌、内槽和底栏按原图定位，按钮沿用道具窗的 26042。 */
+#pokedexWin {
+  --plate-font: "Hannotate TC", "Hannotate SC", "Kaiti TC", serif;
+  --sheet: min(calc(var(--u) * 530), 100vw - 12px);
+  position: fixed; left: 50%; top: calc(var(--u) * 8); transform: translateX(-50%);
+  width: var(--sheet); height: min(calc(var(--u) * 432), 100vh - 44px); z-index: 14;
+}
+html.skin body #pokedexWin {
+  padding: 0; border: 0; box-shadow: none;
+  background: url(/api/ui/26380.png) center / 100% 100% no-repeat,
+    linear-gradient(#503f2e 0 0) center / 94% 96% no-repeat;
+}
+@media (min-width: 810px) and (min-aspect-ratio: 17/10) {
+  body:has(#inventory:not([hidden])) #pokedexWin {
+    --sheet: min(calc(var(--u) * 530), 100vw - var(--u) * 384);
+    left: min(50%, 100vw - var(--u) * 378 - var(--sheet) / 2);
+  }
+}
 #pokedexWin[hidden] { display: none; }
-#pokedexWin .sk-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 5); padding: calc(var(--u) * 6) calc(var(--u) * 8) calc(var(--u) * 4); overflow: hidden; }
-#pokedexWin .px-top { display: flex; flex-direction: column; gap: calc(var(--u) * 4); flex-shrink: 0; }
-#pokedexWin .px-tabs { display: flex; flex-wrap: wrap; gap: calc(var(--u) * 3); }
-#pokedexWin .px-tab { padding: calc(var(--u) * 2) calc(var(--u) * 7); font: inherit; font-size: calc(var(--u) * 11); color: var(--txt); background: rgba(0, 0, 0, .25); border: 1px solid rgba(214, 184, 130, .35); cursor: pointer; line-height: 1.3; }
-#pokedexWin .px-tab:hover { border-color: var(--txt); }
-#pokedexWin .px-tab.on { color: #ffe08a; border-color: #ffe08a; background: rgba(255, 224, 138, .15); font-weight: 700; }
+#pokedexWin .px-title {
+  position: absolute; top: .55%; height: 4.5%; left: 22%; width: 56%;
+  background: url(/api/ui/game/blank_plank.png) center / 100% 100% no-repeat,
+    linear-gradient(#b58a57 0 0) center / 82% 78% no-repeat;
+  display: grid; place-items: center; font: 900 max(15px, calc(var(--u) * 14))/1 var(--plate-font);
+  color: #4a2816; -webkit-text-stroke: .25em #faeccd; paint-order: stroke fill; text-shadow: none;
+}
+#pokedexWin .sk-body { position: absolute; inset: 7% 4.5% 10%; gap: calc(var(--u) * 6); overflow: hidden; }
+#pokedexWin .px-top { display: flex; flex-direction: column; gap: calc(var(--u) * 5); flex-shrink: 0; }
+#pokedexWin .px-tabs { display: flex; flex-wrap: wrap; gap: calc(var(--u) * 2); }
+#pokedexWin :is(.px-tab,.px-switch,.px-go,.px-close,:where(.px-rw.ok) .px-state) {
+  position: relative; isolation: isolate; margin: 0; border: 0; padding: 0 .65em;
+  font: 900 max(13px, calc(var(--u) * 11))/1 var(--plate-font); color: #4a2816;
+  text-shadow: 0 1px #fff5d8; -webkit-text-stroke: .035em; cursor: pointer;
+  height: 1.75em; white-space: nowrap; background: none;
+}
+/* 只取关闭钮两端的空白石面，保留切角。 */
+#pokedexWin :is(.px-switch,.px-go,.px-rw.ok .px-state)::before,
+#pokedexWin :is(.px-switch,.px-go,.px-rw.ok .px-state)::after {
+  content: ''; position: absolute; inset: 0 50% 0 0; z-index: -1;
+  background: url(/api/ui/26042.png) left center / 400% 100% no-repeat;
+}
+#pokedexWin :is(.px-switch,.px-go,.px-rw.ok .px-state)::after { inset: 0 0 0 50%; background-position: right center; }
+#pokedexWin .px-tab {
+  flex: 1 0 auto; background: url(/api/ui/game/blank_plank.png) center / 100% 100% no-repeat;
+  -webkit-text-stroke: .23em #ffedc9; paint-order: stroke fill; text-shadow: none;
+}
+#pokedexWin .px-go { width: 4.4em; }
+#pokedexWin .px-close { width: calc(var(--u) * 80); height: 100%; background: url(/api/ui/26042.png) center / contain no-repeat; color: transparent; text-shadow: none; }
+#pokedexWin button:enabled:hover { filter: brightness(1.1); }
+#pokedexWin button.px-tab.on, #pokedexWin button:enabled:active { filter: brightness(.72); }
 #pokedexWin .px-bar { display: flex; align-items: center; gap: calc(var(--u) * 8); }
-#pokedexWin .px-search { flex: 1 1 auto; min-width: 0; padding: calc(var(--u) * 2) calc(var(--u) * 6); font: inherit; font-size: calc(var(--u) * 11); color: var(--txt); background: rgba(0, 0, 0, .32); border: 1px solid rgba(214, 184, 130, .4); outline: none; }
-#pokedexWin .px-search:focus { border-color: #ffe08a; }
+#pokedexWin .px-search { flex: 0 1 calc(var(--u) * 162); min-width: 0; padding: calc(var(--u) * 2) calc(var(--u) * 6); font: inherit; font-size: calc(var(--u) * 11); color: #fff; background: #3a2c1c; border: calc(var(--u) * 1) solid #8a6a3c; border-radius: 0; box-shadow: inset 0 calc(var(--u) * 1) calc(var(--u) * 2) rgba(0,0,0,.6); outline: none; }
+#pokedexWin .px-search:focus { box-shadow: 0 0 0 calc(var(--u) * 1) #f6d38c; }
 #pokedexWin .px-search::placeholder { color: #a89878; }
-#pokedexWin .px-prog { color: #ffe08a; font-size: calc(var(--u) * 11); white-space: nowrap; }
+#pokedexWin .px-prog { flex: 1; color: var(--cream); font-size: calc(var(--u) * 11); white-space: nowrap; font-variant-numeric: tabular-nums; }
+#pokedexWin .px-prog::after { content: ""; display: block; height: calc(var(--u) * 4); margin-top: calc(var(--u) * 3); border: 1px solid #33200f; background: linear-gradient(to right, #ffd674 var(--lit), #392a1c var(--lit)); box-shadow: 0 1px #ae9061; }
+#pokedexWin:not(.reward-page) :is(.px-reward,.px-hint,.px-reward-title),
+#pokedexWin.reward-page :is(.px-search,.px-main,.px-tabs,.px-autoidle) { display: none; }
+#pokedexWin.reward-page .px-foot { justify-content: flex-end; }
+#pokedexWin.reward-page .px-prog { max-width: 43%; }
+#pokedexWin.reward-page .px-bar { justify-content: space-between; }
+#pokedexWin .px-reward-title { color: var(--gold); font-size: calc(var(--u) * 12); }
+#pokedexWin .px-hint { color: var(--gold); font-size: calc(var(--u) * 11); line-height: 1.6; }
+#pokedexWin .px-reward { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); grid-auto-rows: minmax(max(64px, calc(var(--u) * 53)),1fr); gap: calc(var(--u) * 4); overflow-y: auto; flex: 1; }
+#pokedexWin .px-rw { display: grid; grid-template-columns: minmax(0,38%) 1fr; align-items: center; text-align: left; padding: calc(var(--u) * 4); gap: 0 calc(var(--u) * 3); margin: 0; font: inherit; font-size: calc(var(--u) * 11); color: var(--cream); border: 0; border-bottom: 1px solid #806647; background: none; text-shadow: 1px 1px #1a110b; opacity: 1; }
+#pokedexWin .px-mystery { grid-row: 1 / 4; text-align: center; font: 900 calc(var(--u) * 26)/1 var(--plate-font); color: #e5c58b; text-shadow: 1px 2px #231509; }
+#pokedexWin .px-rw img { grid-row: 1 / 4; width: 100%; height: calc(var(--u) * 40); object-fit: contain; image-rendering: pixelated; }
+#pokedexWin .px-req, #pokedexWin .px-state { white-space: nowrap; font-size: calc(var(--u) * 10); color: #d6bf98; }
+#pokedexWin .px-rw.next .px-state { color: var(--gold); }
+#pokedexWin .px-rw.done .px-state { color: #b6dc91; }
+#pokedexWin .px-rw.next { background: #634728; }
+#pokedexWin .px-rw.ok { cursor: pointer; }
+#pokedexWin .px-rw.ok .px-state { color: #4a2816; text-align: center; line-height: 1.75; }
+#pokedexWin .px-rw b { color: #ffe6a6; }
+@media (max-width: 535px) {
+  #pokedexWin .px-reward { grid-template-columns: repeat(2,minmax(0,1fr)); grid-auto-rows: minmax(calc(var(--u) * 62),1fr); }
+  #pokedexWin .px-bar { flex-wrap: wrap; }
+  #pokedexWin .px-tab { padding: 0 .3em; min-height: 28px; }
+  #pokedexWin .px-switch { min-height: 32px; }
+  #pokedexWin .px-reward-title { font-size: 12px; }
+  #pokedexWin .px-rw { font-size: 13px; }
+  #pokedexWin .px-req, #pokedexWin .px-state { font-size: 11px; }
+  #pokedexWin .px-nm { font-size: 13px; }
+  #pokedexWin .px-search { flex-basis: 100%; }
+}
 #pokedexWin .px-main { flex: 1 1 auto; min-height: 0; display: flex; gap: calc(var(--u) * 8); overflow: hidden; }
-#pokedexWin .px-list { width: calc(var(--u) * 176); flex-shrink: 0; overflow-y: auto; display: flex; flex-direction: column; gap: calc(var(--u) * 2); padding-right: calc(var(--u) * 3); border-right: 1px solid rgba(214, 184, 130, .28); }
-#pokedexWin .px-item { display: flex; align-items: center; gap: calc(var(--u) * 5); padding: calc(var(--u) * 3) calc(var(--u) * 5); border: 1px solid transparent; cursor: pointer; background: rgba(0, 0, 0, .14); }
-#pokedexWin .px-item:hover { border-color: rgba(255, 240, 200, .55); }
-#pokedexWin .px-item.on { border-color: #ffe08a; background: rgba(255, 224, 138, .16); color: #ffe08a; }
+#pokedexWin .px-list { width: calc(var(--u) * 152); flex-shrink: 0; overflow-y: auto; display: flex; flex-direction: column; padding-right: calc(var(--u) * 5); border-right: 1px solid #806647; }
+#pokedexWin .px-item { display: flex; align-items: center; gap: calc(var(--u) * 5); padding: calc(var(--u) * 3) calc(var(--u) * 5); border: calc(var(--u) * 1) solid transparent; border-bottom-color: rgba(214, 184, 130, .22); cursor: pointer; background: none; color: #fff; text-shadow: 1px 1px 0 #000; }
+#pokedexWin .px-item:hover { background: rgba(255, 240, 200, .08); }
+#pokedexWin .px-item.on { background: #745333; color: #ffe08a; }
 #pokedexWin .px-thumb-wrap { width: calc(var(--u) * 24); height: calc(var(--u) * 24); flex-shrink: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 #pokedexWin .px-thumb { max-width: 100%; max-height: 100%; object-fit: contain; image-rendering: pixelated; }
 #pokedexWin .silhouette { filter: brightness(0); opacity: .82; }
 #pokedexWin .px-nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(var(--u) * 11); }
 #pokedexWin .px-mini { display: flex; align-items: center; gap: calc(var(--u) * 3); flex-shrink: 0; }
 #pokedexWin .px-dot { width: calc(var(--u) * 6); height: calc(var(--u) * 6); border-radius: 50%; border: 1px solid rgba(0, 0, 0, .7); display: inline-block; }
-#pokedexWin .px-ride { font-size: calc(var(--u) * 9); color: #7ff; border: 1px solid rgba(127, 255, 255, .45); padding: 0 calc(var(--u) * 2); line-height: 1.2; }
-#pokedexWin .px-gotmark { font-size: calc(var(--u) * 10); color: #a0f43a; font-weight: 700; }
-#pokedexWin .px-detail { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 6); overflow-y: auto; padding-right: calc(var(--u) * 2); }
+#pokedexWin .px-ride { color: #f6dca9; font-size: calc(var(--u) * 10); }
+#pokedexWin .px-gotmark { font-size: calc(var(--u) * 10); color: #bbe599; font-weight: 700; }
+#pokedexWin .px-detail { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 5); overflow-y: auto; padding: calc(var(--u) * 6) calc(var(--u) * 8); color: #fff; text-shadow: 1px 1px 0 #000; }
 #pokedexWin .px-dhead { display: flex; gap: calc(var(--u) * 10); align-items: flex-start; flex-shrink: 0; }
-#pokedexWin .px-stage { position: relative; width: calc(var(--u) * 96); height: calc(var(--u) * 96); flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .26); border: 1px solid rgba(214, 184, 130, .35); overflow: hidden; }
-#pokedexWin .px-big { max-width: calc(var(--u) * 86); max-height: calc(var(--u) * 86); object-fit: contain; image-rendering: pixelated; }
+#pokedexWin .px-stage { position: relative; width: calc(var(--u) * 86); height: calc(var(--u) * 86); flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: url(/api/ui/26230.png) 88% 18% / 245% 365% no-repeat; overflow: hidden; }
+#pokedexWin .px-big { max-width: 90%; max-height: 90%; object-fit: contain; image-rendering: pixelated; }
 #pokedexWin .px-status { position: absolute; right: calc(var(--u) * 3); top: calc(var(--u) * 2); font-size: calc(var(--u) * 9); padding: 0 calc(var(--u) * 4); line-height: 1.35; background: rgba(0, 0, 0, .65); }
-#pokedexWin .px-status.got { color: #a0f43a; }
+#pokedexWin .px-status.got { color: #bbe599; }
 #pokedexWin .px-status.miss { color: #c8b890; }
-#pokedexWin .px-info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 4); }
-#pokedexWin .px-dname { display: flex; align-items: baseline; gap: calc(var(--u) * 6); font-size: calc(var(--u) * 14); color: #ffe08a; }
+#pokedexWin .px-info { justify-content: space-between; align-self: stretch; flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 4); }
+#pokedexWin .px-dname { display: flex; align-items: baseline; gap: calc(var(--u) * 6); font-size: calc(var(--u) * 14); color: var(--gold); }
 #pokedexWin .px-no { font-size: calc(var(--u) * 10); color: #c8b890; }
 #pokedexWin .px-tags { display: flex; flex-wrap: wrap; gap: calc(var(--u) * 4); }
-#pokedexWin .px-tag { font-size: calc(var(--u) * 10); padding: calc(var(--u) * 1) calc(var(--u) * 5); border: 1px solid rgba(214, 184, 130, .4); background: rgba(0, 0, 0, .22); }
-#pokedexWin .px-tag.ride-yes { color: #7ff; border-color: rgba(127, 255, 255, .5); }
-#pokedexWin .px-tag.ride-no { color: #c8b890; }
-#pokedexWin .px-tag.diff-easy { color: #a0f43a; border-color: rgba(160, 244, 58, .5); cursor: help; }
-#pokedexWin .px-tag.diff-mid { color: #ffe08a; border-color: rgba(255, 224, 138, .5); cursor: help; }
-#pokedexWin .px-tag.diff-hard { color: #ffb29a; border-color: rgba(255, 178, 154, .5); cursor: help; }
-#pokedexWin .px-tag.target { color: #ff9a2e; border-color: #ff9a2e; }
-#pokedexWin .attrbars { display: flex; flex-direction: column; gap: calc(var(--u) * 2); font-size: calc(var(--u) * 10); }
+#pokedexWin .px-tag { font-size: calc(var(--u) * 10); font-weight: 700; color: #ffda97; }
+#pokedexWin .px-ridenote { color: var(--cream); font-size: calc(var(--u) * 11); line-height: 1.4; }
+#pokedexWin .px-tag.ride-no { color: #d6bf98; }
+#pokedexWin .px-tag.diff-easy { color: #bbe599; cursor: help; }
+#pokedexWin .px-tag.diff-mid { color: #a8dafa; cursor: help; }
+#pokedexWin .px-tag.diff-hard, #pokedexWin .px-tag.target { color: #ffac84; cursor: help; }
+#pokedexWin .attrbars { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 4) calc(var(--u) * 8); font-size: calc(var(--u) * 10); }
 #pokedexWin .attrrow { display: flex; align-items: center; gap: calc(var(--u) * 4); }
 #pokedexWin .attrrow .k { width: calc(var(--u) * 14); color: #c8b890; }
-#pokedexWin .attrrow .attrslot { width: calc(var(--u) * 84); height: calc(var(--u) * 8); display: flex; align-items: center; }
-#pokedexWin .attrrow b { min-width: calc(var(--u) * 16); text-align: right; font-weight: 400; color: var(--txt); }
-#pokedexWin .px-sec { display: flex; flex-direction: column; gap: calc(var(--u) * 3); padding-top: calc(var(--u) * 4); border-top: 1px solid rgba(214, 184, 130, .25); }
-#pokedexWin .px-sec-t { font-size: calc(var(--u) * 11); color: #ffe08a; font-weight: 700; }
+#pokedexWin .attrrow .attrslot { background: #291e16; flex: 1; height: calc(var(--u) * 8); display: flex; align-items: center; }
+#pokedexWin .attrrow b { min-width: calc(var(--u) * 10); text-align: right; font-weight: 400; color: var(--txt); }
+#pokedexWin .px-sec { flex-shrink: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 3); padding-top: calc(var(--u) * 4); border-top: calc(var(--u) * 1) solid rgba(214, 184, 130, .3); }
+#pokedexWin .px-sec-t { font-size: calc(var(--u) * 11); font-weight: 700; color: var(--gold); }
+#pokedexWin .px-scroll-hint { float: right; color: #dbc498; font-weight: 400; font-size: calc(var(--u) * 10); }
 #pokedexWin .px-grow { font-size: calc(var(--u) * 11); color: var(--txt); }
 #pokedexWin .px-muted, #pokedexWin .px-empty { color: #c8b890; font-size: calc(var(--u) * 11); padding: calc(var(--u) * 4) 0; }
 #pokedexWin .px-empty { text-align: center; padding: calc(var(--u) * 16) 0; }
+#pokedexWin .px-zlabel.px-howtxt { white-space: normal; line-height: 1.4; }
 #pokedexWin .px-zlist { display: flex; flex-direction: column; gap: calc(var(--u) * 3); }
-#pokedexWin .px-zrow { display: flex; align-items: center; gap: calc(var(--u) * 6); padding: calc(var(--u) * 3) calc(var(--u) * 5); background: rgba(0, 0, 0, .2); border: 1px solid rgba(214, 184, 130, .22); }
+#pokedexWin .px-zrow { display: flex; align-items: center; gap: calc(var(--u) * 6); padding: calc(var(--u) * 2) calc(var(--u) * 4); background: none; border-bottom: calc(var(--u) * 1) solid rgba(214, 184, 130, .22); }
 #pokedexWin .px-zlabel { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(var(--u) * 11); }
 #pokedexWin .px-zmeta { color: #c8b890; font-size: calc(var(--u) * 10); white-space: nowrap; }
-#pokedexWin .px-go { padding: calc(var(--u) * 2) calc(var(--u) * 8); font: inherit; font-size: calc(var(--u) * 11); color: #7ff; background: rgba(0, 0, 0, .3); border: 1px solid rgba(127, 255, 255, .5); cursor: pointer; flex-shrink: 0; }
-#pokedexWin .px-go:hover { border-color: #fff; color: #fff; background: rgba(127, 255, 255, .18); }
-#pokedexWin .px-foot { display: flex; align-items: center; justify-content: space-between; padding: calc(var(--u) * 4) calc(var(--u) * 10); border-top: 1px solid rgba(214, 184, 130, .28); }
+#pokedexWin .px-go { flex-shrink: 0; }
+#pokedexWin .px-detail, #pokedexWin .px-list, #pokedexWin .px-reward { scrollbar-color: #b99964 #302216; scrollbar-width: thin; }
+@media (max-width: 535px) {
+  #pokedexWin .px-zlabel, #pokedexWin .px-grow, #pokedexWin .px-tag, #pokedexWin .attrbars { font-size: 12px; }
+  #pokedexWin .px-sec-t { font-size: 13px; }
+  #pokedexWin .px-go { min-height: 32px; min-width: 56px; }
+  #pokedexWin .px-zrow:has(.px-howtxt) { flex-wrap: wrap; justify-content: flex-end; }
+  #pokedexWin .px-zrow .px-howtxt { flex-basis: 100%; }
+}
+#pokedexWin .px-foot { position: absolute; bottom: 1.5%; height: 6.2%; left: 6%; right: 6%; display: flex; align-items: center; justify-content: space-between; }
 #pokedexWin .px-autoidle { display: flex; align-items: center; gap: calc(var(--u) * 4); font-size: calc(var(--u) * 11); color: var(--txt); cursor: pointer; }
 #pokedexWin .px-autoidle input { margin: 0; cursor: pointer; }
-#pokedexWin .sk-opt { padding: calc(var(--u) * 3) calc(var(--u) * 8); font: inherit; color: var(--txt); background: none; border: 1px solid transparent; cursor: pointer; white-space: pre; }
-#pokedexWin .sk-opt:hover { border-color: var(--txt); }
-#pokedexWin .sk-opt.aqua { color: #7ff; }
+
+/* 一键整理背包的确认小窗（ui/bag_clean.ts）：屏幕中间 */
+.sk-cleanpop { left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: min(92vw, calc(var(--u) * 360)); max-height: 80vh; overflow-y: auto; }
+.sk-cleanpop .note { opacity: .75; font-size: .9em; margin-top: calc(var(--u) * 4); }
+.sk-cleanpop .buttons { display: flex; gap: calc(var(--u) * 8); justify-content: center; margin-top: calc(var(--u) * 6); }
+.sk-cleanpop .buttons button { width: auto; }
+
+#hudLayer .sk-ib:not(.bar-btn)[aria-pressed=false]:not(:disabled) { filter: saturate(.65) brightness(.76); }
+#hudLayer .sk-ib:not(.bar-btn)[aria-pressed=false]:hover { filter: brightness(.94); }
+#hudLayer .sk-ib:not(.bar-btn)[aria-pressed=true]:not(:disabled) { filter: brightness(1.15) drop-shadow(0 0 3px #ffbe42); }
+#hudLayer .bar-btn.reward-ready, #pokedexWin .px-switch.ready { overflow: visible; }
+
+#hudLayer .bar-btn.reward-ready::after, #hudLayer .bar-btn.hot::after, #pokedexWin .px-switch.ready span::after {
+  content: ''; position: absolute; right: 0; top: 0; width: max(9px, calc(var(--u) * 7)); aspect-ratio: 1;
+  background: #ff231c; border: 1.5px solid #fff3ae; border-radius: 50%; box-shadow: 0 1px 3px #4a1000; pointer-events: none;
+}
+#hudLayer .bar-btn.hot::after { background: #ffce28; }
+.ai-o[aria-pressed=false], .sw-row[aria-pressed=false] span:last-child { opacity: .68; }
+.ai-o[aria-pressed=true], .sw-row[aria-pressed=true] span:last-child { text-shadow: 0 0 4px #ffd467; }
+.team-bags { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(90vw, calc(var(--u) * 285)); max-height: 82vh; box-sizing: border-box; }
+.team-bags input { font: inherit; padding: .4em; color: #fff4d8; background: #362719; border: 1px solid #b99862; }
+.team-bags .bag-list { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+.team-bags section { color: #ffd777; margin: .4em 0; }
+.team-bags .bag-list button { display: flex; justify-content: space-between; gap: .6em; padding: .38em; font: inherit; color: #fff5df; background: #372614; cursor: pointer; border: 0; border-bottom: 1px solid #785e41; }
+.team-bags .bag-list button:hover { background: #70512b; }
+.team-bags .bag-list button span:last-child { color: #dfbd88; }
+.team-bags .sk-foot { display: flex; gap: .6em; }
+/* 旧邮件按钮只借用定位，按下和松开都从无字木板排字。 */
+#hudLayer .task-plank { background: url('./task-label.svg') center 60% / auto 86% no-repeat, url('/api/ui/game/blank_plank.png') center / 100% 100% no-repeat; }
+/* 底栏木牌为按键，按下和窗口打开时都用暗色；顶栏的功能开关仍是亮色开启。 */
+#hudLayer .bar-btn:not(:disabled) { filter: brightness(1.15); }
+#hudLayer .bar-btn:is(.down, :active, [aria-pressed=true]):not(:disabled) { filter: saturate(.65) brightness(.76); }
+html.skin body .team-bags { font-size: max(14px, calc(var(--u) * 11)); background-color: #3e3022; background-clip: padding-box; }
+html.skin body .team-bags .bag-title { text-align: center; font-weight: bold; color: #ffda79; }
+html.skin body .team-bags .sk-foot { justify-content: space-between; align-items: center; }
+html.skin body .team-bags .sk-foot button { width: auto; font-size: inherit; }
+#hudLayer .bar-btn.reward-ready::after { background: #ff1712; border-color: white; width: max(11px, calc(var(--u) * 8)); }

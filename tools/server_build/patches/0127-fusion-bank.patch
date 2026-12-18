@@ -1,0 +1,313 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -1556,6 +1556,7 @@
+ #ifdef _LOCK_PET_ITEM
+   CHAR_WORK_LOCK_PET_ITEM,
+ #endif
++  CHAR_FUSION_MAIN, CHAR_FUSION_SUB1, CHAR_FUSION_SUB2,
+   CHAR_WORKDATAINTNUM,
+   CHAR_WORKENCOUNTPROBABILITY_MIN = CHAR_NPCWORKINT1,
+   CHAR_WORKENCOUNTPROBABILITY_MAX = CHAR_NPCWORKINT2,
+--- a/server/gmsv/char/char_data.c
++++ b/server/gmsv/char/char_data.c
+@@ -1585,6 +1585,12 @@
+   return 0;
+ }
+ #ifdef _NPC_FUSION
++static void fusionScale(int index, int *base) {
++  int level = CHAR_getInt(index, CHAR_LV);
++  int rate = level < 60 ? 75 : level < 100 ? 85 : level < 120 ? 90 : level < 140 ? 95 : 100;
++  for (int i = 0; i < 4; i++) base[i] *= rate;
++}
++
+ int PETFUSION_FusionPetSub(int char_index, int Subindex1, int Subindex2,
+                            int *work, int *skill) {
+   int i;
+@@ -1604,15 +1610,7 @@
+   }
+   if (PET_getBaseAndSkill(char_index, Subindex1, base, petskill, 0) == FALSE)
+     return 0;
+-  if (CHAR_getInt(Subindex1, CHAR_LV) < 120) { // 等级销弱
+-    for (i = 0; i < 4; i++) {
+-      base[i] = base[i] * 0.7;
+-    }
+-  } else if (CHAR_getInt(Subindex1, CHAR_LV) < 140) { // 等级销弱
+-    for (i = 0; i < 4; i++) {
+-      base[i] = base[i] * 0.8;
+-    }
+-  }
++  fusionScale(Subindex1, base);
+   for (i = 0; i < 4; i++) {
+     work[i] = base[i];
+   }
+@@ -1631,15 +1629,7 @@
+ 
+   if (PET_getBaseAndSkill(char_index, Subindex2, base, NULL, 0) == FALSE)
+     return 0;
+-  if (CHAR_getInt(Subindex2, CHAR_LV) < 120) { // 等级销弱
+-    for (i = 0; i < 4; i++) {
+-      base[i] = base[i] * 0.7;
+-    }
+-  } else if (CHAR_getInt(Subindex2, CHAR_LV) < 140) { // 等级销弱
+-    for (i = 0; i < 4; i++) {
+-      base[i] = base[i] * 0.8;
+-    }
+-  }
++  fusionScale(Subindex2, base);
+   for (i = 0; i < 4; i++) {
+     work[i] += base[i];
+   }
+@@ -1661,19 +1651,10 @@
+     return FALSE; //检查是否为融合宠
+ 
+   if (PET_getBaseAndSkill(char_index, Mainindex, base, petskill, 0) == FALSE)
+-    return -1;
+-  if (CHAR_getInt(Mainindex, CHAR_LV) < 120) { // 等级销弱
+-    for (i = 0; i < 4; i++) {
+-      base[i] = base[i] * 0.7;
+-    }
+-  } else if (CHAR_getInt(Mainindex, CHAR_LV) < 140) { // 等级销弱
+-    for (i = 0; i < 4; i++) {
+-      base[i] = base[i] * 0.8;
+-    }
+-  } else
+-    for (i = 0; i < 4; i++) {
+-      work[i] += base[i] * 0.6;
+-    }
++    return FALSE;
++  fusionScale(Mainindex, base);
++  for (i = 0; i < 4; i++)
++    work[i] = (base[i] * 6 + work[i] * 4 + 500) / 1000;
+   for (i = 0; i < 7; i++) {
+     skill[i] = petskill[i];
+   }
+--- a/server/gmsv/include/enemy.h
++++ b/server/gmsv/include/enemy.h
+@@ -233,6 +233,7 @@
+ BOOL PETFUSION_getIndexForChar( int toindex, int *MainIndex, int *Subindex1,int *Subindex2, char *data);
+ int NPC_getFusionTableForBase( int char_index, int petindex1, int petindex2 );
+ int NPC_getPetArrayForNo( int PetCode);
++int PETFUSION_growthCap(int owner);
+ BOOL PET_getEvolutionAns( int petindex, int *base);
+ #endif
+ 
+--- a/server/gmsv/char/enemy.c
++++ b/server/gmsv/char/enemy.c
+@@ -1858,6 +1858,16 @@
+   if (!CHAR_CHECKINDEX(petindex2))
+     return -1;
+ #ifdef _PET_EVOLUTION
++  // 两只同种纯属性宠开启原表中没有入口的第七系列。
++  int mainId = CHAR_getInt(petindex1, CHAR_PETID);
++  if (mainId == CHAR_getInt(petindex2, CHAR_PETID)) {
++    switch (mainId) {
++      case 74: return 993;
++      case 223: return 994;
++      case 71: return 995;
++      case 114: return 996;
++    }
++  }
+   if ((base2 = EVOLUTION_getPetTable(char_index, petindex1, petindex2)) < 0) {
+     print("ANDY err base2=%d\n", base2);
+     return -1;
+@@ -1871,6 +1881,12 @@
+ #else
+   return -1;
+ #endif
++}
++
++int PETFUSION_growthCap(int owner) {
++  static const int limits[] = {106, 117, 119, 125, 130, 138, 145};
++  int trans = CHAR_getInt(owner, CHAR_TRANSMIGRATION);
++  return limits[trans < 0 ? 0 : trans > 6 ? 6 : trans];
+ }
+ 
+ BOOL PET_getEvolutionAns(int petindex, int *base) {
+@@ -1995,6 +2011,20 @@
+     }
+     if (PET_getEvolutionAns(baseindex, base) == FALSE)
+       return -1;
++    // 喂药后的四项总和按孵化时人物转数封顶，保持各项比例。
++    int cap = PETFUSION_growthCap(char_index);
++    int sum = base[0] + base[1] + base[2] + base[3];
++    if (sum > cap) {
++      int left = cap;
++      for (i = 0; i < 4; i++) {
++        int scaled = (base[i] * left + sum / 2) / sum;
++        if (scaled < 1) scaled = 1;
++        if (scaled > left - (3-i)) scaled = left - (3-i);
++        left -= scaled;
++        sum -= base[i];
++        base[i] = scaled;
++      }
++    }
+     for (i = 0; i < CHAR_MAXPETSKILLHAVE; i++) { // 宠技
+ #ifdef _PET_FUSION_LUA
+       if (FreeFusionSkill(petskill[i]) == FALSE) {
+@@ -2318,10 +2348,11 @@
+ #define E_PAR(a) (*(p + (a)))
+ #define ET_PAR(a) (*(tp + (a)))
+ #define PARAM_CAL(l) ((level - 1) * ET_PAR(E_T_LVUPPOINT) + ET_PAR(E_T_INITNUM))
+-  work[0] += (RAND(0, 4) - 2);
+-  work[1] += (RAND(0, 4) - 2);
+-  work[2] += (RAND(0, 4) - 2);
+-  work[3] += (RAND(0, 4) - 2);
++  for (i = 0; i < 4; i++) {
++    work[i] += RAND(0, 4) - 2;
++    if (work[i] < 1) work[i] = 1;
++    if (work[i] > 60) work[i] = 60;
++  }
+ 
+ #ifdef _BT_PET
+   tp[E_T_BASEVITAL] *= getBtPet();
+--- a/server/gmsv/npc/npc_petfusion.c
++++ b/server/gmsv/npc/npc_petfusion.c
+@@ -116,7 +116,8 @@
+ 			if( NPC_Util_GetStrFromStrWithDelim( npcarg, "SelectMsg", token, sizeof( token) ) == NULL){
+ 				return;
+ 			}
+-			windowtype = WINDOWS_MESSAGETYPE_PETFUSION;
++			snprintf(token,sizeof token,"选 2～3 只宠物，先预览再确认。");
++            windowtype = WINDOWS_MESSAGETYPE_PETFUSION;
+ 			buttontype = WINDOW_BUTTONTYPE_YESNO;
+ 			windowno = WINDOW_TALKSELECT;
+ 		}
+@@ -165,7 +166,21 @@
+ 		}
+ 		break;
+ 	case WINDOW_RETURN:
+-		break;
++        if (select == WINDOW_BUTTONTYPE_YES) {
++            int slot[3] = {-1,-1,-1};
++            for (int k = 0; k < 3; k++) {
++                int idx = CHAR_getWorkInt(talkerindex, CHAR_FUSION_MAIN+k);
++                if (k == 2 && idx == -1) continue;
++                for (int j = 0; j < CHAR_MAXPETHAVE; j++)
++                    if (idx >= 0 && CHAR_getCharPet(talkerindex,j) == idx) slot[k] = j+1;
++                if (slot[k] < 0) return;
++            }
++            char choices[32];
++            snprintf(choices,sizeof choices,"%d|%d|%d",slot[0],slot[1],slot[2]);
++            NPC_DoPetFusion(meindex,talkerindex,choices,sizeof choices);
++            CHAR_setWorkInt(talkerindex,CHAR_WORKSHOPRELEVANT,0);
++        }
++        break;
+ 	case WINDOW_TALKEND:
+ 		break;
+ 	}
+@@ -179,7 +194,7 @@
+ 	char npcarg[NPC_UTIL_GETARGSTR_BUFSIZE];
+ 
+ 	memset( buf, 0, sizeof( buf));
+-	sprintf( buf, "%s", data);
++	snprintf(buf,sizeof buf,"%s",data);
+ 	if( !CHAR_CHECKINDEX( meindex) ) return FALSE;
+ 	if(NPC_Util_GetArgStr( meindex, npcarg, sizeof(npcarg))==NULL){
+ 		print("err NPC_MakePairMan: GetArgStrErr!!");
+@@ -194,6 +209,11 @@
+ 		CHAR_talkToCli( toindex, -1, "宠物融合失败！", CHAR_COLORYELLOW);
+ 		return FALSE;
+ 	}
++    if (MainIndex == Subindex1 || MainIndex == Subindex2 || Subindex1 == Subindex2 ||
++        (CHAR_getWorkInt(toindex,CHAR_WORKSHOPRELEVANT) == WINDOW_RETURN &&
++         (MainIndex != CHAR_getWorkInt(toindex,CHAR_FUSION_MAIN) ||
++          Subindex1 != CHAR_getWorkInt(toindex,CHAR_FUSION_SUB1) ||
++          Subindex2 != CHAR_getWorkInt(toindex,CHAR_FUSION_SUB2)))) return FALSE;
+ 	if( (flg=PETFUSION_FusionPetSub( toindex, Subindex1, Subindex2, work, skill2)) == 0 ){
+ 		CHAR_talkToCli( toindex, -1, "宠物融合失败！", CHAR_COLORYELLOW);
+ 		return FALSE;
+@@ -201,7 +221,7 @@
+ 
+ 	for( i=0; i<4; i++)	{
+ 		work[i] = work[i]/flg;
+-		work[i] = work[i] * 0.4;
++
+ 	}
+ 
+ 	if( PETFUSION_FusionPetMain( toindex, MainIndex, work, skill1) == FALSE )	{
+@@ -224,13 +244,38 @@
+ 		petNo = NPC_getPetArrayForNo( PetCode);
+ 
+ 
++		if( NPC_Util_GetStrFromStrWithDelim( npcarg, "ADDEGGID", buf1, sizeof( buf1) ) == NULL){
++			return FALSE;
++		}
++		petID = atoi( buf1);
++        if (petID <= 0 || petNo < 0) return FALSE;
++        if (CHAR_getWorkInt(toindex,CHAR_WORKSHOPRELEVANT) == WINDOW_TALKSELECT) {
++            int lo = 0, hi = 0;
++            for (i = 0; i < 4; i++) {
++                int low = work[i]-2, high = work[i]+2;
++                lo += low < 1 ? 1 : low > 60 ? 60 : low;
++                hi += high > 60 ? 60 : high;
++            }
++            if (flg == 3) hi += 4;
++            CHAR_setWorkInt(toindex,CHAR_FUSION_MAIN,MainIndex);
++            CHAR_setWorkInt(toindex,CHAR_FUSION_SUB1,Subindex1);
++            CHAR_setWorkInt(toindex,CHAR_FUSION_SUB2,Subindex2);
++            CHAR_setWorkInt(toindex,CHAR_WORKSHOPRELEVANT,WINDOW_RETURN);
++            snprintf(buf,sizeof buf,"融合结果  %s（#%d）\n蛋的成长合计约 %d～%d，当前转数孵化上限%d。\n将消耗 %s、%s%s%s，确认融合？",
++                ENEMYTEMP_getChar(ENEMYTEMP_getEnemyTempArray(petNo),E_T_NAME),PetCode,lo,hi,PETFUSION_growthCap(toindex),
++                CHAR_getUseName(MainIndex),CHAR_getUseName(Subindex1),flg==3?"、":"",
++                flg==3?CHAR_getUseName(Subindex2):"");
++            GmsvServer_WN_send(getfdFromCharaIndex(toindex),WINDOW_MESSAGETYPE_MESSAGE,
++                WINDOW_BUTTONTYPE_YESNO,WINDOW_RETURN,CHAR_getWorkInt(meindex,CHAR_WORKOBJINDEX),buf);
++            return TRUE;
++        }
++        if (flg == 3) {
++            int bonus = 2 + rand()%3, start = rand()%4;
++            for (i = 0; i < bonus; i++) work[(start+i)%4]++;
++        }
+ 		if( PETFUSION_DelPet( toindex, MainIndex, Subindex1, Subindex2, flg) == FALSE ){
+ 			return FALSE;
+ 		}
+-		if( NPC_Util_GetStrFromStrWithDelim( npcarg, "ADDEGGID", buf1, sizeof( buf1) ) == NULL){
+-			return FALSE;
+-		}
+-		petID = atoi( buf1);
+ 		if( (Eggindex = PETFUSION_AddEgg( toindex, petID, PetCode)) < 0 ){
+ 			return FALSE;
+ 		}
+--- a/server/gmsv/npc/npc_gamblebank.c
++++ b/server/gmsv/npc/npc_gamblebank.c
+@@ -202,8 +202,9 @@
+ 		break;
+ 	
+ 	case GAMBLE_MAN_BANK:	//银行
+-		sprintf( token,"%d", CHAR_getInt( toindex, CHAR_PERSONAGOLD ) );
+-		windowtype = WINDOW_MESSAGETYPE_BANK;
++        snprintf(token,sizeof token,"游乐场银行  存款 %d 石币，积分 %d\n存款输入正数，取款输入负数。\n每次取款100～1000000，手续费300。", CHAR_getInt(toindex,CHAR_PERSONAGOLD), CHAR_getInt(toindex,CHAR_GAMBLENUM));
++        windowtype = WINDOW_MESSAGETYPE_MESSAGEANDLINEINPUT;
++        buttontype = WINDOW_BUTTONTYPE_YESNO;
+ 		windowno = NPC_GambleBank_BANK;
+ 	break;
+ 
+@@ -331,7 +332,10 @@
+ 				return;
+ 			}
+ 			if( select == 4 && atoi( data) != 0 )	{
+-				stone_gold = atoi( data);
++				char *end;
++                long amount = strtol(data,&end,10);
++                if (*end || amount < -1000000 || amount > CHAR_MAXPERSONAGOLD) return;
++                stone_gold = (int)amount;
+ 				flg = NPC_GambleBank_DoGold( meindex, talkerindex, stone_gold, select);
+ 				//flg = 1 正常 flg = 2 钱不够 flg <= 0 错误
+ 				if( flg == 1 )	{
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -3707,11 +3707,11 @@
+   int minTrans = 0;
+   switch (CHAR_getInt(defindex, CHAR_PETID)) {
+-  case 129: case 148: case 149: case 176: case 177: case 179:
++  case 148: case 149: case 176: case 177:
+   case 1070: case 1113: case 1119: case 1147: case 3030: case 3031:
+     minTrans = 4; break;
+-  case 80: case 89: case 117: case 118: case 119: case 120: case 3028:
++  case 80: case 89: case 117: case 119: case 120: case 129: case 179: case 3028:
+     minTrans = 5; break;
+-  case 145: case 146: case 3029: case 203:
++  case 118: case 145: case 146: case 3029: case 203: case 1182: case 1177: case 150:
+     minTrans = 6; break;
+   }
+   if (CHAR_getInt(attackindex, CHAR_TRANSMIGRATION) < minTrans) {

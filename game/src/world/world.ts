@@ -170,6 +170,14 @@ function loadSpr(no: number): Promise<SprData | null> {
   return p;
 }
 
+/** 一段动画里最高那一帧的顶边（oy+dy 最小），算一次存着 */
+const animTopCache = new WeakMap<object, number>();
+function animTop(anim: { frames: { oy: number; dy?: number }[] }): number {
+  let t = animTopCache.get(anim);
+  if (t === undefined) { t = Math.min(...anim.frames.map((f) => f.oy + (f.dy ?? 0))); animTopCache.set(anim, t); }
+  return t;
+}
+
 class Actor {
   root = new Container();
   private body = new Sprite();
@@ -304,6 +312,23 @@ class Actor {
     loadSpr(gfx).then((s) => { if (this.data.gfx !== gfx) return; this.spr = s; preloadWalk(s); this.refresh(); });
   }
 
+  /** 头上冒一句话（路人用，ui/crowd.ts），ms 后收起 */
+  private bubble: Text | null = null;
+  private bubbleTimer: ReturnType<typeof setTimeout> | undefined;
+  say(text: string, ms = 4000) {
+    if (this.root.destroyed) return;
+    clearTimeout(this.bubbleTimer);
+    if (!this.bubble) {
+      this.bubble = new Text({ text, style: { fontSize: 12, fill: 0xfff4d0, stroke: { color: 0x3a2a14, width: 4 }, align: 'center', lineHeight: 14, wordWrap: true, wordWrapWidth: 170, breakWords: true } });
+      this.bubble.anchor.set(0.5, 1);
+      this.root.addChild(this.bubble);
+    }
+    this.bubble.text = text;
+    this.bubble.y = this.label.y - this.label.height - 4;
+    this.bubble.visible = true;
+    this.bubbleTimer = setTimeout(() => { if (this.bubble && !this.bubble.destroyed) this.bubble.visible = false; }, ms);
+  }
+
   // 人按脚下的屏幕 y 排（原版 setCharPrio），地图物件的前后由 World.sortParts 每帧按它排好的人插进去
   private place(x: number, y: number) { this.root.position.set(x, y); this.root.zIndex = y; }
 
@@ -312,6 +337,7 @@ class Actor {
     const s = this.spr;
     if (!s) return;
     let f: Frame | GfxMeta | undefined; let dx = 0, dy = 0;
+    let top: number | undefined;   // 名字贴着这段动画最高的那一帧放，飞的宠一上一下时名字不跟着跳（老板 12-17）
     if (s.still) f = s.still;
     else if (s.actions) {
       const want = this.moving || this.linger > 0 ? ACT_WALK : this.actionNo;
@@ -337,6 +363,7 @@ class Actor {
           anim = act?.[String((this.dir + 3) % 8)] ?? (act && Object.values(act)[0]);
           k = 0;
         }
+        top = animTop(anim);
         const fr = anim?.frames[k];
         if (fr) {
           f = fr; dx = fr.dx; dy = fr.dy;
@@ -361,7 +388,7 @@ class Actor {
       this.body.width = meta.w; this.body.height = meta.h;   // 高清图比原图大几倍，统一按原图尺寸显示
     }
     this.body.position.set(meta.ox + dx, meta.oy + dy);
-    this.label.position.set(0, meta.oy + dy - 2);
+    this.label.position.set(0, (top ?? meta.oy + dy) - 2);
   }
   /** 画质换了：下一帧重新要图 */
   resetTexture() { this.shownBmp = -1; }
@@ -467,6 +494,17 @@ export class World {
   onPlayerMenu: (id: string, name: string, sx: number, sy: number) => void = () => {};
   /** 打开弹窗、战斗时为 true，点地面不再走路 */
   frozen = false;
+  /** 被锁住（frozen）时问外面：现在真有对话/商店/交易/战斗开着吗？没有就返回 true 表示可以解开。
+   *  12-16 老板：洞窟里点地人不动、刷新就好——战斗或对话收尾没把锁解开 */
+  canUnfreeze: () => boolean = () => false;
+  private unstick(): boolean {
+    if (!this.frozen) return true;
+    if (!this.canUnfreeze()) return false;
+    this.frozen = false;
+    this.onInfo('画面刚才被锁住了（战斗或对话没收好尾），已自动解开');
+    console.warn('[world] frozen 卡住，自动解开');
+    return true;
+  }
   /** 停下来（服务端判定遇敌进战斗时用） */
   /** 地图画面快照（进战斗切场用）：先渲染一帧再马上拷下来（WebGL 画布要在同一轮里拷，不然是空的） */
   mapShot(): { canvas: HTMLCanvasElement; rect: DOMRect } | null {
@@ -484,7 +522,10 @@ export class World {
   private pendingTalk: Actor | null = null;
   private eventAt = new Map<number, number>();   // 格子 -> 事件种类（当前地图）
   private serverEvents = new Map<number, Map<number, number>>();   // 地图编号 -> 服务端给的事件格（以它为准）
-  private steppedOnto = false;                   // 刚自己走了一步（落地后检查是不是传送格）
+  private steppedOnto = false;
+  /** 发了传送（EV）在等服务端换图：这段时间不走路、不带路（12-17 老板在盗贼基地 5、6 楼之间卡死：EV 发出去还没换图，
+   *  带路看自己“站在出口上”先挪开再踩回去，又发了一次 EV，服务端那时已经把人放到 6 楼的楼梯口，第二次把人传回了 5 楼） */
+  private warpWaitUntil = 0;                   // 刚自己走了一步（落地后检查是不是传送格）
   /** 当前区域遇敌概率（来自服务端的 E 状态），encNow 是现在的概率 */
   encounterRate = { min: 0, max: 0 };
   private encNow = 0; private encExtra = 0;
@@ -540,6 +581,7 @@ export class World {
       if (!k || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;   // Cmd+W、Ctrl+S 这类不当走路
       e.preventDefault();
       this.held.add(k);
+      this.unstick();
       this.navCancel();
     });
     window.addEventListener('keyup', (e) => { const k = dirKey(e); if (k) this.held.delete(k); });
@@ -554,15 +596,24 @@ export class World {
     this.app.stage.eventMode = 'static';
     this.app.stage.hitArea = this.app.screen;
     this.app.stage.on('pointerdown', (e) => {
-      if (this.frozen) return;
+      if (!this.unstick()) return;
       const hit = this.actorAt(e.global.x, e.global.y);
+      // 点到路人（M11，纯画面）：不走过去，朝他转个身，他说句话
+      if (hit && hit.data.id.startsWith('crowd')) {
+        const me = this.self;
+        if (me) { const dx = Math.sign(hit.gx - me.gx), dy = Math.sign(hit.gy - me.gy); const d = DIRS.findIndex(([x, y]) => x === dx && y === dy); if (d >= 0) me.face(d); }
+        this.onFakeClick(hit.data.id);
+        return;
+      }
       if (this.isFollower) { this.onInfo('组队中，跟着队长走；要自己走先离队'); return; }
       this.onUserMove();
       this.navCancel();
-      if (hit && hit !== this.self) { this.talkTo(hit); return; }
       const p = this.scene.toLocal(e.global);
+      const cx = Math.round((p.x / 32 - p.y / 24) / 2), cy = Math.round((p.x / 32 + p.y / 24) / 2);
+      if (hit && hit !== this.self && this.talkTo(hit)) return;
       this.pendingTalk = null;
-      this.walkTo(Math.round((p.x / 32 - p.y / 24) / 2), Math.round((p.x / 32 + p.y / 24) / 2));
+      this.walkTo(cx, cy);
+      if (!this.path.length && (cx !== this.self?.gx || cy !== this.self?.gy)) this.onInfo('那里走不过去');
     });
     this.app.canvas.addEventListener('wheel', (e) => { e.preventDefault(); this.zoom = Math.min(3, Math.max(0.75, this.zoom * (e.deltaY < 0 ? 1.1 : 0.9))); }, { passive: false });
     this.app.ticker.add((tk) => this.tick(tk.deltaMS));
@@ -572,13 +623,16 @@ export class World {
   async setSelf(pos: SelfPos) {
     // 正在下载的就是这张图（服务端换图时会连发两次位置，战斗中被传送时还会夹着别的消息）：不再清一遍，
     // 否则两次之间已经到了的“自己”会被清掉，之后服务端不再发，画面上就没有自己了（M4-6 记下的“传送格上遇敌丢角色”）
-    const changedMap = (!this.map || this.map.floor !== pos.floor) && this.loadingFloor !== pos.floor;
+    // 拿“正在下载的那张”比：下载 6 楼途中服务端又说在 5 楼，旧图还是 5 楼，原来会以为没换图、把这条丢了，最后停在 6 楼（12-17）
+    const curFloor = this.loadingFloor >= 0 ? this.loadingFloor : this.map?.floor;
+    const changedMap = curFloor !== pos.floor;
+    this.warpWaitUntil = 0;
     this.selfPos = pos;
     if (!changedMap && this.loadingFloor === pos.floor) return;
     if (changedMap) {
       const token = ++this.mapToken;
       this.loadingFloor = pos.floor;
-      this.path = [];
+      this.path = []; this.steppedOnto = false;
       // 旧地图上的人马上从名单里拿掉（新地图的人可能在下地图文件时就到了），画面上等黑幕拉上再删
       const old = [...this.actors.values()];
       this.actors.clear(); this.self = null;
@@ -858,8 +912,10 @@ export class World {
    *  ③ 只点在方框的透明处时，NPC 优先、再挑身体离鼠标最近的。名字排在轮廓后面：族人的名字常压在旁边族长的身上 */
   actorAt(sx: number, sy: number): Actor | null {
     let best: Actor | null = null, bestKey: number[] = [];
-    for (const a of this.actors.values()) {
-      if (a === this.self) continue;
+    const mates = new Set(this.party);
+    for (const [id, a] of this.actors) {
+      // 看不见的角色、自己队里的人（叠在脚边、骑宠时被大坐骑盖住）不抢点击：12-16 老板点地人不动
+      if (a === this.self || !a.root.visible || mates.has(id)) continue;
       const body = a.hitBody(sx, sy), label = a.hitLabel(sx, sy);
       if (!body && !label) continue;
       const npc = a.data.kind !== 1 ? 1 : 0;
@@ -874,27 +930,29 @@ export class World {
   }
 
   /** 走到对方旁边一格，然后朝它"看"。原版要求在 2 格以内、并且正对着（server CHAR_Look） */
-  private talkTo(a: Actor) {
+  /** 返回 false = 走不到它旁边（点地时就改成走到点的那格） */
+  private talkTo(a: Actor): boolean {
     const me = this.self;
-    if (!me || !this.map) return;
+    if (!me || !this.map) return false;
     this.pendingTalk = a;
     const ddx = a.gx - me.gx, ddy = a.gy - me.gy, dist = Math.max(Math.abs(ddx), Math.abs(ddy));
-    if (dist <= 1) { this.path = []; this.finishTalk(); return; }
+    if (dist <= 1) { this.path = []; this.finishTalk(); return true; }
     // 先在对方周围 8 格里挑一个能走到、路最短的（有的 NPC 只认挨着的，比如骑乘训练师）；
     // 走不到再用正对着隔一格（服务端 CHAR_Look 能看到面前 1~2 格，柜台后面的 NPC 就是这样说话的）；玩家要挨着
     const straight2 = a.data.kind !== 1 && dist === 2 && (ddx === 0 || ddy === 0 || Math.abs(ddx) === Math.abs(ddy));
     let best: number[] | null = null;
     for (const reach of a.data.kind === 1 ? [1] : [1, 2]) {
-      if (reach === 2 && straight2) { this.path = []; this.finishTalk(); return; }
+      if (reach === 2 && straight2) { this.path = []; this.finishTalk(); return true; }
       for (const [dx, dy] of DIRS) {
         const p = this.findPath(me.gx, me.gy, a.gx + dx * reach, a.gy + dy * reach);
         if (p.length && (!best || p.length < best.length)) best = p;
       }
       if (best) break;
     }
-    if (!best) { this.pendingTalk = null; this.onInfo('走不到它旁边'); return; }
+    if (!best) { this.pendingTalk = null; this.onInfo('走不到它旁边'); return false; }
     this.path = best;
     this.marker.visible = false;
+    return true;
   }
 
   private finishTalk() {
@@ -918,6 +976,36 @@ export class World {
 
   // ---------- 走路 ----------
   /** 能不能从 (x,y) 朝 d 走一步（斜着走两侧都得能走，和寻路一样） */
+  /** (x,y) 站着看得见的 NPC（不算玩家 1、宠物 3、传送点 7、路人）。12-17 老板：组队直接穿过了山贼愿藏、伙伴却被拦下。
+   *  服务端对一般 NPC 不拦（char_walk.c 只拦 CHAR_ISOVERED 为 0 的），原版是客户端自己不往 NPC 身上走；
+   *  一格宽的桥头愿藏（100 图 472,297）就靠这个挡人，打赢他让路（图号变 0、看不见）才过得去 */
+  private npcAt(x: number, y: number): boolean { return !!this.npcActorAt(x, y); }
+  private npcActorAt(x: number, y: number): Actor | null {
+    for (const [id, a] of this.actors) {
+      const k = a.data.kind;
+      if (a !== this.self && a.root.visible && k !== 1 && k !== 3 && k !== 7 && !id.startsWith('crowd') && a.gx === x && a.gy === y) return a;
+    }
+    return null;
+  }
+  /** 带路时只有穿过某个 NPC 才走得到（12-17 老板：盗贼基地路上一格宽的愿藏，原来带路绕回去了）：
+   *  走到它跟前停下、说一声，等老板打完再点前往。不是 NPC 挡的返回 false */
+  private stopAtNpc(targets: Set<number>, label: string): boolean {
+    const me = this.self;
+    const p = me && this.farPath(targets, true);
+    if (!me || !p) return false;
+    let x = me.gx, y = me.gy;
+    for (let i = 0; i < p.length; i++) {
+      x += DIRS[p[i]][0]; y += DIRS[p[i]][1];
+      const a = this.npcActorAt(x, y);
+      if (a) {
+        this.path = p.slice(0, i);
+        this.nav = null;
+        this.onNav(`去 ${label} 的必经之路被「${a.data.name}」挡住了，处理完它再点前往`, true);
+        return true;
+      }
+    }
+    return false;
+  }
   private canStep(x: number, y: number, d: number): boolean {
     const [dx, dy] = DIRS[d];
     if (!this.walkable(x + dx, y + dy)) return false;
@@ -931,20 +1019,24 @@ export class World {
     sx = Math.sign(sx); sy = Math.sign(sy);
     const d = SCREEN_TO_DIR[`${sx},${sy}`];
     if (d === undefined) return -1;
-    for (const c of [d, (d + 1) % 8, (d + 7) % 8]) if (this.canStep(me.gx, me.gy, c)) return c;
+    for (const c of [d, (d + 1) % 8, (d + 7) % 8]) if (this.canStep(me.gx, me.gy, c) && !this.npcAt(me.gx + DIRS[c][0], me.gy + DIRS[c][1])) return c;
     me.face(d);
     return -1;
   }
 
   /** 找一条走得最快的路（按每步的时间：x、y 都变的一步 STEP_MS，只变一个的 STEP_MS_STRAIGHT），返回方向序列。斜着走时两侧都得能走（和服务端规则一致）。
    *  原来按步数广度优先，屏幕上斜着的一条直线（只变 y）会走成“对角、直、对角”的折线，又慢又晃（12-10） */
-  private findPath(sx: number, sy: number, tx: number, ty: number): number[] {
+  private findPath(sx: number, sy: number, tx: number, ty: number, ignoreActors = false): number[] {
     const m = this.map!;
     if (!this.walkable(tx, ty) || (sx === tx && sy === ty)) return [];
     const key = (x: number, y: number) => y * m.w + x;
     // 站着别的角色（NPC、玩家）的格子服务端不让走过去，绕开；终点本身除外（点到人身上时走到旁边会另外处理）
+    // 12-16 老板：走着走着像有空气墙、重进地图就好——多半是画面上留了个看不见/没清掉的角色格把窄路堵了。
+    // 队友不算障碍（服务端让队员叠在一起），而且绕不过去时不管角色再找一次，让服务端说了算
     const taken = new Set<number>();
-    for (const a of this.actors.values()) if (a !== this.self && a.root.visible) taken.add(key(a.gx, a.gy));
+    const mates = new Set(this.party);
+    // 绕不过去时再找一次只放开别的玩家（服务端让玩家叠在一起），看得见的 NPC 一律当墙（见 npcAt）；路人只是画面，不挡路
+    for (const [id, a] of this.actors) if (a !== this.self && a.root.visible && !mates.has(id) && !id.startsWith('crowd') && (!ignoreActors || this.npcAt(a.gx, a.gy))) taken.add(key(a.gx, a.gy));
     taken.delete(key(tx, ty));
     const prev = new Map<number, { from: number; dir: number }>();
     const cost = new Map<number, number>();
@@ -973,12 +1065,20 @@ export class World {
     }
     const out: number[] = [];
     for (let k = key(tx, ty); prev.has(k) && prev.get(k)!.dir >= 0; k = prev.get(k)!.from) out.unshift(prev.get(k)!.dir);
+    if (!out.length && !ignoreActors && taken.size) return this.findPath(sx, sy, tx, ty, true);
     return out;
   }
 
   private walkTo(tx: number, ty: number) {
     if (!this.self || !this.map) return;
     this.path = this.findPath(this.self.gx, this.self.gy, tx, ty);
+    // 点到的格子正好是墙（高的石头把地面挡住了）：就近找周围 2 格内能走的一格
+    for (let r = 1; r <= 2 && !this.path.length && !this.walkable(tx, ty); r++)
+      for (let dy = -r; dy <= r && !this.path.length; dy++) for (let dx = -r; dx <= r && !this.path.length; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !this.walkable(tx + dx, ty + dy)) continue;
+        const p = this.findPath(this.self.gx, this.self.gy, tx + dx, ty + dy);
+        if (p.length) { this.path = p; tx += dx; ty += dy; }
+      }
     const p = iso(tx, ty);
     this.marker.position.set(p.x, p.y); this.marker.zIndex = PART_BEHIND - 1e6;   // 地上的目标标记：画在所有物件和人下面 this.marker.visible = this.path.length > 0;
   }
@@ -999,13 +1099,17 @@ export class World {
         const ev = this.eventAt.get(me.gy * this.map.w + me.gx);
         if (ev && WARP_EVENTS.has(ev)) {
           this.path = []; this.marker.visible = false;
+          this.warpWaitUntil = performance.now() + 3000;
           this.onWarp(ev, me.gx, me.gy);
         }
         // 不在本地掷遇敌：遇敌由服务端在走路时判定（本地掷中会把自己冻住，但服务端那边没开战，就再也走不动）
       }
-      if (!me.moving && this.stepClock >= me.stepDur && !this.frozen && !this.isFollower) {
+      const warpWait = performance.now() < this.warpWaitUntil;
+      if (!me.moving && this.stepClock >= me.stepDur && !this.frozen && !this.isFollower && !warpWait) {
         const kd = this.held.size ? this.keyDir(me) : -1;
         if (kd >= 0) { this.path = [kd]; this.pendingTalk = null; }   // 按着方向键：一格一格往那边走，盖过点地面的路线
+        // 路上忽然有 NPC 站到前面（或者路是在他出现前找的）：停下，不穿过去
+        if (this.path.length && this.npcAt(me.gx + DIRS[this.path[0]][0], me.gy + DIRS[this.path[0]][1])) { this.path = []; this.marker.visible = false; }
         if (this.path.length) {
           this.stepClock = 0;
           const d = this.path.shift()!;
@@ -1021,7 +1125,8 @@ export class World {
         }
       }
       if (!me.moving && !this.path.length && this.pendingTalk) this.finishTalk();
-      if (this.nav && !me.moving && !this.path.length && !this.frozen && !this.switching) this.navStep();
+      // 跟着走（组队当队员、坐飞机坐船）时不带路，下来再接着
+      if (this.nav && !me.moving && !this.path.length && !this.frozen && !this.switching && !warpWait && !this.isFollower) this.navStep();
       this.redrawMapIfNeeded(me.gx, me.gy);   // 地图换了或走远了就重画（只在离上次画的中心够远时才真画）
       const s = this.app.screen;
       this.scene.scale.set(this.zoom);
@@ -1068,29 +1173,74 @@ export class World {
     return [...this.eventAt].filter(([, ev]) => WARP_EVENTS.has(ev)).map(([k, ev]) => [k % w, Math.floor(k / w), ev]);
   }
   /** 给自动化检查用：在自己周围放 n 个假人，每隔一会儿随机走一步（测同屏人多掉不掉帧）；n=0 全部拿掉 */
-  debugCrowd(n: number, gfx = 100000) {
-    for (const [id, a] of this.actors) if (id.startsWith('crowd')) { a.root.destroy({ children: true }); this.actors.delete(id); }
-    clearInterval(this.crowdTimer);
-    const me = this.self;
-    if (!n || !me) return 0;
-    const mine: Actor[] = [];
-    for (let i = 0; i < n; i++) {
-      const x = me.gx + Math.floor(Math.random() * 21) - 10, y = me.gy + Math.floor(Math.random() * 21) - 10;
-      const a = new Actor({ id: `crowd${i}`, kind: 1, x, y, dir: i % 8, gfx: gfx + (i % 12), level: 1, name: `路人${i}` });
-      this.actors.set(`crowd${i}`, a); this.things.addChild(a.root); mine.push(a);
-    }
-    this.crowdTimer = setInterval(() => {
-      for (const a of mine) if (!a.moving && Math.random() < 0.5) { const d = Math.floor(Math.random() * 8); a.stepTo(a.gx + DIRS[d][0], a.gy + DIRS[d][1], d); }
-    }, 250);
-    return mine.length;
+  // ---------- 路人（M11 热闹的大陆，ui/crowd.ts 驱动）：只在画面上，不进服务端、不挡路，点了只说句话 ----------
+  /** 点到了路人 */
+  onFakeClick: (id: string) => void = () => {};
+  /** 现在的地图和自己（换图中、还没有自己时给 null） */
+  fakeView(): { floor: number; w: number; h: number; x: number; y: number; frozen: boolean } | null {
+    const m = this.map, me = this.self;
+    if (!m || !me || this.switching) return null;
+    return { floor: m.floor, w: m.w, h: m.h, x: me.gx, y: me.gy, frozen: this.frozen };
   }
-  private crowdTimer: ReturnType<typeof setInterval> | undefined;
+  /** 地图类型：town 村镇（不遇敌、地图大）、room 屋里（不遇敌、地图小）、field 野外、cave 洞窟（遇敌、名字像洞窟塔楼） */
+  async fakeFloorKind(): Promise<{ kind: 'town' | 'room' | 'field' | 'cave'; name: string } | null> {
+    await this.loadFloors();
+    const m = this.map;
+    if (!m) return null;
+    const name = this.floors?.names[String(m.floor)] ?? '';
+    const enc = (this.floors?.encount ?? []).some((r) => r[0] === m.floor);
+    if (!enc) return { kind: m.w * m.h >= 2500 ? 'town' : 'room', name };
+    return { kind: /洞|窟|塔|楼|樓|层|層|地下|迷宫|遗迹|遺跡|神殿|基地|巢|牢|坑/.test(name) ? 'cave' : 'field', name };
+  }
+  /** 这格能不能站路人：能走、不是传送格、没人站着（真的人、NPC、别的路人、自己） */
+  fakeFree(x: number, y: number): boolean {
+    if (!this.walkable(x, y) || this.isWarp(x, y)) return false;
+    for (const a of this.actors.values()) if (a.gx === x && a.gy === y) return false;
+    return true;
+  }
+  fakeAdd(id: string, o: { x: number; y: number; dir: number; gfx: number; name: string; family?: string }): boolean {
+    if (!id.startsWith('crowd') || this.actors.has(id) || !this.map) return false;
+    const a = new Actor({ id, kind: 1, level: 1, ...o });
+    this.actors.set(id, a); this.things.addChild(a.root);
+    return true;
+  }
+  fakeHas(id: string) { return this.actors.has(id); }
+  fakePos(id: string) { const a = this.actors.get(id); return a ? { x: a.gx, y: a.gy, moving: a.moving, dir: a.dir } : null; }
+  /** 朝 d 走一步（走得通、没人站着才走；斜走两侧都得能走） */
+  fakeStep(id: string, d: number): boolean {
+    const a = this.actors.get(id);
+    if (!a || a.moving) return false;
+    const nx = a.gx + DIRS[d][0], ny = a.gy + DIRS[d][1];
+    if (!this.canStep(a.gx, a.gy, d) || !this.fakeFree(nx, ny)) return false;
+    a.stepTo(nx, ny, d);
+    return true;
+  }
+  fakeTeleport(id: string, x: number, y: number) { this.actors.get(id)?.teleport(x, y); }
+  fakeFace(id: string, d: number) { this.actors.get(id)?.face(d); }
+  fakeAction(id: string, act: number) { this.actors.get(id)?.setAction(act); }
+  fakeEmotion(id: string, spr: number) { this.actors.get(id)?.setEmotion(spr); }
+  fakeSay(id: string, text: string, ms?: number) { this.actors.get(id)?.say(text, ms); }
+  fakeRemove(id: string) {
+    const a = this.actors.get(id);
+    if (!a || !id.startsWith('crowd')) return;
+    a.root.destroy({ children: true }); this.actors.delete(id);
+  }
+  fakeClear() { for (const id of [...this.actors.keys()]) if (id.startsWith('crowd')) this.fakeRemove(id); }
   // ---------- 带路（小地图点哪走哪、任务面板“带路”） ----------
   /** 全部地图名和无条件传送（素材服务 /api/floors.json，第一次用时取） */
   private floors: { names: Record<string, string>; warps: number[][]; encount?: number[][] } | null = null;
   private floorsLoading: Promise<void> | null = null;
   loadFloors(): Promise<void> {
-    this.floorsLoading ??= fetch('/api/floors.json').then((r) => r.json()).then((d) => { this.floors = d; }).catch(() => { this.floorsLoading = null; });
+    this.floorsLoading ??= fetch('/api/floors.json').then((r) => r.json()).then((d) => {
+      // 素材服务给的守卫边第 7 项是暗号（字符串），拆出来，边里改记 1，别处照旧当数字表用。
+      // 其余边第 7 项是走法（0 踩上去、2 点人自动答是、3 点人自己答），第 8 项 1 是有关卡（game/nav_warps.py）
+      d.warps = (d.warps as (number | string)[][]).map((e) => {
+        if (typeof e[6] !== 'string') return e;
+        this.navSays.set(`${e[0]},${e[1]},${e[2]}`, e[6]);
+        return [...e.slice(0, 6), 1, 0];
+      });
+      this.floors = d;
+    }).catch(() => { this.floorsLoading = null; });
     return this.floorsLoading;
   }
   /** 地图名（不知道就写编号） */
@@ -1110,8 +1260,15 @@ export class World {
     for (const e of this.floors.warps) if (e[0] === m.floor && e[3] === next) tiles.push([e[1], e[2]]);
     return { next, tiles };
   }
-  private navBad = new Set<string>();
+  /** 走过的图上被墙隔开的每一块：块里有哪些传送格（出口、落脚点，"x,y"）。12-16 老板：阿鲁姆山洞窟地下 1 楼
+   *  锻冶场入口那块从洞口走不过去，要先下 2 楼再从别的楼梯上来；原来只按「图连图」搜，搜不出这种绕路 */
+  private navRegions = new Map<number, Set<string>[]>();
   private navAt = 0;
+  private navFloor = -1;
+  private navVisits = new Map<number, number>();
+  /** 这次带路里，目标那张图上走不到目标的块（记块里的出口、落脚点）。12-17 老板抓格鲁西斯：吉鲁岛被山隔成几块，
+   *  进山洞后挑了最近的「回吉鲁岛」出口又落回原来那块，来回进出；找路时不再落进这些块 */
+  private navDead: Set<string>[] = [];
   private navTries = 0;
   /** 带路的进展（出发、到了、走不到），界面上显示 */
   onNav: (text: string, done: boolean) => void = () => {};
@@ -1119,7 +1276,7 @@ export class World {
   async navigateTo(floor: number, x: number, y: number, label = '') {
     await this.loadFloors();
     this.nav = { floor, x, y, label: label || `${this.floorName(floor)} ${x},${y}` };
-    this.navBad.clear(); this.navTries = 0; this.navAt = 0;
+    this.navTries = 0; this.navAt = 0; this.navFloor = -1; this.navVisits.clear(); this.navDead = []; this.navTalked.clear(); this.navWaitAt = 0; this.navYesUntil = 0;
     this.pendingTalk = null; this.path = [];
     this.onNav(`带路：去 ${this.nav.label}`, false);
   }
@@ -1129,28 +1286,157 @@ export class World {
     const ev = this.eventAt.get(y * m.w + x);
     return !!ev && WARP_EVENTS.has(ev);
   }
+  private navSaidAt = 0;
+  /** 守卫暗号："图,x,y" → 暗号（传送表里这种边第 7 项记成 1） */
+  private navSays = new Map<string, string>();
+  /** 说暗号的守卫（[图, 守卫x, 守卫y, 去的图, x, y, 暗号]）：走到守卫旁边一格，面朝它说暗号，服务端把全队传过去 */
+  private navSay(step: number[]) {
+    const m = this.map!, me = this.self!, gx = step[1], gy = step[2], say = this.navSays.get(`${step[0]},${gx},${gy}`) ?? '';
+    if (Math.max(Math.abs(me.gx - gx), Math.abs(me.gy - gy)) <= 1) {
+      const now = performance.now();
+      if (now - this.navSaidAt < 4000) return;   // 说过了等服务端传送
+      this.navSaidAt = now;
+      const dir = DIRS.findIndex(([x, y]) => x === Math.sign(gx - me.gx) && y === Math.sign(gy - me.gy));
+      if (dir >= 0) { me.face(dir); this.onTurn(dir); }
+      setTimeout(() => this.onSay(say), 300);
+      this.onNav(`带路：对守卫说暗号「${say}」，去 ${this.floorName(step[3])}`, false);
+      return;
+    }
+    const near = new Set<number>();
+    for (const [dx, dy] of DIRS) { const x = gx + dx, y = gy + dy; if (this.walkable(x, y) && !this.isWarp(x, y)) near.add(y * m.w + x); }
+    const p = this.farPath(near);
+    if (!p) { this.nav = null; this.onNav(`走不到 ${this.floorName(m.floor)} 的守卫那里`, true); return; }
+    this.path = p;
+    this.onNav(`带路：去 ${this.nav!.label}（先找守卫说暗号）`, false);
+  }
+  /** 带路时找人说话的记录："图,x,y" → 说过几次、最后一次什么时候 */
+  private navTalked = new Map<string, { n: number; at: number }>();
+  private navWaitAt = 0;
+  private navYesUntil = 0;
+  /** 带路时刚跟传送员说了话：服务端弹「要不要去」就替老板答是（外面 onWindow 里问） */
+  /** 对话窗关了：刚说过话的计时从现在算（12-17 实测：老板答话超过 15 秒，答完带路马上判「要条件」停掉，比服务端传送还快） */
+  navTalkTouch() { const now = performance.now(); for (const t of this.navTalked.values()) t.at = now; }
+  navAutoYes(): boolean { const ok = !!this.nav && performance.now() < this.navYesUntil; if (ok) this.navYesUntil = 0; return ok; }
+  /** 要对话才传送的（[图, x, y, 去的图, x, y, 走法, 有关卡]）。12-17 老板：别的图的任务点很多导航不了——
+   *  海底通路、伊尼机场飞龙航空、各处守门人都是这种。走法 2 不要条件，自动答是；走法 3 要付钱、要打或要任务，让老板自己答 */
+  private navTalk(step: number[]) {
+    const m = this.map!, me = this.self!, gx = step[1], gy = step[2], key = `${step[0]},${gx},${gy}`, to = this.floorName(step[3]);
+    let a: Actor | null = null;
+    for (let r = 0; r <= 2 && !a; r++) for (let dy = -r; dy <= r && !a; dy++) for (let dx = -r; dx <= r && !a; dx++) a = this.npcActorAt(gx + dx, gy + dy);
+    const now = performance.now(), t = this.navTalked.get(key) ?? { n: 0, at: 0 };
+    if (!a) {
+      // 人不在（飞机、船飞走了）：走到它停的地方等它回来
+      if (Math.max(Math.abs(me.gx - gx), Math.abs(me.gy - gy)) > 3) {
+        const near = new Set<number>();
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const x = gx + dx, y = gy + dy; if (this.walkable(x, y) && !this.isWarp(x, y)) near.add(y * m.w + x); }
+        const p = this.farPath(near);
+        if (!p) { this.nav = null; this.onNav(`走不到去 ${to} 的人那里`, true); return; }
+        this.path = p; this.navWaitAt = 0;
+        this.onNav(`带路：去 ${this.nav!.label}（先找人去 ${to}）`, false);
+        return;
+      }
+      this.navWaitAt ||= now;
+      if (now - this.navWaitAt > 120000) { this.nav = null; this.onNav(`等了两分钟，去 ${to} 的人没回来`, true); return; }
+      this.onNav(`带路：等去 ${to} 的飞机/船回来`, false);
+      return;
+    }
+    this.navWaitAt = 0;
+    if (t.n && now - t.at < 15000) return;   // 刚说过：等服务端传送或老板答话
+    if (t.n >= (step[6] === 2 ? 2 : 1)) {
+      this.nav = null;
+      this.onNav(step[6] === 2 ? `${a.data.name} 没把你传去 ${to}` : `没过去 ${to}：${a.data.name} 那里要条件（任务、道具、钱或者打赢它）。办好了再点前往`, true);
+      return;
+    }
+    this.navTalked.set(key, { n: t.n + 1, at: now });
+    if (step[6] === 2) this.navYesUntil = now + 20000;
+    this.talkTo(a);
+    this.onNav(step[6] === 2 ? `带路：找 ${a.data.name} 去 ${to}` : `带路：找 ${a.data.name} 去 ${to}（要付钱、打一架或要任务条件，你自己选；过去后接着带路）`, false);
+  }
+  /** 带路时对守卫说话（外面接到聊天发送） */
+  onSay: (text: string) => void = () => {};
+  /** 从自己站的地方把这一块走一遍：记下块里有哪些传送格（出口和落脚点，不穿过传送格），存进 navRegions */
+  private floodRegion(): Set<string> {
+    const m = this.map!, me = this.self!, W = m.w, H = m.h;
+    const want = new Set<number>(), exitAt = new Set<number>();
+    for (const e of this.floors?.warps ?? []) {
+      if (e[0] === m.floor) { want.add(e[2] * W + e[1]); exitAt.add(e[2] * W + e[1]); }
+      if (e[3] === m.floor) want.add(e[5] * W + e[4]);
+    }
+    const s = me.gy * W + me.gx;
+    const seen = new Uint8Array(W * H), q = new Int32Array(W * H);
+    let h = 0, t = 0; seen[s] = 1; q[t++] = s;
+    const got = new Set<string>([`${me.gx},${me.gy}`]);
+    while (h < t) {
+      const k = q[h++], x = k % W, y = (k / W) | 0;
+      for (let d = 0; d < 8; d++) {
+        const nx = x + DIRS[d][0], ny = y + DIRS[d][1];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const nk = ny * W + nx;
+        if (seen[nk]) continue;
+        if (DIRS[d][0] && DIRS[d][1] && (!this.walkable(x + DIRS[d][0], y) || !this.walkable(x, y + DIRS[d][1]))) continue;
+        const exit = this.isWarp(nx, ny) || exitAt.has(nk);
+        if (exit) { seen[nk] = 1; got.add(`${nx},${ny}`); continue; }   // 出口：踩得到就算，不从它往外走
+        if (!this.walkable(nx, ny)) continue;
+        if (want.has(nk)) got.add(`${nx},${ny}`);   // 落脚点（12-16：加鲁卡乌鲁力村口的落脚点要穿过去才到进村格，原来在这停了）
+        seen[nk] = 1; q[t++] = nk;
+      }
+    }
+    const list = (this.navRegions.get(m.floor) ?? []).filter((c) => ![...c].some((xy) => got.has(xy)));
+    list.push(got);
+    this.navRegions.set(m.floor, list);
+    return got;
+  }
+  /** 按块找路：状态是「在哪张图的哪个落脚点」。现在这块的出口按实际走得到的算；走过的图按记下的块算；
+   *  没走过的图先当整张图连通。返回现在要踩的那条传送 [从图,x,y,到图,x,y]，找不到返回 null */
+  private routeStep(to: number, avoidDead = true, gate = false): number[] | null {
+    const m = this.map, me = this.self, W = this.floors?.warps ?? [];
+    if (!m || !me) return null;
+    const here = this.floodRegion();
+    const startKey = `${m.floor}:${me.gx},${me.gy}`;
+    const first = new Map<string, number[]>();
+    const seen = new Set<string>([startKey]);
+    const q: [number, number, number, string][] = [[m.floor, me.gx, me.gy, startKey]];
+    while (q.length) {
+      const [f, x, y, key] = q.shift()!;
+      const region = key === startKey ? here : this.navRegions.get(f)?.find((c) => c.has(`${x},${y}`));
+      for (const e of W) {
+        if (e[0] !== f || (!gate && e[7] === 1) || (region && !region.has(`${e[1]},${e[2]}`))) continue;
+        const nk = `${e[3]}:${e[4]},${e[5]}`;
+        if (seen.has(nk)) continue;
+        seen.add(nk);
+        const fe = key === startKey ? e : first.get(key)!;
+        first.set(nk, fe);
+        if (e[3] === to && !(avoidDead && this.navDead.some((c) => c.has(`${e[4]},${e[5]}`)))) return fe;
+        q.push([e[3], e[4], e[5], nk]);
+      }
+    }
+    return null;
+  }
   /** 地图之间怎么走：按传送表广度搜索，返回下一张要去的图 */
   private nextFloor(from: number, to: number): number | null {
-    const W = this.floors?.warps ?? [];
+    return this.nextFloorBy(from, to, false) ?? this.nextFloorBy(from, to, true);
+  }
+  private nextFloorBy(from: number, to: number, gate: boolean): number | null {
+    const W = (this.floors?.warps ?? []).filter((e) => gate || e[7] !== 1);
     const prev = new Map<number, number>([[from, from]]), q = [from];
     while (q.length) {
       const f = q.shift()!;
       if (f === to) break;
-      for (const e of W) if (e[0] === f && !prev.has(e[3]) && !this.navBad.has(`${e[0]}>${e[3]}`)) { prev.set(e[3], f); q.push(e[3]); }
+      for (const e of W) if (e[0] === f && !prev.has(e[3])) { prev.set(e[3], f); q.push(e[3]); }
     }
     if (!prev.has(to)) return null;
     let f = to; while (prev.get(f) !== from) f = prev.get(f)!;
     return f;
   }
   /** 整张图上的远路：从自己走到 targets 里最近的一格（不路过别的传送格）。返回方向序列，走不到返回 null */
-  private farPath(targets: Set<number>): number[] | null {
+  private farPath(targets: Set<number>, throughNpc = false): number[] | null {
     const m = this.map, me = this.self;
     if (!m || !me) return null;
     const W = m.w, H = m.h, s = me.gy * W + me.gx;
     if (targets.has(s)) return [];
     const prev = new Int32Array(W * H).fill(-1), dirOf = new Int8Array(W * H), q = new Int32Array(W * H);
     let h = 0, t = 0, end = -1; prev[s] = s; q[t++] = s;
-    const blocked = new Set<number>(); for (const a of this.actors.values()) if (a !== this.self) blocked.add(a.gy * W + a.gx);
+    const blocked = new Set<number>(); for (const a of this.actors.values()) if (a !== this.self && !(throughNpc && this.npcAt(a.gx, a.gy))) blocked.add(a.gy * W + a.gx);
     while (h < t && end < 0) {
       const k = q[h++], x = k % W, y = (k / W) | 0;
       for (let d = 0; d < 8; d++) {
@@ -1179,24 +1465,61 @@ export class World {
     if (now - this.navAt < 600) return;
     this.navAt = now;
     if (++this.navTries > 400) { this.nav = null; this.onNav(`带路停了：走了很久还没到 ${n.label}`, true); return; }
-    if (m.floor === n.floor) {
-      if (Math.max(Math.abs(me.gx - n.x), Math.abs(me.gy - n.y)) <= 1) { this.nav = null; this.onNav(`到了：${n.label}`, true); return; }
-      const near = new Set<number>();
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const x = n.x + dx, y = n.y + dy; if (this.walkable(x, y) && !this.isWarp(x, y)) near.add(y * m.w + x); }
-      const p = this.farPath(near);
-      if (!p) { this.nav = null; this.onNav(`走不到 ${n.label}（这张图上没有路过去）`, true); return; }
-      this.path = p; this.onNav(`带路：去 ${n.label}`, false); return;   // 到了目标那张图：换成最后一段（同样的话追踪条不重画、不进聊天）
+    if (m.floor !== this.navFloor) {   // 换了图：记一次。同一张图进了好几次说明在两张图之间打转（12-16 花田任务在庄园门口反复进出）
+      this.navFloor = m.floor;
+      const c = (this.navVisits.get(m.floor) ?? 0) + 1; this.navVisits.set(m.floor, c);
+      if (c > 3) { this.nav = null; this.onNav(`带路停了：在 ${this.floorName(m.floor)} 进进出出找不到去 ${n.label} 的路`, true); return; }
     }
-    const next = this.nextFloor(m.floor, n.floor);
-    if (next == null) { this.nav = null; this.onNav(`不知道怎么从 ${this.floorName(m.floor)} 去 ${this.floorName(n.floor)}（中间可能有要道具或等级的关卡）`, true); return; }
+    if (m.floor === n.floor) {
+      // 目标格可能站不上去（任务点落在花丛、石头上），旁边能站的也可能是被围死的孤格：
+      // 从 1 格往外一圈圈放大（1、2、4、8、12），哪一圈里有走得到的格子就去那里，站进那一圈就算到
+      // 12-17 实测（梦幻的洞窟）：目标旁 1~2 格有能站的地方、只是这一块走不到（隔着墙，要踩同图的传送绕过去），
+      // 就不再放大圈子，免得站在墙这边就报「到了」；走下面「同一张图但被墙隔开」那段绕路
+      let p: number[] | null = null, lastNear: Set<number> | null = null, closeCells = false;
+      for (const reach of [1, 2, 4, 8, 12]) {
+        if (reach > 2 && closeCells) break;
+        const near = new Set<number>();
+        for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
+          const x = n.x + dx, y = n.y + dy;
+          if (this.walkable(x, y) && !this.isWarp(x, y)) near.add(y * m.w + x);
+        }
+        if (!near.size) continue;
+        if (reach <= 2) closeCells = true;
+        lastNear = near;
+        if (near.has(me.gy * m.w + me.gx)) { this.nav = null; this.onNav(`到了：${n.label}`, true); return; }
+        p = this.farPath(near);
+        if (p) break;
+      }
+      if (p) { this.path = p; this.onNav(`带路：去 ${n.label}`, false); return; }   // 到了目标那张图：换成最后一段（同样的话追踪条不重画、不进聊天）
+      if (lastNear && this.stopAtNpc(lastNear, n.label)) return;   // 只是被 NPC 挡着：停在它跟前，不绕回去
+      // 同一张图但被墙隔开：出去绕一圈再回来（下面按块找路）；这一块记成死路，回来时别再落进这块
+      const here = this.floodRegion();
+      if (!this.navDead.some((c) => [...c].some((xy) => here.has(xy)))) this.navDead.push(here);
+    }
+    // 先找不落回死路的；找不到（比如刚开始地图没读全、一时算成走不到）就照旧找，不因为这个停下
+    // 先找不用过关卡的路（要任务、道具、打赢守卫的传送最后才考虑）
+    const step = this.routeStep(n.floor) ?? this.routeStep(n.floor, false) ?? this.routeStep(n.floor, true, true) ?? this.routeStep(n.floor, false, true);
+    if (!step) {
+      this.nav = null;
+      this.onNav(m.floor === n.floor ? `走不到 ${n.label}（这张图上没有路过去）` : `不知道怎么从 ${this.floorName(m.floor)} 去 ${this.floorName(n.floor)}（中间可能有要道具或等级的关卡）`, true);
+      return;
+    }
+    const next = step[3];
+    if (step[6] === 1) { this.navSay(step); return; }   // 守卫：走到旁边说暗号
+    if (step[6] === 2 || step[6] === 3) { this.navTalk(step); return; }   // 传送员、飞机、守门的：走过去跟他说话
     const exits = new Set<number>();
-    for (const e of this.floors!.warps) if (e[0] === m.floor && e[3] === next) exits.add(e[2] * m.w + e[1]);
+    for (const e of this.floors!.warps) if (e[0] === m.floor && e[3] === step[3] && e[4] === step[4] && e[5] === step[5]) exits.add(e[2] * m.w + e[1]);
+    // 12-17 老板（玛丽娜丝渔村去道场停在 68,51 不动）：同一个去处有好几个门时，有的门格在地图上是墙（69,51 踩不上去），
+    // 只留踩得上去的门；全都踩不上去才照旧
+    const stepOn = [...exits].filter((k) => this.walkable(k % m.w, Math.floor(k / m.w)) || this.isWarp(k % m.w, Math.floor(k / m.w)));
+    if (stepOn.length && stepOn.length < exits.size) { exits.clear(); for (const k of stepOn) exits.add(k); }
     if (exits.has(me.gy * m.w + me.gx)) {
       // 站在出口上（刚被传过来就落在这里）：踩上去才算，先挪开一格
       for (let d = 0; d < 8; d++) { const x = me.gx + DIRS[d][0], y = me.gy + DIRS[d][1]; if (this.walkable(x, y) && !exits.has(y * m.w + x) && !this.isWarp(x, y)) { this.path = [d]; return; } }
     }
     const p = this.farPath(exits);
-    if (!p) { this.navBad.add(`${m.floor}>${next}`); return; }   // 这张图上走不到那个出口：换条路
+    if (!p && this.stopAtNpc(exits, n.label)) return;
+    if (!p) { this.nav = null; this.onNav(`走不到去 ${this.floorName(next)} 的出口`, true); return; }   // routeStep 只挑走得到的出口，一般不会到这里
     this.path = p;
     this.onNav(`带路：去 ${n.label}（先到 ${this.floorName(next)}）`, false);
   }

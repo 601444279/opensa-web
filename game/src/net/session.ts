@@ -25,7 +25,7 @@ export interface ActionEvent { id: string; x: number; y: number; action: number;
 /** 服务端弹出的窗口（NPC 对话、选项、商店等）。text 已去掉转义并转成正常文字 */
 export interface ServerWindow { type: number; buttons: number; seqno: number; objindex: number; text: string }
 // 窗口种类（client/stoneage/systeminc/login.h）和按钮（server/gmsv/include/char.h）
-export const WIN = { MESSAGE: 0, LINEINPUT: 1, SELECT: 2, PETSELECT: 3, SHOPMENU: 6, SHOPMAIN: 7, WIDEMESSAGE: 10, WIDELINEINPUT: 11 } as const;
+export const WIN = { MESSAGE: 0, LINEINPUT: 1, SELECT: 2, PETSELECT: 3, SHOPMENU: 6, SHOPMAIN: 7, LIMITSHOPMAIN: 8, WIDEMESSAGE: 10, WIDELINEINPUT: 11, POOLMAIN: 13, PETFUSION: 40 } as const;
 /** 一块矩形区域的事件层：events 按行排列，宽 x2-x1（服务端 map/readmap.c MAP_getdataFromRECT） */
 export interface MapEvents { floor: number; x1: number; y1: number; x2: number; y2: number; events: number[] }
 /** 聊天栏的一行。speaker 是说话的对象编号（62 进制文本），系统提示为空 */
@@ -50,6 +50,8 @@ export interface SessionEvents {
   onAction?: (ev: ActionEvent) => void;       // 某个对象做了动作（走路、转身等）
   onRemove?: (ids: string[]) => void;         // 对象离开视野
   onWindow?: (w: ServerWindow) => void;       // 服务端弹窗
+  /** 精灵召唤发起结果（补丁 0115 回的 "@AG ok 名字" / "@AG no 原因"） */
+  onAngelReply?: (text: string) => void;
   onMapEvents?: (m: MapEvents) => void;
   onEncounterResult?: (result: number, field: number) => void;   // EN 的回复：result>0 表示进战斗，field 是战斗背景
   onBattle?: (line: string) => void;          // 战斗消息（B 开头的一行文本）
@@ -266,6 +268,10 @@ export class Session {
       this.events.onQuestFlags?.(word('e'), word('n'));
       return;
     }
+    // 补丁 0087 的回复：队友间直接挪道具的结果，不进聊天框
+    // 补丁 0115 的回复：精灵召唤发起结果（ok 使者名字 / no 原因），不进聊天框
+    if (index < 0 && text.startsWith('@AG ')) { this.events.onAngelReply?.(unescapeStr(text).slice(4).trim()); return; }
+    if (index < 0 && text.startsWith('@GV ')) { const f = this.gvWait; this.gvWait = null; f?.(unescapeStr(text).slice(4).trim()); return; }
     const shown = readable(text);
     // 服务端 char_talk.c:1155 会把 GM 指令原文回显给玩家，过滤掉伙伴自动执行的 GM 回显，避免聊天栏露出口令或刷屏
     if (index < 0 && (shown.startsWith('您使用GM命令[') || /^玩家.+的(等级|体力|腕力|耐力|敏捷)设置为/.test(shown) || /^把名称:.+账号:.+c[1-4]\s+传送到/.test(shown))) {
@@ -404,6 +410,9 @@ export class Session {
   }
 
   /** 从 (x, y) 朝 dir 方向走一步。方向 0 是 y-1，顺时针到 7。 */
+  /** 原地请服务端开一场遇敌战斗（补丁 0094：走路消息方向串 "gcgc"，服务端每 3 秒最多认一次） */
+  stayEncount() { this.send(MSG.W, [['i', this.pos.x], ['i', this.pos.y], ['s', 'gcgc']]); }
+
   walk(x: number, y: number, dir: number) {
     this.send(MSG.W, [['i', x], ['i', y], ['s', String.fromCharCode(97 + dir)]]);
     const d = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]][dir];
@@ -453,12 +462,31 @@ export class Session {
 
   /** 把道具丢在脚下（原版 lssproto_DI_send(x, y, 道具格)） */
   dropItem(slot: number) { this.send(MSG.DI, [['i', this.pos.x], ['i', this.pos.y], ['i', slot]]); }
+  /** 把宠物丢在脚下（原版 lssproto_DP_send(x, y, 宠物格 0~4)；骑着、出战中的服务端自己挡） */
+  dropPet(slot: number) { this.send(MSG.DP, [['i', this.pos.x], ['i', this.pos.y], ['i', slot]]); }
 
   /** 平时用精灵（server gmsv_server_recv.c:2043 GmsvServer_MU_recv；目标同道具：0 自己、1~5 宠物、6~10 队友） */
   useMagic(slot: number, target = 0) { this.send(MSG.MU, [['i', this.pos.x], ['i', this.pos.y], ['i', slot], ['i', target]]); }
   useItem(slot: number, target = 0) {
     this.send(MSG.ID, [['i', this.pos.x], ['i', this.pos.y], ['i', slot], ['i', target]]);
   }
+
+  /** 队长把自己背包一格整格放给队友（give）或从队友背包拿回（take）：服务端补丁 0087 的 "@give/@take 队里第几个 背包格"，
+   *  不走交易、不离队。回 "ok 到了第几格" 或 "no 原因"（party 不是队长/不在队里，slot，item，full 背包满，timeout 没回）。
+   *  givepet/takepet 是补丁 0088：整只宠物挪，slot 是宠物栏 0~4（多一个 ride 骑着的不挪）。 */
+  partyMoveItem(kind: 'give' | 'take' | 'givepet' | 'takepet', who: number, slot: number): Promise<string> {
+    return new Promise((res) => {
+      const prev = this.gvWait; if (prev) prev('no busy');
+      const timer = setTimeout(() => { if (this.gvWait === done) this.gvWait = null; res('no timeout'); }, 4000);
+      const done = (t: string) => { clearTimeout(timer); res(t); };
+      this.gvWait = done;
+      this.talk(`@${kind} ${who} ${slot}`);
+    });
+  }
+  private gvWait: ((t: string) => void) | null = null;
+
+  /** 精灵召唤：自己当勇者、队里合格的伙伴当使者（服务端补丁 0115），结果走 onAngelReply */
+  angelCall() { this.talk('@angel'); }
 
   /** 要事件标记（服务端补丁 0019：说 "@quest" 只回给自己，回复走 onQuestFlags） */
   requestQuestFlags() { this.talk('@quest'); }

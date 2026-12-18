@@ -1,0 +1,12 @@
+diff -ruN a/server/gmsv/npc/npc_npcenemy.c b/server/gmsv/npc/npc_npcenemy.c
+--- a/server/gmsv/npc/npc_npcenemy.c	2026-12-17 11:05:56
++++ b/server/gmsv/npc/npc_npcenemy.c	2026-12-17 11:05:56
+@@ -607,7 +607,7 @@
+             continue;
+           }
+         }
+-        CHAR_DischargeParty(toindex, 0); // 拆队
++        /* SP: 12-17 not discharge party; whole party warps to the same point (like map_warppoint.c) */
+         CHAR_warpToSpecificPoint(toindex,
+                                  CHAR_getWorkInt(meindex, CHAR_WORK_WARP_FLOOR),
+                                  CHAR_getWorkInt(meindex, CHAR_WORK_WARP_X),

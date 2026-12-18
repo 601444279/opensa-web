@@ -1,0 +1,43 @@
+# 0121-pet-level-atleast.patch
+# Д╨╓Е╝═Д╩╩Е┼║О╪┬PET=Г╜┴Г╨╖-Е╝═Г┴╘Е▐╥О╪┴Е▌÷Ф²╔Х╕│Ф╜ёЕ╔╫И┌ёД╦╙Г╜┴Г╨╖О╪▄Ф■╧Ф┬░И┌ёД╦╙Г╜┴Г╨╖Д╩╔Д╦┼Е╟╠Х║▄О╪┬12-18 Х─│Ф²©О╪ Х╤┘Г╨╖Д╨├Е╟╠Ф╣╙Х╢╧Ф≈╤И≈╢О╪┴
+diff -ruN a/server/gmsv/npc/npc_eventaction.c b/server/gmsv/npc/npc_eventaction.c
+--- a/server/gmsv/npc/npc_eventaction.c	2026-12-18 07:49:58
++++ b/server/gmsv/npc/npc_eventaction.c	2026-12-18 07:50:08
+@@ -3385,7 +3385,7 @@
+ 		return FALSE;
+ 	}else	{	//Ф┴╬Е┬╟Ф²║Д╩╤Е╝═
+ 		lv = CHAR_getInt( petindex, CHAR_LV);
+-		if( NPC_ActionBigSmallLastCheck( petLv, lv, flg) == TRUE)	{
++		if( (flg == 0 ? lv >= petLv : NPC_ActionBigSmallLastCheck( petLv, lv, flg)) == TRUE /* 0121 */)	{
+ 			return TRUE;
+ 		}else	{
+ 			return FALSE;
+diff -ruN a/server/gmsv/npc/npc_exchangeman.c b/server/gmsv/npc/npc_exchangeman.c
+--- a/server/gmsv/npc/npc_exchangeman.c	2026-12-18 07:49:58
++++ b/server/gmsv/npc/npc_exchangeman.c	2026-12-18 07:50:08
+@@ -1061,7 +1061,7 @@
+         flg = 2;
+       } else if (strstr(buf, "=") != NULL) {
+         getStringFromIndexWithDelim(buff2, "=", 2, buf3, sizeof(buf3));
+-        flg = 0;
++        flg = 4; /* ╡╧╤║ 0121ё╨╫╩ЁХхннЯ╣д║╦уЩ╨ц N ╪╤║╧╥е©МЁи N ╪╤ртиоё╗12-18 юо╟Её╨Ё╛╪╤ак╬м╟ва╥ё╘ */
+       }
+ 
+       petlevel = atoi(buf3);
+@@ -1143,7 +1143,7 @@
+       flg = 2;
+     } else if (strstr(buf, "=") != NULL) {
+       getStringFromIndexWithDelim(buff2, "=", 2, buf3, sizeof(buf3));
+-      flg = 0;
++      flg = 4; /* ╡╧╤║ 0121ё╨╫╩ЁХхннЯ╣д║╦уЩ╨ц N ╪╤║╧╥е©МЁи N ╪╤ртиоё╗12-18 юо╟Её╨Ё╛╪╤ак╬м╟ва╥ё╘ */
+     }
+ 
+     petlevel = atoi(buf3);
+@@ -1323,6 +1323,7 @@
+       return TRUE;
+     }
+   }
++  if (flg == 4 && mypoint >= point1) { /* ╡╧╤║ 0121ё╨╫╩ЁХхннЯ╣д║╦уЩ╨ц N ╪╤║╧╥е©МЁи N ╪╤ртиоё╗12-18 юо╟Её╨Ё╛╪╤ак╬м╟ва╥ё╘ */ return TRUE; }
+   return FALSE;
+ }
+ 

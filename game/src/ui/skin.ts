@@ -22,16 +22,31 @@ export const uiUrl = (g: number | string) => `/api/ui/${MAN[String(g)]?.file ?? 
 export const meta = (g: number) => MAN[String(g)];
 
 function setScale() {
-  U = Math.max(1, Math.min(innerWidth / 720, innerHeight / 480));
+  const fit = Math.min(innerWidth / 720, innerHeight / 480);
+  U = Math.max(1, fit);
+  // 手机横屏（12-17）：高度不到 480（比如 844×390），窗口、战斗石板都是按 480 高摆的，倍数卡在 1 会出屏幕。
+  // 手指点的设备、又是高度不够时，按高度缩到放得下（最小 0.6）。竖屏是宽度不够，照旧 1 倍，靠窄屏排法（bar2、topstack）
+  if (fit < 1 && innerHeight / 480 < innerWidth / 720 && matchMedia('(pointer: coarse)').matches) U = Math.max(0.6, innerHeight / 480);
   LW = innerWidth / U; LH = innerHeight / U;
+  if (innerWidth < 720 && slots.left?.el.id === 'quests' && !slots.left.el.hidden &&
+      slots.right?.el.id === 'inventory' && !slots.right.el.hidden) slots.right.close();
   document.documentElement.style.setProperty('--u', `${U}px`);
   // 最底下一排（老板 12-10）：左边聊天输入框、右边底部菜单木条 26012，底边都贴画面底、不留空。
   // 输入框宽 150~220；放不下就把菜单整条等比缩一点（最多到 0.75），输入框照旧 24 高，这一排就比菜单高一点。
   // 菜单能居中就居中（原版锚点 (320,468)），挡到输入框就往右挪
-  const cw0 = Math.min(220, Math.max(150, LW - 652));
-  const bk = Math.min(1, Math.max(0.75, (LW - 12 - cw0) / 640));
-  const cw = Math.min(cw0, LW - 12 - 640 * bk);
-  const bl = Math.max((LW - 640 * bk) / 2, 8 + cw);
+  let cw0 = Math.min(220, Math.max(150, LW - 652));
+  let bk = Math.min(1, Math.max(0.75, (LW - 12 - cw0) / 640));
+  let cw = Math.min(cw0, LW - 12 - 640 * bk);
+  let bl = Math.max((LW - 640 * bk) / 2, 8 + cw);
+  // 手机竖屏这类窄屏（12-17）：一排放不下就拆两排——上排 地图/状况/宠物/道具（368 宽），下排 邮件/图鉴/系统；
+  // 聊天输入框挪到菜单上面占一整行。再窄（360 以下）两排一起等比缩
+  const bar2 = LW < 642;
+  if (bar2) { bk = Math.min(1, (LW - 8) / 368); bl = (LW - 368 * bk) / 2; cw0 = cw = LW - 8; }
+  document.documentElement.classList.toggle('bar2', bar2);
+  // 右上那组（164 宽）和左上石板（328 宽）并排放不下时，右上那组和小地图往下挪一行
+  document.documentElement.classList.toggle('topstack', LW < 500);
+  // 战场按 720×480 摆（单位在画面正中 ±360、±240）：画面比这小（手机）时，单位和特效一起往中间缩到放得下（mobile.css --bz）
+  document.documentElement.style.setProperty('--bz', String(Math.min(1, LW / 720, LH / 480)));
   const root = document.documentElement.style;
   root.setProperty('--chat-w', String(cw)); root.setProperty('--bar-k', String(bk)); root.setProperty('--bar-l', String(bl));
   // 鼠标指针：原版鱼骨头（25000）。CSS 指针图不能缩放，按画面倍数挑 32/48/64 那张；热点在骨头尖（1 倍图的 2.5,0.5）。
@@ -60,6 +75,14 @@ function retrySkin() {
 export async function loadSkin() {
   setScale();
   addEventListener('resize', setScale);
+  matchMedia('(pointer: coarse)').addEventListener('change', setScale);
+  // 整页不该滚动（游戏画面都是 fixed 摆的）：窗口里的列表滚到选中项、输入框聚焦时，浏览器会顺带把整页滚走，
+  // 画面就整体偏了（手机上测到偏 172 像素，12-17）。没在打字时一滚就拉回；收起键盘（输入框失焦）时也拉回。
+  // 正在打字时不拉：手机弹键盘时要靠滚动把输入框露出来
+  const typing = () => { const t = document.activeElement as HTMLElement | null; return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable); };
+  const home = () => { if ((scrollX || scrollY) && !typing()) scrollTo(0, 0); };
+  addEventListener('scroll', home, { passive: true });
+  addEventListener('focusout', () => setTimeout(home, 50));
   const [m, l] = await Promise.all([
     fetch('/api/ui/manifest.json').then((r) => r.json()).catch(() => ({})),
     fetch('/api/ui/game/labels.json').then((r) => r.json()).catch(() => ({ btn: {}, title: {} })),
@@ -101,7 +124,8 @@ function skinButton(b: HTMLButtonElement) {
   const k = labelKey(raw);
   if (b.dataset.skKey === k) return;
   b.dataset.skKey = k;
-  const lab = LABELS.btn[k];
+  // 带 sk-forceplain 的按钮不换字图，用空白石钮 + 普通字（12-18：追踪条「任务」要跟「前往」一个样子）
+  const lab = b.classList.contains('sk-forceplain') ? undefined : LABELS.btn[k];
   b.classList.remove('sk-lbl', 'sk-plain');
   if (lab) {
     b.classList.add('sk-lbl');
@@ -143,7 +167,8 @@ export function place(el: HTMLElement, g: number, ax: number, ay: number, anchor
   s.width = `calc(var(--u) * ${m.w})`; s.height = `calc(var(--u) * ${m.h})`;
   if (anchor === 'bar') {
     s.width = `calc(var(--u) * var(--bar-k) * ${m.w})`; s.height = `calc(var(--u) * var(--bar-k) * ${m.h})`;
-    s.left = `calc(var(--u) * (var(--bar-l) + var(--bar-k) * ${x - 40}))`; s.bottom = `calc(var(--u) * var(--bar-k) * ${480 - y - m.h})`;
+    // --bsx/--bsy：窄屏拆两排时下排那几个往左挪、往上抬一排（skin.css html.bar2 .bar-r2）
+    s.left = `calc(var(--u) * (var(--bar-l) + var(--bar-k) * (${x - 40} - var(--bsx, 0))))`; s.bottom = `calc(var(--u) * var(--bar-k) * (${480 - y - m.h} + var(--bsy, 0)))`;
     return el;
   }
   if (anchor === 'tl' || anchor === 'abs') { s.left = `calc(var(--u) * ${x})`; s.top = `calc(var(--u) * ${y})`; }
@@ -186,12 +211,12 @@ export function imgButton(up: number, down: number | null, ax: number, ay: numbe
   if (down != null) new Image().src = uiUrl(down);
   b.setAttribute('aria-label', label);
   b.onpointerdown = () => { if (down != null) setImg(down); b.classList.add('down'); };
-  const release = () => { setImg(b.dataset.on === '1' && down != null ? down : up); b.classList.remove('down'); };
-  b.onpointerup = release;
+  const release = () => { setImg(up); b.classList.remove('down'); };
+  b.onpointerup = b.onpointercancel = release;
   b.onpointerleave = () => { release(); showBottomLine(''); };
   b.onpointerenter = () => showBottomLine(tip);
   b.onclick = (e) => { e.stopPropagation(); onClick(); };
-  (b as HTMLButtonElement & { setOn: (on: boolean) => void }).setOn = (on: boolean) => { b.dataset.on = on ? '1' : ''; setImg(on && down != null ? down : up); };
+  (b as HTMLButtonElement & { setOn: (on: boolean) => void }).setOn = (on: boolean) => { b.dataset.on = on ? '1' : ''; b.setAttribute('aria-pressed', String(on)); };
   return b;
 }
 export type ImgButton = HTMLButtonElement & { setOn: (on: boolean) => void };
@@ -202,4 +227,11 @@ export function claimSlot(side: 'left' | 'right', el: HTMLElement, close: () => 
   const cur = slots[side];
   if (cur && cur.el !== el && !cur.el.hidden) cur.close();
   slots[side] = { el, close };
+  // 手机竖屏（12-17）：左右两个窗口（各 272 宽）并排放不下、会叠在一起，开一边就把另一边关掉
+  // 任务窗和背包之间还要放队友牌。
+  const questBag = slots.left?.el.id === 'quests' && slots.right?.el.id === 'inventory';
+  if (LW < 560 || (questBag && innerWidth < 720)) {
+    const other = slots[side === 'left' ? 'right' : 'left'];
+    if (other && other.el !== el && !other.el.hidden) other.close();
+  }
 }

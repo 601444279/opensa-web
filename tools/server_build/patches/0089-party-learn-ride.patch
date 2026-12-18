@@ -1,0 +1,74 @@
+# 补丁 0089：学骑乘时同队的人一起学会（骑乘等级同步，能骑的宠物按各自造型）
+# 原因：12-16 老板：学习骑乘时队友自动获得该能力，只是骑乘对应不同的对象。
+# 修法：npc_riderman.c 加 NPC_Riderman_syncParty，学完一个班、找训练师说话时把 CHAR_LEARNRIDE 同步给队里的人（只升不降）。
+--- a/server/gmsv/npc/npc_riderman.c
++++ b/server/gmsv/npc/npc_riderman.c
+@@ -84,7 +84,28 @@
+ 
+ /*********************************
+ *********************************/
++/* 补丁 0089（12-16 老板：学骑乘时队友自动获得该能力）：学会的骑乘班（CHAR_LEARNRIDE 40/80/120/200）同步给同队的人，只升不降、不收队友学费。
++ * 能骑哪只宠物还是按各自的人物造型查骑宠表（family.c FAMILY_RidePet → RIDEPET_getRideImage），所以队友骑的对象跟你不一样。
++ * 学完一个班时同步；以前学过的，跟训练师说一句话（Talked/Looked）也会同步。 */
++static void NPC_Riderman_syncParty(int talker) {
++  int leader, i, m, lv = CHAR_getInt(talker, CHAR_LEARNRIDE);
++  char msg[128];
++  if (CHAR_getWorkInt(talker, CHAR_WORKPARTYMODE) == CHAR_PARTY_NONE) return;
++  leader = CHAR_getWorkInt(talker, CHAR_WORKPARTYMODE) == CHAR_PARTY_LEADER ? talker : CHAR_getWorkInt(talker, CHAR_WORKPARTYINDEX1);
++  if (!CHAR_CHECKINDEX(leader)) return;
++  for (i = 0; i < getPartyNum(leader); i++) {
++    m = CHAR_getWorkInt(leader, CHAR_WORKPARTYINDEX1 + i);
++    if (!CHAR_CHECKINDEX(m) || m == talker || CHAR_getInt(m, CHAR_WHICHTYPE) != CHAR_TYPEPLAYER) continue;
++    if (CHAR_getInt(m, CHAR_LEARNRIDE) >= lv) continue;
++    CHAR_setInt(m, CHAR_LEARNRIDE, lv);
++    CHAR_send_P_StatusString(m, CHAR_P_STRING_LEARNRIDE);
++    snprintf(msg, sizeof(msg), "%s 也学会了骑乘（能骑 Lv%d 以下的宠物）。", CHAR_getChar(m, CHAR_NAME), lv);
++    CHAR_talkToCli(talker, -1, msg, CHAR_COLORYELLOW);
++  }
++}
++
+ void NPC_RidermanTalked(int meindex, int talkerindex, char *szMes, int color) {
++  NPC_Riderman_syncParty(talkerindex);   /* 补丁 0089 */
+   // print(" Rideman_fmindex:%d ", CHAR_getInt( meindex, CHAR_FMINDEX) );
+ 
+   NPC_Riderman_selectWindow(meindex, talkerindex, 1);
+@@ -92,6 +113,7 @@
+ /*********************************
+ *********************************/
+ void NPC_RidermanLooked(int meindex, int lookedindex) {
++  NPC_Riderman_syncParty(lookedindex);   /* 补丁 0089 */
+ 
+   // print(" Look:me:%d,looked:%d ",meindex,lookedindex);
+   NPC_Riderman_selectWindow(meindex, lookedindex, 1);
+@@ -190,6 +212,7 @@
+       CHAR_setInt(talkerindex, CHAR_LEARNRIDE, 40);
+       CHAR_send_P_StatusString(talkerindex, CHAR_P_STRING_GOLD);
+       CHAR_send_P_StatusString(talkerindex, CHAR_P_STRING_LEARNRIDE);
++      NPC_Riderman_syncParty(talkerindex);   /* 补丁 0089 */
+ 
+       GmsvServer_WN_send(
+           fd, WINDOW_MESSAGETYPE_MESSAGE, WINDOW_BUTTONTYPE_OK, -1, -1,
+@@ -258,6 +281,7 @@
+       CHAR_setInt(talkerindex, CHAR_LEARNRIDE, 80);
+       CHAR_send_P_StatusString(talkerindex, CHAR_P_STRING_GOLD);
+       CHAR_send_P_StatusString(talkerindex, CHAR_P_STRING_LEARNRIDE);
++      NPC_Riderman_syncParty(talkerindex);   /* 补丁 0089 */
+ 
+       GmsvServer_WN_send(
+           fd, WINDOW_MESSAGETYPE_MESSAGE, WINDOW_BUTTONTYPE_OK, -1, -1,
+@@ -328,6 +352,7 @@
+       CHAR_setInt(talkerindex, CHAR_LEARNRIDE, 120);
+       CHAR_send_P_StatusString(talkerindex, CHAR_P_STRING_GOLD);
+       CHAR_send_P_StatusString(talkerindex, CHAR_P_STRING_LEARNRIDE);
++      NPC_Riderman_syncParty(talkerindex);   /* 补丁 0089 */
+ 
+       GmsvServer_WN_send(
+           fd, WINDOW_MESSAGETYPE_MESSAGE, WINDOW_BUTTONTYPE_OK, -1, -1,
+@@ -399,6 +424,7 @@
+       CHAR_setInt(talkerindex, CHAR_LEARNRIDE, 200);
+       CHAR_send_P_StatusString(talkerindex, CHAR_P_STRING_GOLD);
+       CHAR_send_P_StatusString(talkerindex, CHAR_P_STRING_LEARNRIDE);
++      NPC_Riderman_syncParty(talkerindex);   /* 补丁 0089 */
+ 
+       GmsvServer_WN_send(
+           fd, WINDOW_MESSAGETYPE_MESSAGE, WINDOW_BUTTONTYPE_OK, -1, -1,

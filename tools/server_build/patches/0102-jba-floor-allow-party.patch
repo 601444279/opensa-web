@@ -1,0 +1,12 @@
+diff -ruN a/server/common/gmsv_server_recv.c b/server/common/gmsv_server_recv.c
+--- a/server/common/gmsv_server_recv.c	2026-12-17 11:18:27
++++ b/server/common/gmsv_server_recv.c	2026-12-17 11:18:27
+@@ -1928,7 +1928,7 @@
+     nowFloor = CHAR_getInt(char_index, CHAR_FLOOR);
+     if (nowFloor == 31706 || nowFloor == 10204 ||
+         (10601 <= nowFloor && nowFloor <= 10605) || nowFloor == 10919 ||
+-        nowFloor == 10920 || nowFloor == 20711 || nowFloor == 20712 ||
++        nowFloor == 10920 || /* SP 12-17: 20711/20712 (JBA exam) allow party, companions are the owner's */
+         nowFloor == 1008 || nowFloor == 1021 || nowFloor == 3008 ||
+         nowFloor == 3021 || (nowFloor <= 8213 && nowFloor >= 8200) ||
+         (nowFloor >= 30017 && nowFloor <= 30021)

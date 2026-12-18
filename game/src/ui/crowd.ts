@@ -1,0 +1,358 @@
+// M11 热闹的大陆（12-11 老板定；12-17 老板：人物随机、队伍随机、带的宠物和骑宠全随机、动作状态全部随机，就是营造热闹）。
+// 只在老板当前画面附近生成“路人”：纯网页端画，不进服务端、不挡路；村里多、野外少、洞窟稀；点一下只说句话，不交易不组队。
+// 不要私服那套特效、称号、发光坐骑——只用原版的人物造型、两张骑宠表（server char_base.c ridePetTable 的 9 种老骑宠；12-17 老板说只看到老虎，补上 _NEW_RIDEPETS 那 16 种：庄园宠帖拉所伊朵、左迪洛斯、巴朵兰恩，三种鸡，白虎等，每个人物骑上去的造型取 RideNoList）、原版野外宠物。
+// 地图上的接口在 world/world.ts「路人」一节（fake*），id 一律 crowd 开头。
+import type { World } from '../world/world.ts';
+import { ACT, DIRS } from '../world/world.ts';
+import { skey } from '../store.ts';
+import RIDES from '../data/crowd_rides.json';
+import DEX from '../data/encounter.json';
+import SPRITES from '../data/crowd_animations.json';
+const animated = new Set(SPRITES);
+const mounts = new Set(DEX.pets.filter(p => p.ride).map(p => p.gfx));
+
+const KEY = 'sa.crowd';
+let on = true;
+try { on = localStorage.getItem(skey(KEY)) !== '0'; } catch { /* 无痕模式 */ }
+
+const rnd = (n: number) => Math.floor(Math.random() * n);
+const pick = <T,>(a: readonly T[]): T => a[rnd(a.length)];
+const chance = (p: number) => Math.random() < p;
+const SLEEP_SPR = 100553;   // 头上打呼（原版 SPR_sleep）
+
+// ---------- 长相 ----------
+/** 建角色能选的 12 个人物 × 4 种颜色（100000 + 第几个人物*20 + (颜色-1)*5） */
+const LOOKS: number[] = [];
+for (let who = 0; who < 12; who++) for (let c = 0; c < 4; c++) LOOKS.push(100000 + who * 20 + c * 5);
+/** 骑宠表：人物造型 → 能骑的 [骑上后的造型, 宠物造型] */
+const RIDE_BY_CHAR = new Map<number, number[][]>();
+for (const [ride, ch, pet] of RIDES as number[][]) {
+  if (!LOOKS.includes(ch) || !mounts.has(pet) || !animated.has(ride)) continue;
+  const l = RIDE_BY_CHAR.get(ch) ?? []; l.push([ride, pet]); RIDE_BY_CHAR.set(ch, l);
+}
+const PET_NAME = new Map(DEX.pets.map(p => [p.gfx, p.name]));
+const PET_LIST = [...PET_NAME.keys()].filter(g => animated.has(g));
+
+// ---------- 名字 ----------
+const N1 = ['小', '阿', '大', '老', '飞天', '无敌', '快乐', '石器', '乌力', '疾风', '烈火', '流水', '大地', '月光', '星星', '甜甜', '呆呆', '酷酷', '暴走', '萨姆', '渔村', '森林', '草原', '黄金', '白银', '黑夜', '彩虹', '闪电', '温柔', '迷路的'];
+const N2 = ['石头', '猫', '狗狗', '老虎', '龙', '兔', '月', '星', '雨', '风', '豆豆', '糖糖', '贝贝', '阿飞', '花', '虾', '鱼', '猎人', '剑客', '少年', '少女', '勇者', '旅人', '骑士', '大叔', '公主', '王子', '胖子', '包子', '馒头'];
+const N3 = ['', '', '', '', '酱', '哥', '妹', '王', '侠', '控', '仔', '儿', '88', '01', '丶', '★', '~'];
+function randomName(used: Set<string>): string {
+  for (let i = 0; i < 20; i++) {
+    const n = (chance(0.25) ? pick(N2) + pick(N2) : pick(N1) + pick(N2)) + pick(N3);
+    if (n.length <= 8 && !used.has(n)) { used.add(n); return n; }
+  }
+  return `旅人${rnd(1000)}`;
+}
+
+// ---------- 说的话 ----------
+type Kind = 'town' | 'room' | 'field' | 'cave';
+const SAY: Record<string, string[]> = {
+  town: ['今天去哪儿练级好呢', '肉又涨价了……', '有人组队去打怪吗～', '这村子的夕阳真好看', '刚抓到一只 1 级的，开心！', '等朋友上线中', '谁知道护士在哪？', '我的宠物又升级啦', '包包满了，先去卖东西', '听说北边有好东西'],
+  room: ['这里人好少', '老板，再来一份！', '歇会儿再出发', '屋里真暖和'],
+  field: ['这里的怪好多', '差一点就升级了！', '小心，那边的怪很凶', '血不多了，先补一下', '抓宠中，别抢哦', '走了好远的路……'],
+  cave: ['里面好黑……', '小心脚下', '前面好像有大家伙', '火把快烧完了', '这层走到底了吗？'],
+  pet: ['我家{pet}可爱吧', '{pet}又饿了', '别看{pet}小，打架可凶了', '{pet}，跟紧点！', '溜{pet}中～'],
+  ride: ['骑着{pet}兜风真舒服', '{pet}跑得可快了', '想骑？自己去抓一只吧'],
+  afk: ['zzz……', '（挂机中，勿扰）', '……嗯？刚才睡着了', '（发呆中）'],
+  stall: ['便宜卖肉啦～', '好东西，走过路过别错过', '收购皮毛，价格好商量', '今天的货都是新的', '摊子刚摆好，随便看看'],
+  sit: ['走累了，坐一会儿', '风好舒服', '等人中……', '今天运气不错'],
+  greet: ['你好呀！', '嗨～', '欢迎欢迎', '一起加油吧！', '你的宠物好帅'],
+  team: ['跟上跟上', '队长等等我！', '下一站去哪？', '大家血都够吗？'],
+};
+const CHATS: [string, string][] = [
+  ['你练到几级了？', '快 30 级了！'], ['一会儿去打 Boss 吗？', '好啊，叫上大家'], ['你的宠物哪抓的？', '北边草原，运气好'],
+  ['借我点钱呗', '你上次的还没还！'], ['这把武器多少钱？', '不贵不贵'], ['明天还来吗？', '老时间老地方'],
+  ['听说要更新了', '真的假的？'], ['刚才那只好难抓', '用绳子啊'], ['肚子饿了', '去吃顿好的'],
+];
+const STALL_SIGNS = ['〔摆摊〕便宜卖肉', '〔摆摊〕收皮毛', '〔摆摊〕好宠出售', '〔摆摊〕装备大甩卖', '〔摆摊〕药品齐全', '〔摆摊〕石币换物'];
+
+// ---------- 一个路人 ----------
+type State = 'wander' | 'idle' | 'afk' | 'sit' | 'emote' | 'stall' | 'chat';
+interface Person {
+  id: string; name: string; gfx: number;
+  ridePet?: number;              // 骑着的宠物造型（说话用）
+  pet?: { id: string; gfx: number; prev: { x: number; y: number } | null };
+  lead: Person | null;           // 组队：跟着谁走（null = 自己是队长或单人）
+  team: Person[];                // 队长才有：队员
+  state: State; until: number;   // 这个状态到什么时候换
+  anchor: { x: number; y: number };
+  target: { x: number; y: number } | null;
+  prev: { x: number; y: number } | null;   // 上一步站的格（后面的人、宠物踩这里）
+  partner?: Person;              // 聊天对象
+  greetAt: number; sayAt: number;
+}
+
+let world: World | null = null;
+let addChat: (t: string) => void = () => {};
+let people: Person[] = [];
+let floor = -1, kind: Kind | null = null, kindToken = 0;
+let seq = 0;
+let timer: ReturnType<typeof setInterval> | undefined;
+const names = new Set<string>();
+
+const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+const dirTo = (from: { x: number; y: number }, to: { x: number; y: number }) =>
+  DIRS.findIndex(([dx, dy]) => dx === Math.sign(to.x - from.x) && dy === Math.sign(to.y - from.y));
+
+/** 画面里该有几个人（村里多野外少洞窟稀） */
+function want(k: Kind): number {
+  switch (k) {
+    case 'town': return 14;
+    case 'field': return 5;
+    case 'room': return 2;
+    case 'cave': return 1;
+  }
+}
+
+function clearAll() {
+  world?.fakeClear();
+  people = []; names.clear();
+}
+
+/** 在自己附近 [r0, r1] 格的圈里找一块空地 */
+function freeCell(v: { x: number; y: number; w: number; h: number }, r0: number, r1: number): { x: number; y: number } | null {
+  const w = world!;
+  for (let i = 0; i < 40; i++) {
+    const x = v.x + rnd(2 * r1 + 1) - r1, y = v.y + rnd(2 * r1 + 1) - r1;
+    if (dist({ x, y }, v) < r0) continue;
+    if (x < 1 || y < 1 || x >= v.w - 1 || y >= v.h - 1) continue;
+    if (w.fakeFree(x, y)) return { x, y };
+  }
+  return null;
+}
+function freeNear(p: { x: number; y: number }): { x: number; y: number } | null {
+  for (let r = 1; r <= 2; r++) for (let i = 0; i < 12; i++) {
+    const x = p.x + rnd(2 * r + 1) - r, y = p.y + rnd(2 * r + 1) - r;
+    if (world!.fakeFree(x, y)) return { x, y };
+  }
+  return null;
+}
+
+function newPerson(at: { x: number; y: number }, lead: Person | null): Person | null {
+  const w = world!;
+  const base = pick(LOOKS);
+  const rides = RIDE_BY_CHAR.get(base);
+  let gfx = base, ridePet: number | undefined;
+  if (rides && chance(0.25)) { const r = pick(rides); gfx = r[0]; ridePet = r[1]; }
+  const id = `crowd${++seq}`;
+  const name = randomName(names);
+  const k = kind ?? 'town';
+  const stall = !lead && k === 'town' && chance(0.12);
+  if (!w.fakeAdd(id, { x: at.x, y: at.y, dir: rnd(8), gfx, name, family: stall ? pick(STALL_SIGNS) : undefined })) return null;
+  const p: Person = { id, name, gfx, ridePet, lead, team: [], state: stall ? 'stall' : 'idle', until: 0, anchor: { ...at }, target: null, prev: null, greetAt: 0, sayAt: performance.now() + 3000 + rnd(15000) };
+  // 一部分人遛一只宠物（骑着的也可以再带一只）
+  if (!stall && PET_LIST.length && chance(ridePet ? 0.15 : 0.4)) {
+    const c = freeNear(at);
+    const pg = pick(PET_LIST);
+    if (c && w.fakeAdd(`${id}p`, { x: c.x, y: c.y, dir: rnd(8), gfx: pg, name: '' })) p.pet = { id: `${id}p`, gfx: pg, prev: null };
+  }
+  people.push(p);
+  return p;
+}
+
+/** 生一队人（1~4 个，单人多）在 at 附近 */
+function spawnGroup(at: { x: number; y: number }) {
+  const k = kind ?? 'town';
+  const size = chance(k === 'town' ? 0.65 : 0.45) ? 1 : 2 + rnd(k === 'cave' ? 2 : 3);
+  const leader = newPerson(at, null);
+  if (!leader) return;
+  let last = leader;
+  for (let i = 1; i < size; i++) {
+    const c = freeNear(world!.fakePos(last.id) ?? at);
+    if (!c) break;
+    const m = newPerson(c, leader);
+    if (!m) break;
+    leader.team.push(m); last = m;
+  }
+  setState(leader, performance.now());
+}
+
+function removePerson(p: Person) {
+  world?.fakeRemove(p.id);
+  if (p.pet) world?.fakeRemove(p.pet.id);
+  names.delete(p.name);
+  people = people.filter((q) => q !== p);
+  if (p.partner) { p.partner.partner = undefined; p.partner = undefined; }
+}
+
+/** 随机换一个状态（单人、队长才有状态；队员跟着队长） */
+function setState(p: Person, now: number) {
+  const w = world!;
+  if (p.state === 'stall') { p.until = Infinity; return; }
+  if (p.state === 'sit' || p.state === 'afk' || p.state === 'emote') { w.fakeAction(p.id, ACT.STAND); }
+  if (p.partner) { const q = p.partner; q.partner = undefined; p.partner = undefined; q.until = now; }
+  const k = kind ?? 'town';
+  const solo = !p.team.length;
+  // 不同地方的权重：野外洞窟走动多，村里站着、坐着、聊天多
+  const opts: [State, number][] = [
+    ['wander', k === 'town' ? 4 : 6],
+    ['idle', 2],
+    ['afk', solo ? (k === 'field' ? 2 : 1) : 0],
+    ['sit', solo ? 2 : 0],
+    ['emote', 1],
+    ['chat', solo && k !== 'cave' ? 2 : 0],
+  ];
+  let r = Math.random() * opts.reduce((s, o) => s + o[1], 0), st: State = 'wander';
+  for (const [s, wt] of opts) { if ((r -= wt) < 0) { st = s; break; } }
+  p.state = st;
+  p.until = now + 6000 + rnd(st === 'wander' ? 14000 : 20000);
+  p.target = null;
+  const pos = w.fakePos(p.id);
+  if (!pos) return;
+  if (st === 'sit') w.fakeAction(p.id, ACT.SIT);
+  if (st === 'afk' && chance(0.6)) w.fakeEmotion(p.id, SLEEP_SPR);
+  if (st === 'chat') {
+    // 找旁边一个闲着的单人聊天，两人面对面
+    const q = people.find((o) => o !== p && !o.lead && !o.team.length && !o.partner && o.state !== 'stall' && dist(w.fakePos(o.id) ?? { x: -99, y: -99 }, pos) <= 3);
+    if (!q) { p.state = 'idle'; return; }
+    const qp = w.fakePos(q.id)!;
+    p.partner = q; q.partner = p; q.state = 'chat'; q.until = p.until; q.target = null;
+    w.fakeAction(q.id, ACT.STAND);
+    const d = dirTo(pos, qp); if (d >= 0) { w.fakeFace(p.id, d); w.fakeFace(q.id, (d + 4) % 8); }
+    const [a, b] = pick(CHATS);
+    w.fakeSay(p.id, a, 3500);
+    setTimeout(() => { if (q.partner === p) w.fakeSay(q.id, b, 3500); }, 2200);
+  }
+}
+
+/** 朝目标走一步：直走不通就试左右偏一格 */
+function stepToward(id: string, to: { x: number; y: number }): boolean {
+  const w = world!;
+  const pos = w.fakePos(id);
+  if (!pos || pos.moving) return false;
+  const d = dirTo(pos, to);
+  if (d < 0) return false;
+  for (const c of [d, (d + 1) % 8, (d + 7) % 8, (d + 2) % 8, (d + 6) % 8]) if (w.fakeStep(id, c)) return true;
+  return false;
+}
+
+/** 跟着前面的人（或主人）：离开一格以上就往他上一步站的格走 */
+function follow(id: string, leadId: string, leadPrev: { x: number; y: number } | null) {
+  const w = world!;
+  const me = w.fakePos(id), ld = w.fakePos(leadId);
+  if (!me || !ld || me.moving) return;
+  const gap = dist(me, ld);
+  if (gap > 5) { const c = freeNear(ld); if (c) w.fakeTeleport(id, c.x, c.y); return; }
+  if (gap <= 1) return;
+  stepToward(id, leadPrev && dist(leadPrev, me) <= gap ? leadPrev : ld);
+}
+
+function tick() {
+  const w = world;
+  if (!w) return;
+  const v = w.fakeView();
+  if (!on || !v) { if (!on && people.length) clearAll(); return; }
+  if (v.floor !== floor) {
+    // 换图：旧的路人地图那边已经清了；查这张图是村镇、野外还是洞窟
+    clearAll(); floor = v.floor; kind = null;
+    const tk = ++kindToken;
+    void w.fakeFloorKind().then((r) => { if (tk === kindToken && r) kind = r.kind; });
+    return;
+  }
+  if (!kind || v.frozen) return;   // 还没查到地图类型；战斗、开窗时不动
+  const now = performance.now();
+  // 离自己太远的收掉（只在画面附近才有）
+  for (const p of [...people]) {
+    const pos = w.fakePos(p.id);
+    if (!pos || dist(pos, v) > 18) removePerson(p);
+  }
+  for (const p of people) if (p.lead && !people.includes(p.lead)) p.lead = null;
+  // 补人：刚进图直接摆在画面里，之后从画面边上走进来
+  const n = want(kind);
+  if (people.length < n) {
+    const first = people.length === 0;
+    const c = first ? freeCell(v, 3, 11) : freeCell(v, 11, 14);
+    if (c) spawnGroup(c);
+    if (first) for (let i = 0; i < n && people.length < n; i++) { const c2 = freeCell(v, 3, 11); if (c2) spawnGroup(c2); }
+  }
+  for (const p of people) {
+    const pos = w.fakePos(p.id);
+    if (!pos) continue;
+    // 宠物跟着主人
+    if (p.pet) follow(p.pet.id, p.id, p.prev);
+    if (p.lead) {   // 队员：跟着前一个人
+      const idx = p.lead.team.indexOf(p);
+      const front = idx > 0 ? p.lead.team[idx - 1] : p.lead;
+      const before = { ...pos };
+      follow(p.id, front.id, front.prev);
+      const after = w.fakePos(p.id);
+      if (after && (after.x !== before.x || after.y !== before.y)) p.prev = before;
+      continue;
+    }
+    if (now >= p.until) setState(p, now);
+    // 坐着的看到你走近会打招呼
+    if ((p.state === 'sit' || p.state === 'idle') && dist(pos, v) <= 2 && now - p.greetAt > 30000) {
+      p.greetAt = now;
+      const d = dirTo(pos, v); if (d >= 0) w.fakeFace(p.id, d);
+      w.fakeAction(p.id, ACT.HAND);
+      w.fakeSay(p.id, pick(SAY.greet), 3000);
+      const st = p.state;
+      setTimeout(() => { if (p.state === st) w.fakeAction(p.id, st === 'sit' ? ACT.SIT : ACT.STAND); }, 2500);
+    }
+    if (p.state === 'wander') {
+      if (!p.target || dist(pos, p.target) === 0 || chance(0.03)) {
+        const r = kind === 'town' ? 7 : 9;
+        const t = { x: p.anchor.x + rnd(2 * r + 1) - r, y: p.anchor.y + rnd(2 * r + 1) - r };
+        p.target = w.fakeFree(t.x, t.y) ? t : null;
+      }
+      if (p.target && !pos.moving && chance(0.8)) {
+        const before = { ...pos };
+        if (stepToward(p.id, p.target)) p.prev = before; else p.target = null;
+      }
+    } else if (p.state === 'emote' && chance(0.08)) {
+      w.fakeAction(p.id, pick([ACT.HAPPY, ACT.NOD, ACT.HAND, ACT.SAD, ACT.ANGRY]));
+    } else if (p.state === 'idle' && chance(0.03)) {
+      w.fakeFace(p.id, rnd(8));
+    }
+    // 时不时自己冒一句（聊天的另有台词）
+    if (now >= p.sayAt) {
+      p.sayAt = now + 15000 + rnd(30000);
+      if (p.state !== 'chat' && dist(pos, v) <= 12 && chance(0.5)) w.fakeSay(p.id, lineFor(p), 3500);
+    }
+  }
+}
+
+function lineFor(p: Person): string {
+  const pet = p.ridePet ? PET_NAME.get(p.ridePet) : p.pet ? PET_NAME.get(p.pet.gfx) : undefined;
+  let pool: string[];
+  if (p.state === 'stall') pool = SAY.stall;
+  else if (p.state === 'afk') pool = SAY.afk;
+  else if (p.state === 'sit') pool = SAY.sit;
+  else if (p.team.length || p.lead) pool = chance(0.5) ? SAY.team : SAY[kind ?? 'town'];
+  else if (p.ridePet && pet && chance(0.5)) pool = SAY.ride;
+  else if (p.pet && pet && chance(0.5)) pool = SAY.pet;
+  else pool = SAY[kind ?? 'town'];
+  return pick(pool).replace('{pet}', pet ?? '宠物');
+}
+
+/** 点到了路人（或他的宠物）：他朝你转过来，说一句 */
+function onClick(id: string) {
+  const w = world;
+  if (!w) return;
+  const p = people.find((q) => q.id === id || q.pet?.id === id);
+  if (!p) return;
+  const v = w.fakeView(), pos = w.fakePos(p.id);
+  if (v && pos && p.state !== 'sit') { const d = dirTo(pos, v); if (d >= 0) w.fakeFace(p.id, d); }
+  const t = p.pet?.id === id ? `（${PET_NAME.get(p.pet.gfx) ?? '宠物'}歪着头看你）` : lineFor(p);
+  w.fakeSay(p.id, t, 3500);
+  addChat(`${p.name}：${t}`);
+}
+
+export const crowd = {
+  get on() { return on; },
+  attach(o: { world: World; chat: (t: string) => void }) {
+    world = o.world; addChat = o.chat;
+    world.onFakeClick = onClick;
+    clearInterval(timer);
+    timer = setInterval(tick, 300);
+  },
+  set(v: boolean) {
+    on = v;
+    try { localStorage.setItem(skey(KEY), v ? '1' : '0'); } catch { /* 无痕模式 */ }
+    if (!v) clearAll();
+    floor = -1;
+  },
+  /** 给自动化检查用 */
+  debug() { return { floor, kind, n: people.length, people: people.map((p) => ({ name: p.name, gfx: p.gfx, ride: !!p.ridePet, pet: !!p.pet, state: p.state, lead: p.lead?.name ?? '', team: p.team.length, pos: world?.fakePos(p.id) })) }; },
+};

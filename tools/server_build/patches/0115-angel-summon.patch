@@ -1,0 +1,841 @@
+# 补丁 0115：开精灵召唤（_ANGEL_SUMMON），单机由队长说 "@angel" 发起：老板当勇者、队里合格的伙伴当使者
+# 原因：12-17 老板定先做精灵召唤。原版要在线 >10 人且加点时随机触发，单机永远等不到；使者是 AI 伙伴，不会自己找 NPC 领奖。
+# 改法：char_talk.c 加 "@angel"；npc_eventaction.c 使者核对时，队长队里有这次的使者也算（队长带着使者信物替伙伴领）；
+# 另修 config_file.c 读 mission.txt 时 "FILE fp" 少了星号（原版这段从没编译过）。
+diff -ruN a/server/gmsv/char/char_talk.c b/server/gmsv/char/char_talk.c
+--- a/server/gmsv/char/char_talk.c	2026-12-17 22:57:55
++++ b/server/gmsv/char/char_talk.c	2026-12-17 23:21:00
+@@ -902,6 +902,37 @@
+     return;
+   }
+ 
++  /* 补丁 0115（12-17 老板：精灵召唤单机版）：原版要服务器在线超过 10 人、再碰上加点才随机挑使者和勇者，单机等不到。
++   * 改成队长（老板）说 "@angel"：老板当勇者，从队里挑第一个合格的伙伴（30 级以上、手上没召唤；伙伴不做任务，不看成人仪式）当使者，
++   * 任务照原版按勇者的等级和旗标从 mission.txt 里随机挑（selectAngel 的 GM 配对路径，只跳过使者那边的人数和机率检查）。
++   * 回一行 "@AG ok 使者名字" 或 "@AG no 原因" 给队长，网页拦下；之后召唤通知照原版发给使者（伙伴网页自动接受）。 */
++  if (strcmp(messageeraseescape, "@angel") == 0) {
++#ifdef _ANGEL_SUMMON
++    int k, mem, angel = -1;
++    char abuf[128];
++    if (CHAR_getWorkInt(index, CHAR_WORKPARTYMODE) != CHAR_PARTY_LEADER) { CHAR_talkToCli(index, -1, "@AG no party", CHAR_COLORWHITE); return; }
++    if (checkIfAngel(index) != -1) { CHAR_talkToCli(index, -1, "@AG no busy", CHAR_COLORWHITE); return; }
++    if (CHAR_getInt(index, CHAR_LV) < 80 || !NPC_EventCheckFlg(index, 4)) { CHAR_talkToCli(index, -1, "@AG no hero", CHAR_COLORWHITE); return; }
++    for (k = 1; k < getPartyNum(index); k++) {
++      mem = CHAR_getWorkInt(index, CHAR_WORKPARTYINDEX1 + k);
++      if (!CHAR_CHECKINDEX(mem) || CHAR_getInt(mem, CHAR_WHICHTYPE) != CHAR_TYPEPLAYER) continue;
++      if (checkIfAngel(mem) != -1) continue;
++      if (CHAR_getInt(mem, CHAR_LV) < 30) continue;   /* 伙伴不做任务，没有成人仪式旗标，只看 30 级 */
++      angel = mem; break;
++    }
++    if (angel < 0) { CHAR_talkToCli(index, -1, "@AG no angel", CHAR_COLORWHITE); return; }
++    { int old8 = CHAR_getInt(angel, CHAR_NOWEVENT8);   /* selectAngel 选上任务会清掉使者的 event8，拿这个判断成没成（任务表要等 saac 回包） */
++      CHAR_setInt(angel, CHAR_NOWEVENT8, 0x55AA);
++      selectAngel(angel, index, -1, TRUE);
++      if (CHAR_getInt(angel, CHAR_NOWEVENT8) == 0x55AA) { CHAR_setInt(angel, CHAR_NOWEVENT8, old8); CHAR_talkToCli(index, -1, "@AG no mission", CHAR_COLORWHITE); return; } }
++    snprintf(abuf, sizeof(abuf), "@AG ok %s", CHAR_getChar(angel, CHAR_NAME));
++    CHAR_talkToCli(index, -1, abuf, CHAR_COLORWHITE);
++#else
++    CHAR_talkToCli(index, -1, "@AG no off", CHAR_COLORWHITE);
++#endif
++    return;
++  }
++
+   /* 补丁 0087（12-16 老板：给 AI 队友道具不要每次脱离团队、交易锁定再加入）：
+    * 队长说 "@give 队里第几个 背包格" 把自己背包那格整格放进那个队友的背包，"@take 队里第几个 背包格" 从队友背包拿回来。
+    * 不广播；回一行 "@GV ok 到了第几格" 或 "@GV no 原因" 给队长，网页客户端自己拦下。队友算老板自己的，不走交易协议，不离队。 */
+diff -ruN a/server/gmsv/config_file.c b/server/gmsv/config_file.c
+--- a/server/gmsv/config_file.c	2026-12-17 22:57:55
++++ b/server/gmsv/config_file.c	2026-12-17 22:58:08
+@@ -1868,7 +1868,7 @@
+ BOOL LoadMissionList(void) {
+   int i = 0;
+   mission_num = 0;
+-  FILE fp = fopen("./data/mission.txt", "r");
++  FILE *fp = fopen("./data/mission.txt", "r");
+   if (fp == NULL) {
+     print("任务文件打开错误\n");
+     return FALSE;
+diff -ruN a/server/gmsv/include/version.h b/server/gmsv/include/version.h
+--- a/server/gmsv/include/version.h	2026-12-17 22:57:55
++++ b/server/gmsv/include/version.h	2026-12-17 22:58:08
+@@ -1,377 +1,378 @@
+-#ifndef __VERSION_H__
+-#define __VERSION_H__
+-
+-#include "correct_bug.h"
+-#include "common.h"
+-
+-#define _ATTESTAION_ID 1
+-#define _VERSION_80
+-#define _NEW_FUNC_DECRYPT
+-#define DENGLUKEY1 "6D27AEB8326A2A8E7D04B9F9B44C59C7"
+-
+-// #define _SA_18 // 1.0经典版本：3个岛，开放转生5转120
+-// #define _SA_20 // 家族开拓史: 家族特性，骑宠，新装备/宠物
+-// #define _SA_25 // 精灵王传说: 天空之岛地图/任务，新装备/宠物
+-// #define _SA_30 // 伊甸新大陆: 伊甸大陆地图/任务，新装备/宠物
+-// #define _SA_40 // 新九大家族: 九个/十个庄园
+-// #define _SA_50 // 宠物进化史: 宠物转生、融合
+-// #define _SA_60 // 石头就业所: 新增职业
+-// #define _SA_70 // 精灵的召唤: 
+-// #define _SA_80 // 失落的世界: 
+-// #define _SA_85 // 魔域大冒险：先不管
+-#define _ALLBLUES_LUA
+-#define _ALLBLUES_LUA_1_1
+-#define _ALLBLUES_LUA_1_2
+-#define _ALLBLUES_LUA_1_3
+-#define _ALLBLUES_LUA_1_4
+-#define _ALLBLUES_LUA_1_5
+-#define _ALLBLUES_LUA_1_6
+-#define _ALLBLUES_LUA_1_7
+-#define _ALLBLUES_LUA_1_8
+-#define _ALLBLUES_LUA_1_9
+-
+-/*  网络模型  */
+-//#define _EPOLL_ET_MODE         // EPOLL_ET模型
+-//#define _EPOLL_POOL_COUNT 5    // 线程池数量
+-
+-/*Server 版本控制*/
+-#define _CHAR_NEWLOGOUT  // 新登出协议：0 原地登出，1 回记录点
+-#define _NEW_ITEM_       // 与客户端一致：支持 15/30/45 格新物品栏
+-#define _ITEM_EQUITSPACE // 与客户端一致：人物扩展装备栏
+-#define _EQUIT_NEWGLOVE  // 与客户端一致：人物手套栏
+-#define _ADD_SHOW_ITEMDAMAGE // 与正式客户端一致：物品耐久度字段
+-#define _ITEM_PILENUMS       // 与正式客户端一致：物品堆叠数字段
+-#define _ALCHEMIST           // 与正式客户端一致：精炼字段
+-#define _PET_STATUS_FUSION_FIELD // 与客户端一致：K 包保留宠物融合值字段
+-
+-#define UNIQUE_KEYCODEITEM 100
+-#define UNIQUE_KEYCODEPET  "i"
+-
+-/*
+- * These values used to arrive through a private attestation header that is
+- * not part of this repository.  Keep both servers on the public/default
+- * layout: ten manors and one hundred members per family.
+- */
+-#ifndef MANOR_MAX_NUM
+-#define MANOR_MAX_NUM 10
+-#endif
+-#ifndef FAMILY_MAX_MEMBER
+-#define FAMILY_MAX_MEMBER 100
+-#endif
+-#ifndef _DEFAULT_PKEY
+-#define _DEFAULT_PKEY "shiqi"
+-#endif
+-#ifndef _RUNNING_KEY
+-#define _RUNNING_KEY "shiqi.hk"
+-#endif
+-
+-#define _FAMILY_MANORNUM_CHANGE   // CoolFish 用来修改装园数量(4.0)
+-#ifdef _FAMILY_MANORNUM_CHANGE
+-#define FAMILY_MAXHOME     MANOR_MAX_NUM        // (4.0) 家族据点
+-#define MANORNUM           MANOR_MAX_NUM        // (4.0) 庄园数量
+-#define FMPOINTNUM         MANOR_MAX_NUM        // (4.0) 有据点家族的最大数量
+-#endif
+-#define _FMVER21           // (可开放) 家族职掌功能
+-#define _PERSONAL_FAME     // (可开放) Arminius 8.30 家族个人声望
+-/* 补丁 0074（庄园批，12-10）：新庄园规则（家族气势、挑战庄园排程）。saac 早就开着（saac/include/version.h:22），gmsv 没开，两边不一致；
+-   官方泄露版 gmsv（AthenaCN-StoneAge_Original/gmsv/src/include/version.h:497）和 saac 都开。会在人物存档末尾多一个 momentum 键（按键名存，老存档缺这个键就当 0） */
+-#define _NEW_MANOR_LAW     // 新庄园规则(开放)
+-/* 补丁 0075（宠物成长，12-10 老板要）：原版的“宠算”。抓到/得到宠物时记下当时的 血/攻/防/敏/等级（yhp、yatk、ydef、yquick、ylv，
+-   按键名存，老存档缺这几个键就当 0），K 包末尾带给客户端，客户端算 (现在-当时)/(等级差) 的成长率（原版客户端 menu.cpp petWndNo 4）。 */
+-#define _PETCOM_           // 宠物成长计算
+-// -------------------------------------------------------------------
+-//专案：石器活动自动化    人员：晓威、家麟
+-
+-// -------------------------------------------------------------------
+-//专案：攻击性咒术的制作  人员：笃志
+-#define _ATTACK_MAGIC            // (可开放)  提供战场中的攻击性咒术
+-#define _ADD_ACTION              // (可开放) 一般NPC动作状况的设定
+-
+-// -------------------------------------------------------------------
+-//专案：宠物、道具编码    人员：小瑜
+-#define _UNIQUE_P_I              // (可开放) CoolFish 2001/10/11
+-
+-#define _NEW_RIDEPETS // 开放巴朵兰恩、左迪洛斯、帖拉所伊朵等统一模型的15骑宠
+-
+-// -------------------------------------------------------------------
+-//专案：新版人物储存pn 及 当机不回朔 1018  人员：彦勋
+-#define _NEWSAVE                 // (可开放) Robin
+-#define _STORECHAR               // (可开放) Robin
+-#define _DROPCHECK               // (可开放) Robin 防止重复丢道具
+-#define _DROPCHECK2              // (可开放) Robin 防止重复丢道具
+-// -------------------------------------------------------------------
+-//专案 : 精灵王  人员 : 彦豪
+-#define _PET_TRANS               // (可开放) 宠物转生功能
+-/* 补丁 0079（补完批，12-10 老板定开）：原版 5.0/8.0 宠物融合全套四宏（与官方泄露版 AthenaCN version.h:213-216 一致）。
+-   _NPC_FUSION 依赖 _PET_EVOLUTION 的 PETFUSION_getIndexForChar/NPC_getFusionTableForBase，孵化喂蛋依赖 _ITEM_EDITBASES */
+-#define _PET_FUSION              // (可开放) ANDY 宠物融合 enemybase1.txt
+-#define _NPC_FUSION              // (可开放) ANDY NPC宠物融合（2000/4000/7000 融合助手）
+-#define _ITEM_EDITBASES          // (可开放) ANDY 宠物蛋营养剂
+-#define _PET_EVOLUTION           // (可开放) ANDY 宠物融合进化表与孵化循环
+-#define _NEW_WARPMAN             // (可开放) NPC多重WARP功能
+-#define _PET_TALK                // (可开放) 宠物对话
+-#define _PET_LIMITLEVEL          // (可开放) 特殊宠设计(玛蕾)
+-#define _MAP_NOEXIT              // (可开放) 特殊地图不得原登&原登回指定点
+-// -------------------------------------------------------------------
+-// 专案：GM指令、层级Reload    人员：小瑜
+-#define _GMRELOAD                // (可开放) CoolFish: 2001/11/12
+-// -------------------------------------------------------------------
+-// 专案：伊甸大陆  人员：彦豪、阿民、小瑜
+-#define _GAMBLE_ROULETTE         // (可开放) 彦豪 赌场轮盘  宝宝小猪
+-#define _FIX_GAMBLENUM           // (可开放) 轮盘修正 : 下线扣积分
+-#define _GAMBLE_BANK             // (可开放) 彦豪  赌场银行
+-#define _DROPSTAKENEW            // (可开放) CoolFish:  赌场下注
+-#define _PETRACE                 // (可开放) CoolFish: 2001/12/3 宠物竞速场
+-#define _NEWEVENT                // (可开放) CoolFish: 2001/12/5 新的任务旗标
+-// -------------------------------------------------------------------
+-//专案：鞭炮制作  人员：晓威
+-#define _ITEM_FIRECRACKER        // (可开放) 战斗中使用鞭炮可以把年兽吓走
+-// -------------------------------------------------------------------
+-//新功能：庄园PK规则(酷哥定的)    人员：志伟、志旺
+-#define _MANOR_PKRULE            // (可开放)
+-// -------------------------------------------------------------------
+-// 新功能：新功能&宠物技能    人员：彦豪
+-#define _PSKILL_FALLGROUND       // (可开放) 宠物技能  (落马术)
+-#define _ENEMY_FALLGROUND        // (可开放) NPC 落马
+-#define _Item_MoonAct            // (可开放) 月神的守护
+-#define _Item_DeathAct           // (可开放) 恶魔的首饰
+-#define _Item_PetAct             // (可开放) 驯兽戒指
+-#define _Item_ReLifeAct          // (可开放) 需要itemset1.txt 才能开) 替身娃娃
+-#define _BATTLESTEAL_FIX         // (可开放) 修正偷窃
+-#define _CFREE_petskill          // (可开放) 需要petskill1.txt 才能开) 新学习宠物技能技能
+-#define _data_newreadfile        // (可开放) 新的server setup.cf 档案 包含 itemset1.txt petskill1.txt 两个新档
+-#define _ITEM_MAXUSERNUM         // (可开放) 新 itemset1.txt ITEM 使用次数
+-// -------------------------------------------------------------------
+-//新功能：伊甸二期  人员：彦豪
+-#define _PET_TALKPRO             // (可开放) 宠物对话加强  & 改 END
+-#define _PRO_NPCFIX              // (可开放) NPC功能加强
+-#define _PRO_BATTLEENEMYSKILL    // (可开放) 战斗加强  提升NPC的AI技能
+-// 补丁 0070（12-10）：人物职业照官服 8.0 开。石器 6.0/7.0 起的官服内容（原版客户端 version.h 7.0 段 _CHAR_PROFESSION，署名 WON/Syu），
+-// 官方泄露版服务端 AthenaCN_Original 这几个全开。前 9 个少一个就编不过或链接不上（逐个试编过）：
+-//   _PROSKILL_OPTIMUM 不开 battle_command.c 引用没声明的变量；_FIX_MAGIC_RESIST/_MAGIC_RESIST_EQUIT 不开 battle_magic.c 编不过；
+-//   _TAKE_ITEMDAMAGE 不开 battle_event.c 职业技能三处调用对不上（它会把所有战斗的装备损耗换成官方 ANDY 那套“道具损坏 ITEMSET2”）；
+-//   _OUTOFBATTLESKILL 不开 profession_skill.c 链接不上（协议 110/111 平时用技能）。
+-// _NEWREQUESTPROTOCOL 是协议 108/109（人物状态说明页的抗性），客户端 7.0 段也开着。开了就别再关：存档里的技能格会变成职业技能编号。
+-#define _CHAR_PROFESSION         // (可开放) WON ADD 人物职业
+-#define _PROFESSION_SKILL        // (可开放) WON ADD 人物职业技能
+-#define _PROFESSION_ADDSKILL     // (可开放) Change 追加职业技能（7.5）
+-#define _NPC_WELFARE             // (可开放) 职业技能导师 functionset=welfare
+-#define _PROSKILL_OPTIMUM        // 职业技能按编号查表
+-#define _FIX_MAGIC_RESIST        // 职业魔法抗性
+-#define _MAGIC_RESIST_EQUIT      // 职业装备抗性
+-#define _TAKE_ITEMDAMAGE         // (可开放) ANDY 道具损坏 ITEMSET2
+-#define _OUTOFBATTLESKILL        // (可开放) Syu ADD 非战斗时技能 Protocol
+-#define _NEWREQUESTPROTOCOL      // (可开放) Syu ADD 新增 Protocol 要求能力细项
+-#define _NEW_WARPPOINT           // (可开放) 传送点多重条件判断WARP
+-#define _FIX_CHECKITEM           // (可开放) 道具不做非法检查
+-// -------------------------------------------------------------------
+-//新功能：伊甸二期  人员：小民, WON
+-#define _ADD_ENCOUNT             // (可开放) WON 增加敌遭遇触发修件
+-#define _WON_PET_MAIL_LOG        // (可开放) WON 玩家寄宠邮 LOG
+-// -------------------------------------------------------------------
+-// 新功能：伊甸叁期 4.0  人员：彦豪, 志伟, 又荣, 志旺
+-//#define _LOSE_FINCH_           // (不可开) ANDY 朱雀技能
+-#define _ADD_POOL_ITEM           // (可开放) WON 增加可寄放的道具
+-#define _ITEM_METAMO             // (可开放) shan metamo sprite. code:robin->shan
+-#define _ENEMY_ATTACK_AI         // (可开放) shan enemy attack mode. code:shan
+-#define _ITEM_TIME_LIMIT         // (可开放) shan time limit of item. code:shan
+-#define _MIND_ICON               // (可开放) shan show icon from char mind. code:shan
+-#define _BATTLENPC_WARP_PLAYER   // (可开放) shan npc warp player when n round. code:shan
+-#define _ITEM_WARP_FIX_BI        // (可开放) shan fix bbi to bi. code:shan
+-#define _SKILL_DAMAGETOHP        // (可开放) ANDY 嗜血技
+-#define _Skill_MPDAMAGE          // (可开放) ANDY MP伤害
+-#define _WAEI_KICK               // (可开放) ANDY 跨星球踢人
+-#define _BATTLE_TIMESPEED        // (可开放) ANDY 战斗时间 测试(北京不必开，挡加速功能)
+-#define _FIXBUG_ATTACKBOW        // (可开放) ANDY 修正骑宠使用投掷武器bug
+-#define _NPCCHANGE_PLAYERIMG     // (可开放) ANDY NPC改变玩家图号, 强制落马,认玩家图号 (测完)
+-#define _EQUIT_DEFMAGIC          // (可开放) ANDY 抗魔装备
+-#define _FIX_MAGICDAMAGE         // (可开放) ANDY 修正魔法公式 叁期开放
+-#define _ITEM_CONSTITUTION       // (可开放) ANDY 修正个人体质
+-#define _MAGIC_REHPAI            // (可开放) ANDY 补血AI
+-#define _TRANSER_MAN             // (可开放) ANDY 传送师
+-#define _FIX_FIRECRACKER         // (可开放) ANDY 修正 鞭炮
+-#define _FIX_ITEMPROB            // (可开放) ANDY 修正 掉宝率
+-#define _ADD_DEAMGEDEFC          // (可开放) ANDY 额外伤害 & 附加攻击  ITEMSET2
+-#define _FIX_MAXCHARMP           // (可开放) ANDY MP上限
+-#define _ITEM_INSLAY             // (可开放) ANDY 镶宝石 动作
+-#define _ITEMSET2_ITEM           // (可开放) ANDY ITEMSET2
+-#define _ITEM_NPCCHANGE          // (可开放) ANDY 工匠 (提炼, 精工)
+-#define _FIX_SETWORKINT          // (可开放) ANDY (FIXWORKINT)
+-#define _ITEM_ADDEXP             // (可开放) vincent  道具:指定时间内增加经验值上升幅度
+-#define _ITEM_ADDEXP2            // 智果时间可以累加 Robin
+-#define _FIX_METAMORIDE          // (可开放) ANDY
+-#define _SKILL_WILDVIOLENT_ATT   // (可开放) vincent  宠技:狂暴攻击
+-#define _MAGIC_WEAKEN            // (可开放) vincent  精灵:虚弱
+-#define _SKILL_WEAKEN            // (可开放) vincent  宠技:虚弱//需要开#define _MAGIC_WEAKEN
+-#define _SKILL_SPEEDY_ATT        // (可开放) vincent  宠技:疾速攻击
+-#define _SKILL_GUARDBREAK2       // (可开放) vincent  宠技:破除防御2
+-#define _SKILL_SACRIFICE         // (可开放) vincent  宠技:救援
+-#define _PSKILL_MODIFY           // (可开放) ANDY 属性强化攻击
+-#define _PSKILL_MDFYATTACK       // (可开放) ANDY 攻击转化属性
+-#define _MAGIC_DEFMAGICATT       // (可开放) ANDY 魔法防御
+-#define _MAGIC_SUPERWALL         // (可开放) ANDY 铁壁防御
+-#define _OTHER_MAGICSTAUTS       // (可开放) ANDY 其他魔法状态
+-#define _SKILL_TOOTH             // (可开放) ANDY 齿术
+-#define _MAGIC_DEEPPOISON        // (可开放) vincent 精灵:剧毒
+-#define _MAGIC_BARRIER           // (可开放) vincent 精灵:魔障
+-#define _MAGIC_NOCAST            // (可开放) vincent 精灵:沉默
+-#define _ITEM_CRACKER            // (可开放) vincent 道具:拉炮 //需要开#define _MIND_ICON
+-#define _SKILL_DEEPPOISON        // (可开放) vincent 宠技:剧毒 //需要开#define _MAGIC_DEEPPOISON
+-#define _SKILL_BARRIER           // (可开放) vincent 宠技:魔障 //需要开#define _MAGIC_BARRIER
+-#define _SKILL_ROAR              // (可开放) vincent 宠技:大吼(克年兽)
+-#define _SKILL_REFRESH           // (可开放) vincent 宠技:解除异常状态
+-#define _ITEM_REFRESH            // (可开放) vincent 解除异常状态道具
+-#define _MAGIC_TOCALL            // (可开放) kjl 召唤 02/06/20
+-
+-// -------------------------------------------------------------------
+-// 新功能：来吉卡功能  人员：彦豪
+-#define _ITEMSET3_ITEM           // (可开放) ANDY itemset3.txt
+-#define _SUIT_ITEM               // (可开放) ANDY (套装) 来吉卡 需用itemset3.txt
+-#define _PETSKILL_SETDUCK        // (可开放) ANDY 蒙奇技能
+-#define _VARY_WOLF               // (可开放) pet skill : vary wolf. code:shan
+-// -------------------------------------------------------------------
+-// 新功能：专案5.0    人员：
+-#define _USEWARP_FORNUM          // (可开放) ANDY 记忆羽毛 来吉卡
+-#define _IMPRECATE_ITEM          // (可开放) ANDY 特殊道具 来吉卡
+-#define _MAGICPET_SKILL          // (可开放) ANDY 魔法宠技能
+-#define _ITEM_CHECKWARES         // (可开放) ANDY 锁定传送不能
+-#define _NPC_REPLACEMENT         // (可开放) ANDY 置换战斗npc
+-#define _TYPE_TOXICATION         // (可开放) ANDY 中毒无法回血
+-
+-// -------------------------------------------------------------------
+-// 新功能：5.0追加部分    人员：
+-#define _AVID_TRADETRYBUG        // (可开放) ANDY 防止交易中丢宠/道具 寄(宠物)邮件 石币
+-#define _ASSESS_SYSEFFICACY      // (可开放) ANDY 评估系统效能 12/04 更新
+-#define _ASSESS_SYSEFFICACY_SUB  // (可开放) Robin 评估系统效能 增加检查内回圈
+-#define _ITEM_ORNAMENTS          // (可开放) ANDY 装饰道具  12/04 更新  //出版部
+-#define _CHIKULA_STONE           // (可开放) ANDY 奇克拉之石 12/04 更新  //来吉卡 宠包
+-#define _SEND_EFFECT             // (可开放) WON  AC送下雪、下雨等特效 12/04 更新
+-#define _PETMAIL_DEFNUMS         // (可开放) ANDY 宠物邮件限制
+-#define _PETSKILL_TIMID          // (可开放) ANDY 宠技-怯战
+-#define _PETS_SELECTCON          // (可开放) ANDY 宠物不可点选出战
+-#define _CHRISTMAS_REDSOCKS      // (可开放) ANDY 圣诞红袜
+-#define _FIX_ARRAYBUG            // (可开放) ANDY 修正array 溢位
+-#define _USER_CHARLOOPS          // (可开放) ANDY 新用物件LOOP
+-#define _BATTLE_PROPERTY         // (可开放) ANDY 战斗属性特性
+-#define _PETSKILL_PROPERTY       // (可开放) ANDY 无属魔兽宠技
+-#define _ITEM_FIXALLBASE         // (可开放) ANDY 修复之石
+-#define _ITEM_LOVERPARTY         // (可开放) ANDY 情人节道具
+-#define _ITEM_FORUSERNAMES       // (可开放) ANDY 道具所有人
+-#define _BATTLECOMMAND_TIME      // (可开放) ANDY 防止玩家开缓速(回合战斗时间)
+-#define _NPCENEMY_ADDPOWER       // (可开放) ANDY 修改怪物的能力值
+-
+-// -------------------------------------------------------------------
+-// 新功能：专案6.0    人员：
+-#define _PETSKILL_CANNEDFOOD     // (可开放) ANDY 宠物技能罐头
+-#define _TEST_DROPITEMS          // (可开放) ANDY 测试丢宠
+-#define __MAP_WARP_POINT         // (可开放) ANDY Map WarpPoint
+-#define _BENEMY_EVENTRUN         // (可开放) ANDY 战斗npc给道具
+-#define _BATTLE_ABDUCTII         // (可开放) ANDY 旅途夥伴2
+-#define _BATTLE_LIGHTTAKE        // (可开放) ANDY 采光术
+-#define _BATTLE_ATTCRAZED        // (可开放) ANDY 疯狂暴走
+-#define _CAPTURE_FREES           // (可开放) ANDY 补抓条件
+-#define _THROWITEM_ITEMS         // (可开放) 丢掷後有奖品
+-
+-//--------------------------------------------------------------------------
+-//专案 7.0  职业系统  人员：彦豪 志旺 旭诚 奇铨
+-#define _ACFMPK_LIST             // (可开放) ANDY 家族对战列表修正
+-#define _PETSKILL2_TXT           // (可开放) ANDY petskill2.txt
+-#define _PETSKILL_CHECKTYPE      // (可开放) ANDY 宠物技能使用时机
+-#define _PETSKILL_TEAR           // (可开放) ANDY 宠技 撕裂伤口
+-#define _ITEMSET4_TXT            // (可开放) ANDY itemset4.txt
+-#define _PET_LOSTPET             // (可开放) ANDY 遗失宠物搜寻计划宠物
+-#define _ITEMSET5_TXT            // (可开放) ANDY itemset5.txt
+-#define _ITEMSET6_TXT            // (可开放) ANDY itemset6.txt
+-#define _EQUIT_SEQUENCE          // (可开放) ANDY 攻击顺序 需要 itemset5.txt
+-#define _EQUIT_HITRIGHT          // (可开放) ANDY 命中 需要 itemset5.txt
+-#define _EQUIT_NEGLECTGUARD      // (可开放) ANDY 忽视目标防御力% 需要 itemset6.txt
+-#define _FIX_MAX_GOLD            // (可开放) WON ADD 增加人物金钱上限
+-#define _PET_SKILL_SARS          // (可开放) WON ADD 毒煞蔓延
+-#define _SONIC_ATTACK            // (可开放) WON ADD 音波攻击
+-#define _NET_REDUCESEND          // (可开放) ANDY 减少DB资料传送
+-#define _FEV_ADD_NEW_ITEM        // (可开放) Change 增加复活守精
+-#define _LOCKHELP_OK             // (可开放) Syu ADD 锁定不可加入战斗
+-// 系统改良
+-#define _SIMPLIFY_ITEMSTRING     // (可开放) ANDY 简化道具字串
+-#define _SIMPLIFY_PETSTRING      // (可开放) ANDY 简化宠物存档字串
+-#define _SIMPLIFY_ITEMSTRING2    // (可开放) ANDY 简化道具字串2
+-#define _WOLF_TAKE_AXE           // (可开放) WON ADD 抓双头狼的限制
+-#define _FIX_UNNECESSARY         // (可开放) ANDY 修正不必要的判断
+-#define _ITEM_MAGICRECOVERY      // (可开放) ANDY 新光镜守
+-// 2003/9/17更新
+-#define _PETSKILL_GYRATE         // (可开放) Change 宠技:回旋攻击
+-#define _PETSKILL_RETRACE        // (可开放) Change 宠技:追迹攻击
+-#define _PETSKILL_HECTOR         // (可开放) Change 宠技:威吓
+-// 2003/10/13更新
+-#define _PETSKILL_FIREKILL       // (可开放) Change 宠技:火线猎杀
+-#define _PETSKILL_DAMAGETOHP     // (可开放) Change 宠技:暗月狂狼(嗜血技的变体)
+-#define _PETSKILL_BECOMEFOX      // (可开放) Change 宠技:媚惑术
+-// 2003/11/12更新
+-#define _PETSKILL_SHOWMERCY      // (可开) Change 宠技:手下留情
+-#define _NPC_ActionFreeCmp       // (可开) Change 替NPC参数加入新的比较方式
+-// 2003/11/26
+-#define _NPC_NewDelPet           // (可开) Change 替NPC加入删除宠物(原本就有了,只是用warpman使用时不成功,所以先做一个顶一下)
+-// 2003/12/17
+-#define _CHRISTMAS_REDSOCKS_NEW  // (可开) Change 新圣诞红袜
+-#define _PETSKILL_COMBINED       // (可开) Change 宠技:难得糊涂 [综合魔法(依参数乱数取出魔法)]
+-// 2004情人节活动
+-#define _NPC_ADDWARPMAN1         // (可开放) Change npcgen_warpman增加功能(设定组队人数、设定组队男女人数)
+-#define _ITEM_QUITPARTY          // (可开放) Change 队伍解散时特定道具即会消失
+-#define _ITEM_ADDEQUIPEXP        // (可开) Change 装备後经验值增加
+-// 2004/2/18
+-#define _ITEM_LVUPUP             // (可开) Change 突破宠物等级限制的药(玄武专用)
+-// 2004/02/25
+-#define _PETSKILL_BECOMEPIG      // (可开) Change 宠技:乌力化
+-#define _ITEM_UNBECOMEPIG        // (可开) Change 乌力化的解药
+-#define _PET_TALKBBI             // (可开) Change 增加判断bbi
+-#define _ITEM_USEMAGIC           // (可开) Change 由道具使用魔法
+-// 2004/04/07
+-#define _ITEM_PROPERTY           // (可开) Change 改变四属性道具
+-#define _SUIT_ADDENDUM           // (可开) Change 替套装增加功能 (_SUIT_ITEM要开)
+-// 2004/05/05
+-#define _ITEM_CHECKDROPATLOGOUT  // (可开) Change 检查回纪录点时身上有无登出後消失道具,若有,不可回纪录点
+-#define _FM_MODIFY               // 家族功能修改(开放)
+-#define _PETSKILL_OPTIMUM        // Robin 宠物技能处理最佳化
+-#define _MAGIC_OPTIMUM           // Robin Magic table 最佳化
+-#define _AC_PIORITY              // Nuke 提高AC的优先权(可开)
+-
+-// -------------------------------------------------------------------
+-//专案 7.5  精灵的招唤  人员：彦勋 奇铨 小威
+-// Terry define start -------------------------------------------------------------------
+-#define _MAP_TIME                // 特殊地图,会倒数(开放)
+-
+-// Terry define end   -------------------------------------------------------------------
+-#define _ITEM_ADDPETEXP          // (可开) Change 增加宠物经验值道具(可吃此道具宠物,平常不可获得经验值)
++#ifndef __VERSION_H__
++#define __VERSION_H__
++
++#include "correct_bug.h"
++#include "common.h"
++
++#define _ATTESTAION_ID 1
++#define _VERSION_80
++#define _NEW_FUNC_DECRYPT
++#define DENGLUKEY1 "6D27AEB8326A2A8E7D04B9F9B44C59C7"
++
++// #define _SA_18 // 1.0经典版本：3个岛，开放转生5转120
++// #define _SA_20 // 家族开拓史: 家族特性，骑宠，新装备/宠物
++// #define _SA_25 // 精灵王传说: 天空之岛地图/任务，新装备/宠物
++// #define _SA_30 // 伊甸新大陆: 伊甸大陆地图/任务，新装备/宠物
++// #define _SA_40 // 新九大家族: 九个/十个庄园
++// #define _SA_50 // 宠物进化史: 宠物转生、融合
++// #define _SA_60 // 石头就业所: 新增职业
++// #define _SA_70 // 精灵的召唤: 
++// #define _SA_80 // 失落的世界: 
++// #define _SA_85 // 魔域大冒险：先不管
++#define _ALLBLUES_LUA
++#define _ALLBLUES_LUA_1_1
++#define _ALLBLUES_LUA_1_2
++#define _ALLBLUES_LUA_1_3
++#define _ALLBLUES_LUA_1_4
++#define _ALLBLUES_LUA_1_5
++#define _ALLBLUES_LUA_1_6
++#define _ALLBLUES_LUA_1_7
++#define _ALLBLUES_LUA_1_8
++#define _ALLBLUES_LUA_1_9
++
++/*  网络模型  */
++//#define _EPOLL_ET_MODE         // EPOLL_ET模型
++//#define _EPOLL_POOL_COUNT 5    // 线程池数量
++
++/*Server 版本控制*/
++#define _ANGEL_SUMMON    // ������ٻ������� 0115��12-17 �ϰ壺�����ɶ���Ļ�鵱ʹ�ߡ��ϰ嵱���ߣ�
++#define _CHAR_NEWLOGOUT  // 新登出协议：0 原地登出，1 回记录点
++#define _NEW_ITEM_       // 与客户端一致：支持 15/30/45 格新物品栏
++#define _ITEM_EQUITSPACE // 与客户端一致：人物扩展装备栏
++#define _EQUIT_NEWGLOVE  // 与客户端一致：人物手套栏
++#define _ADD_SHOW_ITEMDAMAGE // 与正式客户端一致：物品耐久度字段
++#define _ITEM_PILENUMS       // 与正式客户端一致：物品堆叠数字段
++#define _ALCHEMIST           // 与正式客户端一致：精炼字段
++#define _PET_STATUS_FUSION_FIELD // 与客户端一致：K 包保留宠物融合值字段
++
++#define UNIQUE_KEYCODEITEM 100
++#define UNIQUE_KEYCODEPET  "i"
++
++/*
++ * These values used to arrive through a private attestation header that is
++ * not part of this repository.  Keep both servers on the public/default
++ * layout: ten manors and one hundred members per family.
++ */
++#ifndef MANOR_MAX_NUM
++#define MANOR_MAX_NUM 10
++#endif
++#ifndef FAMILY_MAX_MEMBER
++#define FAMILY_MAX_MEMBER 100
++#endif
++#ifndef _DEFAULT_PKEY
++#define _DEFAULT_PKEY "shiqi"
++#endif
++#ifndef _RUNNING_KEY
++#define _RUNNING_KEY "shiqi.hk"
++#endif
++
++#define _FAMILY_MANORNUM_CHANGE   // CoolFish 用来修改装园数量(4.0)
++#ifdef _FAMILY_MANORNUM_CHANGE
++#define FAMILY_MAXHOME     MANOR_MAX_NUM        // (4.0) 家族据点
++#define MANORNUM           MANOR_MAX_NUM        // (4.0) 庄园数量
++#define FMPOINTNUM         MANOR_MAX_NUM        // (4.0) 有据点家族的最大数量
++#endif
++#define _FMVER21           // (可开放) 家族职掌功能
++#define _PERSONAL_FAME     // (可开放) Arminius 8.30 家族个人声望
++/* 补丁 0074（庄园批，12-10）：新庄园规则（家族气势、挑战庄园排程）。saac 早就开着（saac/include/version.h:22），gmsv 没开，两边不一致；
++   官方泄露版 gmsv（AthenaCN-StoneAge_Original/gmsv/src/include/version.h:497）和 saac 都开。会在人物存档末尾多一个 momentum 键（按键名存，老存档缺这个键就当 0） */
++#define _NEW_MANOR_LAW     // 新庄园规则(开放)
++/* 补丁 0075（宠物成长，12-10 老板要）：原版的“宠算”。抓到/得到宠物时记下当时的 血/攻/防/敏/等级（yhp、yatk、ydef、yquick、ylv，
++   按键名存，老存档缺这几个键就当 0），K 包末尾带给客户端，客户端算 (现在-当时)/(等级差) 的成长率（原版客户端 menu.cpp petWndNo 4）。 */
++#define _PETCOM_           // 宠物成长计算
++// -------------------------------------------------------------------
++//专案：石器活动自动化    人员：晓威、家麟
++
++// -------------------------------------------------------------------
++//专案：攻击性咒术的制作  人员：笃志
++#define _ATTACK_MAGIC            // (可开放)  提供战场中的攻击性咒术
++#define _ADD_ACTION              // (可开放) 一般NPC动作状况的设定
++
++// -------------------------------------------------------------------
++//专案：宠物、道具编码    人员：小瑜
++#define _UNIQUE_P_I              // (可开放) CoolFish 2001/10/11
++
++#define _NEW_RIDEPETS // 开放巴朵兰恩、左迪洛斯、帖拉所伊朵等统一模型的15骑宠
++
++// -------------------------------------------------------------------
++//专案：新版人物储存pn 及 当机不回朔 1018  人员：彦勋
++#define _NEWSAVE                 // (可开放) Robin
++#define _STORECHAR               // (可开放) Robin
++#define _DROPCHECK               // (可开放) Robin 防止重复丢道具
++#define _DROPCHECK2              // (可开放) Robin 防止重复丢道具
++// -------------------------------------------------------------------
++//专案 : 精灵王  人员 : 彦豪
++#define _PET_TRANS               // (可开放) 宠物转生功能
++/* 补丁 0079（补完批，12-10 老板定开）：原版 5.0/8.0 宠物融合全套四宏（与官方泄露版 AthenaCN version.h:213-216 一致）。
++   _NPC_FUSION 依赖 _PET_EVOLUTION 的 PETFUSION_getIndexForChar/NPC_getFusionTableForBase，孵化喂蛋依赖 _ITEM_EDITBASES */
++#define _PET_FUSION              // (可开放) ANDY 宠物融合 enemybase1.txt
++#define _NPC_FUSION              // (可开放) ANDY NPC宠物融合（2000/4000/7000 融合助手）
++#define _ITEM_EDITBASES          // (可开放) ANDY 宠物蛋营养剂
++#define _PET_EVOLUTION           // (可开放) ANDY 宠物融合进化表与孵化循环
++#define _NEW_WARPMAN             // (可开放) NPC多重WARP功能
++#define _PET_TALK                // (可开放) 宠物对话
++#define _PET_LIMITLEVEL          // (可开放) 特殊宠设计(玛蕾)
++#define _MAP_NOEXIT              // (可开放) 特殊地图不得原登&原登回指定点
++// -------------------------------------------------------------------
++// 专案：GM指令、层级Reload    人员：小瑜
++#define _GMRELOAD                // (可开放) CoolFish: 2001/11/12
++// -------------------------------------------------------------------
++// 专案：伊甸大陆  人员：彦豪、阿民、小瑜
++#define _GAMBLE_ROULETTE         // (可开放) 彦豪 赌场轮盘  宝宝小猪
++#define _FIX_GAMBLENUM           // (可开放) 轮盘修正 : 下线扣积分
++#define _GAMBLE_BANK             // (可开放) 彦豪  赌场银行
++#define _DROPSTAKENEW            // (可开放) CoolFish:  赌场下注
++#define _PETRACE                 // (可开放) CoolFish: 2001/12/3 宠物竞速场
++#define _NEWEVENT                // (可开放) CoolFish: 2001/12/5 新的任务旗标
++// -------------------------------------------------------------------
++//专案：鞭炮制作  人员：晓威
++#define _ITEM_FIRECRACKER        // (可开放) 战斗中使用鞭炮可以把年兽吓走
++// -------------------------------------------------------------------
++//新功能：庄园PK规则(酷哥定的)    人员：志伟、志旺
++#define _MANOR_PKRULE            // (可开放)
++// -------------------------------------------------------------------
++// 新功能：新功能&宠物技能    人员：彦豪
++#define _PSKILL_FALLGROUND       // (可开放) 宠物技能  (落马术)
++#define _ENEMY_FALLGROUND        // (可开放) NPC 落马
++#define _Item_MoonAct            // (可开放) 月神的守护
++#define _Item_DeathAct           // (可开放) 恶魔的首饰
++#define _Item_PetAct             // (可开放) 驯兽戒指
++#define _Item_ReLifeAct          // (可开放) 需要itemset1.txt 才能开) 替身娃娃
++#define _BATTLESTEAL_FIX         // (可开放) 修正偷窃
++#define _CFREE_petskill          // (可开放) 需要petskill1.txt 才能开) 新学习宠物技能技能
++#define _data_newreadfile        // (可开放) 新的server setup.cf 档案 包含 itemset1.txt petskill1.txt 两个新档
++#define _ITEM_MAXUSERNUM         // (可开放) 新 itemset1.txt ITEM 使用次数
++// -------------------------------------------------------------------
++//新功能：伊甸二期  人员：彦豪
++#define _PET_TALKPRO             // (可开放) 宠物对话加强  & 改 END
++#define _PRO_NPCFIX              // (可开放) NPC功能加强
++#define _PRO_BATTLEENEMYSKILL    // (可开放) 战斗加强  提升NPC的AI技能
++// 补丁 0070（12-10）：人物职业照官服 8.0 开。石器 6.0/7.0 起的官服内容（原版客户端 version.h 7.0 段 _CHAR_PROFESSION，署名 WON/Syu），
++// 官方泄露版服务端 AthenaCN_Original 这几个全开。前 9 个少一个就编不过或链接不上（逐个试编过）：
++//   _PROSKILL_OPTIMUM 不开 battle_command.c 引用没声明的变量；_FIX_MAGIC_RESIST/_MAGIC_RESIST_EQUIT 不开 battle_magic.c 编不过；
++//   _TAKE_ITEMDAMAGE 不开 battle_event.c 职业技能三处调用对不上（它会把所有战斗的装备损耗换成官方 ANDY 那套“道具损坏 ITEMSET2”）；
++//   _OUTOFBATTLESKILL 不开 profession_skill.c 链接不上（协议 110/111 平时用技能）。
++// _NEWREQUESTPROTOCOL 是协议 108/109（人物状态说明页的抗性），客户端 7.0 段也开着。开了就别再关：存档里的技能格会变成职业技能编号。
++#define _CHAR_PROFESSION         // (可开放) WON ADD 人物职业
++#define _PROFESSION_SKILL        // (可开放) WON ADD 人物职业技能
++#define _PROFESSION_ADDSKILL     // (可开放) Change 追加职业技能（7.5）
++#define _NPC_WELFARE             // (可开放) 职业技能导师 functionset=welfare
++#define _PROSKILL_OPTIMUM        // 职业技能按编号查表
++#define _FIX_MAGIC_RESIST        // 职业魔法抗性
++#define _MAGIC_RESIST_EQUIT      // 职业装备抗性
++#define _TAKE_ITEMDAMAGE         // (可开放) ANDY 道具损坏 ITEMSET2
++#define _OUTOFBATTLESKILL        // (可开放) Syu ADD 非战斗时技能 Protocol
++#define _NEWREQUESTPROTOCOL      // (可开放) Syu ADD 新增 Protocol 要求能力细项
++#define _NEW_WARPPOINT           // (可开放) 传送点多重条件判断WARP
++#define _FIX_CHECKITEM           // (可开放) 道具不做非法检查
++// -------------------------------------------------------------------
++//新功能：伊甸二期  人员：小民, WON
++#define _ADD_ENCOUNT             // (可开放) WON 增加敌遭遇触发修件
++#define _WON_PET_MAIL_LOG        // (可开放) WON 玩家寄宠邮 LOG
++// -------------------------------------------------------------------
++// 新功能：伊甸叁期 4.0  人员：彦豪, 志伟, 又荣, 志旺
++//#define _LOSE_FINCH_           // (不可开) ANDY 朱雀技能
++#define _ADD_POOL_ITEM           // (可开放) WON 增加可寄放的道具
++#define _ITEM_METAMO             // (可开放) shan metamo sprite. code:robin->shan
++#define _ENEMY_ATTACK_AI         // (可开放) shan enemy attack mode. code:shan
++#define _ITEM_TIME_LIMIT         // (可开放) shan time limit of item. code:shan
++#define _MIND_ICON               // (可开放) shan show icon from char mind. code:shan
++#define _BATTLENPC_WARP_PLAYER   // (可开放) shan npc warp player when n round. code:shan
++#define _ITEM_WARP_FIX_BI        // (可开放) shan fix bbi to bi. code:shan
++#define _SKILL_DAMAGETOHP        // (可开放) ANDY 嗜血技
++#define _Skill_MPDAMAGE          // (可开放) ANDY MP伤害
++#define _WAEI_KICK               // (可开放) ANDY 跨星球踢人
++#define _BATTLE_TIMESPEED        // (可开放) ANDY 战斗时间 测试(北京不必开，挡加速功能)
++#define _FIXBUG_ATTACKBOW        // (可开放) ANDY 修正骑宠使用投掷武器bug
++#define _NPCCHANGE_PLAYERIMG     // (可开放) ANDY NPC改变玩家图号, 强制落马,认玩家图号 (测完)
++#define _EQUIT_DEFMAGIC          // (可开放) ANDY 抗魔装备
++#define _FIX_MAGICDAMAGE         // (可开放) ANDY 修正魔法公式 叁期开放
++#define _ITEM_CONSTITUTION       // (可开放) ANDY 修正个人体质
++#define _MAGIC_REHPAI            // (可开放) ANDY 补血AI
++#define _TRANSER_MAN             // (可开放) ANDY 传送师
++#define _FIX_FIRECRACKER         // (可开放) ANDY 修正 鞭炮
++#define _FIX_ITEMPROB            // (可开放) ANDY 修正 掉宝率
++#define _ADD_DEAMGEDEFC          // (可开放) ANDY 额外伤害 & 附加攻击  ITEMSET2
++#define _FIX_MAXCHARMP           // (可开放) ANDY MP上限
++#define _ITEM_INSLAY             // (可开放) ANDY 镶宝石 动作
++#define _ITEMSET2_ITEM           // (可开放) ANDY ITEMSET2
++#define _ITEM_NPCCHANGE          // (可开放) ANDY 工匠 (提炼, 精工)
++#define _FIX_SETWORKINT          // (可开放) ANDY (FIXWORKINT)
++#define _ITEM_ADDEXP             // (可开放) vincent  道具:指定时间内增加经验值上升幅度
++#define _ITEM_ADDEXP2            // 智果时间可以累加 Robin
++#define _FIX_METAMORIDE          // (可开放) ANDY
++#define _SKILL_WILDVIOLENT_ATT   // (可开放) vincent  宠技:狂暴攻击
++#define _MAGIC_WEAKEN            // (可开放) vincent  精灵:虚弱
++#define _SKILL_WEAKEN            // (可开放) vincent  宠技:虚弱//需要开#define _MAGIC_WEAKEN
++#define _SKILL_SPEEDY_ATT        // (可开放) vincent  宠技:疾速攻击
++#define _SKILL_GUARDBREAK2       // (可开放) vincent  宠技:破除防御2
++#define _SKILL_SACRIFICE         // (可开放) vincent  宠技:救援
++#define _PSKILL_MODIFY           // (可开放) ANDY 属性强化攻击
++#define _PSKILL_MDFYATTACK       // (可开放) ANDY 攻击转化属性
++#define _MAGIC_DEFMAGICATT       // (可开放) ANDY 魔法防御
++#define _MAGIC_SUPERWALL         // (可开放) ANDY 铁壁防御
++#define _OTHER_MAGICSTAUTS       // (可开放) ANDY 其他魔法状态
++#define _SKILL_TOOTH             // (可开放) ANDY 齿术
++#define _MAGIC_DEEPPOISON        // (可开放) vincent 精灵:剧毒
++#define _MAGIC_BARRIER           // (可开放) vincent 精灵:魔障
++#define _MAGIC_NOCAST            // (可开放) vincent 精灵:沉默
++#define _ITEM_CRACKER            // (可开放) vincent 道具:拉炮 //需要开#define _MIND_ICON
++#define _SKILL_DEEPPOISON        // (可开放) vincent 宠技:剧毒 //需要开#define _MAGIC_DEEPPOISON
++#define _SKILL_BARRIER           // (可开放) vincent 宠技:魔障 //需要开#define _MAGIC_BARRIER
++#define _SKILL_ROAR              // (可开放) vincent 宠技:大吼(克年兽)
++#define _SKILL_REFRESH           // (可开放) vincent 宠技:解除异常状态
++#define _ITEM_REFRESH            // (可开放) vincent 解除异常状态道具
++#define _MAGIC_TOCALL            // (可开放) kjl 召唤 02/06/20
++
++// -------------------------------------------------------------------
++// 新功能：来吉卡功能  人员：彦豪
++#define _ITEMSET3_ITEM           // (可开放) ANDY itemset3.txt
++#define _SUIT_ITEM               // (可开放) ANDY (套装) 来吉卡 需用itemset3.txt
++#define _PETSKILL_SETDUCK        // (可开放) ANDY 蒙奇技能
++#define _VARY_WOLF               // (可开放) pet skill : vary wolf. code:shan
++// -------------------------------------------------------------------
++// 新功能：专案5.0    人员：
++#define _USEWARP_FORNUM          // (可开放) ANDY 记忆羽毛 来吉卡
++#define _IMPRECATE_ITEM          // (可开放) ANDY 特殊道具 来吉卡
++#define _MAGICPET_SKILL          // (可开放) ANDY 魔法宠技能
++#define _ITEM_CHECKWARES         // (可开放) ANDY 锁定传送不能
++#define _NPC_REPLACEMENT         // (可开放) ANDY 置换战斗npc
++#define _TYPE_TOXICATION         // (可开放) ANDY 中毒无法回血
++
++// -------------------------------------------------------------------
++// 新功能：5.0追加部分    人员：
++#define _AVID_TRADETRYBUG        // (可开放) ANDY 防止交易中丢宠/道具 寄(宠物)邮件 石币
++#define _ASSESS_SYSEFFICACY      // (可开放) ANDY 评估系统效能 12/04 更新
++#define _ASSESS_SYSEFFICACY_SUB  // (可开放) Robin 评估系统效能 增加检查内回圈
++#define _ITEM_ORNAMENTS          // (可开放) ANDY 装饰道具  12/04 更新  //出版部
++#define _CHIKULA_STONE           // (可开放) ANDY 奇克拉之石 12/04 更新  //来吉卡 宠包
++#define _SEND_EFFECT             // (可开放) WON  AC送下雪、下雨等特效 12/04 更新
++#define _PETMAIL_DEFNUMS         // (可开放) ANDY 宠物邮件限制
++#define _PETSKILL_TIMID          // (可开放) ANDY 宠技-怯战
++#define _PETS_SELECTCON          // (可开放) ANDY 宠物不可点选出战
++#define _CHRISTMAS_REDSOCKS      // (可开放) ANDY 圣诞红袜
++#define _FIX_ARRAYBUG            // (可开放) ANDY 修正array 溢位
++#define _USER_CHARLOOPS          // (可开放) ANDY 新用物件LOOP
++#define _BATTLE_PROPERTY         // (可开放) ANDY 战斗属性特性
++#define _PETSKILL_PROPERTY       // (可开放) ANDY 无属魔兽宠技
++#define _ITEM_FIXALLBASE         // (可开放) ANDY 修复之石
++#define _ITEM_LOVERPARTY         // (可开放) ANDY 情人节道具
++#define _ITEM_FORUSERNAMES       // (可开放) ANDY 道具所有人
++#define _BATTLECOMMAND_TIME      // (可开放) ANDY 防止玩家开缓速(回合战斗时间)
++#define _NPCENEMY_ADDPOWER       // (可开放) ANDY 修改怪物的能力值
++
++// -------------------------------------------------------------------
++// 新功能：专案6.0    人员：
++#define _PETSKILL_CANNEDFOOD     // (可开放) ANDY 宠物技能罐头
++#define _TEST_DROPITEMS          // (可开放) ANDY 测试丢宠
++#define __MAP_WARP_POINT         // (可开放) ANDY Map WarpPoint
++#define _BENEMY_EVENTRUN         // (可开放) ANDY 战斗npc给道具
++#define _BATTLE_ABDUCTII         // (可开放) ANDY 旅途夥伴2
++#define _BATTLE_LIGHTTAKE        // (可开放) ANDY 采光术
++#define _BATTLE_ATTCRAZED        // (可开放) ANDY 疯狂暴走
++#define _CAPTURE_FREES           // (可开放) ANDY 补抓条件
++#define _THROWITEM_ITEMS         // (可开放) 丢掷後有奖品
++
++//--------------------------------------------------------------------------
++//专案 7.0  职业系统  人员：彦豪 志旺 旭诚 奇铨
++#define _ACFMPK_LIST             // (可开放) ANDY 家族对战列表修正
++#define _PETSKILL2_TXT           // (可开放) ANDY petskill2.txt
++#define _PETSKILL_CHECKTYPE      // (可开放) ANDY 宠物技能使用时机
++#define _PETSKILL_TEAR           // (可开放) ANDY 宠技 撕裂伤口
++#define _ITEMSET4_TXT            // (可开放) ANDY itemset4.txt
++#define _PET_LOSTPET             // (可开放) ANDY 遗失宠物搜寻计划宠物
++#define _ITEMSET5_TXT            // (可开放) ANDY itemset5.txt
++#define _ITEMSET6_TXT            // (可开放) ANDY itemset6.txt
++#define _EQUIT_SEQUENCE          // (可开放) ANDY 攻击顺序 需要 itemset5.txt
++#define _EQUIT_HITRIGHT          // (可开放) ANDY 命中 需要 itemset5.txt
++#define _EQUIT_NEGLECTGUARD      // (可开放) ANDY 忽视目标防御力% 需要 itemset6.txt
++#define _FIX_MAX_GOLD            // (可开放) WON ADD 增加人物金钱上限
++#define _PET_SKILL_SARS          // (可开放) WON ADD 毒煞蔓延
++#define _SONIC_ATTACK            // (可开放) WON ADD 音波攻击
++#define _NET_REDUCESEND          // (可开放) ANDY 减少DB资料传送
++#define _FEV_ADD_NEW_ITEM        // (可开放) Change 增加复活守精
++#define _LOCKHELP_OK             // (可开放) Syu ADD 锁定不可加入战斗
++// 系统改良
++#define _SIMPLIFY_ITEMSTRING     // (可开放) ANDY 简化道具字串
++#define _SIMPLIFY_PETSTRING      // (可开放) ANDY 简化宠物存档字串
++#define _SIMPLIFY_ITEMSTRING2    // (可开放) ANDY 简化道具字串2
++#define _WOLF_TAKE_AXE           // (可开放) WON ADD 抓双头狼的限制
++#define _FIX_UNNECESSARY         // (可开放) ANDY 修正不必要的判断
++#define _ITEM_MAGICRECOVERY      // (可开放) ANDY 新光镜守
++// 2003/9/17更新
++#define _PETSKILL_GYRATE         // (可开放) Change 宠技:回旋攻击
++#define _PETSKILL_RETRACE        // (可开放) Change 宠技:追迹攻击
++#define _PETSKILL_HECTOR         // (可开放) Change 宠技:威吓
++// 2003/10/13更新
++#define _PETSKILL_FIREKILL       // (可开放) Change 宠技:火线猎杀
++#define _PETSKILL_DAMAGETOHP     // (可开放) Change 宠技:暗月狂狼(嗜血技的变体)
++#define _PETSKILL_BECOMEFOX      // (可开放) Change 宠技:媚惑术
++// 2003/11/12更新
++#define _PETSKILL_SHOWMERCY      // (可开) Change 宠技:手下留情
++#define _NPC_ActionFreeCmp       // (可开) Change 替NPC参数加入新的比较方式
++// 2003/11/26
++#define _NPC_NewDelPet           // (可开) Change 替NPC加入删除宠物(原本就有了,只是用warpman使用时不成功,所以先做一个顶一下)
++// 2003/12/17
++#define _CHRISTMAS_REDSOCKS_NEW  // (可开) Change 新圣诞红袜
++#define _PETSKILL_COMBINED       // (可开) Change 宠技:难得糊涂 [综合魔法(依参数乱数取出魔法)]
++// 2004情人节活动
++#define _NPC_ADDWARPMAN1         // (可开放) Change npcgen_warpman增加功能(设定组队人数、设定组队男女人数)
++#define _ITEM_QUITPARTY          // (可开放) Change 队伍解散时特定道具即会消失
++#define _ITEM_ADDEQUIPEXP        // (可开) Change 装备後经验值增加
++// 2004/2/18
++#define _ITEM_LVUPUP             // (可开) Change 突破宠物等级限制的药(玄武专用)
++// 2004/02/25
++#define _PETSKILL_BECOMEPIG      // (可开) Change 宠技:乌力化
++#define _ITEM_UNBECOMEPIG        // (可开) Change 乌力化的解药
++#define _PET_TALKBBI             // (可开) Change 增加判断bbi
++#define _ITEM_USEMAGIC           // (可开) Change 由道具使用魔法
++// 2004/04/07
++#define _ITEM_PROPERTY           // (可开) Change 改变四属性道具
++#define _SUIT_ADDENDUM           // (可开) Change 替套装增加功能 (_SUIT_ITEM要开)
++// 2004/05/05
++#define _ITEM_CHECKDROPATLOGOUT  // (可开) Change 检查回纪录点时身上有无登出後消失道具,若有,不可回纪录点
++#define _FM_MODIFY               // 家族功能修改(开放)
++#define _PETSKILL_OPTIMUM        // Robin 宠物技能处理最佳化
++#define _MAGIC_OPTIMUM           // Robin Magic table 最佳化
++#define _AC_PIORITY              // Nuke 提高AC的优先权(可开)
++
++// -------------------------------------------------------------------
++//专案 7.5  精灵的招唤  人员：彦勋 奇铨 小威
++// Terry define start -------------------------------------------------------------------
++#define _MAP_TIME                // 特殊地图,会倒数(开放)
++
++// Terry define end   -------------------------------------------------------------------
++#define _ITEM_ADDPETEXP          // (可开) Change 增加宠物经验值道具(可吃此道具宠物,平常不可获得经验值)
+ #define _SHARE_EXP               // 补丁 0111（12-17 老板）：全队分经验。每打死一只怪，我方场上能动的人和宠都按自己的等级拿经验（setup.cf EXPSHARE=1）
+-#define _TRANS_6                 // (可开) Change 人物6转
+-#define _PET_2TRANS              // (可开) Change 宠物2转
+-#define _PET_2LIMITLEVEL         // (可开) Change 帮助宠物2转的玛蕾
+-#define _MAGICSTAUTS_RESIST      // (可开) Change (火电冰)抗性精灵
+-#define _SUIT_TWFWENDUM          // (可开) Change 四属性套装功能 (_SUIT_ITEM要开)
+-#define _EXCHANGEMAN_REQUEST_DELPET   // (可开) Change 替exchangeman的TYPE:REQUEST增加删除宠物
+-//--------------------------------------------------------------------------
+-#define _DEL_DROP_GOLD           // 删除地上过时的石币  Robin
+-#define _ITEM_STONE              // cyg 奇怪的石头
+-#define _HELP_NEWHAND            // cyg 新创角色给予新手道具)
+-#define _DEF_GETYOU              // cyg GM指令 查询自己两格  围内的玩家帐号
+-#define _DEF_NEWSEND             // cyg GM指令 传送玩家时可加句子也可不加
+-#define _DEF_SUPERSEND           // cyg GM指令 可传送已某帐号为中心附近3格内所有玩家
+-#define _SUIT_ADDPART3           // (可开) Change 套装功能第叁弹 回避提高% 沉默抗性提高% 敏提高% 防提高% 攻提高%
+-#define _PETSKILL_2TIMID         // (可开) Change 怯战第二版(狂狮怒吼)
+-#define _TIME_TICKET             // Robin 限时入场 森林捉宠用
+-#define _HALLOWEEN_EFFECT        // 万圣节特效
+-#define _ADD_reITEM              // (可开) Change 检查道具栏位空格
+-#define _ADD_NOITEM_BATTLE       // 新增NPC检查人物身上没道具会进入战斗
+-#define _PETSKILL_BATTLE_MODEL   // 宠物技能战斗模组
+-#define _PETSKILL_ANTINTER       // (可开) Change 宠技:蚁之葬 参考_PETSKILL_2TIMID
+-#define _PETSKILL_REGRET         // (可开) Change 宠技:憾甲一击 参考_SONIC_ATTACK
+-#define _FIX_FAMILY_PK_LIMIT     // (可开放) WON 将可挑战庄园的由前十大改为前二十大
+-//特殊活动功能
+-#define _NEWOPEN_MAXEXP          // (可开) ANDY MAX经验值
+-#define _OBJSEND_C               // 与当前客户端一致：C协议首字段发送对象类型
+-#define _CHAR_FIXDATADEF         // (可开放) ANDY 修正人物资料初始
+-#define _NPC_EXCHANGEMANTRANS    // (可开) Change 替exchangeman加入判断转生
+-#define _ADD_NEWEVENT
+-#define _BATTLE_NEWPOWER         // (可开放)
+-#endif
+-
++#define _TRANS_6                 // (可开) Change 人物6转
++#define _PET_2TRANS              // (可开) Change 宠物2转
++#define _PET_2LIMITLEVEL         // (可开) Change 帮助宠物2转的玛蕾
++#define _MAGICSTAUTS_RESIST      // (可开) Change (火电冰)抗性精灵
++#define _SUIT_TWFWENDUM          // (可开) Change 四属性套装功能 (_SUIT_ITEM要开)
++#define _EXCHANGEMAN_REQUEST_DELPET   // (可开) Change 替exchangeman的TYPE:REQUEST增加删除宠物
++//--------------------------------------------------------------------------
++#define _DEL_DROP_GOLD           // 删除地上过时的石币  Robin
++#define _ITEM_STONE              // cyg 奇怪的石头
++#define _HELP_NEWHAND            // cyg 新创角色给予新手道具)
++#define _DEF_GETYOU              // cyg GM指令 查询自己两格  围内的玩家帐号
++#define _DEF_NEWSEND             // cyg GM指令 传送玩家时可加句子也可不加
++#define _DEF_SUPERSEND           // cyg GM指令 可传送已某帐号为中心附近3格内所有玩家
++#define _SUIT_ADDPART3           // (可开) Change 套装功能第叁弹 回避提高% 沉默抗性提高% 敏提高% 防提高% 攻提高%
++#define _PETSKILL_2TIMID         // (可开) Change 怯战第二版(狂狮怒吼)
++#define _TIME_TICKET             // Robin 限时入场 森林捉宠用
++#define _HALLOWEEN_EFFECT        // 万圣节特效
++#define _ADD_reITEM              // (可开) Change 检查道具栏位空格
++#define _ADD_NOITEM_BATTLE       // 新增NPC检查人物身上没道具会进入战斗
++#define _PETSKILL_BATTLE_MODEL   // 宠物技能战斗模组
++#define _PETSKILL_ANTINTER       // (可开) Change 宠技:蚁之葬 参考_PETSKILL_2TIMID
++#define _PETSKILL_REGRET         // (可开) Change 宠技:憾甲一击 参考_SONIC_ATTACK
++#define _FIX_FAMILY_PK_LIMIT     // (可开放) WON 将可挑战庄园的由前十大改为前二十大
++//特殊活动功能
++#define _NEWOPEN_MAXEXP          // (可开) ANDY MAX经验值
++#define _OBJSEND_C               // 与当前客户端一致：C协议首字段发送对象类型
++#define _CHAR_FIXDATADEF         // (可开放) ANDY 修正人物资料初始
++#define _NPC_EXCHANGEMANTRANS    // (可开) Change 替exchangeman加入判断转生
++#define _ADD_NEWEVENT
++#define _BATTLE_NEWPOWER         // (可开放)
++#endif
++
+diff -ruN a/server/gmsv/npc/npc_eventaction.c b/server/gmsv/npc/npc_eventaction.c
+--- a/server/gmsv/npc/npc_eventaction.c	2026-12-17 23:00:45
++++ b/server/gmsv/npc/npc_eventaction.c	2026-12-17 23:00:45
+@@ -4440,7 +4440,21 @@
+ 	if( mindex <= -1 ) return FALSE;
+ 	if( missiontable[mindex].mission != mission)	return FALSE;
+ 	getMissionNameInfo( talker, nameinfo);
+-	if( strcmp( nameinfo, missiontable[mindex].angelinfo ))	return FALSE;
++	if( strcmp( nameinfo, missiontable[mindex].angelinfo )) {
++		/* 补丁 0115（12-17 老板）：单机的使者是 AI 伙伴，不会自己找 NPC。队长（勇者）队里有这次的使者，就算队长替使者办
++		 * （信物要队长自己带着，领的东西给队长；伙伴算老板自己的） */
++		int k, mem, ok = FALSE;
++		char meminfo[64];
++		if( CHAR_getWorkInt( talker, CHAR_WORKPARTYMODE) == CHAR_PARTY_LEADER ) {
++			for( k = 1; k < getPartyNum( talker); k++ ) {
++				mem = CHAR_getWorkInt( talker, CHAR_WORKPARTYINDEX1 + k);
++				if( !CHAR_CHECKINDEX( mem) ) continue;
++				getMissionNameInfo( mem, meminfo);
++				if( !strcmp( meminfo, missiontable[mindex].angelinfo ) ) { ok = TRUE; break; }
++			}
++		}
++		if( !ok ) return FALSE;
++	}
+ 	if( missiontable[mindex].flag != flg )	return FALSE;
+ 
+ 	if( checkitem ) {	// 有无信物

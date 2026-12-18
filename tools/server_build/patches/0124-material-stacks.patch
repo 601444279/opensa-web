@@ -1,0 +1,172 @@
+--- a/server/gmsv/include/item.h
++++ b/server/gmsv/include/item.h
+@@ -418,4 +418,6 @@
+ int ITEM_getItemDamageCrusheED(int item_index);
+ void ITEM_RsetEquit(int char_index);
++#define BAG_MATERIAL_MAX 20
++int ITEM_isBagMaterial(int id);
+ void ITEM_reChangeItemToPile(int item_index);
+ void ITEM_reChangeItemName(int item_index);
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -1068,4 +1068,35 @@
+ 
+ // 记录当前配置文件中最大的ItemId.
++// Explicit non-quest crafting materials only. Never classify by name.
++int ITEM_isBagMaterial(int id) {
++  switch (id) {
++  case 1697: case 1698: case 1703: case 1704: case 1705: case 1706:
++  case 1841: case 1842: case 2192: case 2193: case 2194: case 2195:
++  case 11800: case 11801: case 11802: case 11803: case 11804: case 11805:
++  case 11806: case 11807: case 11808: case 11811: case 11812: case 11813:
++  case 11814: case 11815: case 11816: case 11817: case 11818: case 11820:
++  case 11821: case 11822: case 11823: case 11824: case 11825: case 11826:
++  case 11827: case 11828: case 11831: case 11832: case 11833: case 11834:
++  case 11835: case 11836: case 11837: case 11838: case 11840: case 11841:
++  case 11842: case 11843: case 11844: case 11845: case 11846: case 11850:
++  case 11851: case 11852: case 11853: case 11854: case 11855: case 11856:
++  case 11857: case 11858: case 11859: case 11860: case 11861: case 11862:
++  case 11863: case 11864: case 11865: case 11866: case 11867: case 11868:
++  case 11870: case 11871: case 11872: case 11873: case 11874: case 11875:
++  case 11876: case 11877: case 11878: case 11880: case 11882: case 11883:
++  case 11884: case 11885: case 11886: case 11888: case 11890: case 11891:
++  case 11892: case 11893: case 11894: case 11895: case 11896: case 11897:
++  case 11898: case 11900: case 11901: case 11902: case 11904: case 11905:
++  case 11906: case 11907: case 11908: case 11909: case 11910: case 11911:
++  case 11912: case 11913: case 11914: case 11915: case 11916: case 11917:
++  case 11918: case 11919: case 11920: case 11921: case 11922: case 11923:
++  case 11924: case 11925: case 11926: case 11927: case 11928: case 11929:
++  case 21107: case 21112: case 21113:
++    return 1;
++  default:
++    return 0;
++  }
++}
++
+ int max_item_id = 0;
+ 
+@@ -1168,4 +1199,6 @@
+       item.data[ITEM_ATTACKNUM_MAX] = max(attacknum_min, attacknum_max);
+ 
++      if (item.data[ITEM_TYPE] == 16 && ITEM_isBagMaterial(item_id))
++        item.data[ITEM_CANBEPILE] = 1;
+       memcpy(&ITEM_gTable[*line_num].item, &item, sizeof(ITEM_Item));
+       ITEM_gIndex[item_id].use = TRUE;
+--- a/server/gmsv/include/char.h
++++ b/server/gmsv/include/char.h
+@@ -724,4 +724,6 @@
+ #ifdef _ITEM_PILENUMS
+ int CHAR_getMyMaxPilenum(int char_index);
++int CHAR_tryStackDrop(int ch, int incoming);
++void CHAR_mergeBagMaterials(int ch);
+ #endif
+ 
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -3102,5 +3102,5 @@
+   surplus = CHAR_findSurplusItemBox(char_index);
+   itempile = ITEM_getInt(item_index, ITEM_USEPILENUMS);
+-  mypile = CHAR_getMyMaxPilenum(char_index);
++  mypile = ITEM_isBagMaterial(ITEM_getInt(item_index, ITEM_ID)) ? BAG_MATERIAL_MAX : CHAR_getMyMaxPilenum(char_index);
+ 
+   if (itempile > (surplus * mypile) || itempile <= 0) {
+--- a/server/gmsv/char/char_item.c
++++ b/server/gmsv/char/char_item.c
+@@ -626,5 +626,6 @@
+   toid = CHAR_getItemIndex(char_index, toindex);
+ 
+-  maxpile = CHAR_getMyMaxPilenum(char_index);
++  maxpile = ITEM_CHECKINDEX(toid) && ITEM_isBagMaterial(ITEM_getInt(toid, ITEM_ID))
++              ? BAG_MATERIAL_MAX : CHAR_getMyMaxPilenum(char_index);
+ 
+   if (ITEM_CHECKINDEX(toid) && ITEM_CHECKINDEX(fromid) &&
+@@ -653,4 +654,41 @@
+ }
+ #endif
++
++// The caller retains incoming for logging and frees it on success.
++int CHAR_tryStackDrop(int ch, int incoming) {
++  int i, id, n;
++  if (!ITEM_CHECKINDEX(incoming)) return -1;
++  id = ITEM_getInt(incoming, ITEM_ID);
++  if (!ITEM_isBagMaterial(id)) return -1;
++  n = ITEM_getInt(incoming, ITEM_USEPILENUMS);
++  if (n <= 0 || n >= BAG_MATERIAL_MAX) return -1;
++  for (i = CHAR_STARTITEMARRAY; i < CheckCharMaxItem(ch); ++i) {
++    int dest = CHAR_getItemIndex(ch, i);
++    if (!ITEM_CHECKINDEX(dest) || dest == incoming || ITEM_getInt(dest, ITEM_ID) != id) continue;
++    int have = ITEM_getInt(dest, ITEM_USEPILENUMS);
++    if (have <= 0 || have > BAG_MATERIAL_MAX - n) continue;
++    ITEM_setInt(dest, ITEM_USEPILENUMS, have + n);
++    CHAR_sendItemDataOne(ch, i);
++    return i;
++  }
++  return -1;
++}
++
++void CHAR_mergeBagMaterials(int ch) {
++  int i, j;
++  if (CHAR_getWorkInt(ch, CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_NONE ||
++      CHAR_getWorkInt(ch, CHAR_WORKTRADEMODE) != CHAR_TRADE_FREE) return;
++  for (i = CHAR_STARTITEMARRAY; i < CheckCharMaxItem(ch); ++i) {
++    int dest = CHAR_getItemIndex(ch, i);
++    if (!ITEM_CHECKINDEX(dest) || !ITEM_isBagMaterial(ITEM_getInt(dest, ITEM_ID))) continue;
++    for (j = i+1; j < CheckCharMaxItem(ch); ++j) {
++      if (ITEM_getInt(dest, ITEM_USEPILENUMS) >= BAG_MATERIAL_MAX) break;
++      if (CHAR_PileItemFromItemBoxToItemBox(ch, j, i)) {
++        CHAR_sendItemDataOne(ch, i);
++        CHAR_sendItemDataOne(ch, j);
++      }
++    }
++  }
++}
+ 
+ static BOOL CHAR_moveItemFromItemBoxToItemBox(int index, int fromindex,
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -967,4 +967,8 @@
+      就是 NPC 脚本里 ENDEV=n / NOWEV=n 查的那两组（npc/npcutil.c NPC_EventCheckFlg、NPC_NowEventCheckFlg）。
+      客户端收到后自己拦下，不显示在聊天框。 */
++  if (strcmp(messageeraseescape, "@bagpile") == 0) {
++    CHAR_mergeBagMaterials(index);
++    return;
++  }
+   if (strcmp(messageeraseescape, "@quest") == 0) {
+     char qbuf[256];
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -4210,8 +4210,9 @@
+       }
+ #endif
++      int stacked = item_index < 0 ? -1 : CHAR_tryStackDrop(char_index, item_index);
+       if (item_index < 0) {
+         item_index = -1;
+-      } else if (CHAR_findEmptyItemBox(char_index) >= 0) {
+-        int ret = CHAR_addItemSpecificItemIndex(char_index, item_index);
++      } else if (stacked >= 0 || CHAR_findEmptyItemBox(char_index) >= 0) {
++        int ret = stacked >= 0 ? stacked : CHAR_addItemSpecificItemIndex(char_index, item_index);
+         if (0 <= ret && ret < CHAR_EQUIPPLACENUM) {
+           print("itemget err: 在这里不能取得item(%s)(%d)(%s)\n",
+@@ -4250,4 +4251,5 @@
+                          sizeof(szEscItemString));
+         strncat(szItemString, szEscItemString, sizeof(szItemString));
++        if (stacked >= 0) ITEM_endExistItemsOne(item_index);
+         pEntryChara->getitem[i] = -1;
+       } else {
+@@ -4261,7 +4263,8 @@
+             if (!CHAR_CHECKINDEX(other) || other == char_index)
+               continue;
+-            if (CHAR_findEmptyItemBox(other) < 0)
++            stacked = CHAR_tryStackDrop(other, item_index);
++            if (stacked < 0 && CHAR_findEmptyItemBox(other) < 0)
+               continue;
+-            oret = CHAR_addItemSpecificItemIndex(other, item_index);
++            oret = stacked >= 0 ? stacked : CHAR_addItemSpecificItemIndex(other, item_index);
+             if (CHAR_CHECKITEMINDEX(other, oret)) {
+               CHAR_sendItemDataOne(other, oret);
+@@ -4272,4 +4275,5 @@
+               if (CHAR_CHECKINDEX(leader) && leader != char_index)
+                 CHAR_talkToCli(leader, -1, szFull, CHAR_COLORYELLOW);
++              if (stacked >= 0) ITEM_endExistItemsOne(item_index);
+               given = 1;
+             }

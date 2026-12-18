@@ -1,0 +1,15 @@
+# 补丁 0113：抽签 GetRandItem 里的 0 表示没中，不给道具只说一声（12-17 老板：没中的签别让我自己丢）。
+--- a/server/gmsv/npc/npc_exchangeman.c	2026-12-17 21:32:34
++++ b/server/gmsv/npc/npc_exchangeman.c	2026-12-17 21:32:34
+@@ -2692,6 +2692,11 @@
+     randitem = rand_j;
+ 
+   getStringFromIndexWithDelim(buf, ",", randitem, buff2, sizeof(buff2));
++  /* 补丁 0113（12-17 老板：没中的签双击没用、还得自己丢）：GetRandItem 里写 0 表示没中，不给道具，只说一声 */
++  if (atoi(buff2) <= 0) {
++    CHAR_talkToCli(talker, -1, "没中。下次运气会更好。", CHAR_COLORWHITE);
++    return TRUE;
++  }
+ 
+   item_index = ITEM_makeItemAndRegist(atoi(buff2));
+ 

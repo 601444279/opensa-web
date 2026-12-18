@@ -1,0 +1,94 @@
+# 补丁 0084：队长在道具店卖东西时，队友背包里的东西也列出来一起卖，钱进队长口袋
+# 原因：12-15 老板：卖肉也包括队友，队友就像我自己或我的宠物，东西都是我的。AI 伙伴自己没法去店里卖。
+# 修法：卖的列表里队友的东西背包格写成 队里第几个*100+格子；卖的时候按这个找到那个队友，从他身上删、钱加给队长。不在队里时跟原来一样。
+--- a/server/gmsv/npc/npc_itemshop.c
++++ b/server/gmsv/npc/npc_itemshop.c
+@@ -26,6 +26,10 @@
+ 
+ BOOL NPC_SetNewItem(int meindex, int talker, char *data);
+ BOOL NPC_SellNewItem(int meindex, int talker, char *data);
++/* 补丁 0084（12-15 老板：卖肉也包括队友，队友的东西就是我的）：队长开“卖”的列表时连队友背包里的东西一起列出来，
++ * 队友的东西背包格写成 队里第几个*100+格子（队长自己 0~99，第 2 个人 100~199……）。卖的时候从那个队友身上拿走，钱进队长口袋。
++ * 不在队里或是队员自己卖，跟原来一样。 */
++static int SHOP_slotOffset = 0;
+ 
+ void NPC_ItemShop_Menu(int meindex, int talker);
+ 
+@@ -798,6 +802,17 @@
+     }
+     sprintf(token2, "%s|%s|", buff, buff2);
+     NPC_GetLimtItemList(talker, argstr, token2, -1); // 详细玩家要卖出的道具资料
++    /* 补丁 0084：队长卖东西，队友背包里的也列出来 */
++    if (CHAR_getWorkInt(talker, CHAR_WORKPARTYMODE) == CHAR_PARTY_LEADER) {
++      int pi, m;
++      for (pi = 1; pi < getPartyNum(talker); pi++) {
++        m = CHAR_getWorkInt(talker, CHAR_WORKPARTYINDEX1 + pi);
++        if (!CHAR_CHECKINDEX(m)) continue;
++        SHOP_slotOffset = pi * 100;
++        NPC_GetLimtItemList(m, argstr, token2, -1);
++      }
++      SHOP_slotOffset = 0;
++    }
+     strncat(token, token2, sizeof(token));
+ 
+     GmsvServer_WN_send(fd,
+@@ -1050,7 +1065,7 @@
+           "%s|%d|%d|%d|%s|%d|",
+ #endif
+           name, flg, cost, ITEM_getInt(item_index, ITEM_BASEIMAGENUMBER),
+-          escapedname, select
++          escapedname, select + SHOP_slotOffset   /* 补丁 0084 */
+ #ifdef _ITEM_PILENUMS
+           ,
+           ITEM_getInt(item_index, ITEM_USEPILENUMS)
+@@ -1065,6 +1080,7 @@
+   char token[256], token2[256];
+   int cost, k, select, item_index;
+   int MyGold, MaxGold, sellnum = 1;
++  int seller;   /* 补丁 0084：东西从谁身上卖（队长或队友），钱一律给 talker */
+ 
+   MaxGold = CHAR_getMaxHaveGold(talker);
+   MyGold = CHAR_getInt(talker, CHAR_GOLD);
+@@ -1080,12 +1096,21 @@
+   sellnum = atoi(token);
+ #endif
+ 
+-  if (select < CHAR_STARTITEMARRAY || select >= CheckCharMaxItem(talker))
++  /* 补丁 0084：背包格 >= 100 是队友的东西（队里第 select/100 个人），从他身上卖，钱给队长 */
++  seller = talker;
++  if (select >= 100) {
++    if (CHAR_getWorkInt(talker, CHAR_WORKPARTYMODE) != CHAR_PARTY_LEADER || select / 100 >= getPartyNum(talker))
++      return FALSE;
++    seller = CHAR_getWorkInt(talker, CHAR_WORKPARTYINDEX1 + select / 100);
++    if (!CHAR_CHECKINDEX(seller)) return FALSE;
++    select = select % 100;
++  }
++  if (select < CHAR_STARTITEMARRAY || select >= CheckCharMaxItem(seller))
+     return FALSE;
+   k = select;
+-  item_index = CHAR_getItemIndex(talker, k);
++  item_index = CHAR_getItemIndex(seller, k);
+ 
+-  cost = NPC_GetLimtItemList(talker, argstr, token2, select);
++  cost = NPC_GetLimtItemList(seller, argstr, token2, select);
+   if (cost == -1 || (cost * sellnum) + MyGold >= MaxGold ||
+       !ITEM_CHECKINDEX(item_index)) {
+     int fd = getfdFromCharaIndex(talker);
+@@ -1097,7 +1122,7 @@
+     return FALSE;
+   }
+ #ifdef _ITEM_PILENUMS
+-  if (NPC_DelItem(talker, k, sellnum) == FALSE)
++  if (NPC_DelItem(seller, k, sellnum) == FALSE)   /* 补丁 0084 */
+     return FALSE;
+ #else
+   {
+@@ -1115,7 +1140,7 @@
+ 
+     );
+   }
+-  CHAR_DelItem(talker, k);
++  CHAR_DelItem(seller, k);   /* 补丁 0084 */
+ #endif
+   CHAR_AddGold(talker, cost * sellnum);
+   CHAR_send_P_StatusString(talker, CHAR_P_STRING_GOLD);

@@ -1,0 +1,24 @@
+diff -ru a/server/gmsv/item/item_event.c b/server/gmsv/item/item_event.c
+--- a/server/gmsv/item/item_event.c	2026-12-17 14:02:17
++++ b/server/gmsv/item/item_event.c	2026-12-17 14:02:17
+@@ -3686,6 +3686,20 @@
+     work[1] = CHAR_getInt(toindex, CHAR_EVOLUTIONBASETGH);
+     work[2] = CHAR_getInt(toindex, CHAR_EVOLUTIONBASEDEX);
+     PET_showEditBaseMsg(char_index, toindex, item_index, work);
++    /* 补丁 0106（老板 12-17）：补丁 0105 把宠物蛋改成喂一次就孵，这一次的成长加成按原版喂 40 次算
++       （原版每喂一次加一份，40 次加 40 份；上限和 PET_showEditBaseMsg 一样 0~6000） */
++    {
++      int k, before[4];
++      before[3] = CHAR_getInt(toindex, CHAR_EVOLUTIONBASEVTL);
++      before[0] = CHAR_getInt(toindex, CHAR_EVOLUTIONBASESTR);
++      before[1] = CHAR_getInt(toindex, CHAR_EVOLUTIONBASETGH);
++      before[2] = CHAR_getInt(toindex, CHAR_EVOLUTIONBASEDEX);
++      for (k = 0; k < 4; k++) {
++        work[k] = before[k] + (work[k] - before[k]) * 40;
++        if (work[k] > 6000) work[k] = 6000;
++        if (work[k] < 0) work[k] = 0;
++      }
++    }
+     CHAR_setInt(toindex, CHAR_EVOLUTIONBASEVTL, work[3]);
+     CHAR_setInt(toindex, CHAR_EVOLUTIONBASESTR, work[0]);
+     CHAR_setInt(toindex, CHAR_EVOLUTIONBASETGH, work[1]);

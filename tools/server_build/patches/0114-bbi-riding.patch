@@ -1,0 +1,16 @@
+# 补丁 0114：事件条件 BBI（人物形象）骑着宠也认人物本来的样子（12-17 老板：骑着宠找虎的训练师没反应）。
+--- a/server/gmsv/npc/npc_eventaction.c	2026-12-17 21:37:03
++++ b/server/gmsv/npc/npc_eventaction.c	2026-12-17 21:37:03
+@@ -3837,7 +3837,11 @@
+ 	if( BBI < 0 )
+ 		return FALSE;
+ 	MyBBI = CHAR_getInt( charindex, CHAR_BASEIMAGENUMBER);
+-	return NPC_ActionBigSmallLastCheck( BBI, MyBBI,flg);
++	/* 补丁 0114（12-17 老板：虎的训练师不给新手老虎）：骑着宠时 BASEIMAGENUMBER 是骑乘的样子，对不上人物形象。
++	   人物本来的样子（BASEBASEIMAGENUMBER）对上也算 */
++	if( NPC_ActionBigSmallLastCheck( BBI, MyBBI,flg) == TRUE )
++		return TRUE;
++	return NPC_ActionBigSmallLastCheck( BBI, CHAR_getInt( charindex, CHAR_BASEBASEIMAGENUMBER), flg);
+ }
+ #endif
+ 

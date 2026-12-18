@@ -1,0 +1,19 @@
+diff -ruN a/server/gmsv/magic/magic_field.c b/server/gmsv/magic/magic_field.c
+--- a/server/gmsv/magic/magic_field.c	2026-12-17 08:16:19
++++ b/server/gmsv/magic/magic_field.c	2026-12-17 08:16:19
+@@ -58,6 +58,7 @@
+   return TRUE;
+ }
+ 
++void SP_PetHpNotify(int petindex, int hint);   // 单机补丁 0098（定义在 item_event.c，补丁 0097）
+ int MAGIC_OtherRecovery_Field(int from_char_index, int to_char_index,
+                               int magic_index) {
+   char msgbuf[64];
+@@ -96,6 +97,7 @@
+         CHAR_send_K_StatusString(from_char_index, i, CHAR_K_STRING_HP);
+       }
+     }
++    SP_PetHpNotify(to_char_index, from_char_index);   // 单机补丁 0098：补的是队友的宠物，也通知它主人
+   }
+ 
+   if (from_char_index != to_char_index) {

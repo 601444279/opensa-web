@@ -31,7 +31,7 @@ export class SkWindow {
   }
   get isOpen() { return !this.box.hidden; }
   open() { claimSlot(this.side, this.box, () => this.close()); this.box.hidden = false; this.render(); this.onOpenChange(true); }
-  close() { if (this.box.hidden) return; this.box.hidden = true; this.onOpenChange(false); }
+  close() { if (this.box.hidden) return; this.box.hidden = true; showBottomLine(''); this.onOpenChange(false); }
   toggle() { if (this.isOpen) this.close(); else this.open(); }
   render() {}
 }
@@ -64,6 +64,10 @@ export class SystemWindow extends SkWindow {
     super(host, 'systemWin', '系统设定'); this.a = a;
     this.titleEl = this.box.querySelector('.title') as HTMLElement;
     this.foot = this.box.querySelector('.sk-foot') as HTMLElement;
+  }
+  escape() {
+    if (this.page === 'main') this.close();
+    else { this.page = 'main'; this.render(); }
   }
   open() { this.page = 'main'; super.open(); }
   render() {
@@ -155,6 +159,7 @@ export function ask(text: string): Promise<boolean> {
     const foot = el('div', 'sk-foot');
     const yes = el('button', '', '是'), no = el('button', '', '否');
     const done = (v: boolean) => { back.remove(); resolve(v); };
+    no.dataset.cancel = '1';
     yes.onclick = () => done(true); no.onclick = () => done(false);
     foot.append(yes, no);
     box.append(t, p, foot);

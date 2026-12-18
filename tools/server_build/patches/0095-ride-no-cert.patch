@@ -1,0 +1,23 @@
+# 补丁 0095：要同意书的骑宠全部免同意书，学会骑乘就能骑
+# 原因：12-16 老板：只有自己和 4 个 AI 队友，做不了家族、占不了庄园（申请要 10 人），选「直接免同意书」。
+# 修法：0091 只把机暴、白虎两格当已学会，这里把骑宠表 16 格（RIDE_PET0~15，正好低 16 位）全当已学会。同意书道具还在，用了也没坏处。
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -390,7 +390,7 @@
+                       unsigned int learnCode
+ ) {
+   int i;
+-  learnCode |= RIDE_PET0 | RIDE_PET15;   /* 补丁 0091：机暴、白虎学会骑乘就能骑 */
++  learnCode |= 0xFFFF;   /* 补丁 0095（老板 12-16「直接免同意书」）：骑宠表 16 格全当已学会，不用同意书（原 0091 只放机暴、白虎） */
+   for (i = 0; i < 32; i++) {
+     if (gRideCodeMode[i].petNo == petNo) {
+       print("%d, %d, %d\n", i, learnCode, gRideCodeMode[i].learnCode);
+@@ -4139,7 +4139,7 @@
+ int CHAR_CheckLearnCode(int char_index, int ride_no) {
+   int i;
+   int gRideCodeModeLen = sizeof(gRideCodeMode) / sizeof(RideCodeMode);
+-  unsigned int learnCode = CHAR_getInt(char_index, CHAR_LOWRIDEPETS) | RIDE_PET0 | RIDE_PET15;   /* 补丁 0091 */
++  unsigned int learnCode = CHAR_getInt(char_index, CHAR_LOWRIDEPETS) | 0xFFFF;   /* 补丁 0095：16 格全放开，不用同意书 */
+   for (i = 0; i < gRideCodeModeLen; i++) {
+     if (gRideCodeMode[i].petNo == ride_no
+         && (gRideCodeMode[i].learnCode & learnCode)) {

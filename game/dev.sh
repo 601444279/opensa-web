@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 trap 'kill 0' EXIT
 # 素材服务要用 PIL（图片库）。PATH 里第一个 python3 不一定装了它（双击「开始游戏」时是 Homebrew 的新版），挑一个能用的
 PY=""
-for c in python3 /opt/homebrew/opt/python@3.11/libexec/bin/python3 /opt/homebrew/bin/python3.11 /usr/bin/python3; do
+for c in ../.venv/bin/python3 python3 /opt/homebrew/opt/python@3.11/libexec/bin/python3 /opt/homebrew/bin/python3.11 /usr/bin/python3; do
   command -v "$c" >/dev/null 2>&1 && "$c" -c 'import PIL' 2>/dev/null && { PY="$c"; break; }
 done
 [ -n "$PY" ] || { echo "找不到装了 PIL 的 python3，素材服务起不来。装一下：python3 -m pip install pillow"; exit 1; }

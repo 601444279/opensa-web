@@ -36,9 +36,9 @@ import map_fix  # noqa: E402
 
 UI_DIR = ROOT / "design" / "ui-v1" / "d-hd"   # 方向 D 正式界面图（M6）
 
-CLIENT_DIR = Path(os.environ.get("SA_CLIENT_DIR", str(Path.home() / "Downloads/石器时代8.0/客户端")))
+CLIENT_DIR = Path(os.environ.get("SA_CLIENT_DIR", str(ROOT / "data" / "orig" / "client")))
 PORT = int(os.environ.get("SA_ASSET_PORT", "5174"))
-SERVER_DATA = Path(os.environ.get("SA_SERVER_DATA", str(Path.home() / "Downloads/石器时代8.0/服务端/gmsv/data")))
+SERVER_DATA = Path(os.environ.get("SA_SERVER_DATA", str(ROOT / "data" / "orig" / "server" / "gmsv" / "data")))
 # 原版图解出来的缓存（不进版本库）。12-09 调色板照原版改过（sa_unpack.load_palette），换了目录名，旧的 gfx/ 里是错色的图
 CACHE_DIR = ROOT / "data" / "unpacked_raw" / "gfx_pal2"
 HD_DIR = ROOT / "data" / "hd_pack" / "gfx"           # 高清替换包
@@ -121,6 +121,58 @@ def _petbase():
     return {"file": str(f.relative_to(ROOT)) if f.is_relative_to(ROOT) else f.name, "pets": out}
 
 
+def _say_warps():
+    import re
+    npc = GMSV_DIR / "data" / "npc"
+    out = []
+    if not npc.is_dir():
+        return out
+    for f in npc.rglob("*"):
+        if not f.is_file():
+            continue
+        try:
+            txt = f.read_bytes().decode("gbk", "replace")
+        except OSError:
+            continue
+        if "npcgen_warpman" not in txt:
+            continue
+        for blk in re.findall(r"\{([^{}]*)\}", txt):
+            kv = {}
+            for line in blk.splitlines():
+                if "=" in line and not line.lstrip().startswith("#"):
+                    k, v = line.split("=", 1)
+                    kv[k.strip()] = v.strip()
+            m = re.match(r"npcgen_warpman\|file:(\S+)", kv.get("enemy", ""))
+            if not m:
+                continue
+            try:
+                fl = int(kv["floorid"]); bc = [int(t) for t in kv["borncorner"].split(",")]
+            except (KeyError, ValueError):
+                continue
+            if bc[0] != bc[2] or bc[1] != bc[3]:
+                continue
+            try:
+                arg = (npc / m.group(1)).read_bytes().decode("gbk", "replace")
+            except OSError:
+                continue
+            cfg = {}
+            for line in arg.splitlines():
+                if ":" in line:
+                    k, v = line.split(":", 1)
+                    cfg.setdefault(k.strip(), v.strip())
+            say, free, warp = cfg.get("warp_msg"), cfg.get("FREE", ""), cfg.get("WARP", "")
+            if not say or not free or "NEWWARPMAN" in arg:
+                continue
+            if not all(re.fullmatch(r"LV[<>=]+\d+", t.strip()) for t in re.split(r"[&|]", free)):
+                continue   # 要道具、要任务的不收（带路不会替你准备道具）
+            try:
+                tf, tx, ty = (int(t) for t in warp.split(";")[0].split(",")[:3])
+            except ValueError:
+                continue
+            out.append([fl, bc[0], bc[1], tf, tx, ty, say])
+    return out
+
+
 def _floors():
     names, edges = {}, []
     # 用服务端实际读的那份（同号多个文件用后读到的；清单挪走的私服地图不算），见 map_fix.floor_files
@@ -142,6 +194,7 @@ def _floors():
     except OSError:
         pass
     try:
+        seen_src = set()
         for line in (SERVER_DATA / "map" / "mapwarp.txt").read_bytes().decode("gbk", "replace").splitlines():
             p = line.strip().split(":")
             if len(p) < 4 or (p[0], p[1]) != ("NONE", "NULL"):
@@ -151,10 +204,22 @@ def _floors():
                 b = [int(t) for t in p[3].split(",")]
             except ValueError:
                 continue
-            if len(a) == 3 and len(b) == 3:
+            # 同一格写了两个去处（吉鲁岛 300(444,494) 既写进没落的矿坑 1 楼、又写进 5 楼）：服务端用先写的那条，后面的不收。
+            # 12-17 老板：去矿坑 5 楼带路以为门口能直通 5 楼，在 1 楼和吉鲁岛之间反复进出
+            if len(a) == 3 and len(b) == 3 and tuple(a) not in seen_src:
+                seen_src.add(tuple(a))
                 edges.append(a + b)
     except OSError:
         pass
+    # 说暗号的传送守卫（npc_warpman 带 warp_msg、条件只看等级的）：带路走到守卫旁边说暗号。
+    # 一条记成 [地图, 守卫x, 守卫y, 去的地图, x, y, 暗号]。12-16 强恩一族的洞窟 4→5、6→7 楼是山贼守卫（补丁 0096 让队长带全队过）
+    edges += _say_warps()
+    # NPC 传送（踩上去的传送点、对话传送员、飞机船、打赢放行的守卫），见 game/nav_warps.py。12-17 老板：别的图的任务点很多导航不了
+    try:
+        import nav_warps
+        edges += nav_warps.all_edges(GMSV_DIR / "data" / "npc")
+    except Exception as e:  # noqa: BLE001  带路少几条路也比素材服务起不来强
+        print("nav_warps 出错：", e, file=sys.stderr)
     # 遇敌区域（原地挂机看这一格会不会遇敌用）：服务端 char/encount.c 读 data/encount.txt，
     # 每行 编号,地图,x1,y1,x2,y2,遇敌率下限,上限,…；格子落在框里（含边）就按那一行的遇敌率在走路时判
     enc = []

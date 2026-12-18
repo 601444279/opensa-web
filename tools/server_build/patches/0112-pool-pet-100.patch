@@ -1,0 +1,129 @@
+# 补丁 0112：寄放处 100 格（12-17 老板）。CHAR_MAXPOOLPETHAVE 15→100，不再按转数开格；领回列表一页 20 只，第一行写页数和寄放数，每只带 #形象号给网页画图。
+--- a/server/gmsv/include/char_base.h	2026-12-17 21:26:39
++++ b/server/gmsv/include/char_base.h	2026-12-17 21:27:04
+@@ -41,7 +41,8 @@
+ #define CHAR_MAXPERSONAGOLD 50000000
+ 
+ #ifdef _ADD_POOL_ITEM // WON ADD 增加可寄放的道具
+-#define CHAR_MAXPOOLPETHAVE 15
++/* 补丁 0112（12-17 老板：寄放处最起码 100 格）：15 → 100，也不再按转数开格（原来 5 + 转数×2） */
++#define CHAR_MAXPOOLPETHAVE 100
+ #else
+ #define CHAR_MAXPOOLPETHAVE 10
+ #endif
+--- a/server/gmsv/char/char_base.c	2026-12-17 21:26:39
++++ b/server/gmsv/char/char_base.c	2026-12-17 21:27:04
+@@ -1735,8 +1735,7 @@
+     return -1;
+ 
+   // andy_reEdit 2003/09/18
+-  limit = (CHAR_getInt(char_index, CHAR_TRANSMIGRATION) * 2) + 5;
+-  limit = min(limit, CHAR_MAXPOOLPETHAVE);
++  limit = CHAR_MAXPOOLPETHAVE; /* 补丁 0112：不按转数开格 */
+   for (i = 0; i < limit; i++) {
+     if (CHAR_getCharPoolPet(char_index, i) == -1)
+       break;
+--- a/server/gmsv/npc/npc_petshop.c	2026-12-17 21:26:39
++++ b/server/gmsv/npc/npc_petshop.c	2026-12-17 21:27:34
+@@ -149,7 +149,7 @@
+                               int page_no,   // interface no.
+                               int shopMsgIdx)    // 选项附带上下文
+ {
+-  char token[1024];  // 发给客户端的窗口内容字符串缓冲区
++  char token[4096];  // 发给客户端的窗口内容字符串缓冲区（补丁 0112：领回列表一页 20 只，1024 不够）
+   int buttontype = 0, windowtype = 0, windowno = 0;  // 按钮类型/窗口类型/窗口编号
+   int fd = getfdFromCharaIndex(toindex);  // 根据玩家索引取得其连接 fd
+   if (fd == -1) {  // fd == -1 表示玩家已掉线
+@@ -626,7 +626,7 @@
+   int poolindex;
+   int petindex;
+   char *petname;
+-  poolindex = CHAR_getWorkInt(talker, CHAR_WORKSHOPRELEVANT) * 5 + shopMsgIdx - 1;
++  poolindex = CHAR_getWorkInt(talker, CHAR_WORKSHOPRELEVANT) * 20 + shopMsgIdx - 1; /* 补丁 0112：一页 20 只，和 NPC_getDrawPet 一致 */
+   CHAR_setWorkInt(talker, CHAR_WORKSHOPRELEVANT, poolindex);
+   petindex = CHAR_getCharPoolPet(talker, poolindex);
+   if (!CHAR_CHECKINDEX(petindex))
+@@ -934,47 +934,50 @@
+ 
+ void NPC_getDrawPet(int npc_index, int toindex, char *token, int *buttontype,
+                     int shopMsgIdx) {
+-#define LINENUM 5
+-  char buf[1024];
+-  int i;
++  /* 补丁 0112（12-17 老板：寄放 100 格，带图、翻页）：一页 20 只；第一行写第几页、寄放了几只；
++     每只后面带 " #形象号"，网页客户端拿来画宠物图（读完去掉） */
++#define DRAW_LINENUM 20
++  char buf[256];
++  int i, total = 0, pages;
+   int petindex = -1;
+-  int page = CHAR_getWorkInt(toindex, CHAR_WORKSHOPRELEVANT);
+-  // andy_reEdit 2003/09/18
+-  int limit = (CHAR_getInt(toindex, CHAR_TRANSMIGRATION) * 2) + 5;
+-  int endnum = (page + shopMsgIdx + 1) * LINENUM;
+-  int startnum = endnum - LINENUM;
+-  *buttontype = WINDOW_BUTTONTYPE_CANCEL;
+-  if (endnum >= limit) {
++  int page = CHAR_getWorkInt(toindex, CHAR_WORKSHOPRELEVANT) + shopMsgIdx;
++  int limit = CHAR_MAXPOOLPETHAVE;
++  int endnum, startnum;
++  for (i = 0; i < limit; i++)
++    if (CHAR_CHECKINDEX(CHAR_getCharPoolPet(toindex, i)))
++      total++;
++  pages = total > 0 ? (total + DRAW_LINENUM - 1) / DRAW_LINENUM : 1;
++  if (page < 0)
++    page = 0;
++  if (page > pages - 1)
++    page = pages - 1;
++  startnum = page * DRAW_LINENUM;
++  endnum = startnum + DRAW_LINENUM;
++  if (endnum > limit)
+     endnum = limit;
+-    if (page + shopMsgIdx != 0)
+-      *buttontype |= WINDOW_BUTTONTYPE_PREV;
+-  } else if (endnum <= LINENUM) {
+-    endnum = LINENUM;
++  *buttontype = WINDOW_BUTTONTYPE_CANCEL;
++  if (page > 0)
++    *buttontype |= WINDOW_BUTTONTYPE_PREV;
++  if (page < pages - 1)
+     *buttontype |= WINDOW_BUTTONTYPE_NEXT;
+-  } else {
+-    *buttontype |= WINDOW_BUTTONTYPE_PREV | WINDOW_BUTTONTYPE_NEXT;
+-  }
+-  CHAR_setWorkInt(toindex, CHAR_WORKSHOPRELEVANT, page + shopMsgIdx);
++  CHAR_setWorkInt(toindex, CHAR_WORKSHOPRELEVANT, page);
+ 
+-  strcpy(token, "2\n    请选择宠物    \n\n");
++  snprintf(token, 4096, "2\n    请选择宠物（第 %d/%d 页，寄放了 %d/%d 只）    \n\n",
++           page + 1, pages, total, limit);
+   for (i = startnum; i < endnum; i++) {
+     petindex = CHAR_getCharPoolPet(toindex, i);
+-    if (CHAR_CHECKINDEX(petindex)) {
+-      snprintf(buf, sizeof(buf), "LV.%3d MaxHP %3d %s\n",
+-               CHAR_getInt(petindex, CHAR_LV),
+-               CHAR_getWorkInt(petindex, CHAR_WORKMAXHP),
+-               CHAR_getUseName(petindex));
+-    } else {
+-      strcpy(buf, "\n");
+-    }
++    if (!CHAR_CHECKINDEX(petindex))
++      break;
++    snprintf(buf, sizeof(buf), "LV.%3d MaxHP %3d %s #%d\n",
++             CHAR_getInt(petindex, CHAR_LV),
++             CHAR_getWorkInt(petindex, CHAR_WORKMAXHP),
++             CHAR_getUseName(petindex),
++             CHAR_getInt(petindex, CHAR_BASEBASEIMAGENUMBER));
++    if (strlen(token) + strlen(buf) + 1 >= 4096)
++      break;
+     strcat(token, buf);
+   }
+-  if (i != limit) {
+-    petindex = CHAR_getCharPoolPet(toindex, i);
+-    if (!CHAR_CHECKINDEX(petindex)) {
+-      *buttontype &= ~WINDOW_BUTTONTYPE_NEXT;
+-    }
+-  }
++#undef DRAW_LINENUM
+ }
+ 
+ /* 2026.09.01 这个是干啥的？ */

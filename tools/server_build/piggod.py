@@ -1,0 +1,90 @@
+"""170 号任务只交两轮宠。旧存档的四宠委托直接兑换乌力王。"""
+from pathlib import Path
+import re
+import sys
+
+
+def shorten(script):
+    # 170 已交完，202 待三转，203 已兑现。204/205 为已回收旧档补签。
+    if 'EVENT:ENDEV=204&ENDEV!=205' in script:
+        return script
+
+    def order(match):
+        block = match[0]
+        item = int(match[1])
+        if item < 2842:
+            return re.sub(r'GetRandItem:.*', 'GetRandItem:2842,2843,2844,2845,2846', block)
+        if item not in (2842, 2843, 2844, 2845, 2846, 2847, 2880, 2881, 2882):
+            return block
+        if item >= 2847:
+            delivery = f'ITEM={item}&NOWEV=170'
+            take = f'DelItem:{item}'
+            ask = '你已经完成了两轮委托。把卷轴交给我，就能带乌力王回去了。'
+        else:
+            delivery = block.splitlines()[2].split(':', 1)[1]
+            take = '\n'.join(line for line in block.splitlines() if line.startswith(('DelItem:', 'DelPet:')))
+            ask = '这是最后一轮了。让我看看你带来的三只宠物吧！'
+        early = ''
+        if item < 2847:
+            early = f"""EventNo:-1
+TYPE:ACCEPT
+EVENT:TRANS<3&{delivery}
+AcceptMsg1:两轮交完先领一张三等签，三转后回来领乌力王。要交宠吗？
+ThanksMsg1:委托完成！三转后记得找我。
+{take}
+GetItem:29110
+EndSetFlg:170,202
+ItemFullMsg:请空出一个道具栏。
+EventEnd
+
+"""
+            delivery = 'TRANS>2&' + delivery
+        return early + f"""EventNo:-1
+TYPE:ACCEPT
+EVENT:{delivery}
+AcceptMsg1:{ask}
+ThanksMsg1:终于找到乌力王了！以后就拜托你好好照顾它了。
+{take}
+GetPet:2492
+EndSetFlg:170
+PetFullMsg:请先空出一个宠物栏再来领乌力王。
+EventEnd"""
+
+    prefix = """EventNo:-1
+TYPE:ACCEPT
+EVENT:ENDEV=204&ENDEV!=205
+AcceptMsg1:之前的委托已经完成，先补领一张三等签吗？
+ThanksMsg1:三转后回来找我领乌力王。
+GetItem:29110
+EndSetFlg:205
+ItemFullMsg:请空出一个道具栏。
+EventEnd
+
+EventNo:-1
+TYPE:ACCEPT
+EVENT:ENDEV=202&ENDEV!=203&TRANS>2
+AcceptMsg1:你已经三转了，带乌力王回去吧！
+ThanksMsg1:好好照顾它。
+GetPet:2492
+EndSetFlg:203
+PetFullMsg:请先空出一个宠物栏再来领乌力王。
+EventEnd
+
+EventNo:-1
+TYPE:MESSAGE
+EVENT:ENDEV=202&ENDEV!=203
+NomalMsg:两轮委托已完成，三转后再来领乌力王。
+EventEnd
+
+"""
+    return prefix + re.sub(r'EventNo:-1\nTYPE:ACCEPT\nEVENT:ITEM=(\d+)&[^\n]*\n(?s:.*?)EventEnd', order, script)
+
+
+if __name__ == '__main__':
+    path = Path(sys.argv[1]) / 'npc/party/piggod/piggod'
+    original = path.read_text(encoding='gbk')
+    updated = shorten(original)
+    if updated != original:
+        tmp = path.with_suffix('.tmp')
+        tmp.write_text(updated, encoding='gbk')
+        tmp.replace(path)

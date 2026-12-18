@@ -18,8 +18,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 UP = ROOT / "upstream"
-PACK = Path.home() / "Downloads/石器时代8.0/服务端/gmsv/data"
-CLIENT = Path.home() / "Downloads/石器时代8.0/客户端/data"
+PACK = ROOT / "data/orig/server/gmsv/data"
+CLIENT = ROOT / "data/orig/client/data"
 OFF25 = UP / "chenmingbiao-stone-age/gmsv/data"
 OFF80 = UP / "gavinlinasd-StoneAge/gmsv/data"
 
@@ -47,6 +47,11 @@ def csv_rows(f: Path, key_col: int, min_cols: int = 40) -> dict:
 FORCE_PETS = {
     **{i: "圣斗士（穆、撒加……）：整合包在英雄战场 8211 插的「黄金12宫」守护用的；流出的 8.0 里有这些怪但没有一个 NPC 用" for i in range(10000, 10012)},
     13006: "神经病（私服怪）", 13105: "牛比的牧羊人（私服怪）",
+    21002: "VIP橙虎，整合包改名「摩鲁贝卡」藏起来（12-17 查到）",
+    **{i: "四神兽复制品：官服的四神兽是凯恩（青龙）、菲奇亚（朱雀）、佩露夏（白虎）、美拉（玄武），这四个只在流出 8.0 的私服目录 my/mowang3 里用（12-17）" for i in range(13001, 13005)},
+    **{i: "小恶魔：只在流出 8.0 的私服目录 my/mowang6~8 里用（12-17）" for i in range(13101, 13105)},
+    **{i: "流出 8.0 里只有私服 NPC 在发（12-17 老板定删）" for i in [1180, 1181, 1184, 1185, 1186, 1187, 1188, 1189, 1190, 1191]},
+    **{i: "官服 2.5、17173、台服 welovesa 都没有，哪里都没用到（12-17 老板定删）" for i in [1197, 1198, 1199, 1200, 1205, 1206, 1207, 1208, 1209, 1210, 1211, 1212, 1213, 1214, 1215, 1216, 1217, 1218, 1219, 1220, 1221, 1268, 1279, 1310, 1311, 1312, 1313, 1314, 2317, 2318, 2319, 2320, 2321, 2322, 2323, 2324, 2325, 2326, 2327, 2328, 2329, 2330, 2331, 2332, 4000, 4001, 4002, 4003, 4016, 5045, 5046, 5047]},
     **{i: "不要问我从哪里来（私服怪）" for i in range(14001, 14011)},
 }
 

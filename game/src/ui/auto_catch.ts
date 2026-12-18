@@ -1,11 +1,18 @@
 // 自动捉宠（12-11 老板方案；原版没有，私服常见的功能）：
 //   1. 开关和定向抓列表都存在本机，按账号/端口前缀区分（store.ts skey）。
-//   2. 勾了任何一只宠：只抓勾了的（按 name + gfx 匹配，不限 1 级，但比人高 5 级以上服务端抓不了，见 server/gmsv/battle/battle_event.c:3707）；
-//      一只都没勾：退回“抓 1 级宠”的老规则。
+//   2. 12-17 老板简化成两样（原来「只捉一级 / 只捉新宠 / 点亮就放」三个开关太绕）：
+//      - 勾了的宠（定向抓），每只标「任务」或「培养」：任务随便几级都抓，培养只抓 1 级；抓到都留着。
+//        比人高 5 级以上服务端抓不了（server/gmsv/battle/battle_event.c:3707）。
+//      - 「点亮图鉴」开着：没勾的宠里图鉴还没有的就抓，不管等级，记进图鉴后放生（1 级的、特殊宠留着）。
+//      两样都没有就不抓。
 //   3. 战斗里的催眠、压血、捕捉决策在 battle.ts runAi()。
 import { skey } from '../store.ts';
-import { showBottomLine } from './skin.ts';
+import { claimSlot, showBottomLine } from './skin.ts';
+import QUEST_PETS_LIST from '../data/quest_pets.json' with { type: 'json' };
+const QUEST_PETS = new Set<string>(QUEST_PETS_LIST as string[]);
 import ENCOUNTER_DATA from '../data/encounter.json' with { type: 'json' };
+import SPECIAL_FLOORS from '../data/special_floors.json' with { type: 'json' };
+const specialFloors = new Set<number>(SPECIAL_FLOORS);
 
 export interface EncounterEntry {
   name: string;
@@ -24,6 +31,15 @@ export interface PokedexZone {
   prob: number;
 }
 
+/** 野外以外的获得方式（tools/encounter_table.mjs 第 5 节：NPC 事件给、NPC 战斗里能抓、带道具才遇得到；12-17 老板要写清楚） */
+export interface PokedexHow {
+  kind: 'npc' | 'item';
+  text: string;
+  fl: number;
+  x: number;
+  y: number;
+}
+
 export interface PokedexPet {
   no: number;
   name: string;
@@ -32,13 +48,20 @@ export interface PokedexPet {
   attr: [number, number, number, number];
   /** 捕捉基数 E_T_GET（Df_Ge，见服务端 battle_event.c:3718），越大越好抓 */
   get: number;
-  /** 是否在服务端 ridePetTable 里可骑乘（char_base.c:54） */
+  /** 能不能骑：服务端 ridePetTable、同意书新骑宠、补丁 0091 机暴白虎 */
   ride: boolean;
+  /** 怎么骑：学会骑乘就能骑 / 要先学同意书 / 只有某几个人物能骑（tools/encounter_table.mjs rideHow） */
+  rideNote?: string;
   init: number;
   lvup: number;
   base: [number, number, number, number];
   rank: number;
   zones: PokedexZone[];
+  how?: PokedexHow[];
+  /** 老板个人设置的特殊宠（个人设置.json 开着才有）：1 前期野外少见 / 2 一转后带探险证 / 3 三转后带探险证 / 4 五转后试炼 */
+  special?: number;
+  minTrans?: number;
+  reward?: { percent: number; trans: number; enemy: number };
 }
 
 interface EncounterFile {
@@ -49,36 +72,118 @@ interface EncounterFile {
 const DATA = ENCOUNTER_DATA as unknown as EncounterFile;
 const ENCOUNTERS: Record<string, EncounterEntry[]> = DATA.floors ?? (ENCOUNTER_DATA as unknown as Record<string, EncounterEntry[]>);
 export const POKEDEX_PETS: PokedexPet[] = DATA.pets ?? [];
+
+/** 特殊宠是哪一类（0 = 普通宠）。图鉴「特殊宠」页签和自动捉宠放生判断共用这一套（12-17 老板：新定义图鉴也要跟着）。
+ *  1~4 老板个人设置的（前期少见 / 一转探险证 / 三转探险证 / 五转探险证）；5 只在要带道具、任务中途、一次性入口的地图出现；6 野外遇不到（圣兽、活动、兑换、孵蛋等） */
+export const SPECIAL_KIND_NAMES = ['', '前期野外少见', '一转后带探险证', '三转后带探险证', '五转起凭证或图鉴', '只在特殊地图出现', '野外遇不到', '二转后带探险证', '四转后带探险证', '六转起凭证或图鉴'];
+export function specialKind(p: PokedexPet): number {
+  if (p.special) return p.special;
+  if (!p.zones.length) return 6;
+  return p.zones.every((z) => specialFloors.has(z.fl)) ? 5 : 0;
+}
+
+/**
+ * 估一次捕捉成功率（%），照服务端 battle_event.c BATTLE_CaptureCheck，含补丁 0093（血量那项最低算 0）。
+ * 敌人敏捷看不到，按 0 算（偏乐观一点点）；捕捉基数取图鉴（enemybase E_T_GET），查不到按 30。
+ */
+export function estimateCatch(o: { name: string; gfx: number; hp: number; maxHp: number; level: number; sleep: boolean },
+  me: { level: number; quick: number; charm: number; luck: number }): number {
+  const base = POKEDEX_PETS.find((p) => p.name === o.name && p.gfx === o.gfx)?.get ?? POKEDEX_PETS.find((p) => p.gfx === o.gfx)?.get ?? 30;
+  const maxHp = Math.max(1, o.maxHp);
+  const hpTerm = Math.max(0, 10 - (o.hp * o.hp) / maxHp);
+  const lvTerm = me.level / 2 - o.level / 2;
+  const dexTerm = me.quick / 15;
+  let v = (hpTerm + lvTerm + dexTerm + base + me.luck) * me.charm / 50;
+  if (o.sleep) v += 15;
+  return Math.max(0, Math.min(99, v));
+}
 const KEY_ON = 'sa.autoCatch1';
 const KEY_TARGETS = 'sa.autoCatchTargets';
+const KEY_NEW = 'sa.autoCatchNew';   // 「点亮图鉴」沿用原来「只捉新宠」的存档
+const KEY_TRAIN = 'sa.autoCatchTrain';
 
 let on = false;
+/** 点亮图鉴：没勾的宠里图鉴没有的就抓（不管等级），记进图鉴后放生 */
+let dex = false;
+/** 勾了的宠里标成「培养」的（只抓 1 级）；没在这里的是「任务」（随便几级） */
+const train = new Set<string>();
+/** 这几分钟里为了点亮图鉴扔过捕捉的「名字|图号」，抓到后 main.ts 拿来判断要不要放生 */
+const dexTries = new Map<string, number>();
+/** 图鉴里有没有这只（main.ts 接到 PokedexWindow.hasKey）；你和伙伴身上出现过的都算有 */
+let caughtCheck: (name: string, gfx: number) => boolean = () => false;
 const targets = new Set<string>();
 const listeners: (() => void)[] = [];
 
 try { on = localStorage.getItem(skey(KEY_ON)) === '1'; } catch { /* 无痕模式 */ }
+try { dex = localStorage.getItem(skey(KEY_NEW)) === '1'; } catch { /* 无痕模式 */ }
 try {
   const raw = localStorage.getItem(skey(KEY_TARGETS));
   if (raw) {
     const arr = JSON.parse(raw);
     if (Array.isArray(arr)) for (const k of arr) if (typeof k === 'string' && k.includes('|')) targets.add(k);
   }
+  const tr = localStorage.getItem(skey(KEY_TRAIN));
+  if (tr) { const arr = JSON.parse(tr); if (Array.isArray(arr)) for (const k of arr) if (typeof k === 'string') train.add(k); }
+  // 旧存档（简化前）勾过的：任务要用的算「任务」，别的算「培养」
+  else for (const k of targets) if (!QUEST_PETS.has(k.split('|')[0])) train.add(k);
 } catch { /* 无痕模式或旧数据损坏 */ }
 
 function notify() { for (const f of listeners) f(); }
 function saveTargets() {
-  try { localStorage.setItem(skey(KEY_TARGETS), JSON.stringify([...targets])); } catch { /* 无痕模式 */ }
+  for (const k of [...train]) if (!targets.has(k)) train.delete(k);
+  try { localStorage.setItem(skey(KEY_TARGETS), JSON.stringify([...targets])); localStorage.setItem(skey(KEY_TRAIN), JSON.stringify([...train])); } catch { /* 无痕模式 */ }
   notify();
 }
 
 export const targetKey = (name: string, gfx: number) => `${name}|${gfx}`;
 
 export const autoCatch = {
+  getTrans: () => 0 as number,
   get on() { return on; },
   set(v: boolean) {
     on = v;
     try { localStorage.setItem(skey(KEY_ON), v ? '1' : '0'); } catch { /* 无痕模式 */ }
     notify();
+  },
+  get dex() { return dex; },
+  setDex(v: boolean) { dex = v; try { localStorage.setItem(skey(KEY_NEW), v ? '1' : '0'); } catch { /* 无痕模式 */ } notify(); },
+  setCaughtCheck(f: (name: string, gfx: number) => boolean) { caughtCheck = f; },
+  /** 勾了的这只是「培养」（只抓 1 级）还是「任务」（随便几级） */
+  isTrain(name: string, gfx: number) { return train.has(targetKey(name, gfx)); },
+  toggleTrain(name: string, gfx: number) {
+    const k = targetKey(name, gfx);
+    if (!targets.has(k)) return;
+    if (train.has(k)) train.delete(k); else train.add(k);
+    saveTargets();
+  },
+  /** battle.ts 扔捕捉时记一下：图鉴里还没有、又不是勾了要抓的 → 这次是为了点亮图鉴 */
+  noteTry(name: string, gfx: number) {
+    const k = targetKey(name, gfx);
+    if (!caughtCheck(name, gfx) && !targets.has(k)) dexTries.set(k, Date.now());
+  },
+  /** 新到身上的这只是不是该放生：为点亮图鉴抓的（10 分钟内扔过捕捉、不是勾了的）。
+   *  1 级的、特殊宠一律留着（12-17 老板：怕想培养的 1 级新宠被扔；特殊宠难遇） */
+  shouldFree(name: string, gfx: number, level: number): boolean {
+    if (!dex || level === 1) return false;
+    // 12-17 老板：special 有值、zones 空，或所有野外点的地图都不能反复进入，算特殊宠留着。
+    // 任务中途、带道具、一次性入口算特殊；等级、付钱、ENDEV 永久解锁、反复打守卫仍算普通。
+    // 既有任务送又能在普通野外遇到的仍普通。地图集合由 tools/pet_floor_access.py 生成。
+    const pd = POKEDEX_PETS.find((p) => p.name === name && p.gfx === gfx) ?? POKEDEX_PETS.find((p) => p.name === name);
+    if (!pd || specialKind(pd)) return false;
+    const k = targetKey(name, gfx);
+    const t = dexTries.get(k);
+    return !!t && Date.now() - t <= 10 * 60_000 && !targets.has(k);
+  },
+  forgetTry(name: string, gfx: number) { dexTries.delete(targetKey(name, gfx)); },
+  /** 战斗里这只怪要不要抓：勾了的按「任务 / 培养」；没勾的，点亮图鉴开着且图鉴没有就抓 */
+  wants(name: string, gfx: number, level: number) {
+    // 12-17 老板：树（「木」，掉任务道具的怪）一直在抓、一直失败。图鉴只收玩家能当宠物的（服务端标了能抓），图鉴里没有的就不抓
+    // 12-17 又一次：「迷路格鲁西斯」（任务怪，模板 551 不能抓）和格鲁西斯同一个造型，原来按造型认就一直去抓。只按名字认
+    const pet = POKEDEX_PETS.find((p) => p.name === name && p.gfx === gfx) ?? POKEDEX_PETS.find((p) => p.name === name);
+    if (!pet || (pet.minTrans ?? 0) > this.getTrans()) return false;
+    const k = targetKey(name, gfx);
+    if (targets.has(k)) return !train.has(k) || level === 1;
+    return dex && !caughtCheck(name, gfx);
   },
   get targetCount() { return targets.size; },
   hasAnyTarget() { return targets.size > 0; },
@@ -87,7 +192,7 @@ export const autoCatch = {
   matches(name: string, gfx: number) { return targets.has(targetKey(name, gfx)); },
   toggleTarget(name: string, gfx: number) {
     const k = targetKey(name, gfx);
-    if (targets.has(k)) targets.delete(k); else targets.add(k);
+    if (targets.has(k)) targets.delete(k); else { targets.add(k); if (!QUEST_PETS.has(name)) train.add(k); }
     saveTargets();
   },
   /** 图鉴「一键去抓」用：把这只宠加进定向名单（已在名单里就不重复改） */
@@ -95,6 +200,7 @@ export const autoCatch = {
     const k = targetKey(name, gfx);
     if (!targets.has(k)) {
       targets.add(k);
+      if (!QUEST_PETS.has(name)) train.add(k);   // 任务要用的默认「任务」（随便几级），别的默认「培养」（只抓 1 级）
       saveTargets();
     }
   },
@@ -136,9 +242,10 @@ export class AutoCatchWindow {
     autoCatch.onChange(() => { if (this.isOpen) this.render(); });
   }
 
+  onOpenChange: (open: boolean) => void = () => {};
   get isOpen() { return !this.box.hidden; }
-  open() { this.box.hidden = false; this.render(); }
-  close() { if (this.box.hidden) return; this.box.hidden = true; showBottomLine(''); }
+  open() { claimSlot('right', this.box, () => this.close()); this.box.hidden = false; this.render(); this.onOpenChange(true); }
+  close() { if (this.box.hidden) return; this.box.hidden = true; showBottomLine(''); this.onOpenChange(false); }
   toggle() { if (this.isOpen) this.close(); else this.open(); }
 
   render() {
@@ -152,9 +259,7 @@ export class AutoCatchWindow {
 
     const hint = document.createElement('div');
     hint.className = 'ac-hint';
-    hint.textContent = autoCatch.hasAnyTarget()
-      ? `已勾 ${autoCatch.targetCount} 种：只抓勾了的（不超人+5 级），没勾的照常打`
-      : '未勾选：默认只抓 1 级宠；勾上后只抓勾的宠';
+    hint.textContent = '勾选的全队每场只抓一只，抓到留着。培养只抓 1 级，任务不限级（最多高你 5 级）。没勾的看「点亮图鉴」';
 
     const listEl = document.createElement('div');
     listEl.className = 'ac-list';
@@ -179,7 +284,16 @@ export class AutoCatchWindow {
         lv.className = 'ac-lv';
         lv.textContent = e.lvMin === e.lvMax ? `Lv${e.lvMin}` : `Lv${e.lvMin}~${e.lvMax}`;
         row.append(cb, nm, lv);
-        row.onpointerenter = () => showBottomLine(`${e.name}（${lv.textContent}）：勾上后自动捉宠只抓勾选的宠物。`);
+        if (checked) {
+          const tr = autoCatch.isTrain(e.name, e.gfx);
+          const kind = document.createElement('button');
+          kind.type = 'button';
+          kind.className = 'sk-opt noskin ac-kind' + (tr ? ' lit' : '');
+          kind.textContent = tr ? '培养·1级' : '任务·不限级';
+          kind.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); autoCatch.toggleTrain(e.name, e.gfx); };
+          row.append(kind);
+        }
+        row.onpointerenter = () => showBottomLine(`${e.name}（${lv.textContent}）：勾上就抓，主角满栏时由伙伴代抓并保留。右边点一下换「培养」（只抓 1 级）/「任务」（随便几级）。`);
         row.onpointerleave = () => showBottomLine('');
         listEl.appendChild(row);
       }
@@ -191,9 +305,9 @@ export class AutoCatchWindow {
       const clr = document.createElement('button');
       clr.type = 'button';
       clr.className = 'sk-opt noskin';
-      clr.textContent = '全不选(抓1级)';
+      clr.textContent = '全不选';
       clr.onclick = () => autoCatch.clearTargets();
-      clr.onpointerenter = () => showBottomLine('清空所有勾选，退回默认“只抓 1 级宠”。');
+      clr.onpointerenter = () => showBottomLine('清空所有勾选。');
       clr.onpointerleave = () => showBottomLine('');
       foot.appendChild(clr);
     }

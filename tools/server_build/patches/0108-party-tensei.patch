@@ -1,0 +1,97 @@
+diff -ru a/server/gmsv/npc/npc_transmigration.c b/server/gmsv/npc/npc_transmigration.c
+--- a/server/gmsv/npc/npc_transmigration.c	2026-12-17 16:39:25
++++ b/server/gmsv/npc/npc_transmigration.c	2026-12-17 16:40:45
+@@ -25,6 +25,9 @@
+ // æ¥®é†’åŠçƒ‚è’
+ int NPC_StartpointCheck(int meindex, int talker);
+ BOOL NPC_TransmigrationMain(int meindex, int toindex, char *buf);
++/* ²¹¶¡ 0108£¨ÀÏ°å 12-17£©£º×ªÉúÊ±¶ÓÀïµÄ AI »ï°éÒ»Æğ×ª¡£»ï°é²»²éÊØ»¤ÊŞ¡¢¾«ÁéÈÎÎñ£¨ÀÏ°å×ö¹ı¾ÍËãÈ«¶Ó×ö¹ı£©£¬Ö»Òª 78 ¼¶ÒÔÉÏ¡¢×ªÊıºÍÀÏ°å×ªÖ®Ç°Ò»Ñù¡£ */
++static int s_party_tensei = 0;
++static void NPC_TransmigrationParty(int meindex, int leader, int before);
+ BOOL NPC_TransmigrationDelPet(int meindex, int talker);
+ BOOL NPC_TransmigratiomWarp(int meindex, int toindex, char *buf);
+ void s_eventsetend(int char_index, int shiftbit);
+@@ -248,6 +251,7 @@
+     if (NPC_TransmigrationMain(meindex, toindex, buf2) == FALSE) {
+       return;
+     }
++    NPC_TransmigrationParty(meindex, toindex, CHAR_getInt(toindex, CHAR_TRANSMIGRATION) - 1);   /* 0108 */
+ 
+     sprintf(tmp, "yesmsg%d", CHAR_getWorkInt(toindex, CHAR_WORKSHOPRELEVANT));
+ 
+@@ -310,6 +314,15 @@
+       return;
+     NPC_Util_GetStrFromStrWithDelim(npcarg, elder[point], buf2, sizeof(buf2));
+     NPC_TransmigratiomWarp(meindex, toindex, buf2);
++    /* 0108£º¶ÓÔ±¸ú×Å¶Ó³¤Ò»Æğ´«»Ø´å×Ó£¨ÕÕ npc_warpman.c ´ø¶Ó´«ËÍ£¬Ò»¸ö¸ö´«£¬¶ÓÎé²»É¢£© */
++    if (CHAR_getWorkInt(toindex, CHAR_WORKPARTYMODE) == CHAR_PARTY_LEADER) {
++      int pm;
++      for (pm = 1; pm < getPartyNum(toindex); pm++) {
++        int other = CHAR_getWorkInt(toindex, CHAR_WORKPARTYINDEX1 + pm);
++        if (CHAR_CHECKINDEX(other) && other != toindex)
++          CHAR_warpToSpecificPoint(other, CHAR_getInt(toindex, CHAR_FLOOR), CHAR_getInt(toindex, CHAR_X), CHAR_getInt(toindex, CHAR_Y));
++      }
++    }
+     //			buttontype = WINDOW_BUTTONTYPE_OK;
+     //	  		windowno = CHAR_WINDOWTYPE_TRANSMIGRATION_END;
+     return;
+@@ -482,6 +495,51 @@
+ //************************************************************
+ //
+ //************************************************************
++/* 0108£ºÀÏ°å£¨¶Ó³¤£©×ªÉú³É¹¦ºó£¬¶ÓÀï¹»Ìõ¼şµÄ»ï°éÒ»Æğ×ª¡£before = ÀÏ°åÕâ´Î×ªÖ®Ç°µÄ×ªÊı¡£
++   Ìõ¼ş£ºÍæ¼Ò½ÇÉ«¡¢78 ¼¶ÒÔÉÏ£¨Ô­°æÃÅ¼÷ 80£»»ï°éµÈ¼¶ÊÇÀÏ°å -2£¬ÀÏ°å¸Õµ½ 80 Ê±»ï°é 78£¬ËùÒÔ·Å¿íÁ½¼¶£»¼Ó³É°´µÈ¼¶Ëãµ½ 130 ·â¶¥£¬Âú¼¶Ê±²îÒ»Á½¼¶²»³Ô¿÷£©¡¢×ªÊı == before¡¢³èÎïÀ¸ÓĞ¿ÕÎ»£¨ÒªËÍ³öÉú³è£©¡£
++   ËÍµÄ³öÉú³è°´»ï°é×Ô¼ºµÄ³öÉú´å£»²»¹»Ìõ¼şµÄÔÚÀÏ°åÁÄÌìÀïËµÒ»Éù¡£ */
++static void NPC_TransmigrationParty(int meindex, int leader, int before) {
++  char npcarg[NPC_UTIL_GETARGSTR_BUFSIZE];
++  char *elder[4] = {"samugiru", "marinasu", "jaja", "karutarna"};
++  char abuf[512], msg[256];
++  int pm, i;
++  if (CHAR_getWorkInt(leader, CHAR_WORKPARTYMODE) != CHAR_PARTY_LEADER) return;
++  if (NPC_Util_GetArgStr(meindex, npcarg, sizeof(npcarg)) == NULL) return;
++  for (pm = 1; pm < getPartyNum(leader); pm++) {
++    int other = CHAR_getWorkInt(leader, CHAR_WORKPARTYINDEX1 + pm);
++    int point, freePet = 0;
++    if (!CHAR_CHECKINDEX(other) || other == leader) continue;
++    if (CHAR_getInt(other, CHAR_WHICHTYPE) != CHAR_TYPEPLAYER) continue;
++    if (CHAR_getInt(other, CHAR_TRANSMIGRATION) != before) {
++      snprintf(msg, sizeof(msg), "%s µÄ×ªÊıºÍÄã²»Ò»Ñù£¬Õâ´ÎÃ»¸ú×Å×ªÉú¡£", CHAR_getChar(other, CHAR_NAME));
++      CHAR_talkToCli(leader, -1, msg, CHAR_COLORYELLOW);
++      continue;
++    }
++    if (CHAR_getInt(other, CHAR_LV) < 78) {
++      snprintf(msg, sizeof(msg), "%s »¹²»µ½ 78 ¼¶£¬Õâ´ÎÃ»¸ú×Å×ªÉú¡£", CHAR_getChar(other, CHAR_NAME));
++      CHAR_talkToCli(leader, -1, msg, CHAR_COLORYELLOW);
++      continue;
++    }
++    for (i = 0; i < CHAR_MAXPETHAVE; i++) if (CHAR_getCharPet(other, i) == -1) { freePet = 1; break; }
++    if (!freePet) {
++      snprintf(msg, sizeof(msg), "%s µÄ³èÎïÀ¸ÂúÁË£¨×ªÉúÒªËÍÒ»Ö»³è£©£¬Õâ´ÎÃ»¸ú×Å×ªÉú¡£", CHAR_getChar(other, CHAR_NAME));
++      CHAR_talkToCli(leader, -1, msg, CHAR_COLORYELLOW);
++      continue;
++    }
++    point = NPC_StartpointCheck(meindex, other);
++    if (point == -1) point = NPC_StartpointCheck(meindex, leader);
++    if (point == -1) continue;
++    abuf[0] = 0;
++    NPC_Util_GetStrFromStrWithDelim(npcarg, elder[point], abuf, sizeof(abuf));
++    s_party_tensei = 1;
++    if (NPC_TransmigrationMain(meindex, other, abuf) == TRUE) {
++      snprintf(msg, sizeof(msg), "%s Ò²¸ú×ÅÄãÒ»Æğ×ªÉúÁË£¨%d ×ª£©¡£", CHAR_getChar(other, CHAR_NAME), CHAR_getInt(other, CHAR_TRANSMIGRATION));
++      CHAR_talkToCli(leader, -1, msg, CHAR_COLORYELLOW);
++    }
++    s_party_tensei = 0;
++  }
++}
++
+ int NPC_StartpointCheck(int meindex, int talker) {
+   int point;
+   int shift = 0;
+@@ -1333,6 +1391,7 @@
+ //***********************************************************
+ BOOL NPC_TransmigrationDelPet(int meindex, int talker) {
+   int petsel;
++  if (s_party_tensei) return TRUE;   /* 0108£º»ï°é¸ú×Å×ª£¬ÉíÉÏÃ»ÓĞÊØ»¤ÊŞ£¬²»ÊÕ */
+   int petindex;
+   int num;
+   int j, k;

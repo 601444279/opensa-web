@@ -1,0 +1,62 @@
+--- a/server/gmsv/include/battle.h
++++ b/server/gmsv/include/battle.h
+@@ -481,4 +481,5 @@
+   int dpbattle;     /* DPバトルか?  (是否DP战斗) */
+   int norisk;       /* 死んでもリスクのないバトルか?  (死亡也无风险的战斗) */
++  unsigned int fixedTargets; /* attackers that must skip instead of retargeting */
+   int turn;         /* ターン数  (回合数) */
+   int timer;        /* ウェイト時間に使うタイマー  (等待时间用计时器) */
+--- a/server/gmsv/battle/battle_command.c
++++ b/server/gmsv/battle/battle_command.c
+@@ -21,4 +21,13 @@
+ int BATTLE_MpDown(int char_index, int down) { return 0; }
+ 
++// The optional |FIX suffix only restricts fallback targeting for this round.
++static void mark_fixed_target(int battle, int ch, const char *command) {
++  int no = BATTLE_Index2No(battle, ch);
++  if (no < 0 || no >= 20) return;
++  unsigned int bit = 1u << no;
++  if (strstr(command, "|FIX")) BattleArray[battle].fixedTargets |= bit;
++  else BattleArray[battle].fixedTargets &= ~bit;
++}
++
+ void BattleCommandDispach(int fd, char *command) {
+   int endFlg = 0, battleindex;
+@@ -101,4 +110,5 @@
+   } else if (strncmp(command, "H|", 2) == 0) {
+     int iNum = -1, At_SoubiIndex;
++    mark_fixed_target(battleindex, char_index, command);
+     if (sscanf(command + 2, "%X", &iNum) != 1 || (iNum < 0 || iNum >= 20)) {
+       iNum = -1;
+@@ -195,4 +205,5 @@
+ 
+     CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM1, BATTLE_COM_CAPTURE);
++    mark_fixed_target(battleindex, char_index, command);
+ 
+     CHAR_setWorkInt(char_index, CHAR_WORKBATTLEMODE, BATTLE_CHARMODE_C_OK);
+@@ -279,4 +290,5 @@
+ #endif
+       } else {
++        mark_fixed_target(battleindex, petindex, command);
+         petskillindex = PETSKILL_GetArray(petindex, iNum);
+ #ifdef _FIXWOLF // Syu ADD 修正狼人变身Bug
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -4900,5 +4900,6 @@
+   BATTLE_ai_all(battle_index, 0, 0);
+   BATTLE_ai_all(battle_index, 1, 0);
+-  BATTLE_Battling(battle_index); // 处理战斗
++  BATTLE_Battling(battle_index);
++  pBattle->fixedTargets = 0; // 处理战斗
+   pBattle->Side[0].flg &= ~BSIDE_FLG_SURPRISE;
+   pBattle->Side[1].flg &= ~BSIDE_FLG_SURPRISE;
+@@ -6310,4 +6311,9 @@
+   int defNo = CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM2);
+   if (BATTLE_TargetCheck(battle_index, defNo) == FALSE) {
++    if (BattleArray[battle_index].fixedTargets) {
++      int no = BATTLE_Index2No(battle_index, char_index);
++      if (no >= 0 && no < 20 && (BattleArray[battle_index].fixedTargets & (1u << no)))
++        return -1;
++    }
+     defNo = BATTLE_DefaultAttacker(battle_index, 1 - myside);
+   }

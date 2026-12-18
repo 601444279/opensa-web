@@ -1,0 +1,53 @@
+/* 手机触屏（12-17）：老板要在手机上玩。只放手机才需要的规则，电脑上看不出变化。
+   - 整页不许被双指缩放、双击放大、拖动回弹；地图上的手指操作全交给游戏。
+   - 点按不出灰色高亮，长按不弹“拷贝/存储图像”菜单。
+   - (pointer: coarse) = 手指点的设备（手机、平板）。 */
+html, body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+* { -webkit-tap-highlight-color: transparent; }
+#stage canvas { touch-action: none; }
+img { -webkit-touch-callout: none; }
+@media (pointer: coarse) {
+  html.skin body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  html.skin body input, html.skin body textarea { -webkit-user-select: text; user-select: text; }
+}
+
+/* ---------- 窄屏（手机竖屏）的常驻界面：skin.ts setScale 按逻辑宽度给 <html> 加 bar2 / topstack ---------- */
+/* 底部菜单拆两排：上排木条只露左边 368（4 个钮），下排木条只露右边 272（3 个钮），下排往左挪 320、往上抬 24 */
+.bar-strip2 { display: none; }
+html.bar2 .bar-strip:not(.bar-strip2) { clip-path: inset(0 42.5% 0 0); }
+html.bar2 .bar-strip2 { display: block; clip-path: inset(0 0 0 57.5%); }
+html.bar2 .bar-r2, html.bar2 .bar-strip2 { --bsx: 320; --bsy: 24; }
+/* 聊天输入框在两排菜单上面占一整行 */
+html.skin.bar2 body #chat { bottom: calc(var(--u) * var(--bar-k) * 48); }
+/* 右下“手动/自动战斗”那行字：原来摆在画面正中往右 220，窄屏会出屏幕，改贴右边、聊天框上面 */
+html.bar2 body #aiMode, html.bar2 body:has(#hudLayer:not([hidden])):not(:has(#battle:not([hidden]))) #aiMode {
+  left: auto; right: calc(var(--u) * 8); top: auto; bottom: calc(var(--u) * (var(--bar-k) * 48 + 30)); position: fixed;
+}
+/* 右上那组和左上石板并排放不下：右上那组（石板、钟、参战/决斗/任务/Action、原地遇敌、不遇敌）和小地图往下挪一行 */
+html.topstack .hud-tr, html.topstack body #minimap { translate: 0 calc(var(--u) * 56); }
+/* 战场：画面不到 720×480 逻辑像素时，单位、伤害数字、特效以画面正中为原点一起缩（--bz，skin.ts 算）；地表不缩，照旧铺满 */
+#battle .bfield, #battle .beff { scale: var(--bz, 1); }
+@media (pointer: coarse) {
+  /* 手指点敌人：单位本身只有图那么大（竖屏缩小后更小），在脚底往上加一块看不见的点击区 */
+  #battle .bunit::before { content: ''; position: absolute; left: calc(var(--u) * -32); top: calc(var(--u) * -84); width: calc(var(--u) * 64); height: calc(var(--u) * 96); pointer-events: auto; }
+}
+@media (pointer: coarse) {
+  /* 底部菜单一排时（横屏）钮只有 20 来像素高：往上多算 12 像素也算点中（两排时上下挨着，不加） */
+  html:not(.bar2) .sk-ib.bar-btn::before { content: ''; position: absolute; left: 0; right: 0; top: -12px; bottom: 0; }
+}
+/* 小地图点标题收起（minimap.ts）：只留一行地名坐标，右边一个小三角提示能点 */
+html.skin body #minimap .mmtitle { cursor: pointer; }
+html.skin body #minimap .mmtitle::before { content: '▾ '; color: var(--gold); }
+html.skin body #minimap.fold .mmtitle::before { content: '▸ '; }
+html.skin body #minimap.fold > :not(.mmtitle) { display: none !important; }
+/* 登录、选人物、建人物是一整张 640×480 拼好的画面，交易全屏窗 620 宽：竖屏放不下就在这几块里把 --u 改成按屏幕宽度算，整块等比缩 */
+html.bar2 body #login, html.bar2 body #trade.sk-full { --u: calc((100vw - 8px) / 640); }
+html.bar2 body:has(#hudLayer[hidden]) #aiMode { display: none; }
+/* 宠物图鉴竖屏：530 宽两栏挤不下，改成上下排——上面名单、下面详情，窗口拉高到快满屏 */
+html.bar2 #pokedexWin { height: calc(100vh - var(--u) * (var(--bar-k) * 48 + 64)); top: calc(var(--u) * 8); }
+html.bar2 #pokedexWin .px-main { flex-direction: column; }
+html.bar2 #pokedexWin .px-list { width: auto; flex: 0 0 38%; }
+html.bar2 #pokedexWin .px-detail { flex: 1 1 auto; }
+/* 动作面板选项多，横屏放不下：限高，里面滚动 */
+html.skin body #actionWin { max-height: calc(100vh - var(--u) * 90); }
+html.skin body #actionWin .sk-body { overflow-y: auto; min-height: 0; }

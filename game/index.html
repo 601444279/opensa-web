@@ -2,7 +2,12 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <!-- 手机（12-17）：加到主屏幕后全屏打开，不带地址栏 -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="apple-mobile-web-app-title" content="石器时代" />
   <title>石器时代</title>
   <style>
     /* 这里只是开发期的临时界面，正式的界面设计以后单独做 */
@@ -116,6 +121,9 @@
     #battle .bunit .hp i { position: absolute; left: round(calc(var(--u, 1px) * 3), 1px); height: round(calc(var(--u, 1px) * 2), 1px); }
     #battle .bunit .hp i.hpl { background: #00ff00; }
     #battle .bunit .hp i.mpl { background: #ffff00; }
+    #battle .bunit .hp i.mpt { background: rgba(120, 100, 0, .55); }
+    #battle .bunit .hp b.lv1 { position: absolute; right: 100%; top: 50%; transform: translateY(-50%); margin-right: calc(var(--u, 1px) * 2); padding: 0 calc(var(--u, 1px) * 3); font: bold calc(var(--u, 1px) * 9)/1.25 sans-serif; color: #3a1d00; background: linear-gradient(#ffe27a, #f0a81c); border: 1px solid #7a4a00; border-radius: calc(var(--u, 1px) * 3); white-space: nowrap; box-shadow: 0 0 calc(var(--u, 1px) * 3) #ffd54a; animation: lv1pulse 1.2s ease-in-out infinite alternate; }
+    @keyframes lv1pulse { from { box-shadow: 0 0 calc(var(--u, 1px) * 1) #ffd54a; } to { box-shadow: 0 0 calc(var(--u, 1px) * 6) #ffe98a; } }
     /* 开场走进来的那 0.7 秒不出指令石板、倒计时和血条（battle.ts 的 entering） */
     .bintro { position: fixed; z-index: 20; pointer-events: none; }
     #battle.entering .cmds, #battle.entering .sk-cnt, #battle.entering .bunit .hp { visibility: hidden; }
@@ -126,7 +134,7 @@
     /* 原版 ime.cpp：(540,460) 白字，地图、战斗里都画（8.0 是 640×480）；我们的画面 720 宽、底部菜单居中在 360（原版 320），所以 x 也往右挪 40 = 580。
        原版底部菜单的按钮平时收在画面下面，鼠标移到最底下才升上来；我们的一直露着，会压住“相簿/系统”，所以在地图上（底部菜单露着、没在战斗）把这行字抬到菜单上面。 */
     body:has(#hudLayer:not([hidden])):not(:has(#battle:not([hidden]))) #aiMode { top: calc(50% + var(--u, 1px) * 202); }
-    #aiMode { position: absolute; left: calc(50% + var(--u, 1px) * 220); top: calc(50% + var(--u, 1px) * 220); color: #fff; font: calc(var(--u, 1px) * 12) / 1 sans-serif; text-shadow: 1px 1px 0 #000; pointer-events: none; z-index: 5000; white-space: nowrap; }
+    #aiMode { position: absolute; left: calc(50% + var(--u, 1px) * 220); top: calc(50% + var(--u, 1px) * 220); color: #fff; font: calc(var(--u, 1px) * 12) / 1 sans-serif; text-shadow: 1px 1px 0 #000; pointer-events: none; z-index: 11; white-space: nowrap; }   /* 12-16 老板：原来 5000 压在道具窗底下的钮上，改到窗口（.panel 12）下面 */
     #aiMode { pointer-events: auto; cursor: pointer; }
     #aiMode.on { color: #ffe08a; }
     /* 12-11 老板：战斗里改用石板上那个「自动战斗」图钮切换（battle.ts autoBox），这行小字战斗里不显示 */
@@ -289,7 +297,7 @@
     #qtrack .qthead { display: flex; justify-content: space-between; gap: 4px; color: #e3c25a; font-weight: bold; cursor: pointer; }
     #qtrack .qtname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #qtrack .qtkey { flex: none; font-weight: normal; color: #9b8a66; }
-    #qtrack .qwhere { display: flex; align-items: center; justify-content: space-between; gap: 4px; color: #9fd0e6; margin-top: 2px; }
+    #qtrack .qwhere { display: flex; align-items: center; justify-content: flex-start; gap: 8px; color: #9fd0e6; margin-top: 2px; }
     #qtrack .qwhere button { flex: none; font-size: 11px; padding: 1px 6px; }
     #qtrack.qtnew { animation: qtnew 1.6s ease-out; }
     #qtrack .qtnav { margin-top: 4px; padding-top: 3px; border-top: 1px dashed rgba(199,154,74,.5); font-size: 12px; color: #ffe39a; }
@@ -297,6 +305,23 @@
     #quests .qcard .qtip { font-size: 11px; opacity: .8; }
     #quests .qtitle .qlv { margin-right: auto; }
     #quests .qlv.warn { color: #ff8a6a; }
+    #quests .qkind { font-size: 11px; padding: 0 5px; margin-right: 6px; border-radius: 6px; font-weight: normal; flex: none; }
+    /* 12-18 老板：任务面板重排——卡片三行：标题 + 等级 / 要做的事 / 地点 + 按钮；提示默认收起 */
+    #quests .qtitle { justify-content: flex-start; }
+    #quests .qtitle .qname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #quests .qtitle .qlv { margin-right: 0; flex: none; }
+    #quests .qcard { padding: 7px 4px 7px 6px; }
+    #quests .qtext { color: #f1e6cc; }
+    #quests .qact { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+    #quests .qact .qplace { flex: 1; min-width: 0; font-size: 12px; color: #9fd0e6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #quests .qact button { flex: none; }
+    #quests .qtipbtn { background: none; border: 0; color: #b8a888; font-size: 11px; cursor: pointer; padding: 0 4px; text-decoration: underline dotted; }
+    #quests .qtip { margin-top: 4px; padding: 4px 6px; background: rgba(0,0,0,.18); border-radius: 4px; }
+    #quests .qsec.qregion { display: flex; align-items: center; gap: 6px; margin-top: 14px; font-size: 13px; font-weight: bold; color: #f0cf6a; border-bottom: 1px solid #5a4a2a; }
+    #quests .qhere { font-size: 10px; color: #2a2010; background: #e3c25a; border-radius: 6px; padding: 0 5px; }
+    #quests .qtrackline { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: #ffd84a; padding: 4px 6px; background: rgba(255,216,74,.08); border-left: 3px solid #ffd84a; }
+    #quests .qkind.doing { background: rgba(120,190,110,.25); color: #a8e09a; }
+    #quests .qkind.todo { background: rgba(201,178,122,.18); color: #d9c48e; }
     #qtrack.rec .qthead { color: #8fe08a; }
     #guide { position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%); z-index: 40; width: min(460px, calc(100vw - 32px)); padding: 10px 14px; background: rgba(20,15,8,.94); border: 2px solid #c79a4a; border-radius: 10px; color: #f1e4c2; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
     #guide[hidden] { display: none; }

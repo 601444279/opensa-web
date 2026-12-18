@@ -49,8 +49,10 @@ export class PartyUI {
   get inParty() { return this.status.party.filter((m) => m).length > 1; }
 
   toggleSwitch() { if (this.win.hidden) { this.win.hidden = false; this.render(); this.onSwitchOpen(true); } else this.closeSwitch(); }
+  get menuOpen() { return !this.menu.hidden; }
+  closeMenu() { this.menu.hidden = true; }
   get switchOpen() { return !this.win.hidden; }
-  closeSwitch() { if (this.win.hidden) return; this.win.hidden = true; this.onSwitchOpen(false); }
+  closeSwitch() { if (this.win.hidden) return; this.win.hidden = true; showBottomLine(''); this.onSwitchOpen(false); }
 
   /** 别的玩家旁边弹出小菜单（sx, sy 是屏幕坐标） */
   showMenu(name: string, sx: number, sy: number) {
@@ -86,6 +88,7 @@ export class PartyUI {
       const nm = document.createElement('i'); nm.className = 'sw-nm'; nm.textContent = r.label.replace(/[\s：]/g, '');
       a.append(nm, '：');
       const b = document.createElement('span'); b.textContent = r.chat ? (on ? ' 队  伍' : ' 全  员') : (on ? ' ＹＥＳ' : ' Ｎ  Ｏ');
+      if (!r.chat) row.setAttribute('aria-pressed', String(on));
       row.append(a, b);
       row.onmouseenter = () => showBottomLine(r.tip);
       row.onmouseleave = () => showBottomLine('');

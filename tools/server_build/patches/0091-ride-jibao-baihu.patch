@@ -1,0 +1,212 @@
+# 补丁 0091：机暴（帖拉所伊朵）、白虎（佩露夏同造型）学会骑乘就能骑
+# 原因：12-16 老板：机暴是官方的、白虎我要加，骑法跟其他老虎一样。官方机暴要五转拿同意书（eden3 驯兽机暴 NPC），单机太远；白虎原来骑宠表里没有。
+# 修法：骑宠格子 15→16，第 15 格放白虎（100872），各人物骑白虎造型取自 ride.txt 白虎那列；ride.txt 只读前 15 格；查骑宠时把机暴、白虎两格当成已学会；同意书查表改按表长。
+diff -ru a/char/char_base.c b/char/char_base.c
+--- a/server/gmsv/char/char_base.c	2026-12-16 12:12:10
++++ b/server/gmsv/char/char_base.c	2026-12-16 12:12:10
+@@ -267,7 +267,7 @@
+     RCM_ROW(100370, 12),  /*骑宠奇宝: 红鸡*/
+     RCM_ROW(100369, 13),  /*骑宠霍尔克：棕鸡*/
+     RCM_ROW(100904, 14),  /*骑宠瑞里希尔: 黑鸡*/
+-    RCM_ROW(-1, 15),      /*佩露夏暂时不可骑*/
++    RCM_ROW(100872, 15),  /* 补丁 0091（老板 12-16）：白虎（佩露夏同一个造型），学会骑乘就能骑，不用同意书 */
+     RCM_ROW(-1, 16),
+     RCM_ROW(-1, 17),
+     RCM_ROW(-1, 18),
+@@ -288,62 +288,62 @@
+ 
+ CharRideNoList RideNoList[] = {
+     {{101305, 101306, 101307, 101308, 101309, 101310, 101311, 101312,
+-      101008, 101009, 101978, 101989, 100425, 100420, 100445, -1,
++      101008, 101009, 101978, 101989, 100425, 100420, 100445, 104160,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1},
+      0}, // 小矮子
+     {{101313, 101314, 101315, 101316, 101317, 101318, 101319, 101320,
+-      101018, 101019, 101986, 101988, 100425, 100420, 100445, -1,
++      101018, 101019, 101986, 101988, 100425, 100420, 100445, 104156,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1},
+      0}, // 赛亚人
+     {{101321, 101322, 101323, 101324, 101325, 101326, 101327, 101328,
+-      101028, 101029, 101975, 101965, 100425, 100420, 100445, -1,
++      101028, 101029, 101975, 101965, 100425, 100420, 100445, 104157,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1},
+      0}, // 辫子男孩
+     {{101329, 101330, 101331, 101332, 101333, 101334, 101335, 101336,
+-      101038, 101039, 101976, 101966, 100425, 100420, 100445, -1,
++      101038, 101039, 101976, 101966, 100425, 100420, 100445, 104158,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1},
+      0}, // 酷哥
+     {{101337, 101338, 101339, 101340, 101341, 101342, 101343, 101344,
+-      101048, 101049, 101984, 101973, 100425, 100420, 100445, -1,
++      101048, 101049, 101984, 101973, 100425, 100420, 100445, 104166,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1},
+      0}, // 熊皮男
+     {{101345, 101346, 101347, 101348, 101349, 101350, 101351, 101352,
+-      101058, 101059, 101985, 101974, 100425, 100420, 100445, -1,
++      101058, 101059, 101985, 101974, 100425, 100420, 100445, 104167,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1},
+      0}, // 大个
+     {{101353, 101354, 101355, 101356, 101357, 101358, 101359, 101360,
+-      101068, 101069, 101977, 101967, 100425, 100420, 100445, -1,
++      101068, 101069, 101977, 101967, 100425, 100420, 100445, 104159,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1},
+      0}, // 小矮妹
+     {{101361, 101362, 101363, 101364, 101365, 101366, 101367, 101368,
+-      101078, 101079, 101979, 101968, 100425, 100420, 100445, -1,
++      101078, 101079, 101979, 101968, 100425, 100420, 100445, 104161,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1},
+      0}, // 熊皮妹
+     {{101369, 101370, 101371, 101372, 101373, 101374, 101375, 101376,
+-      101088, 101089, 101981, 101970, 100425, 100420, 100445, -1,
++      101088, 101089, 101981, 101970, 100425, 100420, 100445, 104163,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1},
+      0}, // 帽子妹
+     {{101377, 101378, 101379, 101380, 101381, 101382, 101383, 101384,
+-      101098, 101099, 101980, 101969, 100425, 100420, 100445, -1,
++      101098, 101099, 101980, 101969, 100425, 100420, 100445, 104162,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1},
+      0}, // 短法发夹妹
+     {{101385, 101386, 101387, 101388, 101389, 101390, 101391, 101392,
+-      101108, 101109, 101983, 101972, 100425, 100420, 100445, -1,
++      101108, 101109, 101983, 101972, 100425, 100420, 100445, 104165,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1},
+      0}, // 手套女
+     {{101393, 101394, 101395, 101396, 101397, 101398, 101399, 101400,
+-      101118, 101119, 101982, 101971, 100425, 100420, 100445, -1,
++      101118, 101119, 101982, 101971, 100425, 100420, 100445, 104164,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1,
+       -1,     -1,     -1,     -1,     -1,     -1,     -1,     -1},
+      0}, // 辣妹
+@@ -390,6 +390,7 @@
+                       unsigned int learnCode
+ ) {
+   int i;
++  learnCode |= RIDE_PET0 | RIDE_PET15;   /* 补丁 0091：机暴、白虎学会骑乘就能骑 */
+   for (i = 0; i < 32; i++) {
+     if (gRideCodeMode[i].petNo == petNo) {
+       print("%d, %d, %d\n", i, learnCode, gRideCodeMode[i].learnCode);
+@@ -3869,67 +3870,67 @@
+       continue;
+     getStringFromIndexWithDelim(line, ",", 1, buf, sizeof(buf));
+     if (!strcmp(buf, "骑    宠")) {
+-      for (i = 0; i < MAX_RIDE_PET_NO_NUM; i++) {
++      for (i = 0; i < 15; i++) {
+         getStringFromIndexWithDelim(line, ",", i + 2, buf, sizeof(buf));
+         gRideCodeMode[i].petNo = atoi(buf);
+       }
+     } else if (!strcmp(buf, "豆    丁")) {
+-      for (i = 0; i < MAX_RIDE_PET_NO_NUM; i++) {
++      for (i = 0; i < 15; i++) {
+         getStringFromIndexWithDelim(line, ",", i + 2, buf, sizeof(buf));
+         RideNoList[0].rideNo[i] = atoi(buf);
+       }
+     } else if (!strcmp(buf, "赛 亚 人")) {
+-      for (i = 0; i < MAX_RIDE_PET_NO_NUM; i++) {
++      for (i = 0; i < 15; i++) {
+         getStringFromIndexWithDelim(line, ",", i + 2, buf, sizeof(buf));
+         RideNoList[1].rideNo[i] = atoi(buf);
+       }
+     } else if (!strcmp(buf, "辫子男孩")) {
+-      for (i = 0; i < MAX_RIDE_PET_NO_NUM; i++) {
++      for (i = 0; i < 15; i++) {
+         getStringFromIndexWithDelim(line, ",", i + 2, buf, sizeof(buf));
+         RideNoList[2].rideNo[i] = atoi(buf);
+       }
+     } else if (!strcmp(buf, "酷    哥")) {
+-      for (i = 0; i < MAX_RIDE_PET_NO_NUM; i++) {
++      for (i = 0; i < 15; i++) {
+         getStringFromIndexWithDelim(line, ",", i + 2, buf, sizeof(buf));
+         RideNoList[3].rideNo[i] = atoi(buf);
+       }
+     } else if (!strcmp(buf, "熊 皮 男")) {
+-      for (i = 0; i < MAX_RIDE_PET_NO_NUM; i++) {
++      for (i = 0; i < 15; i++) {
+         getStringFromIndexWithDelim(line, ",", i + 2, buf, sizeof(buf));
+         RideNoList[4].rideNo[i] = atoi(buf);
+       }
+     } else if (!strcmp(buf, "大    个")) {
+-      for (i = 0; i < MAX_RIDE_PET_NO_NUM; i++) {
++      for (i = 0; i < 15; i++) {
+         getStringFromIndexWithDelim(line, ",", i + 2, buf, sizeof(buf));
+         RideNoList[5].rideNo[i] = atoi(buf);
+       }
+     } else if (!strcmp(buf, "豆 丁 妹")) {
+-      for (i = 0; i < MAX_RIDE_PET_NO_NUM; i++) {
++      for (i = 0; i < 15; i++) {
+         getStringFromIndexWithDelim(line, ",", i + 2, buf, sizeof(buf));
+         RideNoList[6].rideNo[i] = atoi(buf);
+       }
+     } else if (!strcmp(buf, "熊 皮 妹")) {
+-      for (i = 0; i < MAX_RIDE_PET_NO_NUM; i++) {
++      for (i = 0; i < 15; i++) {
+         getStringFromIndexWithDelim(line, ",", i + 2, buf, sizeof(buf));
+         RideNoList[7].rideNo[i] = atoi(buf);
+       }
+     } else if (!strcmp(buf, "帽 子 妹")) {
+-      for (i = 0; i < MAX_RIDE_PET_NO_NUM; i++) {
++      for (i = 0; i < 15; i++) {
+         getStringFromIndexWithDelim(line, ",", i + 2, buf, sizeof(buf));
+         RideNoList[8].rideNo[i] = atoi(buf);
+       }
+     } else if (!strcmp(buf, "短发夹妹")) {
+-      for (i = 0; i < MAX_RIDE_PET_NO_NUM; i++) {
++      for (i = 0; i < 15; i++) {
+         getStringFromIndexWithDelim(line, ",", i + 2, buf, sizeof(buf));
+         RideNoList[9].rideNo[i] = atoi(buf);
+       }
+     } else if (!strcmp(buf, "手 套 女")) {
+-      for (i = 0; i < MAX_RIDE_PET_NO_NUM; i++) {
++      for (i = 0; i < 15; i++) {
+         getStringFromIndexWithDelim(line, ",", i + 2, buf, sizeof(buf));
+         RideNoList[10].rideNo[i] = atoi(buf);
+       }
+     } else if (!strcmp(buf, "辣    妹")) {
+-      for (i = 0; i < MAX_RIDE_PET_NO_NUM; i++) {
++      for (i = 0; i < 15; i++) {
+         getStringFromIndexWithDelim(line, ",", i + 2, buf, sizeof(buf));
+         RideNoList[11].rideNo[i] = atoi(buf);
+       }
+@@ -4138,7 +4139,7 @@
+ int CHAR_CheckLearnCode(int char_index, int ride_no) {
+   int i;
+   int gRideCodeModeLen = sizeof(gRideCodeMode) / sizeof(RideCodeMode);
+-  unsigned int learnCode = CHAR_getInt(char_index, CHAR_LOWRIDEPETS);
++  unsigned int learnCode = CHAR_getInt(char_index, CHAR_LOWRIDEPETS) | RIDE_PET0 | RIDE_PET15;   /* 补丁 0091 */
+   for (i = 0; i < gRideCodeModeLen; i++) {
+     if (gRideCodeMode[i].petNo == ride_no
+         && (gRideCodeMode[i].learnCode & learnCode)) {
+diff -ru a/include/char_base.h b/include/char_base.h
+--- a/server/gmsv/include/char_base.h	2026-12-16 12:12:10
++++ b/server/gmsv/include/char_base.h	2026-12-16 12:12:10
+@@ -2032,7 +2032,7 @@
+ #define RIDE_PET_ALL                                                           \
+   (RIDE_PET0 | RIDE_PET1 | RIDE_PET2 | RIDE_PET3 | RIDE_PET4 | RIDE_PET5 |     \
+    RIDE_PET6 | RIDE_PET7 | RIDE_PET8 | RIDE_PET9 | RIDE_PET10 | RIDE_PET11)
+-#define MAX_RIDE_PET_NO_NUM 15
++#define MAX_RIDE_PET_NO_NUM 16   /* 补丁 0091：原来 15，多一格放白虎 */
+ #endif
+ 
+ #ifdef _PET_BEATITUDE
+diff -ru a/item/item_event.c b/item/item_event.c
+--- a/server/gmsv/item/item_event.c	2026-12-16 12:12:10
++++ b/server/gmsv/item/item_event.c	2026-12-16 12:12:10
+@@ -3568,7 +3568,7 @@
+     ridetrans = atoi(buf1);
+   if (getStringFromIndexWithDelim(itemarg, "|", 1, buf1, sizeof(buf1)) == FALSE)
+     return;
+-  for (i = 0; i < MAX_RIDE_PET_NO_NUM; i++) {
++  for (i = 0; i < (int)(sizeof(NewRides) / sizeof(NewRides[0])); i++) {   /* 补丁 0091：MAX 变 16 后按表长走，免得越界 */
+     if (!strcmp(NewRides[i].arg, buf1)) {
+       int LRCode;
+       if (CHAR_getInt(char_index, CHAR_TRANSMIGRATION) < ridetrans) {

@@ -1,12 +1,13 @@
 // 右上「動作」钮点开的小面板（12-11 老板定：自动战斗、原地遇敌入口太散，合到这一处，随时能切；原版没有这个面板）。
-// 最上面是常用开关：自动战斗（就是原版 AI 模式，和 PageUp/PageDown、战斗里的 ＡＩ 钮同一个开关）、原地遇敌（ui/idle.ts，G 键）、
+// 12-17 起开关本身都在顶上一排（hud.ts），这里只留设定。原来最上面是常用开关：自动战斗（就是原版 AI 模式，和 PageUp/PageDown、战斗里的 ＡＩ 钮同一个开关）、原地遇敌（ui/idle.ts，G 键）、
 // 停手血量、自动战斗设定（原版设定窗）。下面是原版 8.0 的 15 个人物动作（client/stoneage/system/field.cpp:4086-4146 charActionAnimeChange）。
 // 不占左右“窗口槽”、也不收起右上那组钮：开着面板也看得见「動作」钮上的开关标记。
 import { aiMode } from './ai_mode.ts';
 import { idle } from './idle.ts';
-import { showBottomLine } from './skin.ts';
+import { claimSlot, showBottomLine } from './skin.ts';
 import { autoCatch } from './auto_catch.ts';
 import { battleSpeed } from './battle_speed.ts';
+import { crowd } from './crowd.ts';
 
 export interface CharActionDef {
   label: string;
@@ -45,6 +46,8 @@ export class ActionPanel {
   private lastActAt = 0;
   onOpenChange: (open: boolean) => void = () => {};
   onCharAction: (a: CharActionDef) => void = () => {};
+  /** 一键补血（main.ts doHeal） */
+  onHeal: () => void = () => {};
 
   private openAiSetting: () => void;
   private openAutoCatch: () => void;
@@ -65,8 +68,8 @@ export class ActionPanel {
   }
 
   get isOpen() { return !this.box.hidden; }
-  open() { this.box.hidden = false; this.render(); this.onOpenChange(true); }
-  close() { if (this.box.hidden) return; this.box.hidden = true; this.onOpenChange(false); }
+  open() { claimSlot('right', this.box, () => this.close()); this.box.hidden = false; this.render(); this.onOpenChange(true); }
+  close() { if (this.box.hidden) return; this.box.hidden = true; showBottomLine(''); this.onOpenChange(false); }
   toggle() { if (this.isOpen) this.close(); else this.open(); }
 
   render() {
@@ -96,21 +99,10 @@ export class ActionPanel {
       b.onpointerleave = () => showBottomLine('');
       actGrid.appendChild(b);
     }
-    const catchRow = document.createElement('div');
-    catchRow.className = 'sk-optrow';
-    const catchTip = '自动捉宠：自动战斗且宠物未满 5 只时生效。未勾选则只抓 1 级怪；勾选后只抓勾选的宠（不限 1 级，但比人高 5 级以上不抓）。宠物有安全催眠技先催眠，未睡且血 > 30% 时估伤不打死就先压血、人防御，血 ≤ 30% 或已睡则人捕捉、宠物待机。';
-    const pickCnt = autoCatch.targetCount;
-    const pickLabel = pickCnt > 0 ? `选要抓的(${pickCnt})` : '选要抓的';
-    const pickTip = '选要抓的：列出当前地图会遇到的宠物，多选打勾后只抓勾了的；全不勾则退回抓 1 级宠。';
-    catchRow.append(
-      opt(`自动捉宠：${on(autoCatch.on)}`, catchTip, () => autoCatch.set(!autoCatch.on), autoCatch.on ? 'lit' : ''),
-      opt(pickLabel, pickTip, () => { this.close(); this.openAutoCatch(); }, pickCnt > 0 ? 'lit' : ''),
-    );
     this.body.replaceChildren(
-      opt(`自动战斗：${on(aiMode.on)}`, '自动战斗：开着时每回合替人和宠物下指令。PageUp/PageDown、战斗石板上的「自动战斗」钮、右下角那行字是同一个开关。', () => aiMode.set(!aiMode.on), aiMode.on ? 'lit' : ''),
-      opt(`原地遇敌：${on(idle.on)}`, '原地遇敌（G）：人在原地来回走着遇敌，战斗交给自动战斗；血低没回复手段、宠物全倒、道具栏满、有人说话、自己走动都会停。城里不能开。', () => idle.toggle(), idle.on ? 'lit' : ''),
-      catchRow,
-      opt(`停手血量：${idle.hpLine}%`, '原地遇敌时，人或出战宠物的耐久力低于这条线、又没有回复手段，就停下来。点一下换 10%~50%。', () => idle.cycleHpLine()),
+      // 12-17 老板：自动战斗、原地遇敌、一键补血、自动捉宠开关都在顶上一排了，这里只留设定（选要抓的、点亮图鉴也挪上去了）
+      opt(`原地遇敌停手血量：${idle.hpLine}%`, '原地遇敌时，人或出战宠物的耐久力低于这条线、又没有回复手段，就停下来。点一下换 10%~50%。', () => idle.cycleHpLine()),
+      opt(`路人：${on(crowd.on)}`, '路人：画面附近随机出现的路人（溜宠物、骑宠、组队、摆摊、聊天、坐着打招呼），只是画面，不挡路；点一下会说句话。', () => crowd.set(!crowd.on), crowd.on ? 'lit' : ''),
       opt(`战斗速度：${battleSpeed.label}`, '战斗演出的快慢：1 倍是原版，点一下换 1 → 1.5 → 2 → 3 → 4 倍。', () => battleSpeed.cycle()),
       opt('自动战斗设定…', '原版的自动战斗设定窗：首次精灵、补血、复活、补气、普通攻击。', () => { this.close(); this.openAiSetting(); }),
       note('── 人物动作 ──'),

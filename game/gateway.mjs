@@ -178,6 +178,17 @@ const server = http.createServer(async (req, res) => {
       replyJson(res, 200, { ok: true });
       return;
     }
+    if (action === 'pettrans') {
+      const slot = Math.floor(Number(body.slot));
+      if (!(slot >= 0 && slot <= 4)) {
+        replyJson(res, 400, { ok: false, reason: 'invalid_slot' });
+        return;
+      }
+      // 补丁 0109 CHAR_CHAT_DEBUG_pettransparty：pettransparty 宠物栏 账号（伙伴的宠物转生，条件看老板，结果说在老板聊天栏）
+      sendGmTalk(tcp, owner, `pettransparty ${slot} ${target}`, x, y);
+      replyJson(res, 200, { ok: true });
+      return;
+    }
     replyJson(res, 400, { ok: false, reason: 'unknown_action' });
     return;
   }

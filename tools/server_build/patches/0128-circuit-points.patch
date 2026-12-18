@@ -1,0 +1,21 @@
+--- a/server/gmsv/npc/npc_exchangeman.c
++++ b/server/gmsv/npc/npc_exchangeman.c
+@@ -3104,6 +3104,18 @@
+   }
+ #endif
+ 
++  if (NPC_Util_GetStrFromStrWithDelim(buf, "CircuitPoints", buff2,
++                                      sizeof(buff2)) != NULL) {
++    int points = atoi(buff2);
++    int balance = CHAR_getInt(talker, CHAR_GAMBLENUM);
++    if (points > 0 && points <= 350 && balance >= 0 && balance <= 2147483647 - points) {
++      char message[128];
++      CHAR_setInt(talker, CHAR_GAMBLENUM, balance + points);
++      snprintf(message, sizeof(message), "环岛完赛，游乐场积分增加%d，现有%d分。", points, balance + points);
++      CHAR_talkToCli(talker, -1, message, CHAR_COLORWHITE);
++    }
++  }
++
+   /*--由仿丢□正及霜耨--*/
+   CHAR_complianceParameter(talker);
+   CHAR_send_P_StatusString(talker,

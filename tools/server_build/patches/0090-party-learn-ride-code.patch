@@ -1,0 +1,56 @@
+# 补丁 0090：用骑乘学习同意书学会新骑宠（蓝暴、红暴等）时，同队的人一起学会
+# 原因：12-16 老板问蓝暴红暴能不能骑、是不是漏了——0089 只同步了骑乘等级，同意书学的骑宠（CHAR_LOWRIDEPETS）没同步给伙伴。
+# 修法：item_event.c ITEM_useLearnRideCode 学完后把这只骑宠的位或给队里的人；npc_riderman.c 的同步顺带把 LOWRIDEPETS 也补上。
+diff -ru a/item/item_event.c b/item/item_event.c
+--- a/server/gmsv/item/item_event.c	2026-12-16 11:42:10
++++ b/server/gmsv/item/item_event.c	2026-12-16 11:42:27
+@@ -3493,6 +3493,24 @@
+   char arg[31];
+   int Code;
+ } tagNewRideCode;
++/* 补丁 0090（老板 12-16）：用骑乘学习同意书学会新骑宠时，队里的人一起学会（同意书只扣自己的） */
++static void ITEM_LearnRideCode_syncParty(int char_index, int code, char *petname) {
++  int leader, i, m;
++  char msg[256];
++  if (CHAR_getWorkInt(char_index, CHAR_WORKPARTYMODE) == CHAR_PARTY_NONE) return;
++  leader = CHAR_getWorkInt(char_index, CHAR_WORKPARTYMODE) == CHAR_PARTY_LEADER ? char_index : CHAR_getWorkInt(char_index, CHAR_WORKPARTYINDEX1);
++  if (!CHAR_CHECKINDEX(leader)) return;
++  for (i = 0; i < getPartyNum(leader); i++) {
++    m = CHAR_getWorkInt(leader, CHAR_WORKPARTYINDEX1 + i);
++    if (!CHAR_CHECKINDEX(m) || m == char_index || CHAR_getInt(m, CHAR_WHICHTYPE) != CHAR_TYPEPLAYER) continue;
++    if ((CHAR_getInt(m, CHAR_LOWRIDEPETS) & code) == code) continue;
++    CHAR_setInt(m, CHAR_LOWRIDEPETS, CHAR_getInt(m, CHAR_LOWRIDEPETS) | code);
++    CHAR_sendStatusString(m, "x");
++    snprintf(msg, sizeof(msg), "%s 也学会了骑 %s。", CHAR_getChar(m, CHAR_NAME), petname);
++    CHAR_talkToCli(char_index, -1, msg, CHAR_COLORYELLOW);
++  }
++}
++
+ void ITEM_useLearnRideCode(int char_index, int toindex,
+                            int haveitem_index) { // CHAR_LOWRIDEPETS
+   int item_index, i;
+@@ -3572,6 +3590,7 @@
+         CHAR_talkToCli(char_index, -1, token, CHAR_COLORYELLOW);
+         CHAR_DelItem(char_index, haveitem_index);
+         CHAR_sendStatusString(char_index, "x");
++        ITEM_LearnRideCode_syncParty(char_index, NewRides[i].Code, buf1);   /* 补丁 0090 */
+       }
+       break;
+     }
+diff -ru a/npc/npc_riderman.c b/npc/npc_riderman.c
+--- a/server/gmsv/npc/npc_riderman.c	2026-12-16 11:42:10
++++ b/server/gmsv/npc/npc_riderman.c	2026-12-16 11:42:27
+@@ -96,6 +96,13 @@
+   for (i = 0; i < getPartyNum(leader); i++) {
+     m = CHAR_getWorkInt(leader, CHAR_WORKPARTYINDEX1 + i);
+     if (!CHAR_CHECKINDEX(m) || m == talker || CHAR_getInt(m, CHAR_WHICHTYPE) != CHAR_TYPEPLAYER) continue;
++    /* 补丁 0090：用同意书学过的骑宠（LOWRIDEPETS）也一起同步，以前学过的找训练师说句话就补上 */
++    if ((CHAR_getInt(m, CHAR_LOWRIDEPETS) | CHAR_getInt(talker, CHAR_LOWRIDEPETS)) != CHAR_getInt(m, CHAR_LOWRIDEPETS)) {
++      CHAR_setInt(m, CHAR_LOWRIDEPETS, CHAR_getInt(m, CHAR_LOWRIDEPETS) | CHAR_getInt(talker, CHAR_LOWRIDEPETS));
++      CHAR_sendStatusString(m, "x");
++      snprintf(msg, sizeof(msg), "%s 也学会了你用同意书学过的骑宠。", CHAR_getChar(m, CHAR_NAME));
++      CHAR_talkToCli(talker, -1, msg, CHAR_COLORYELLOW);
++    }
+     if (CHAR_getInt(m, CHAR_LEARNRIDE) >= lv) continue;
+     CHAR_setInt(m, CHAR_LEARNRIDE, lv);
+     CHAR_send_P_StatusString(m, CHAR_P_STRING_LEARNRIDE);

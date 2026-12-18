@@ -10,7 +10,8 @@
 //   目标除了单位编号 0~19，还有 20 = 0~9 号这一边全体、21 = 10~19 号那一边全体、22 = 场上所有人、23~26 = 某一排。
 //   一方全倒或收到 BU 就算结束，客户端发 EO 告诉服务端"我离开战斗了"（battle_proc.cpp 里的 lssproto_EO_send）。
 import { aiMode } from './ai_mode.ts';
-import { autoCatch } from './auto_catch.ts';
+import { idle } from './idle.ts';
+import { autoCatch, estimateCatch } from './auto_catch.ts';
 import { battleSpeed } from './battle_speed.ts';
 import { chooseAction, type AiUnit } from './battle_ai.ts';
 import { aiSetting } from './ai_setting.ts';
@@ -80,6 +81,46 @@ export function parseBC(line: string): BattleUnit[] {
   return out;
 }
 
+// 主角和伙伴各自按收到的战斗串计数，避免主角还在播动画时伙伴已经开始下一回合。
+export function caughtTarget(line: string, units: Map<number, BattleUnit>, myNo: number) {
+  for (const [, actor, target] of line.matchAll(/(?:^|\|)BT\|a([\dA-F]+)\|r([\dA-F]+)\|f1(?=\||$)/gi)) {
+    if ((hex(actor) < SIDE_OFFSET) !== (myNo < SIDE_OFFSET)) continue;
+    const u = units.get(hex(target));
+    if (u && autoCatch.hasTarget(u.name, u.gfx)) return true;
+  }
+  return false;
+}
+
+// 主角满栏时，所有客户端按同一顺序选一位伙伴接手。只代抓指定宠，图鉴放生仍由主角处理。
+type CatchTeam = { owner: StatusStore; helpers: { name: string; status: StatusStore }[] };
+// 各连接收到同一回合的 BC 时独立决定，避免动画快慢导致锁定不同的敌人。
+export function catchOrder(units: Map<number, BattleUnit>, owner: BattleUnit, locked?: number) {
+  const rank = (u: BattleUnit) => Number(u.no === locked) * 8
+    + Number(autoCatch.hasTarget(u.name, u.gfx)) * 4 + Number(u.level === 1) * 2 + Number(!!(u.flags & BC_FLG_SLEEP));
+  return [...units.values()].filter(u => (u.no < 10) !== (owner.no < 10)
+    && u.hp > 0 && !(u.flags & BC_FLG_DEAD) && u.level <= owner.level + 5
+    && autoCatch.wants(u.name, u.gfx, u.level))
+    .sort((a, b) => rank(b) - rank(a) || a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp) || a.no - b.no);
+}
+
+export function backupCatch(units: Map<number, BattleUnit>, owner: BattleUnit, team: CatchTeam, locked?: number) {
+  if (!aiMode.on || !autoCatch.on || owner.hp <= 0 || (owner.flags & BC_FLG_DEAD) || team.owner.pets.filter(Boolean).length < 5) return;
+  const allies = [...units.values()].filter(u => (u.no < 10) === (owner.no < 10)
+    && u.no % 10 < 5 && u.hp > 0 && !(u.flags & BC_FLG_DEAD));
+  const targets = catchOrder(units, owner, locked).filter(u => autoCatch.hasTarget(u.name, u.gfx));
+  for (const target of targets) {
+    for (const { name, status } of team.helpers) {
+      if (status.pets.filter(Boolean).length >= 5) continue;
+      const helper = allies.find(u => u.name === name && u.no !== owner.no);
+      if (!helper || target.level > helper.level + 5) continue;
+      const pl = status.player;
+      if (estimateCatch({ ...target, sleep: !!(target.flags & BC_FLG_SLEEP) },
+        { level: helper.level, quick: pl.quick ?? 0, charm: pl.charm ?? 50, luck: pl.luck ?? 0 }) > 0)
+        return { helper, target };
+    }
+  }
+}
+
 // 指令石板的锚点：原版 buttonX 从 820+DX 滑进来停在 -325 处，buttonY = 65（battle_menu.cpp）；方向 D 的图整体再挪 (-34, +10)，和设计稿一致
 const SLAB_X = 820 + 80 - 325 - 34, SLAB_Y = 65 + 10;
 /** 每回合下指令的时间（原版 BATTLE_CNT_DOWN_TIME，30 秒），到点照原版：人发 N（不动），宠物发 W|FF|FF（待机） */
@@ -105,7 +146,7 @@ function battlePos(no: number): [number, number] {
 /** 双方站定后到第一回合之间至少停多久（毫秒），倍速再高也不短于它 */
 const SETTLE_MIN_MS = 800;
 const GROUND_BOX = { X0: -240, Y0: -160, W: 1200, H: 800, K: 2 } as const;
-interface UnitEl { root: HTMLDivElement; body: HTMLImageElement; hp: HTMLDivElement; rhp: HTMLDivElement; no: HTMLImageElement; gfx: number; bmp: number; actor: Actor }
+interface UnitEl { root: HTMLDivElement; body: HTMLImageElement; hp: HTMLDivElement; rhp: HTMLDivElement; no: HTMLImageElement; gfx: number; bmp: number; actor: Actor; drawnLife?: number }
 const sprCache = new Map<number, Promise<SprJson>>();
 function sprData(gfx: number): Promise<SprJson> {
   let p = sprCache.get(gfx);
@@ -198,8 +239,11 @@ export class BattleUI {
   private resultBox: HTMLDivElement;
   private slabP: HTMLDivElement;
   private slabPet: HTMLDivElement;
-  /** 自动战斗开着时不出石板，单独露一个「自动战斗」钮（压下的样子）在它原来的位置，点了改手动（12-11 老板） */
-  private autoBox!: HTMLDivElement;
+  /** 右下常驻自动战斗开关，与指令石板共用 aiMode */
+  private autoBtn!: ImgButton;
+  private idleBtn!: HTMLDivElement;
+  private dexBtn!: HTMLDivElement;
+  private petBtn!: HTMLDivElement;
   private petSkillBtn: ImgButton;
   private petCancelBtn: ImgButton;
   private petName: HTMLDivElement;
@@ -215,12 +259,18 @@ export class BattleUI {
   /** 'player'：等人下指令；'pet'：等给宠物下指令；'none'：这回合指令下完了 */
   phase: 'player' | 'pet' | 'none' = 'none';
   private pending: Pending | null = null;
+  /** 沿用上回合（12-16 老板：每回合都要先点动作再点对象太麻烦）：人和宠物各记上一次选的“要点目标”的指令，
+   *  下回合一开始就带上，直接点对象就出手；想换再点别的动作。原版也是这样记着上回合的。道具不记（可能用完了） */
+  private lastPlayerPick: Pending | null = null;
+  private lastPetPick: { p: Pending; pet: number } | null = null;
   private needPet = false;          // 这回合人下完指令后还要给宠物下指令
   private ending = false;
   private goldAtStart = 0;
   /** 开打时身上几只宠物（打完多了就是抓到了，结算卡片多停一会儿） */
   private petsAtStart = 0;
   private lastResult: BattleResult | null = null;
+  /** M9 AI 伙伴本场战斗的经验结算（可能比老板的 RS 早到或晚到） */
+  private companionGains: { name: string; exp: number; levelUp: boolean; level: number; isPet?: boolean }[] = [];
   /** 勾上后宠物每回合自己用第一个技能打第一个活着的敌人（里程碑 1 的做法） */
   /** 宠物自动（我们加的）：设在“自动战斗设定 → 其它功能”里；以前战斗画面上那个勾存的 sa.petAuto 照旧认 */
   get petAuto(): boolean {
@@ -231,8 +281,20 @@ export class BattleUI {
   prof: ProfessionUI | null = null;
   /** 发战斗指令（B 消息） */
   onCommand: (cmd: string) => void = () => {};
+  /** 别人的气（12-15 老板：气条常驻）：服务端战斗包不带气，只有自己和伙伴（main.ts 从伙伴的连线拿）知道，其他人给 null */
+  mpOf: (u: BattleUnit) => { mp: number; maxMp: number } | null = () => null;
   /** 战斗结束、界面关掉之后 */
   onEnd: () => void = () => {};
+  /** 战斗里右下角的图鉴钮（main.ts 接到 PokedexWindow.toggle） */
+  onPokedex: () => void = () => {};
+  private catchLock?: number;
+  private caughtThisBattle = false;
+  catchTeam: () => CatchTeam = () => ({ owner: this.s, helpers: [] });
+  onCatchBlocked: (msg: string) => void = () => {};
+  /** 战斗里右下「宠物」钮：开关宠物窗（12-17 老板：战斗时宠物面板也常驻） */
+  onPets: () => void = () => {};
+  /** 每回合场上的单位（图鉴「见过就点亮」用） */
+  onSeen: (units: { name: string; gfx: number }[]) => void = () => {};
   /** 战斗中的音效钩子（M2-5 接声音用）：attack / hurt / capture / levelup / win / lose */
   onSound: (kind: string) => void = () => {};
   /** 换背景音乐（捕捉成功那段），返回原来那首的编号 */
@@ -301,12 +363,45 @@ export class BattleUI {
       // 12-11 老板：放石板原位置太碍事，挪到右下角（位置写在 skin.css .sk-autoalone）
       const box = document.createElement('div');
       box.className = 'sk-autoalone';
-      const b = imgButton(99101, 99100, 0, 0, 'abs', '自动战斗', '自动战斗开着：点一下改成手动，下一回合起自己下指令。', () => aiMode.set(false)) as ImgButton;
-      b.setOn(true);
+      const b = imgButton(99101, null, 0, 0, 'abs', '自动战斗', '自动战斗：点一下切换自动或手动。', () => aiMode.set(!aiMode.on)) as ImgButton;
       box.append(b);
       box.hidden = true;
       this.bar.append(box);
-      this.autoBox = box;
+      this.autoBtn = b;
+      // 12-16 老板：战斗里也能切原地遇敌（原地遇敌一场接一场，平时根本没空去点右上那个钮）；位置 skin.css #idleBattle
+      // 12-16 老板要跟自动战斗钮统一风格：同一块石头，图标换交叉双剑（99103 / 99102，tools/ui_d/idle_icon.py）
+      const ibox = document.createElement('div');
+      ibox.id = 'idleBattle';
+      ibox.className = 'sk-autoalone';
+      const ib = imgButton(99103, null, 0, 0, 'abs', '原地遇敌', '原地遇敌（G）：开启时图标亮起，点一下关；关着时点一下，这场打完就开始。', () => idle.toggle()) as ImgButton;
+      ib.addEventListener('click', (e) => e.stopPropagation());
+      ibox.append(ib);
+      this.bar.append(ibox);
+      this.idleBtn = ibox;
+      const paintIdle = () => {
+        ib.setOn(idle.on || idle.pendingStart);
+        ib.title = idle.on ? '原地遇敌开着：点一下关' : idle.pendingStart ? '这场打完就开原地遇敌：再点一下取消' : '原地遇敌关着：点一下，这场打完就开';
+      };
+      paintIdle();
+      idle.onChange(paintIdle);
+      // 12-16 老板：宠物图鉴战斗里常驻，随时能看。同款石块画一本书（99105 / 99104，tools/ui_d/dex_icon.py）；位置 skin.css #dexBattle
+      const dbox = document.createElement('div');
+      dbox.id = 'dexBattle';
+      dbox.className = 'sk-autoalone';
+      const db = imgButton(99105, 99104, 0, 0, 'abs', '宠物图鉴', '宠物图鉴：战斗里也能打开看，再点一下关。', () => this.onPokedex());
+      db.addEventListener('click', (e) => e.stopPropagation());
+      dbox.append(db);
+      this.bar.append(dbox);
+      this.dexBtn = dbox;
+      // 12-17 老板：战斗时宠物面板也加个钮常驻。同款石块画爪印（99107 / 99106，tools/ui_d/pet_icon.py）；位置 skin.css #petBattle
+      const pbox = document.createElement('div');
+      pbox.id = 'petBattle';
+      pbox.className = 'sk-autoalone';
+      const pb = imgButton(99107, 99106, 0, 0, 'abs', '宠物', '宠物窗：战斗里也能打开看血、技能，再点一下关。', () => this.onPets());
+      pb.addEventListener('click', (e) => e.stopPropagation());
+      pbox.append(pb);
+      this.bar.append(pbox);
+      this.petBtn = pbox;
     }
     this.slabPet = this.slab(25140, []);
     const pm = meta(25140) ?? { ox: 0, oy: 0 };
@@ -484,8 +579,8 @@ export class BattleUI {
     const ax = -m.ox, ay = -m.oy;
     const bg = pic(base, ax, ay, 'abs'); bg.style.zIndex = '0';
     box.append(bg);
-    // 按下的图是“平时的图号 - 1”（anim_tbl.h 的 CG_BATTLE_*_DOWN）
-    for (const [up, label, tip, fn] of btns) box.append(imgButton(up, up - 1, ax, ay, 'abs', label, tip, () => { if (this.phase === 'player') fn(); }));
+    // 普通指令按下用图号减一，自动战斗用亮度表示开关。
+    for (const [up, label, tip, fn] of btns) box.append(imgButton(up, up === 99101 ? null : up - 1, ax, ay, 'abs', label, tip, () => { if (this.phase === 'player') fn(); }));
     box.hidden = true;
     this.bar.append(box);
     return box;
@@ -565,12 +660,16 @@ export class BattleUI {
 
   /** 进战斗（EN 回复 result>0，field 是战场编号，决定背景） */
   start(field = -1) {
+    this.catchLock = undefined;
+    this.caughtThisBattle = false;
     this.drawGround(field);
     this.newStage();
     this.units.clear(); this.turn = -1; this.active = true; this.ending = false; this.phase = 'none'; this.pending = null;
+    if (this.lastPlayerPick?.cmd === 'T') this.lastPlayerPick = null;   // 捕捉只沿用到这一场打完，新的一场默认攻击
     this.leftReady = false; this.leftWait = false; this.escapedSelf = false; this.battleId++; this.aiFirst = true;
     this.fieldBox.replaceChildren(); this.unitEls.clear(); this.nix.clear();
     this.lastResult = null;
+    this.companionGains = [];
     this.goldAtStart = this.player.gold ?? 0;
     this.petsAtStart = this.s.pets.filter((p) => p).length;
     this.logBox.replaceChildren(); this.logBox.hidden = true; this.reportBtn.classList.remove('on');
@@ -614,6 +713,7 @@ export class BattleUI {
     } else if (tag === 'BC') {
       const prev = this.units;
       this.units = new Map(parseBC(line).map((u) => [u.no, u]));
+      this.onSeen([...this.units.values()]);
       // 自己的宠物不在场上了（被打飞、跑掉、被偷走，或开战时耐久力 0 没上场）：服务端已经把出战取消了（CHAR_DEFAULTPET = -1）
       // 但不另外通知客户端。原版在宠物离场的演出里自己把 pc.battlePetNo 改成 -1（oft.cpp monster() case 11/89/96），这里照样改，
       // 不然宠物窗还写“出战中”，下一场宠物却不出来。
@@ -656,7 +756,7 @@ export class BattleUI {
           if (this.bpFlag & BP_PLAYER_MENU_OFF) this.onCommand('N');
           this.phase = 'none';
           if (this.needPet) this.enterPetPhase();
-        } else this.phase = 'player';
+        } else { this.phase = 'player'; this.pending = this.carryPlayerPick(); }
         if (this.phase !== 'none') this.startCountdown();
         this.render();
       }
@@ -664,6 +764,7 @@ export class BattleUI {
       this.log('逃跑成功');
       this.finish();
     } else if (/^[Bb][A-Za-z!#$%+]$/.test(tag)) {   // 其余 B 开头的都是演出串（以前只认 BH 等几种开头，BB、BY、BL、BK 开头的整串会被漏掉）
+      this.caughtThisBattle ||= caughtTarget(line, this.units, this.myNo);
       const played = this.stage.play(line);
       this.render();   // 先开演再重画：演出时血条收起、右下写 AI 这回合做了什么
       void played.then(() => {
@@ -678,6 +779,15 @@ export class BattleUI {
   /** 战斗结算（RS）。可能在界面关掉前或后到，都显示出来 */
   result(r: BattleResult) {
     this.lastResult = r;
+    this.showResult();
+  }
+
+  /** M9 AI 伙伴战斗结算（伙伴 Session 收到 RS 后转发进来）：在老板下面追加显示 */
+  addCompanionResult(gains: { name: string; exp: number; levelUp: boolean; level: number; isPet?: boolean }[]) {
+    if (!gains.length) return;
+    // 12-17 老板：里拉拉升级了结算窗里没有。几个伙伴各自收到结算、各发一次，原来后一个把前一个整个盖掉，只剩最后一个伙伴；改成叠加（同名的以新的为准）
+    const names = new Set(gains.map((g) => g.name));
+    this.companionGains = [...this.companionGains.filter((g) => !names.has(g.name)), ...gains];
     this.showResult();
   }
 
@@ -759,9 +869,11 @@ export class BattleUI {
     // 地震时（还有 148~150 号战场一直）单位按自己的纵坐标上下错开（原版 set_raster_pos）；跟着单位的特效一起错开
     const wave = st.quaking || this.waveMap();
     const qdy = (y: number) => (wave ? -RASTER_TBL[((Math.floor(y) >> 3) + st.piyoPoint + (st.quaking ? st.quakeCur : 0)) & 63] : 0);
+    let lifeChanged = false;
     for (const ue of this.unitEls.values()) {
       const a = ue.actor;
       ue.root.style.display = a.hidden ? 'none' : '';
+      if (a.life !== ue.drawnLife) lifeChanged = true;   // 演出里扣了血、补了血：这一帧重画血条
       pos(ue.root, a.x, a.y + qdy(a.y));
       ue.root.style.zIndex = String(Math.round(a.y));
       const fr = a.frame ?? a.spr?.still;
@@ -774,6 +886,7 @@ export class BattleUI {
         ue.body.src = `/api/gfx/${fr.bmp}.png`;
       }
     }
+    if (lifeChanged) this.render();
     // 飘字：伤害数字（原版字体，颜色照调色板）、Miss/Guard/Counter 字图、打中火花
     const live = new Set(this.stage.effects);
     for (const [e, el] of this.effEls) if (!live.has(e)) { el.remove(); this.effEls.delete(e); }
@@ -1020,7 +1133,7 @@ export class BattleUI {
           const what = f & (1 << 10) ? `，被镜子反弹，自己受伤 ${n}` : f & (1 << 11) ? `，被吸收，对方回复 ${n}` : f & (1 << 12) ? '，被护盾挡住' : '';
           if (what) this.log(`${this.name(atk)} ${verb} ${this.name(tgt)}${what}`, `${this.name(atk)} ${verb}${what}`);
           // 标志位 1<<0 打倒（ATT_DEATH）、1<<5 躲开（ATT_DODGE）：打最后一下时服务端不再发 BC，倒下要从这里认
-          else if (f & (1 << 5)) this.log(`${this.name(atk)} ${verb} ${this.name(tgt)}，被躲开了`, `${this.name(atk)} ${verb}，被躲开了`);
+          else if (f & (1 << 5)) this.log(`${this.name(atk)} ${verb} ${this.name(tgt)}，被躲开了`, `${this.name(atk)} ${verb} ${this.name(tgt)}，没打中`);
           else this.logHit([this.name(atk)], verb, this.name(tgt), n, !!(f & 1));
         }
         last = tgt;
@@ -1038,44 +1151,60 @@ export class BattleUI {
   /** 自动战斗（原版 AI_ChooseAction）：人和宠物各发一条，不出石板、不倒计时；做了什么在演出时右下黄字写着 */
   private runAi(playerOff: boolean) {
     const units = new Map<number, AiUnit>();
-    for (const u of this.units.values()) units.set(u.no, { no: u.no, hp: u.hp, maxHp: u.maxHp, dead: !!(u.flags & BC_FLG_DEAD) || u.hp <= 0 });
+    for (const u of this.units.values()) units.set(u.no, { no: u.no, hp: u.hp, maxHp: u.maxHp, dead: !!(u.flags & BC_FLG_DEAD) || u.hp <= 0, flags: u.flags });
     const pet = this.s.battlePet;
+    const me = this.units.get(this.myNo);
+    const candidates = !this.caughtThisBattle && autoCatch.on && me ? catchOrder(this.units, me, this.catchLock) : [];
     const r = chooseAction({
       myNo: this.myNo, units,
       playerMenuOff: !!(this.bpFlag & BP_PLAYER_MENU_OFF), petMenuOff: !!(this.bpFlag & BP_PET_MENU_OFF),
       mp: this.player.mp ?? this.mp, maxMp: this.player.maxMp ?? 100,
       items: this.s.items, magics: this.s.magics,
       petSkills: pet >= 0 ? this.s.petSkills[pet] ?? [] : [], hasBattlePet: pet >= 0 && this.petInBattle(),
-      first: this.aiFirst,
+      first: this.aiFirst && !candidates.length,
     }, aiSetting());
     if (r.usedFirst) this.aiFirst = false;
     // 自动捉宠（ui/auto_catch.ts，12-11 老板方案）：
     //   1. 捕捉公式见 server/gmsv/battle/battle_event.c:3691 BATTLE_CaptureCheck（高人 5 级以上必失败，残血/睡眠加成大）；
     //      受伤害会立刻打醒睡眠（battle_event.c:1442），所以目标睡着时绝不打。
-    //   2. 勾了定向宠就只抓勾了的（name+gfx 匹配，不限 1 级但 <= 人级+5）；没勾则退回抓 1 级怪。
+    //   2. 指定宠按任务或培养抓，其他宠按点亮图鉴抓。主角满栏时优先让伙伴代抓指定宠。
     //   3. 宠物有安全催眠技先催眠 → 已睡直接抓 → 未睡且血 > 30% 时估伤不打死（宠物攻 < 目标剩余血一半）则宠物普攻压血、人防御 → 否则人捕捉、宠物待机。
-    const me = this.units.get(this.myNo);
-    const canCatchNow = autoCatch.on && !playerOff && !(this.bpFlag & BP_PLAYER_MENU_OFF)
-      && r.player !== 'E' && !!me && !(me.flags & BC_FLG_DEAD) && me.hp > 0
-      && this.s.pets.filter(Boolean).length < 5;
+    const canCatchNow = !this.caughtThisBattle && autoCatch.on && r.player !== 'E' && !!me && !(me.flags & BC_FLG_DEAD) && me.hp > 0;
     if (canCatchNow) {
-      const enemySide = this.myNo < SIDE_OFFSET ? 1 : 0;
-      const myLv = this.player.level ?? me.level ?? 1;
-      const targeted = autoCatch.hasAnyTarget();
-      const cands = [...this.units.values()].filter((u) => {
-        if ((u.no >= SIDE_OFFSET ? 1 : 0) !== enemySide) return false;
-        if ((u.flags & BC_FLG_DEAD) || u.hp <= 0) return false;
-        if (u.level > myLv + 5) return false;   // battle_event.c:3707 怪比人高 5 级以上直接抓不了
-        return targeted ? autoCatch.matches(u.name, u.gfx) : u.level === 1;
-      });
-      // 多只符合条件时优先抓已经睡着的，其次血量比例更低的（盯着同一只压血直到抓到）
-      cands.sort((a, b) => {
-        const sa = (a.flags & BC_FLG_SLEEP) ? 1 : 0, sb = (b.flags & BC_FLG_SLEEP) ? 1 : 0;
-        if (sa !== sb) return sb - sa;
-        const ra = a.maxHp > 0 ? a.hp / a.maxHp : 1, rb = b.maxHp > 0 ? b.hp / b.maxHp : 1;
-        return ra - rb;
-      });
-      const target = cands[0];
+      const myLv = me.level;
+      let target: BattleUnit | undefined = candidates[0];
+      this.catchLock = target?.no;
+      if (target && r.safety) {
+        // 不覆盖已安排的支援、低血防御。宠物也不能沿用原本的攻击指令。
+        r.pet = 'W|FF|FF';
+        target = undefined;
+      }
+      if (target && this.s.pets.filter(Boolean).length >= 5) {
+        const plan = backupCatch(this.units, me, this.catchTeam(), this.catchLock);
+        if (plan) {
+          this.catchLock = plan.target.no;
+          r.label = `宠物栏已满，${plan.helper.name} 代抓 ${plan.target.name}`;
+        } else {
+          r.label = `宠物栏已满，无法抓${target.name}。已切手动，请在战后腾出空位`;
+          this.log(r.label);
+          idle.stop('');
+          aiMode.set(false);
+          this.onCatchBlocked(r.label);
+        }
+        if (!playerOff) r.player = 'G';
+        r.pet = 'W|FF|FF';
+        target = undefined;
+      } else if (target && playerOff) {
+        r.pet = 'W|FF|FF';
+        target = undefined;
+      }
+      // 12-16 老板：按公式估一下，成功率是 0 的不扔（以前满血 1 级贝鲁卡扔了 70 次全失败），照常打
+      if (target) {
+        const pl = this.player;
+        const est = estimateCatch({ name: target.name, gfx: target.gfx, hp: target.hp, maxHp: target.maxHp, level: target.level, sleep: !!(target.flags & BC_FLG_SLEEP) },
+          { level: myLv, quick: pl.quick ?? 0, charm: pl.charm ?? 50, luck: pl.luck ?? 0 });
+        if (est <= 0) { r.label = `自动捉宠：${target.name} 抓不到（成功率 0）`; target = undefined; }
+      }
       if (target) {
         const sleeping = !!(target.flags & BC_FLG_SLEEP);
         const hpRatio = target.maxHp > 0 ? target.hp / target.maxHp : 1;
@@ -1094,18 +1223,18 @@ export class BattleUI {
         if (sleepSk) {
           const skTgt = sleepSk.target === 3 ? otherSide : sleepSk.target === 4 ? 22 : target.no;
           r.player = 'G';
-          r.pet = `W|${X(sleepSk.slot)}|${X(skTgt)}`;
+          r.pet = `W|${X(sleepSk.slot)}|${X(skTgt)}|FIX`;
           r.label = `自动捉宠：催眠 ${target.name}`;
         } else if (sleeping) {
-          r.player = `T|${X(target.no)}`;
+          r.player = `T|${X(target.no)}|FIX`; autoCatch.noteTry(target.name, target.gfx);
           r.pet = 'W|FF|FF';
           r.label = `自动捉宠：捕捉 ${target.name}（已催眠）`;
         } else if (hpRatio > 0.3 && normalAtk && safeHit) {
           r.player = 'G';
-          r.pet = `W|${X(normalAtk.slot)}|${X(target.no)}`;
+          r.pet = `W|${X(normalAtk.slot)}|${X(target.no)}|FIX`;
           r.label = `自动捉宠：先压血 ${target.name}（剩 ${hpPct}%）`;
         } else {
-          r.player = `T|${X(target.no)}`;
+          r.player = `T|${X(target.no)}|FIX`; autoCatch.noteTry(target.name, target.gfx);
           r.pet = 'W|FF|FF';
           r.label = `自动捉宠：捕捉 ${target.name}（剩 ${hpPct}%）`;
         }
@@ -1128,6 +1257,18 @@ export class BattleUI {
     if (this.bpFlag & BP_PET_MENU_OFF) { this.onCommand('W|FF|FF'); this.phase = 'none'; return; }
     if (this.petAuto) { this.petAutoCommand(); return; }   // 自动战斗设定 → 其它功能 → 宠物自动
     this.phase = 'pet';
+    const lp = this.lastPetPick;
+    if (lp && lp.pet === this.s.battlePet && (this.s.petSkills[lp.pet] ?? []).some((k) => k && k.slot === lp.p.arg)) this.pending = lp.p;
+  }
+
+  /** 这回合人一开始带上的指令：上回合选的（精灵要气够），没有就是攻击 */
+  private carryPlayerPick(): Pending {
+    const lp = this.lastPlayerPick;
+    if (lp && lp.kind === 'magic') {
+      const m = this.s.magics.find((x) => x && x.slot === lp.arg);
+      if (m && (this.mp || this.player.mp || 0) >= m.mp) return lp;
+    } else if (lp) return lp;
+    return { cmd: 'H', target: T.OTHER, kind: 'plain', label: '攻击' };
   }
 
   private petAutoCommand() {
@@ -1167,6 +1308,10 @@ export class BattleUI {
     if (t === T.ALL) return this.commit(`${p.cmd}${arg}|${X(22)}`);
     if (p.kind === 'magic' && t === MAGIC_ALL_ROWS) return this.commit(`J${arg}|${X(this.myNo < SIDE_OFFSET ? 21 : 20)}`);
     if (t === T.NONE) return this.commit(`${p.cmd}${arg}|${X(this.myNo)}`);
+    if (p.kind !== 'item') {
+      if (this.phase === 'player') this.lastPlayerPick = p;
+      else if (this.phase === 'pet') this.lastPetPick = { p, pet: this.s.battlePet };
+    }
     this.pending = p;
     this.sub.replaceChildren();
     this.render();
@@ -1528,12 +1673,17 @@ export class BattleUI {
       const who = g.pet === -2 ? (this.player.name ?? '人物') : (this.s.pets[g.pet]?.freeName || this.s.pets[g.pet]?.name || `宠物${g.pet + 1}`);
       if (g.exp > 0 || g.levelUp) rows.push(`${who}　经验 +${g.exp}${g.levelUp ? '\u0001' : ''}`);
     }
+    for (const cg of this.companionGains) {
+      if (cg.exp > 0 || cg.levelUp) {
+        rows.push(`${cg.name}　经验 +${cg.exp}${cg.levelUp ? `（升到 Lv.${cg.level}）\u0001` : ''}`);
+      }
+    }
     if (gold) rows.push(`石币 ${gold > 0 ? '+' : ''}${gold}`);
     if (r?.items.length) rows.push(`得到：${r.items.join('、')}`);
     const newPets = this.s.pets.filter((p) => p).length - this.petsAtStart;
     if (newPets > 0) rows.push(`抓到宠物 ${newPets} 只！`);
     if (!rows.length) return;
-    const big = newPets > 0 || (r?.gains ?? []).some((g) => g.levelUp);
+    const big = newPets > 0 || (r?.gains ?? []).some((g) => g.levelUp) || this.companionGains.some((g) => g.levelUp);
     this.resultBox.replaceChildren();
     const h = document.createElement('b'); h.textContent = '战斗结算'; this.resultBox.appendChild(h);
     for (const t of rows) {
@@ -1550,6 +1700,15 @@ export class BattleUI {
   }
   private resultTimer = 0;
   private resultSounded: BattleResult | null = null;
+  /** 取消选目标或收起战斗子菜单，不向服务器发送指令。 */
+  get commandOpen() { return this.active && (!!this.pending || this.sub.childElementCount > 0); }
+  closeCommand() {
+    this.pending = null;
+    this.sub.replaceChildren();
+    this.sub.className = 'submenu';
+    this.render();
+  }
+
   /** 收起结算卡片（玩家自己走路时） */
   get resultOpen() { return !this.resultBox.hidden; }
   hideResult() { this.resultBox.hidden = true; clearTimeout(this.resultTimer); }
@@ -1586,10 +1745,10 @@ export class BattleUI {
       for (const a of e.atks) if (!last.atks.includes(a)) last.atks.push(a);
       last.dmgs.push(...e.dmgs);
     } else this.bItems.push(e.kind === 'hit' ? { ...e, atks: [...e.atks], dmgs: [...e.dmgs] } : e);
-    // 一行放最近 3 条
+    // 12-16 老板：一次只放正在演的这一条，简洁明了（以前一行挤 3 条）；全部的在战报记录里
     const line = this.bLine;
     line.replaceChildren();
-    this.bItems.slice(-3).forEach((it, k) => {
+    this.bItems.slice(-1).forEach((it, k) => {
       if (k) { const sep = document.createElement('span'); sep.className = 'sep'; sep.textContent = '｜'; line.append(sep); }
       const sp = document.createElement('span'); this.paint(sp, it, true); line.append(sp);
     });
@@ -1607,7 +1766,15 @@ export class BattleUI {
     const span = (t: string, c: string) => { const x = document.createElement('span'); x.className = c; x.textContent = t; return x; };
     const names = (list: string[]) => list.flatMap((n, k) => (k ? [document.createTextNode('、'), span(n, side.get(n) ?? 'me')] : [span(n, side.get(n) ?? 'me')]));
     if (e.kind === 'hit') {
-      if (brief) host.append(...names(e.atks), ` ${e.verb} `, span(e.dmgs.join('、'), 'dmg'));
+      // 12-16 老板：横幅不写对谁，敌人打过来时看不出谁挨打 → 敌方出手的写上打的是我方谁；我方出手的照旧不写
+      const foeHit = brief && e.atks.length > 0 && side.get(e.atks[0]) === 'foe' && side.get(e.tgt) === 'me';
+      // 12-16 老板：敌方打过来就写「谁 攻击 谁，受伤 多少」，0 写「没受伤」
+      if (foeHit) {
+        const total = e.dmgs.reduce((s, d) => s + (Number(d) || 0), 0);
+        host.append(...names(e.atks), ` ${e.verb} `, span(e.tgt, 'me'), total > 0 ? '，受伤 ' : '，没受伤');
+        if (total > 0) host.append(span(String(total), 'dmg'));
+      }
+      else if (brief) host.append(...names(e.atks), ` ${e.verb} `, span(e.dmgs.join('、'), 'dmg'));
       else host.append(...names(e.atks), ` ${e.verb} `, span(e.tgt, side.get(e.tgt) ?? 'foe'), ' ', span(e.dmgs.join('、'), 'dmg'));
       if (e.down) host.append('，', span('倒下', 'bad'));
       return;
@@ -1655,12 +1822,22 @@ export class BattleUI {
         l.style.width = `round(calc(var(--u) * ${max > 0 ? Math.floor(Math.max(0, Math.min(1, v / max)) * 40) : 0}), 1px)`;
         box.appendChild(l);
       };
-      line('hpl', frame === 26014 ? 4 : 9, u.hp, u.maxHp);
-      if (frame === 26019 && this.status) line('mpl', 13, this.s.player.mp ?? 0, this.s.player.maxMp ?? 0);
+      // 12-16 老板：扣血要当场看到——演出单位的 life 是演出里实时扣的（每回合开头跟服务端同步），血条照它画
+      const lv = ue.actor.maxLife > 0 ? ue.actor.life : u.hp, lm = ue.actor.maxLife > 0 ? ue.actor.maxLife : u.maxHp;
+      ue.drawnLife = lv;
+      line('hpl', frame === 26014 ? 4 : 9, lv, lm);
+      // 12-16 老板说看不到伙伴气条：其实画了，只是伙伴打连场气常是 0，线长 0 看不见——气条底下垫一根暗黄的底槽，空了也看得出
+      if (frame === 26019 && this.status) { line('mpt', 13, 1, 1); line('mpl', 13, this.s.player.mp ?? 0, this.s.player.maxMp ?? 0); }
+      else if (frame === 26014) { const m = this.mpOf(u); if (m) { line('mpt', 6.5, 1, 1); line('mpl', 6.5, m.mp, m.maxMp); } }
       // 什么时候画血条照原版：选指令时（BattleMenuProc）20 个全画；指令下完等结果时（RECEIVE_MOVIE）只画自己这一边；
       // 演出时（MOVIE）不画——这版没有逐条演出，冒“No!”的那一下就是演出，那只单位先不画，免得“No!”压在框上
-      const mySide = (u.no >= SIDE_OFFSET) === (this.myNo >= SIDE_OFFSET);
-      hp.hidden = u.hp <= 0 || this.nix.has(u.no) || (this.phase === 'none' && !mySide) || this.stage.playing || ue.actor.hidden;
+      // 12-15 老板：敌我双方的血条、气条常驻，演出时、等结果时也画（倒下的、冒“No!”的那一下照旧不画）
+      // 12-16 老板：怪死了血条还在——演出里已经打倒了（演出单位的 life 归 0），新血量要等这回合演完才到；以演出里的为准
+      hp.hidden = dead || u.hp <= 0 || ue.actor.life <= 0 || this.nix.has(u.no) || ue.actor.hidden;
+      // 12-16 老板：1 级宠出现做个标记（1 级抓回来成长最好），敌方 1 级的在血条左边挂个金色「1级」
+      if (u.level === 1 && (u.no >= SIDE_OFFSET) !== (this.myNo >= SIDE_OFFSET)) {
+        const tag = document.createElement('b'); tag.className = 'lv1'; tag.textContent = '1级'; hp.appendChild(tag);
+      }
       ue.rhp.replaceChildren();
       ue.rhp.hidden = hp.hidden || u.no !== this.myNo || !(u.ride > 0);
       if (!ue.rhp.hidden) line('hpl', 9, u.petHp, u.petMaxHp, ue.rhp);
@@ -1674,10 +1851,14 @@ export class BattleUI {
     if (!this.animRaf && this.active) this.animRaf = requestAnimationFrame(this.animate);
 
     // 指令石板：人的回合出 PLAYER 石板，宠物的回合出 PET 石板，指令下完滑出画面
-    (this.slabP.querySelector('button[aria-label="自动战斗"]') as ImgButton | null)?.setOn(aiMode.on);   // 开着就压下
+    (this.slabP.querySelector('button[aria-label="自动战斗"]') as ImgButton | null)?.setOn(aiMode.on);
     this.showSlab(this.slabP, this.phase === 'player' && !this.ending);
     this.showSlab(this.slabPet, this.phase === 'pet' && !this.ending);
-    this.autoBox.hidden = !(aiMode.on && this.active && !this.ending && this.phase !== 'player' && this.phase !== 'pet');
+    this.idleBtn.hidden = !(this.active && !this.ending);
+    this.dexBtn.hidden = this.idleBtn.hidden;
+    this.petBtn.hidden = this.idleBtn.hidden;
+    this.autoBtn.parentElement!.hidden = this.idleBtn.hidden;
+    this.autoBtn.setOn(aiMode.on);
     const petPending = this.phase === 'pet' && !!this.pending;
     this.petSkillBtn.hidden = petPending;
     this.petCancelBtn.hidden = !petPending;

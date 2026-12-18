@@ -1,0 +1,157 @@
+diff -ruN a/server/gmsv/function.c b/server/gmsv/function.c
+--- a/server/gmsv/function.c	2026-12-17 08:44:03
++++ b/server/gmsv/function.c	2026-12-17 08:44:03
+@@ -468,6 +468,7 @@
+     {{"AirInit"}, NPC_AirInit, 0},
+     {{"AirTalked"}, NPC_AirTalked, 0},
+     {{"AirLoop"}, NPC_AirLoop, 0},
++    {{"AirWindowTalked"}, NPC_AirWindowTalked, 0},   /* 单机补丁 0099 */
+ 
+     {{"CharmInit"}, NPC_CharmInit, 0},
+     {{"CharmTalked"}, NPC_CharmTalked, 0},
+diff -ruN a/server/gmsv/include/npc_airplane.h b/server/gmsv/include/npc_airplane.h
+--- a/server/gmsv/include/npc_airplane.h	2026-12-17 08:44:03
++++ b/server/gmsv/include/npc_airplane.h	2026-12-17 08:44:03
+@@ -3,6 +3,7 @@
+ 
+ BOOL NPC_AirInit( int meindex );
+ void NPC_AirLoop( int meindex );
++void NPC_AirWindowTalked(int meindex, int talkerindex, int seqno, int select, char *data);   /* 单机补丁 0099 */
+ void NPC_AirTalked( int meindex , int talkerindex , char *szMes ,
+                      int color );
+ BOOL NPC_AirCheckAllowItem( int meindex, int char_index, BOOL pickupmode);
+diff -ruN a/server/gmsv/npc/npc_airplane.c b/server/gmsv/npc/npc_airplane.c
+--- a/server/gmsv/npc/npc_airplane.c	2026-12-17 08:44:03
++++ b/server/gmsv/npc/npc_airplane.c	2026-12-17 08:48:57
+@@ -160,6 +160,111 @@
+ /*********************************
+  *   仄井仃日木凶凛及质
+  *********************************/
++/* ---- 单机补丁 0099：点飞机 → 选目的地 → 确认 → 全队一起传过去（12-17 老板：
++ * 原版要一个人面向飞机按组队上机、再等它飞，带着伙伴组队上不去，点它也不回话）。
++ * 每人按航线票价（needstone）算，钱全从点飞机的人身上扣（伙伴算老板自己的）。 ---- */
++#define SP_AIR_WIN_MENU 8890
++#define SP_AIR_WIN_OK 8900 /* 8900 + 目的地序号 */
++typedef struct { const char *name; int fl, x, y, price; } SP_AIR_DEST;
++typedef struct { SP_AIR_DEST a, b; int oneway; } SP_AIR_ROUTE;
++/* 原版航线（data/npc/chatroom/airplane*.arg）：四个村子各自和奇努伊往返，福尔德两班单程去吉鲁岛。
++ * 落点取航线起点附近能走出去的格子 */
++static const SP_AIR_ROUTE sp_air_routes[] = {
++    {{"玛丽娜丝渔村", 2000, 105, 93, 1000}, {"奇努伊村", 6000, 42, 84, 1000}, 0},
++    {{"米兰达机场", 5543, 20, 24, 1000}, {"奇努伊村", 6000, 42, 84, 1000}, 0},
++    {{"卡鲁它那村", 4000, 92, 58, 1000}, {"奇努伊村", 6000, 42, 84, 1000}, 0},
++    {{"达那村", 5100, 39, 38, 1000}, {"奇努伊村", 6000, 42, 84, 1000}, 0},
++    {{"福尔德村", 5000, 45, 70, 3000}, {"西吉鲁区", 300, 159, 296, 3000}, 1},
++    {{"福尔德村", 5000, 43, 70, 3000}, {"北吉鲁区", 300, 166, 94, 3000}, 1},
++};
++#define SP_AIR_ROUTEN ((int)(sizeof(sp_air_routes) / sizeof(sp_air_routes[0])))
++
++static int SP_AirParty(int talker, int *who) {   /* 全队的玩家（含伙伴），返回人数 */
++  int n = 0, i;
++  int leader = talker;
++  if (CHAR_getWorkInt(talker, CHAR_WORKPARTYMODE) == CHAR_PARTY_CLIENT)
++    leader = CHAR_getWorkInt(talker, CHAR_WORKPARTYINDEX1);
++  if (!CHAR_CHECKINDEX(leader)) leader = talker;
++  who[n++] = leader;
++  if (CHAR_getWorkInt(leader, CHAR_WORKPARTYMODE) == CHAR_PARTY_LEADER) {
++    for (i = 1; i < getPartyNum(leader); i++) {
++      int m = CHAR_getWorkInt(leader, i + CHAR_WORKPARTYINDEX1);
++      if (CHAR_CHECKINDEX(m) && CHAR_getInt(m, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER) who[n++] = m;
++    }
++  }
++  return n;
++}
++/* 在这个村子能飞去的地方（按原版航线，在哪个村子点飞机就列哪个村子的航线） */
++static int SP_AirDests(int meindex, int talker, SP_AIR_DEST *out) {
++  int n = 0, i, fl = CHAR_getInt(talker, CHAR_FLOOR);
++  for (i = 0; i < SP_AIR_ROUTEN; i++) {
++    const SP_AIR_ROUTE *r = &sp_air_routes[i];
++    if (r->a.fl == fl) { out[n] = r->b; out[n].price = r->a.price; n++; }
++    else if (!r->oneway && r->b.fl == fl) { out[n] = r->a; out[n].price = r->a.price; n++; }
++  }
++  return n;
++}
++static void SP_AirWin(int meindex, int talker, int wtype, int btype, int seq, const char *msg) {
++  char esc[2048];
++  int fd = getfdFromCharaIndex(talker);
++  if (fd == -1) return;
++  makeEscapeString((char *)msg, esc, sizeof(esc));
++  GmsvServer_WN_send(fd, wtype, btype, seq, CHAR_getWorkInt(meindex, CHAR_WORKOBJINDEX), esc);
++}
++static void SP_AirMenu(int meindex, int talker) {
++  SP_AIR_DEST d[8];
++  int who[8], i, n, np, price;
++  char buf[1024];
++  if (CHAR_getWorkInt(talker, CHAR_WORKPARTYMODE) == CHAR_PARTY_CLIENT) {
++    CHAR_talkToCli(talker, meindex, "嘎～（请队长来买票）", CHAR_COLORYELLOW);
++    return;
++  }
++  n = SP_AirDests(meindex, talker, d);
++  if (n <= 0) {
++    CHAR_talkToCli(talker, meindex, "嘎～（飞行中，请到机场搭机）", CHAR_COLORYELLOW);
++    return;
++  }
++  np = SP_AirParty(talker, who);
++  snprintf(buf, sizeof(buf), "2\n  加美航空：要飞去哪里？\n  （全队 %d 人，票价按人算）", np);
++  for (i = 0; i < n; i++) {
++    size_t l = strlen(buf);
++    snprintf(buf + l, sizeof(buf) - l, "\n        ＜ %s　每人 %d 石币 ＞", d[i].name, d[i].price);
++  }
++  /* 开头的 "2" 告诉客户端前两行是说明、选项从第 3 行起；回传的 data 是选项序号（从 1 起） */
++  SP_AirWin(meindex, talker, WINDOW_MESSAGETYPE_SELECT, WINDOW_BUTTONTYPE_CANCEL, SP_AIR_WIN_MENU, buf);
++}
++void NPC_AirWindowTalked(int meindex, int talkerindex, int seqno, int select, char *data) {
++  SP_AIR_DEST d[8];
++  int who[8], i, n, np, price, k;
++  char buf[512];
++  if (!CHAR_CHECKINDEX(talkerindex) || NPC_Util_CharDistance(talkerindex, meindex) > 4) return;
++  n = SP_AirDests(meindex, talkerindex, d);
++  np = SP_AirParty(talkerindex, who);
++  price = 0;
++  if (seqno == SP_AIR_WIN_MENU) {
++    k = atoi(data) - 1;
++    if (select == WINDOW_BUTTONTYPE_CANCEL || k < 0 || k >= n) return;
++    price = d[k].price;
++    snprintf(buf, sizeof(buf), "\n  飞往 %s\n\n  %d 人，共 %d 石币。\n\n  确定起飞吗？", d[k].name, np, price * np);
++    SP_AirWin(meindex, talkerindex, WINDOW_MESSAGETYPE_MESSAGE, WINDOW_BUTTONTYPE_YESNO, SP_AIR_WIN_OK + k, buf);
++    return;
++  }
++  k = seqno - SP_AIR_WIN_OK;
++  if (k < 0 || k >= n || select != WINDOW_BUTTONTYPE_YES) return;
++  price = d[k].price;
++  if (CHAR_getInt(talkerindex, CHAR_GOLD) < price * np) {
++    NPC_AirSendMsg(meindex, talkerindex, NPC_AIR_MSG_GOLD);
++    return;
++  }
++  if (price * np > 0) CHAR_DelGold(talkerindex, price * np);
++  CHAR_send_P_StatusString(talkerindex, CHAR_P_STRING_GOLD);
++  for (i = 0; i < np; i++) NPC_AirSendMsg(meindex, who[i], NPC_AIR_MSG_START);
++  /* 领队先传、队员跟着传（同 map_warppoint.c 踩传送点的做法），队伍不散 */
++  for (i = 0; i < np; i++) CHAR_warpToSpecificPoint(who[i], d[k].fl, d[k].x, d[k].y);
++  for (i = 0; i < np; i++) NPC_AirSendMsg(meindex, who[i], NPC_AIR_MSG_END);
++}
++/* ---- 补丁 0099 到此 ---- */
++
+ void NPC_AirTalked(int meindex, int talkerindex, char *szMes, int color) {
+   int i;
+   int partyflg = FALSE;
+@@ -180,6 +285,7 @@
+   }
+   if (!partyflg) {
+     // NPC_AirCheckJoinParty( meindex, talkerindex, TRUE);
++    SP_AirMenu(meindex, talkerindex);   /* 单机补丁 0099：点飞机弹目的地选单，全队一起飞 */
+   } else {
+     if (CHAR_getWorkInt(meindex, NPC_WORK_MODE) == 0) {
+       int i;
+diff -ruN a/server/gmsv/npc/npctemplate.c b/server/gmsv/npc/npctemplate.c
+--- a/server/gmsv/npc/npctemplate.c	2026-12-17 08:44:03
++++ b/server/gmsv/npc/npctemplate.c	2026-12-17 08:44:03
+@@ -153,7 +153,7 @@
+ 
+     /* 加美航空 */ // Arminius 7.7 Ariplane
+     {"Airplane", "AirInit", "", "", "", "", "", "AirLoop", "", "AirTalked", "",
+-     "", "", "", "", "", ""},
++     "", "", "", "", "", "AirWindowTalked"},   /* 单机补丁 0099：点飞机选目的地 */
+ 
+     {"Charm", "CharmInit", "", "", "", "", "", "", "", "CharmTalked", "", "",
+      "", "", "", "", "CharmWindowTalked"},

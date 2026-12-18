@@ -6,6 +6,7 @@
 // 设定照原版存成三排数：AI_method[5]、AI_target[5]、AI_limit[5]，五行依次是 补血、补气、首次、复活、攻击。
 
 import type { Item, Magic, PetSkill } from '../net/status.ts';
+import { attackMagic, healClaimed, supportAction } from './battle_support.ts';
 
 /** 原版 AI_target 的取值（ai_setting.cpp TARGET_*） */
 export const T = { MYSELF: 1, MYPET: 2, MYSIDE: 3, OTHERONE: 4, OTHERSIDE: 5, ALL: 6, P1: 7, P5: 11, ONE_ROW: 12 } as const;
@@ -34,7 +35,7 @@ export const aiDefault = (): AiSetting => ({
   dropMeat: false,
 });
 
-export interface AiUnit { no: number; hp: number; maxHp: number; dead: boolean }
+export interface AiUnit { no: number; hp: number; maxHp: number; dead: boolean; /** BC 的状态位（中毒、石化…） */ flags?: number }
 export interface AiContext {
   myNo: number;
   /** 场上的单位（BC 里的；不在表里就是原版 p_party[n]->func 为空） */
@@ -52,6 +53,7 @@ export interface AiContext {
   first: boolean;
 }
 export interface AiResult {
+  safety?: boolean;
   /** 人的那条（null 不发，比如自己倒了） */
   player: string | null;
   /** 宠物的那条（观战时 null，原版只发 N） */
@@ -100,6 +102,7 @@ export function chooseAction(ctx: AiContext, set: AiSetting): AiResult {
   let label = '';
   let player: string | null = null;
   let escape = false;
+  let safety = false;
   let usedFirst = false;
   const { method, target: tgt, limit } = set;
   const me = ctx.units.get(ctx.myNo);
@@ -134,64 +137,13 @@ export function chooseAction(ctx: AiContext, set: AiSetting): AiResult {
         } else notes.push('MP不足无法使用首次的精灵');
       }
     }
-    // 补血：先找回复耐久力的道具（肉优先），再看设定的精灵
+    // 复活、补血、解异常（12-17 老板）：不再照原版那两行设定只用道具 / 只救宠物，改成看场上情况——
+    //   有人倒下先复活（复活精灵，没有就复活药，人先于宠物），有人血低于设定的比例就补（精灵优先，没有就吃肉喝药），
+    //   有人石化、麻痹、睡着等就用净化精灵解；跟 AI 伙伴同一套（ui/battle_support.ts），同一回合伙伴管了的不重复
     if (!player) {
-      let itemId = -1, meat = -1, magicId = -1, target = -1;
-      for (const it of ctx.items) {
-        if (it && has(it.memo, '耐久力', '回复')) { itemId = it.slot; if (it.name.includes('肉')) { meat = it.slot; break; } }
-      }
-      const cm = magic(method[0]);
-      if (cm && has(cm.memo, '耐久力', '回复') && enoughMp(cm, ctx.mp)) magicId = method[0];
-      target = partyTarget(ctx, tgt[0], (u) => u.hp > 0 && Math.floor(u.maxHp * limit[0] / 100) > u.hp);
-      if (target === -1) {
-        if (tgt[0] === T.MYSELF) target = low(me) ? ctx.myNo : low(pet) ? petNo : -1;
-        else target = low(pet) ? petNo : low(me) ? ctx.myNo : -1;
-      }
-      if (target > -1) {
-        if (itemId > -1 || magicId > -1) {
-          if (meat > -1) { player = `I|${X(meat)}|${X(target)}`; label = '使用肉回复耐久力'; }
-          else {
-            // 原版只看设定的是不是精灵格（0~8），格里没精灵了也照样走这里（对象按 0 算），提示“无法使用”再改用道具
-            if (method[0] >= 0 && method[0] < MAX_MAGIC && ((cm?.target ?? MT.MYSELF) !== MT.MYSELF || target === ctx.myNo)) {
-              if (magicId > -1) {
-                const t = cm!.target === MT.WHOLEOTHERSIDE ? mySide : target;
-                player = `J|${X(magicId)}|${X(t)}`; label = '使用耐久力回复精灵';
-              } else notes.push('无法使用耐久力回复的精灵');
-            }
-            if (!player) {
-              if (itemId > -1) { player = `I|${X(itemId)}|${X(target)}`; label = '使用耐久力回复道具'; }
-              else notes.push('没有耐久力回复的道具');
-            }
-          }
-        } else notes.push('无法回复耐久力了');
-      }
-    }
-    // 复活
-    if (!player) {
-      let target = -1;
-      if (tgt[3] === T.MYSIDE) {
-        if (pet && pet.hp <= 0) target = petNo;
-        else {
-          const s = ctx.myNo >= 10 ? 10 : 0;
-          for (let i = s; i < s + 10; i++) {
-            if (i === ctx.myNo || i === petNo) continue;
-            const u = ctx.units.get(i);
-            if (u && u.hp <= 0) { target = i; break; }
-          }
-        }
-      } else if (tgt[3] === T.MYPET) { if (pet && pet.hp <= 0) target = petNo; }
-      else target = partyTarget(ctx, tgt[3], (u) => u.hp <= 0);
-      if (target > -1) {
-        if (method[3] === MAX_MAGIC) {
-          const it = ctx.items.find((i) => i && i.memo.includes('气绝回复'));
-          if (it) { player = `I|${X(it.slot)}|${X(target)}`; label = '使用气绝回复道具'; } else notes.push('没有气绝回复的道具');
-        } else {
-          const m = magic(method[3]);
-          if (m && has(m.memo, '气绝状态', '回复')) {
-            if (enoughMp(m, ctx.mp)) { player = `J|${X(method[3])}|${X(target)}`; label = '使用气绝回复精灵'; } else notes.push('MP不足无法使用气绝回复的精灵');
-          } else notes.push('没有设定气绝回复的精灵');
-        }
-      }
+      const s = supportAction({ myNo: ctx.myNo, units: [...ctx.units.values()].map((u) => ({ ...u, flags: (u.flags ?? 0) | (u.dead ? 2 : 0) })),
+        mp: ctx.mp, magics: ctx.magics, items: ctx.items, healBelow: (limit[0] || 30) / 100 });
+      if (s) { safety = true; player = s.cmd; label = s.label; }
     }
     // 补气（原版另有职业技能“嗜血成性”，这边没有职业，只用道具）
     if (!player && Math.floor(ctx.maxMp * limit[1] / 100) > ctx.mp) {
@@ -203,13 +155,18 @@ export function chooseAction(ctx: AiContext, set: AiSetting): AiResult {
     //   人和宠物都不行了（人血低，宠物也低或倒了、或者没带宠物）又补不了血，才逃；
     //   只有人血低、宠物还好：人防御，宠物照打；
     //   只有宠物血低或倒了：人照打。
-    if (!player && low(me)) {
+    if (!player && low(me) && !healClaimed(ctx.myNo)) {
       const cm = magic(method[0]);
       if (!(cm && enoughMp(cm, ctx.mp))) {
         const petOk = !!pet && pet.hp > 0 && !low(pet) && ctx.hasBattlePet;
-        if (petOk) { player = 'G'; label = '血低防御'; }
+        if (petOk) { safety = true; player = 'G'; label = '血低防御'; }
         else { player = 'E'; escape = true; label = '打不过，逃跑'; }
       }
+    }
+    // boss 战（跟 NPC 打起来的）放攻击精灵，留够一次补血 / 复活的气；平时练级只普通攻击（12-17 老板）
+    if (!player) {
+      const c = attackMagic({ myNo: ctx.myNo, units: [...ctx.units.values()].map((u) => ({ ...u, flags: (u.flags ?? 0) | (u.dead ? 2 : 0) })), mp: ctx.mp, magics: ctx.magics, pickEnemy: () => attackTarget(ctx) });
+      if (c) { player = c; label = '使用攻击精灵'; }
     }
     // 普通攻击（原版攻击行还能选职业技能，这边没有职业）
     if (!player) {
@@ -233,5 +190,5 @@ export function chooseAction(ctx: AiContext, set: AiSetting): AiResult {
       petCmd = `W|${X(pick.slot)}|${X(t)}`;
     }
   }
-  return { player, pet: petCmd, label, notes, usedFirst };
+  return { player, pet: petCmd, label, notes, usedFirst, safety };
 }

@@ -1,0 +1,14 @@
+# 补丁 0119：猜谜比赛点「是」直接算全部答对，不用一题题答（12-17 老板：挨个回答很烦，有的选项还选不了）。
+diff -ruN a/server/gmsv/npc/npc_quiz.c b/server/gmsv/npc/npc_quiz.c
+--- a/server/gmsv/npc/npc_quiz.c	2026-12-17 23:19:29
++++ b/server/gmsv/npc/npc_quiz.c	2026-12-17 23:19:29
+@@ -275,6 +275,9 @@
+ 
+       /*-- 丢乒伉及〇芢毛厌瞻虫卞戊疋□ --*/
+       memcpy(&PLAYER, pl_ptr, sizeof(struct pl));
++      /* 补丁 0119：单机不用一题题答，点「是」直接算全部答对（12-17 老板：挨个回答很烦） */
++      PLAYER.quizno = CHAR_getWorkInt(meindex, CHAR_WORK_QUIZNUM);
++      PLAYER.answer = PLAYER.quizno;
+ 
+       /*--蝈化及杽锁互蔽歹匀凶及匹锳绊毛扷屡--*/
+       if (PLAYER.quizno == CHAR_getWorkInt(meindex, CHAR_WORK_QUIZNUM)) {

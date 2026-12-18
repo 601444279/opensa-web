@@ -1,0 +1,59 @@
+# 补丁 0085：队长买东西可以买给队友，东西进队友背包，钱从队长身上扣
+# 原因：12-15 老板：买东西也是，队友缺什么用我的钱买（队友算老板自己的）。
+# 修法：买的回复多带第三段“买给队里第几个人”，0 或不带是自己；看那人背包空格、放进他背包，钱和声望仍扣队长。不在队里时跟原来一样。
+--- a/server/gmsv/npc/npc_itemshop.c
++++ b/server/gmsv/npc/npc_itemshop.c
+@@ -30,6 +30,9 @@
+  * 队友的东西背包格写成 队里第几个*100+格子（队长自己 0~99，第 2 个人 100~199……）。卖的时候从那个队友身上拿走，钱进队长口袋。
+  * 不在队里或是队员自己卖，跟原来一样。 */
+ static int SHOP_slotOffset = 0;
++/* 补丁 0085（12-15 老板：买东西也是，队友缺什么用我的钱买）：队长买东西时回复里多带一段“买给队里第几个人”（0 或不带是自己），
++ * 东西放进那个队友的背包，钱和声望照样从队长身上扣。不在队里时跟原来一样。 */
++static int SHOP_buyReceiver = -1;
+ 
+ void NPC_ItemShop_Menu(int meindex, int talker);
+ 
+@@ -535,8 +538,18 @@
+   if (kosuu <= 0)
+     return FALSE;
+ 
+-  for (i = CHAR_STARTITEMARRAY; i < CheckCharMaxItem(talker); i++) {
+-    item_index = CHAR_getItemIndex(talker, i);
++  /* 补丁 0085：第三段是买给队里第几个人 */
++  SHOP_buyReceiver = -1;
++  if (getStringFromIndexWithDelim(data, "|", 3, buf, sizeof(buf)) != FALSE && atoi(buf) > 0) {
++    int who = atoi(buf);
++    if (CHAR_getWorkInt(talker, CHAR_WORKPARTYMODE) != CHAR_PARTY_LEADER || who >= getPartyNum(talker))
++      return FALSE;
++    SHOP_buyReceiver = CHAR_getWorkInt(talker, CHAR_WORKPARTYINDEX1 + who);
++    if (!CHAR_CHECKINDEX(SHOP_buyReceiver)) { SHOP_buyReceiver = -1; return FALSE; }
++  }
++
++  for (i = CHAR_STARTITEMARRAY; i < CheckCharMaxItem(SHOP_buyReceiver >= 0 ? SHOP_buyReceiver : talker); i++) {
++    item_index = CHAR_getItemIndex(SHOP_buyReceiver >= 0 ? SHOP_buyReceiver : talker, i);
+     if (!ITEM_CHECKINDEX(item_index)) {
+       kosuucnt++;
+     }
+@@ -661,13 +674,16 @@
+ 
+     if (item_index == -1)
+       return FALSE;
+-    ret = CHAR_addItemSpecificItemIndex(talker, item_index);
+-    if (ret < 0 || ret >= CheckCharMaxItem(talker)) {
+-      print("npc_itemshop.c: additem error item_index[%d]\n", item_index);
+-      ITEM_endExistItemsOne(item_index);
+-      return FALSE;
++    {
++      int rcv = SHOP_buyReceiver >= 0 ? SHOP_buyReceiver : talker;   /* 补丁 0085：东西给谁 */
++      ret = CHAR_addItemSpecificItemIndex(rcv, item_index);
++      if (ret < 0 || ret >= CheckCharMaxItem(rcv)) {
++        print("npc_itemshop.c: additem error item_index[%d]\n", item_index);
++        ITEM_endExistItemsOne(item_index);
++        return FALSE;
++      }
++      CHAR_sendItemDataOne(rcv, ret);
+     }
+-    CHAR_sendItemDataOne(talker, ret);
+   }
+   CHAR_DelGold(talker, maxgold);
+ 

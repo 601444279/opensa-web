@@ -1,0 +1,174 @@
+diff -ru a/server/gmsv/char/char_talk.c b/server/gmsv/char/char_talk.c
+--- a/server/gmsv/char/char_talk.c	2026-12-17 16:50:09
++++ b/server/gmsv/char/char_talk.c	2026-12-17 18:30:28
+@@ -22,6 +22,7 @@
+ #endif
+ #include "char_talk.h"
+ #include "net.h"
++void CHAR_CHAT_DEBUG_pettransparty(int char_index, char *message);   /* 0109 npc_transmigration.c */
+ 
+ extern int channelMember[FAMILY_MAXNUM][FAMILY_MAXCHANNEL][FAMILY_MAXMEMBER];
+ #ifdef _NEW_ITEM_
+@@ -319,6 +320,8 @@
+ #ifdef _NO_FULLPLAYER_ATT
+     {"nofullplayer", CHAR_CHAT_NoFullPlayer, TRUE, 0, 3, ""},
+ #endif
++    /* ≤π∂° 0109£∫ªÔ∞Èµƒ≥ËŒÔ◊™…˙£®Õ¯πÿ /gm/companion ∑¢£¨¿œ∞Â 12-17£© */
++    {"pettransparty", CHAR_CHAT_DEBUG_pettransparty, TRUE, 0, 2, "≥ËŒÔ¿∏ ’À∫≈"},
+ #ifdef _PET_MAKE_2_TRANS
+     {"petmaketrans", CHAR_CHAT_DEBUG_petmake2, TRUE, 0, 2,
+      "ËΩ¨ÁîüÊï∞ ÂÆ†Áâ©ID Á≠âÁ∫ß Êï∞Èáè"},
+diff -ru a/server/gmsv/npc/npc_transmigration.c b/server/gmsv/npc/npc_transmigration.c
+--- a/server/gmsv/npc/npc_transmigration.c	2026-12-17 16:50:09
++++ b/server/gmsv/npc/npc_transmigration.c	2026-12-17 18:30:28
+@@ -27,6 +27,9 @@
+ BOOL NPC_TransmigrationMain(int meindex, int toindex, char *buf);
+ /* ≤π∂° 0108£®¿œ∞Â 12-17£©£∫◊™…˙ ±∂”¿Ôµƒ AI ªÔ∞È“ª∆◊™°£ªÔ∞È≤ª≤È ÿª§ ﬁ°¢æ´¡È»ŒŒÒ£®¿œ∞Â◊ˆπ˝æÕÀ„»´∂”◊ˆπ˝£©£¨÷ª“™ 78 º∂“‘…œ°¢◊™ ˝∫Õ¿œ∞Â◊™÷Æ«∞“ª—˘°£ */
+ static int s_party_tensei = 0;
++/* ≤π∂° 0109£®¿œ∞Â 12-17 ≥ËŒÔ◊™…˙∑Ω∞∏£©£∫¬Í¿Ÿ∑∆—≈“ª¬…∞¥Œπ¬˙À„£®ÀƒœÓ∫œº∆ 150£©£ªs_pettrans_free=1  ±≤ª”√¬Í¿Ÿ∑∆—≈£®ªÔ∞Èµƒ≥ËŒÔ£¨º˚ CHAR_CHAT_DEBUG_pettransparty£© */
++static int s_pettrans_free = 0;
++static int NPC_PetTransEst(int petindex, int lv);
+ static void NPC_TransmigrationParty(int meindex, int leader, int before);
+ BOOL NPC_TransmigrationDelPet(int meindex, int talker);
+ BOOL NPC_TransmigratiomWarp(int meindex, int toindex, char *buf);
+@@ -540,6 +543,72 @@
+   }
+ }
+ 
++/* 0109£∫∞¥µ±«∞µ»º∂π¿’‚÷ª≥Ë◊™…˙ƒ‹º”∂‡…Ÿµ„£®¬Í¿Ÿ∑∆—≈∞¥Œπ¬˙ 150 À„£¨∏˙ NPC_PetTransManStatus Õ¨“ª∏ˆπ´ Ω£© */
++static int NPC_PetTransEst(int petindex, int lv) {
++  int a = CHAR_getInt(petindex, CHAR_ALLOCPOINT);
++  int v = (a >> 24) & 0xFF, s = (a >> 16) & 0xFF, t = (a >> 8) & 0xFF, d = a & 0xFF;
++  if (v < 1) v = 1;
++  if (s < 1) s = 1;
++  if (t < 1) t = 1;
++  if (d < 1) d = 1;
++#ifdef _PET_2TRANS
++  return NPC_PetTransManGetAns(150, v + s + t + d, lv, CHAR_getInt(petindex, CHAR_PETRANK), CHAR_getInt(petindex, CHAR_TRANSMIGRATION));
++#else
++  return NPC_PetTransManGetAns(150, v + s + t + d, lv, CHAR_getInt(petindex, CHAR_PETRANK));
++#endif
++}
++
++/* 0109£∫GM ÷∏¡Ó pettransparty ≥ËŒÔ¿∏(0~4) ’À∫≈ °™°™ ∏¯¿œ∞Â∂”¿ÔµƒªÔ∞È◊™≥ËŒÔ£®“ª◊™°¢∂˛◊™£©°£¿œ∞Â 12-17£∫ªÔ∞Èµƒ≥Ë“≤’’¿œ∞Âµƒ∑Ω∞∏°£
++   Ãıº˛∏˙¿œ∞Â◊‘º∫◊™“ª—˘ø¥¿œ∞Â£∫¿œ∞Â 80 º∂“‘…œ°¢◊ˆÕÍ 4°¢69°¢70£ªªÔ∞È±ÿ–Î‘⁄¿œ∞Âµƒ∂”¿Ô°£
++   ≥ËŒÔ£∫80 º∂“‘…œ°¢◊Ó∂‡◊™π˝“ª¥Œ£®∂˛◊™“™¿œ∞Â◊ˆπ˝ 180£©°¢≤ª «¬Í¿Ÿ∑∆—≈°¢√ª‘⁄∆Ô°¢√ª»⁄∫œπ˝°£ªÔ∞È≤ª”√¬Í¿Ÿ∑∆—≈£¨º”≥…∞¥Œπ¬˙À„°£ */
++void CHAR_CHAT_DEBUG_pettransparty(int char_index, char *message) {
++  char buf[64], cdkey2[64], token[256];
++  int slot, i, other = -1, petindex, ok = 0;
++  int playernum = CHAR_getPlayerMaxNum();
++  easyGetTokenFromString(message, 1, buf, sizeof(buf));
++  slot = atoi(buf);
++  easyGetTokenFromString(message, 2, cdkey2, sizeof(cdkey2));
++  for (i = 0; i < playernum; i++) {
++    if (CHAR_CHECKINDEX(i) == FALSE) continue;
++    if (!strcmp(CHAR_getChar(i, CHAR_CDKEY), cdkey2)) { other = i; break; }
++  }
++  if (other < 0) { CHAR_talkToCli(char_index, -1, "ªÔ∞È≤ª‘⁄œﬂ£¨◊™≤ª¡À≥ËŒÔ°£", CHAR_COLORYELLOW); return; }
++  if (CHAR_getWorkInt(char_index, CHAR_WORKPARTYMODE) == CHAR_PARTY_LEADER) {
++    for (i = 1; i < getPartyNum(char_index); i++)
++      if (CHAR_getWorkInt(char_index, CHAR_WORKPARTYINDEX1 + i) == other) ok = 1;
++  }
++  if (!ok) { CHAR_talkToCli(char_index, -1, "ªÔ∞È“™‘⁄ƒ„µƒ∂”¿Ô≤≈ƒ‹“ª∆◊™≥ËŒÔ°£", CHAR_COLORYELLOW); return; }
++  if (CHAR_getInt(char_index, CHAR_LV) < 80 || NPC_EventCheckFlg(char_index, 4) == FALSE ||
++      NPC_EventCheckFlg(char_index, 69) == FALSE || NPC_EventCheckFlg(char_index, 70) == FALSE) {
++    CHAR_talkToCli(char_index, -1, "ƒ„“™ 80 º∂“‘…œ°¢◊ˆÕÍ≥…»À“« Ω∫Õ¡Ï¬Í¿Ÿ∑∆—≈µƒ»ŒŒÒ£¨ªÔ∞Èµƒ≥ËŒÔ≤≈ƒ‹◊™…˙°£", CHAR_COLORYELLOW);
++    return;
++  }
++  if (slot < 0 || slot >= CHAR_MAXPETHAVE) return;
++  petindex = CHAR_getCharPet(other, slot);
++  if (!CHAR_CHECKINDEX(petindex)) { CHAR_talkToCli(char_index, -1, "ƒ«“ª¿∏√ª”–≥ËŒÔ°£", CHAR_COLORYELLOW); return; }
++  if (CHAR_getInt(petindex, CHAR_LV) < 80) { CHAR_talkToCli(char_index, -1, "≥ËŒÔ“™ 80 º∂“‘…œ≤≈ƒ‹◊™…˙°£", CHAR_COLORYELLOW); return; }
++  if (CHAR_getInt(petindex, CHAR_TRANSMIGRATION) > 1) { CHAR_talkToCli(char_index, -1, "’‚÷ª“—æ≠∂˛◊™π˝¡À°£", CHAR_COLORYELLOW); return; }
++  /* 12-17 ¿œ∞Â£∫∂˛◊™“≤’’’‚∏ˆ∞Ï∑®£¨Ãıº˛ «¿œ∞Â◊‘º∫¡Ïπ˝µ⁄∂˛÷ª¬Í¿Ÿ∑∆—≈£®180 ∫≈£© */
++  if (CHAR_getInt(petindex, CHAR_TRANSMIGRATION) == 1 && NPC_EventCheckFlg(char_index, 180) == FALSE) {
++    CHAR_talkToCli(char_index, -1, "ªÔ∞Èµƒ≥ËŒÔ“™∂˛◊™£¨ƒ„µ√œ»¡Ïπ˝µ⁄∂˛÷ª¬Í¿Ÿ∑∆—≈£®√ª¬‰øÛø”¿œ—ß’ﬂƒ«Ãıœﬂ£©°£", CHAR_COLORYELLOW);
++    return;
++  }
++  if (CHAR_getInt(petindex, CHAR_PETID) == 718 || CHAR_getInt(petindex, CHAR_PETID) == 401) { CHAR_talkToCli(char_index, -1, "¬Í¿Ÿ∑∆—≈≤ªƒ‹◊™…˙°£", CHAR_COLORYELLOW); return; }
++  if (CHAR_getInt(other, CHAR_RIDEPET) == slot) { CHAR_talkToCli(char_index, -1, "∆Ô◊≈µƒ≥ËŒÔ≤ªƒ‹◊™…˙£¨œ»»√ªÔ∞Èœ¬¿¥°£", CHAR_COLORYELLOW); return; }
++#ifdef _PET_FUSION
++  if (CHAR_getInt(petindex, CHAR_FUSIONBEIT) == 1) { CHAR_talkToCli(char_index, -1, "»⁄∫œπ˝µƒ≥ËŒÔ≤ªƒ‹◊™…˙°£", CHAR_COLORYELLOW); return; }
++#endif
++  s_pettrans_free = 1;
++  ok = NPC_PetTransManStatus(-1, other, petindex);
++  s_pettrans_free = 0;
++  if (ok) {
++    snprintf(token, sizeof(token), "%s µƒ≥ËŒÔΩ” ‹¡Àæ´¡ÈÕıµƒ◊£∏££°", CHAR_getChar(other, CHAR_NAME));
++    CHAR_talkToCli(char_index, -1, token, CHAR_COLORYELLOW);
++  } else {
++    CHAR_talkToCli(char_index, -1, "ªÔ∞Èµƒ≥ËŒÔ◊™…˙ ß∞‹¡À°£", CHAR_COLORYELLOW);
++  }
++}
++
+ int NPC_StartpointCheck(int meindex, int talker) {
+   int point;
+   int shift = 0;
+@@ -1616,7 +1685,13 @@
+     strcpy(token, "\0");
+     petindex = CHAR_getCharPet(toindex, select - 1);
+     petname = CHAR_getUseName(petindex);
+-    sprintf(token, "\nÊòØ[%s]Ê≤°ÈîôÂêßÔºü \n\n %s", petname, buf1);
++    /* 0109£∫–¥…œ’‚¥Œ◊™ƒ‹º”∂‡…Ÿ°¢¡∑µΩ 140 º∂◊™ƒ‹º”∂‡…Ÿ£®¬Í¿Ÿ∑∆—≈∞¥Œπ¬˙À„£© */
++    if (CHAR_CHECKINDEX(petindex) && CHAR_getInt(petindex, CHAR_LV) >= 80 && CHAR_getInt(petindex, CHAR_TRANSMIGRATION) <= 1)
++      sprintf(token, "\n «[%s]√ª¥Ì∞…£ø\nœ÷‘⁄◊™ƒ‹º” %d µ„£¨¡∑µΩ 140 º∂◊™ƒ‹º” %d µ„£®…œœﬁ %d£©°£\n %s", petname,
++              NPC_PetTransEst(petindex, CHAR_getInt(petindex, CHAR_LV)), NPC_PetTransEst(petindex, 140),
++              CHAR_getInt(petindex, CHAR_TRANSMIGRATION) == 0 ? 150 : 200, buf1);
++    else
++      sprintf(token, "\nÊòØ[%s]Ê≤°ÈîôÂêßÔºü \n\n %s", petname, buf1);
+ 
+     windowtype = WINDOW_MESSAGETYPE_MESSAGE;
+     buttontype = WINDOW_BUTTONTYPE_YESNO;
+@@ -1816,8 +1891,11 @@
+     }
+   }
+   if (i == CHAR_MAXPETHAVE) {
+-    print("\n ÂÆ†Áâ©ËΩ¨ÁîüÂèëÁîüÈîôËØØ !!");
+-    return FALSE;
++    if (!s_pettrans_free) {
++      print("\n ≥ËŒÔ◊™…˙∑¢…˙¥ÌŒÛ !!");
++      return FALSE;
++    }
++    petindex = petNo;   /* 0109£∫ªÔ∞Èµƒ≥ËŒÔ≤ª”√¬Í¿Ÿ∑∆—≈£¨ÀƒœÓ±»¿˝ƒ√≥ËŒÔ◊‘º∫µƒ£¨∫œº∆œ¬√Ê∞¥ 150 À„ */
+   }
+ 
+   LevelUpPoint = CHAR_getInt(petindex, CHAR_ALLOCPOINT);
+@@ -1836,10 +1914,16 @@
+   if (dex1 < 1)
+     dex1 = 1;
+   total1 = (vital1 + str1 + tgh1 + dex1);
+-  if (total1 > 150)
+-    total1 = 150;
+-  if (total1 < 0)
+-    total1 = 0;
++  /* 0109£∫¬Í¿Ÿ∑∆—≈“ª¬…∞¥Œπ¬˙À„£∫ÀƒœÓ∞¥‘≠¿¥µƒ±»¿˝∑≈¥ÛµΩ∫œº∆ 150 */
++  if (total1 > 0) {
++    vital1 = vital1 * 150 / total1;
++    str1 = str1 * 150 / total1;
++    tgh1 = tgh1 * 150 / total1;
++  } else {
++    vital1 = str1 = tgh1 = 37;
++  }
++  dex1 = 150 - vital1 - str1 - tgh1;
++  total1 = 150;
+   LevelUpPoint = CHAR_getInt(petNo, CHAR_ALLOCPOINT);
+   petrank = CHAR_getInt(petNo, CHAR_PETRANK);
+   petLV = CHAR_getInt(petNo, CHAR_LV);
+@@ -1902,7 +1986,7 @@
+       CHAR_getInt(petindex, CHAR_PETID), CHAR_getChar(petindex, CHAR_NAME),
+       vital1, str1, tgh1, dex1, total1, work[0], work[1], work[2], work[3],
+       ans, CHAR_getInt(petNo, CHAR_TRANSMIGRATION));
+-  {
++  if (!s_pettrans_free) {   /* 0109£∫ªÔ∞Èƒ£ Ω√ª”–¬Í¿Ÿ∑∆—≈ø… ’ */
+     BOOL FINDs = FALSE;
+ #ifdef _PET_2TRANS
+     tpetidx1 = CHAR_getInt(petindex, CHAR_PETID);
+@@ -1943,6 +2027,8 @@
+   CHAR_talkToCli(toindex, -1, token, CHAR_COLORWHITE);
+   sprintf(token, "K%d", i);
+   CHAR_sendStatusString(toindex, token);
++  if (s_pettrans_free)   /* 0109£∫ªÔ∞Èƒ£ Ω≤ª ’œÓ¡¥¡È Ø°¢≤ª…Ë 71 ∫≈£® µ≤‚ 12-17 ªÔ∞ÈœÓ¡¥±ª ’◊ﬂ£© */
++    return TRUE;
+ 
+   //--------------------------------------------------------------------------
+   // Âà†Èô§Áâ©ÂìÅ	item_index,itemID;

@@ -26,8 +26,8 @@ sys.path.insert(0, str(ROOT / "tools" / "server_build"))
 from sa_unpack import StoneAgeArchive  # noqa: E402
 import map_fix  # noqa: E402
 
-CLIENT_DIR = Path(os.environ.get("SA_CLIENT_DIR", str(Path.home() / "Downloads/石器时代8.0/客户端")))
-SERVER_DATA = Path(os.environ.get("SA_SERVER_DATA", str(Path.home() / "Downloads/石器时代8.0/服务端/gmsv/data")))
+CLIENT_DIR = Path(os.environ.get("SA_CLIENT_DIR", str(ROOT / "data" / "orig" / "client")))
+SERVER_DATA = Path(os.environ.get("SA_SERVER_DATA", str(ROOT / "data" / "orig" / "server" / "gmsv" / "data")))
 OUT_PATH = ROOT / "game" / "src" / "data" / "tile_colors.json"
 
 

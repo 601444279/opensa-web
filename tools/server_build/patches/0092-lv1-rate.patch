@@ -1,0 +1,84 @@
+# 补丁 0092：野外 1 级宠出现率倍率 SP_LV1RATE（单机数值.cf，百分比，100 = 原版）
+# 原因：12-16 老板按图鉴抓 1 级贝鲁卡一直遇不到——官服一级贝鲁卡在乌鲁力村西北那块遇敌区只占 91 份里的 1 份，约 90 场一只；老板定调高到 10 倍。
+# 修法：enemy.c ENEMY_getEnemy 选遇敌组时，全是 1 级怪的组权重乘倍率；组里选怪时 1 级怪权重也乘倍率。
+diff -ru a/char/enemy.c b/char/enemy.c
+--- a/server/gmsv/char/enemy.c	2026-12-16 12:25:29
++++ b/server/gmsv/char/enemy.c	2026-12-16 12:25:29
+@@ -1140,6 +1140,18 @@
+   }
+ }
+ 
++/* 补丁 0092（老板 12-16）：这个遇敌组里的怪是不是全是 1 级（等级上限 1） */
++static int ENEMY_groupIsLv1(int g_array) {
++  int k, e, any = 0;
++  for (k = 0; k < CREATEPROB1 - ENEMY_ID1; k++) {
++    e = ENEMY_getEnemyArrayFromIndex(g_array, k);
++    if (e == -1) continue;
++    if (ENEMY_getInt(e, ENEMY_LV_MAX) != 1) return 0;
++    any = 1;
++  }
++  return any;
++}
++
+ int *ENEMY_getEnemy(int char_index, int x, int y) {
+   int i;
+   int array;
+@@ -1206,6 +1218,9 @@
+ 
+       work[found] = i;
+       wr[found] = ENCOUNT_getGroupProbFromArray(array, i);
++      /* 补丁 0092：全是 1 级宠的组（比如 jal_s_191_1 一级贝鲁卡）按 SP_LV1RATE 加权 */
++      if (wr[found] > 0 && ENEMY_groupIsLv1(g_array))
++        wr[found] = wr[found] * getSpLv1Rate() / 100;
+       r_max += wr[found];
+       found++;
+     }
+@@ -1275,6 +1290,9 @@
+       }
+ #else
+       wr[found] = GROUP_getInt(g_array, i + (CREATEPROB1 - ENEMY_ID1));
++      /* 补丁 0092：同一组里混着的 1 级宠也按 SP_LV1RATE 加权（组里全是 1 级时比例不变） */
++      if (ENEMY_getInt(e_array, ENEMY_LV_MAX) == 1)
++        wr[found] = wr[found] * getSpLv1Rate() / 100;
+ #endif
+       r_max += wr[found];
+       found++;
+diff -ru a/config_file.c b/config_file.c
+--- a/server/gmsv/config_file.c	2026-12-16 12:25:29
++++ b/server/gmsv/config_file.c	2026-12-16 12:25:29
+@@ -53,6 +53,7 @@
+   unsigned int battlenum;    /* battle num in Game. */
+   /* 补丁 0012：单机数值开关（百分比，100 = 原版），值来自仓库根目录的 单机数值.cf，由 run.sh 写进 setup.cf */
+   int sp_exprate, sp_goldrate, sp_droprate, sp_encountrate, sp_battlegold;
++  int sp_lv1rate;   /* 补丁 0092 */
+ #ifdef _GET_BATTLE_EXP
+   unsigned int battleexp;
+ #endif
+@@ -515,6 +516,7 @@
+     {"SP_DROPRATE", NULL, 0, (void *)&gServerConfig.sp_droprate, INT},
+     {"SP_ENCOUNTRATE", NULL, 0, (void *)&gServerConfig.sp_encountrate, INT},
+     {"SP_BATTLEGOLD", NULL, 0, (void *)&gServerConfig.sp_battlegold, INT},
++    {"SP_LV1RATE", NULL, 0, (void *)&gServerConfig.sp_lv1rate, INT},   /* 补丁 0092 */
+ #ifdef _GET_BATTLE_EXP
+     {"battleexp", NULL, 0, (void *)&gServerConfig.battleexp, INT},
+ #endif
+@@ -1384,6 +1386,8 @@
+ int getSpDropRate(void) { return gServerConfig.sp_droprate > 0 ? gServerConfig.sp_droprate : 100; }
+ int getSpEncountRate(void) { return gServerConfig.sp_encountrate > 0 ? gServerConfig.sp_encountrate : 100; }
+ int getSpBattleGold(void) { return gServerConfig.sp_battlegold > 0 ? gServerConfig.sp_battlegold : 0; }
++/* 补丁 0092（老板 12-16）：野外 1 级宠出现率倍率，百分比，100 = 原版 */
++int getSpLv1Rate(void) { return gServerConfig.sp_lv1rate > 0 ? gServerConfig.sp_lv1rate : 100; }
+ 
+ #ifdef _GET_BATTLE_EXP
+ unsigned int getBattleexp(void) { return gServerConfig.battleexp; }
+diff -ru a/include/config_file.h b/include/config_file.h
+--- a/server/gmsv/include/config_file.h	2026-12-16 12:25:29
++++ b/server/gmsv/include/config_file.h	2026-12-16 12:25:29
+@@ -264,6 +264,7 @@
+ int getSpExpRate(void);
+ int getSpGoldRate(void);
+ int getSpDropRate(void);
++int getSpLv1Rate(void);   /* 补丁 0092 */
+ int getSpEncountRate(void);
+ int getSpBattleGold(void);
+ void setBattleexp(int exp);

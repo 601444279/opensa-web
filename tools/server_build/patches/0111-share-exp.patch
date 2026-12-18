@@ -1,0 +1,46 @@
+# 补丁 0111：全队分经验（12-17 老板选的）。原版只有最后打死怪那一下（或那次合击）的人和宠分经验，队伍强时低等级宠一直拿不到。
+# 打开源码自带的 _SHARE_EXP（setup.cf 早就是 EXPSHARE=1）：我方场上能动、没倒的人和宠，每打死一只怪都按自己等级拿经验；骑宠照旧拿六成。
+# 这条路不走 BATTLE_AddExpItem，补丁 0012 的战斗石币一起搬到 BATTLE_AddExp 里，给队长。
+--- a/server/gmsv/include/version.h	2026-12-17 20:52:06
++++ b/server/gmsv/include/version.h	2026-12-17 20:52:06
+@@ -342,6 +342,7 @@
+ 
+ // Terry define end   -------------------------------------------------------------------
+ #define _ITEM_ADDPETEXP          // (可开) Change 增加宠物经验值道具(可吃此道具宠物,平常不可获得经验值)
++#define _SHARE_EXP               // 补丁 0111（12-17 老板）：全队分经验。每打死一只怪，我方场上能动的人和宠都按自己的等级拿经验（setup.cf EXPSHARE=1）
+ #define _TRANS_6                 // (可开) Change 人物6转
+ #define _PET_2TRANS              // (可开) Change 宠物2转
+ #define _PET_2LIMITLEVEL         // (可开) Change 帮助宠物2转的玛蕾
+--- a/server/gmsv/battle/battle.c	2026-12-17 20:52:06
++++ b/server/gmsv/battle/battle.c	2026-12-17 20:52:47
+@@ -5854,6 +5854,22 @@
+             }
+           }
+         }
++        /* 补丁 0111：全队分经验走这里，不走 BATTLE_AddExpItem，把补丁 0012 的单机战斗石币搬过来：
++           每打倒一只敌人给 敌人等级 × SP_BATTLEGOLD × 石币倍率，给我方第一个（队长，伙伴的钱也算老板的） */
++        if (getSpBattleGold() > 0 && char_index[0] != -1) {
++          int owner = char_index[0];
++          if (CHAR_getInt(owner, CHAR_WHICHTYPE) == CHAR_TYPEPET)
++            owner = CHAR_getWorkInt(owner, CHAR_WORKPLAYERINDEX);
++          if (CHAR_CHECKINDEX(owner) &&
++              CHAR_getInt(owner, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER) {
++            int add = enemy_level * getSpBattleGold() * getSpGoldRate() / 100;
++            int g = CHAR_getInt(owner, CHAR_GOLD) + (add > 0 ? add : 1);
++            if (g > CHAR_getMaxHaveGold(owner))
++              g = CHAR_getMaxHaveGold(owner);
++            CHAR_setInt(owner, CHAR_GOLD, g);
++            CHAR_send_P_StatusString(owner, CHAR_P_STRING_GOLD);
++          }
++        }
+         CHAR_setMaxExp(enemy_index, 0);
+       }
+       CHAR_setFlg(enemy_index, CHAR_ISDIE, 1);
+@@ -6244,6 +6260,7 @@
+       aAttackList[k] = -1;
+       return BATTLE_AddExp(battle_index, aAttackList);
+     } else
++      return BATTLE_AddExpItem(battle_index, pBidList); /* 补丁 0111：源码这里 else 后面漏了语句，补上 */
+ #else
+     return BATTLE_AddExpItem(battle_index, pBidList);
+ #endif

@@ -1,0 +1,46 @@
+diff -ru a/server/gmsv/char/enemy.c b/server/gmsv/char/enemy.c
+--- a/server/gmsv/char/enemy.c	2026-12-17 13:57:35
++++ b/server/gmsv/char/enemy.c	2026-12-17 13:57:35
+@@ -2153,7 +2153,8 @@
+       continue;
+     }
+ 
+-    if ((int)checkeage > (time_l + (anhour * 2))) {
++    /* 补丁 0105（老板 12-17：宠物蛋喂一次就孵）：不再因为超时没喂加次数、扣成长 */
++    if (0 && (int)checkeage > (time_l + (anhour * 2))) {
+       char buf[256];
+       int levelup, vital, str, tgh, dex;
+       int raise = CHAR_getInt(petindex, CHAR_FUSIONRAISE);
+@@ -2231,7 +2232,8 @@
+     CHAR_setInt(char_index, CHAR_FUSIONTIMELIMIT, checkeage);
+     return 0;
+   }
+-  if ((int)checkeage > (time_l + (anhour * 2.5))) {
++  /* 补丁 0105（老板 12-17：宠物蛋喂一次就孵）：不再因为超时没喂加次数、扣成长 */
++  if (0 && (int)checkeage > (time_l + (anhour * 2.5))) {
+     char buf[256];
+     int levelup, vital, str, tgh, dex;
+     int raise = CHAR_getInt(char_index, CHAR_FUSIONRAISE);
+@@ -2406,7 +2408,8 @@
+   CHAR_setInt(petindex, CHAR_TRANSMIGRATION, 1);
+ #endif
+   CHAR_setInt(petindex, CHAR_FUSIONCODE, -1);
+-  CHAR_setInt(petindex, CHAR_FUSIONRAISE, 40);
++  /* 补丁 0105（老板 12-17：宠物蛋喂一次就孵）：原版要喂 40 次 */
++  CHAR_setInt(petindex, CHAR_FUSIONRAISE, 1);
+   CHAR_setInt(petindex, CHAR_FUSIONBEIT, 1);
+ 
+   CHAR_setInt(petindex, CHAR_FUSIONTIMELIMIT, (int)time(NULL));
+diff -ru a/server/gmsv/item/item_event.c b/server/gmsv/item/item_event.c
+--- a/server/gmsv/item/item_event.c	2026-12-17 13:57:35
++++ b/server/gmsv/item/item_event.c	2026-12-17 13:57:35
+@@ -3668,7 +3668,8 @@
+       }
+     }
+ #endif
+-    if ((time_l + anhour) > nowTime) { // 现在的时间要超过(time_l+anhour)才可以  食
++    /* 补丁 0105（老板 12-17：宠物蛋喂一次就孵）：原版每次喂要隔 1 小时，蛋刚生出来也要等；现在随时能喂 */
++    if (0 && (time_l + anhour) > nowTime) { // 现在的时间要超过(time_l+anhour)才可以  食
+       char Mess1[256];
+       int min, sec, deftime;
+       // int nowTime = (int)time(NULL);

@@ -1,0 +1,29 @@
+# 补丁 0116：猜谜三兄弟的家 队长答题、答对全队一起传（12-17 老板：答对了说团队不允许，只传了自己）。
+diff -ruN a/server/gmsv/npc/npc_quiz.c b/server/gmsv/npc/npc_quiz.c
+--- a/server/gmsv/npc/npc_quiz.c	2026-12-17 23:11:04
++++ b/server/gmsv/npc/npc_quiz.c	2026-12-17 23:11:04
+@@ -372,6 +372,14 @@
+         // 蝈化及蔽弇质咥互蔽歹匀化井日伐□皿今六月﹝
+         if (warp_flg != -1) {
+           CHAR_warpToSpecificPoint(talker, floor, x, y);
++          /* 补丁 0116：队长答对了，队员一起传过去 */
++          if (CHAR_getWorkInt(talker, CHAR_WORKPARTYMODE) == CHAR_PARTY_LEADER) {
++            int pi;
++            for (pi = 1; pi < getPartyNum(talker); pi++) {
++              int mem = CHAR_getWorkInt(talker, CHAR_WORKPARTYINDEX1 + pi);
++              if (CHAR_CHECKINDEX(mem)) CHAR_warpToSpecificPoint(mem, floor, x, y);
++            }
++          }
+         }
+         return;
+       }
+@@ -1398,7 +1406,8 @@
+  */
+ BOOL NPC_QUIZPARTY_CHAECK(int meindex, int talker) {
+ 
+-  if (CHAR_getWorkInt(talker, CHAR_WORKPARTYMODE) != CHAR_PARTY_NONE) {
++  /* 补丁 0116：单机带伙伴，队长可以答题，队员不能 */
++  if (CHAR_getWorkInt(talker, CHAR_WORKPARTYMODE) == CHAR_PARTY_CLIENT) {
+     return FALSE;
+   }
+ 

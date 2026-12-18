@@ -1,0 +1,460 @@
+#!/usr/bin/env python3
+"""官服送的宠，单机版怎么拿（老板 12-17 定：官服当年靠活动、礼包、抽奖、任务送的，按官服原来的路子改成单机能拿）。
+由 fix_data_text.py 调用（在 special_pets 前面，不受「个人设置.json」开关管：这些都是官服宠）。也可以单独跑：python3 official_gifts.py <运行目录>/gmsv/data
+
+通用来吉卡不分怪物等级，环岛完赛得游乐场积分，银行用积分换签。兑换时再按角色转数筛选，详见 unlock。
+五转赠白虎，空位不足或旧档可找使者补领。其余三只要五转 140 级完成天空之岛。
+       布尔摩（官服火牛任务奖品，活动早结束）：三转后找使者直接领一只；
+       卡克亚斯、卡克戴蒙（台服勇闯怪物岛 II，8.0 没有）：改成图鉴奖励，在 game/src/ui/pokedex.ts DEX_REWARDS（网页发 [gm petmake 奖励怪号]）。
+       事件标记：布尔摩 128，四圣兽 129~132（150、158 原卡克兄弟，不再用）。
+  转生送（奇娜、多鲁宝、洛卡伦恩、帖拉所伊朵）官服本来就有，不动；41 只融合宠走官服宠物融合，也不在这里。
+
+这个服务端没编进 ITEM_MysteriousGift（_MYSTERIOUS_GIFT 关着，双击只说「什麽也没有发生」），所以签和卡都是普通道具，
+由交换所（官服 changeevent 那种事件 NPC，GetPet 写几只就随机给一只，同一只写几次就多几份机率）换宠。
+编号：道具 29100~29129；怪 15400~（1 级奖励版）、15500~（守护者）；NPC 写到 npc/official_gifts/。每步先看有没有加过，反复跑结果一样。
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from special_pets import rd, wr, has_id, enemy_line, enabled  # noqa: E402
+
+# ---------- 编号 ----------
+CARD = {'初代': 29100, '马年': 29101, '羊年': 29102}
+LOT3, LOT2, LOT1, LOT0 = 29110, 29111, 29112, 29113        # 三等、二等、一等、没中
+PASS3, PASS5 = 29120, 29121                                 # 圣兽试炼证（三转）（五转）
+TRIAL_ITEM0 = 29122                                         # 试炼通过证 29122~29128
+REWARD0 = 15400
+BOSS0 = 15500
+FLAGS = [128, 129, 130, 131, 132, 150, 158]
+
+# ---------- 安排（宠物都按模板号，同名的有好几个模板）----------
+CARDS = [  # (系列, [模板号...])
+    ('初代', [231, 311, 1072]),                      # 奇卡洛斯 布伊德 西考
+    ('马年', [901, 902, 903, 904, 968]),              # 葛雷基欧 葛雷洛比 葛雷吉鲁 葛雷马恩 艾迪希洛
+    ('羊年', [1056, 1057, 1058, 1059, 335, 1060]),   # 查洛四只 雷帝斯洛两个模板
+]
+CARD_PROB = 6          # enemy1 掉落机率按千分算，服务端 SP_DROPRATE=200 再翻倍：每只怪 1.2%，一场两三只怪约 3%，约 30 场一张（12-17 老板定；原来 2 约 50~100 场）
+LOTS = [  # (道具, 名字, 档, [(模板号, 份数)...])  份数＝在签里出现几次（MysteriousGift 最多 20 份）
+    (LOT3, '长毛象签·三等', 3, [(4, 1), (1232, 1), (1235, 1), (1233, 1), (1234, 1)]),
+    (LOT2, '长毛象签·二等', 2, [(910, 1), (965, 1), (1133, 1), (800, 1), (1075, 1), (725, 1), (1076, 1), (1253, 1), (1254, 1)]),   # 12-18 夏克、夏基调成台服普通水平（119/113），从一等挪到二等
+    (LOT1, '长毛象签·一等', 1, [(1278, 2), (1277, 2), (4008, 2), (4009, 2), (4010, 2), (4011, 2),
+                              (1245, 2), (1244, 2), (135, 1), (136, 1)]),
+]
+# 追加奖励怪号，不能挪动旧存档和图鉴引用的 15400～15444。
+EXTRA = {2: (55, 56, 1049), 1: (1182, 1177, 150)}
+
+
+def ticket_pools():
+    for iid, name, tier, pairs in LOTS:
+        pool = [(t, w) for t, w in pairs if t not in DEX_ONLY]
+        if enabled():
+            pool.extend((t, 1) for t in EXTRA.get(tier, ()))
+        yield iid, name, tier, pool
+
+
+UNIVERSAL_CARD = 29103
+BEASTS = {918, 777, 1140, 933}   # 四圣兽，精灵王按这个顺序给
+TRIALS = [  # (模板号, 名字, 要几转, 守护者等级)；12-18 守护者撤了，这张表只用来排奖励怪号和事件标记
+    (169, '布尔摩', 3, 120),
+    (918, '凯恩', 5, 145), (777, '佩露夏', 5, 145), (1140, '美拉', 5, 145), (933, '菲奇亚', 5, 145),
+    (1251, '卡克亚斯', 5, 145), (1252, '卡克戴蒙', 5, 145),
+]
+EXCHANGER = (1000, 62, 92)              # 交换所，沿用原交换所坐标
+TRIAL_FL = 32021                        # 精灵王（31,28）那层
+TRIAL_SPOTS = [(35 + 2 * k, 13 + 2 * k) for k in range(8)]   # 第一个是使者，后面按 TRIALS；12-17 找过这几格和下、右一格都能走
+
+
+def temp_info(data: Path):
+    """模板号 → (名字, 造型)"""
+    t = {}
+    for l in rd(data / 'enemybase1.txt'):
+        c = l.split(',')
+        if len(c) > 37 and not l.startswith('#') and c[6].strip().isdigit():
+            t.setdefault(int(c[6]), (c[0].strip(), c[36].strip()))
+    return t
+
+
+# 保持 LOTS 的历史顺序，已有存档和图鉴发奖依赖原怪号。
+DEX_ONLY = {1244, 1245}
+
+
+def unlock(t):
+    if t in EXTRA[2]:
+        return 3
+    if t in EXTRA[1]:
+        return 6
+    if t in (968, 725, 1075, 1076, 1253, 1254):
+        return 2
+    if t in (4008, 4009, 4010, 4011):
+        return 5
+    for series, ids in CARDS:
+        if t in ids:
+            return {'初代': 0, '马年': 1, '羊年': 3}[series]
+    for _, _, tier, pairs in LOTS:
+        if any(t == template for template, _ in pairs):
+            return {3: 0, 2: 1, 1: 4}[tier]
+    raise ValueError(t)
+
+
+def reward_ids():
+    """每个要给出去的模板 → 1 级奖励版怪编号（来吉卡、签、试炼共用一套）"""
+    temps = []
+    for _, ts in CARDS:
+        temps += ts
+    for _, _, _, ps in LOTS:
+        temps += [t for t, _ in ps]
+    temps += [t for t, _, _, _ in TRIALS]
+    if enabled():
+        temps += [*EXTRA[2], *EXTRA[1]]
+    out = {}
+    for t in temps:
+        out.setdefault(t, REWARD0 + len(out))
+    return out
+
+
+def add_items(data: Path, rid):
+    p = data / 'itemset6.txt'
+    lines = rd(p)
+    retired = {str(PASS3), str(PASS5)} | {str(TRIAL_ITEM0 + k) for k in range(len(TRIALS))}
+    clean = [l for l in lines if len(l.split(',')) <= 16 or l.split(',')[16] not in retired]
+    if clean != lines:
+        wr(p, clean)
+        lines = clean
+    if has_id(lines, 16, [CARD['初代']]):   # 加过了：只把「不是双击用的」和没中的说明对齐（改过 item() 时用）
+        ids = {str(v) for v in [*CARD.values(), LOT3, LOT2, LOT1, LOT0]}
+        n = 0
+        for i, l in enumerate(lines):
+            c = l.split(',')
+            if len(c) > 20 and c[16] in ids and (c[20] != '0' or (c[16] == str(LOT0) and '丢掉' not in c[2])):
+                c[20] = '0'
+                if c[16] == str(LOT0):
+                    c[2] = '没中，这张没用，直接丢掉就行。下次运气会更好'
+                lines[i] = ','.join(c)
+                n += 1
+        for i, line in enumerate(lines):
+            if '长毛象神社旁的交换所' in line:
+                lines[i] = line.replace('长毛象神社旁的交换所', '神社交换所')
+                n += 1
+        if n:
+            wr(p, lines)
+        return n
+    split = [l.split(',') for l in lines]
+    gift = next(c for c in split if len(c) > 17 and c[0] == '神秘礼物')
+    plain = next(c for c in split if len(c) > 17 and c[0] == '通行证')
+    sign = next(c for c in split if len(c) > 17 and c[16] == '2615')     # 官服神签，借它的图
+
+    def item(base, iid, name, desc, gfx=None):
+        c = list(base)
+        c[0] = c[1] = name
+        c[2] = desc
+        c[16] = str(iid)
+        if gfx:
+            c[17] = gfx
+        c[20] = '0'   # 12-17 老板：签双击「什麽也没有发生」也不消失。这些都是拿去给 NPC 的，不是双击用的（通行证那行是 2＝平时能用）
+        return ','.join(c)
+
+    new = []
+    for s, ts in CARDS:
+        new.append(item(plain, CARD[s], f'来吉卡（{s}）', f'拿到萨姆吉尔村神社交换所，换一只{s}来吉卡的宠', gfx=gift[17]))
+    for iid, name, _, ps in LOTS:
+        new.append(item(plain, iid, name, '拿到萨姆吉尔村神社交换所换一只宠', gfx=sign[17]))
+    new.append(item(plain, LOT0, '长毛象签·没中', '没中，这张没用，直接丢掉就行。下次运气会更好', gfx=sign[17]))
+    while lines and not lines[-1].strip():
+        lines.pop()
+    wr(p, lines + new + [''])
+    return len(new)
+
+
+def add_enemies(data: Path, rid, info):
+    p = data / 'enemy1.txt'
+    lines = rd(p)
+    existing = {c[3].strip() for c in (line.split(',') for line in lines) if len(c) > 3}
+    new = [enemy_line(info[t][0], e, t, 1, 1, True) for t, e in rid.items()]
+    for k, (t, n, _, lv) in enumerate(TRIALS):
+        new.append(enemy_line(f'试炼的{n}', BOSS0 + k, t, lv, lv, False, boss=True))
+    new = [line for line in new if line.split(',')[3] not in existing]
+    if not new:
+        return 0
+    while lines and not lines[-1].strip():
+        lines.pop()
+    wr(p, lines + new + [''])
+    return len(new)
+
+
+def add_drops(data: Path):
+    # 保留旧卡的定向兑换。新卡在交卡时按转数取并集，零转也能用。
+    items = data / 'itemset6.txt'
+    lines = rd(items)
+    if not has_id(lines, 16, [UNIVERSAL_CARD]):
+        c = next(c for c in (line.split(',') for line in lines)
+                 if len(c) > 16 and c[16] == str(CARD['初代']))
+        c[0] = c[1] = '来吉卡（通用）'
+        c[2] = '萨姆吉尔村神社交换所换宠。随转数开放马年、机豹和羊年。'
+        c[16] = str(UNIVERSAL_CARD)
+        while lines and not lines[-1].strip():
+            lines.pop()
+        wr(items, lines + [','.join(c), ''])
+    p = data / 'enemy1.txt'
+    lines = rd(p)
+    cards = {str(v) for v in [*CARD.values(), UNIVERSAL_CARD]}
+    n = 0
+    for i, line in enumerate(lines):
+        c = line.split(',')
+        if len(c) < 34 or not c[3].strip().isdigit() or int(c[3]) >= 15000 or c[13].strip() != '1':
+            continue
+        slot = next((j for j in range(10) if c[14+j].strip() in cards), None)
+        if slot is None:
+            slot = next((j for j in range(10) if c[14+j].strip() in ('', '0', '-1')), None)
+        if slot is not None:
+            c[14+slot], c[24+slot] = str(UNIVERSAL_CARD), str(CARD_PROB)
+            if line != ','.join(c):
+                lines[i] = ','.join(c)
+                n += 1
+    if n:
+        wr(p, lines)
+    return n
+
+
+# 在完赛段增加游乐场积分，原有随机物品、宠物和参加奖照旧。
+RUNS = [('sainasu/event/oev_ed', 'cd', LOT3), ('jaruga/event/oev_ed', '1b', LOT2),
+        ('sa50/eot/oev_ed', 'ef', LOT1)]
+POINTS = {3: 50, 2: 150, 1: 350}
+PRICES = {3: 20, 2: 50, 1: 100}
+FINISH_SHOPS = [(1000, 110, 28), (2000, 85, 116), (4000, 52, 47),
+                (3000, 113, 100), (7200, 63, 95), (7200, 82, 58)]
+
+
+def add_tickets(data: Path):
+    values = {iid: POINTS[tier] for iid, _, tier, _ in LOTS}
+    for prefix, suffixes, ticket in RUNS:
+        for suffix in suffixes:
+            p = data / 'npc' / (prefix + suffix)
+            lines = rd(p)
+            i = next(i for i, line in enumerate(lines) if line.startswith('GetPet:'))
+            head = [l for l in lines[:i] if l != f'GetItem:{ticket}' and not l.startswith('CircuitPoints:')]
+            updated = head + [f'CircuitPoints:{values[ticket]}'] + lines[i:]
+            if updated != lines:
+                wr(p, updated)
+    p = data / 'gambleitems.txt'
+    lines = rd(p)
+    # 原表末页有两个奖品，保留每页 6 件加 NEXT/END 的分页约定。
+    end = next(i for i, line in enumerate(lines) if line.startswith('END '))
+    extra = [f'{name} {iid} {PRICES[tier]} 1' for iid, name, tier, _ in LOTS]
+    if lines[end-3:end] != extra:
+        start = end - 3 if lines[end-3].startswith('长毛象签') else end
+        assert start % 7 == 2
+        wr(p, lines[:start] + extra + lines[end:])
+
+
+# 0129 只在成功交付后记永久解锁。水量按最初装水选择，老壶按交付时的物品区分。
+def add_habitats(data: Path):
+    for filename, tag, entries in [
+        ('sa70/wish/wish.arg', 'Habitat', {'GetItem:1811*1': 1}),
+        ('sa70/honor/honor1.arg', 'Habitat', {'GetItem:2009': 2}),
+        ('sa70/actuality/actuality6.arg', 'Habitat', {'GetItem:1815': 3}),
+        ('sa70/true/true1.arg', 'Habitat', {'GetItem:1819': 4}),
+        ('giiru/event/sink/sink03', 'WaterFill', {'GetItem:2709': 3, 'GetItem:2710': 2, 'GetItem:2711': 1}),
+        ('giiru/event/sink/sink06', 'Habitat', {f'DelItem:{i}': 7 if i < 2715 else 6 if i == 2715 else 5
+                                              for i in range(2712, 2719)}),
+    ]:
+        path = data / 'npc' / filename
+        lines = rd(path)
+        updated = []
+        for line in lines:
+            if line.startswith(tag + ':'):
+                continue
+            updated.append(line)
+            if line.strip() in entries:
+                updated.append(f'{tag}:{entries[line.strip()]}')
+        if updated != lines:
+            wr(path, updated)
+
+
+EXCHANGE_HEAD = '''###########################################################
+# 长毛象神社交换所：签、来吉卡换宠（12-17，tools/server_build/official_gifts.py 生成）
+###########################################################
+
+NomalMainMsg:通用卡零转可换，一转加马年、二转加机豹、三转加羊年。二等签一转、一等签四转起，五转可换狗年兽。
+'''
+
+EXCHANGE_ONE = '''
+EventNo:-1
+TYPE:ACCEPT
+EVENT:LV>0&ITEM={item}{gate}
+AcceptMsg:\\n\\n　　要用「{name}」换一只宠物吗？
+ThanksMsg:\\n\\n　　换好了，好好照顾它。
+PetFullMsg:\\n宠物太多了带不下，\\n空出一个位子再来吧。
+DelItem:{item}*1
+{draw}GetPet:{pets}
+EventEnd
+'''
+
+EXCHANGE_BLANK = '''
+EventNo:-1
+TYPE:MESSAGE
+EVENT:LV>0&ITEM={item}
+NomalWindowMsg:\\n\\n　　没中的签我帮你收走啦。\\n
+DelItem:{item}*1
+EventEnd
+'''
+
+EXCHANGE_NONE = '''
+EventNo:-1
+TYPE:MESSAGE
+EVENT:LV>0
+NomalWindowMsg:\\n\\n　　通用卡零转可换，一转加马年、二转加机豹、三转加羊年。二等签一转、一等签四转起，五转可换狗年兽。\\n环岛终点或银行换签。同等签连续重复两次，下次必出未集齐的宠。野外怪偶尔掉通用卡。
+EventEnd
+'''
+
+# 服务端在整段中搜索 TALKEVENT，连注释也会匹配。首段只放默认对话。
+# 首个满足条件的事件生效，所以已领完排在最前，四圣兽倒序排列。
+MESSENGER = '''NEWWARPMAN
+NOFREE
+FREE:LV>0
+NomalMsg:精灵王让我在这里照顾勇者。\\n三转以后来，我把布尔摩交给你；\\n五转、140 级、走过天空之岛以后，\\n来领凯恩、美拉和菲奇亚。五转还可补领白虎。
+WARP:0,0,0
+OVER
+
+{events}'''
+
+GIVE = '''TALKEVENT{n}
+WARP:0,0,0
+FREE:{cond}
+FreeMsg:{msg}
+{act}OVER
+
+'''
+
+EXCHANGE = '''TALKEVENT{a}
+WARP:0,0,0
+FREE:LV>0&ENDEV={flag}&ITEM={item}
+FreeMsg:{name}已经给过你了，这张通过证我收回啦。
+DelItem:{item}*1
+OVER
+
+TALKEVENT{b}
+WARP:0,0,0
+FREE:LV>0&ITEM={item}
+FreeMsg:你通过了{name}的试炼！它现在是你的了，好好照顾它。
+DelItem:{item}*1
+AddPet:{enemy}
+Event_End:{flag}
+OVER
+'''
+
+def add_npcs(data: Path, rid, info):
+    d = data / 'npc' / 'official_gifts'
+    d.mkdir(exist_ok=True)
+    beasts = [(t, n, FLAGS[k]) for k, (t, n, trans, _) in enumerate(TRIALS) if trans == 5 and t in BEASTS]
+    bull = next((t, n, FLAGS[k]) for k, (t, n, trans, _) in enumerate(TRIALS) if trans == 3)
+    c5 = 'LV>139&TRANS>4&ENDEV=72'
+    tiger = next(x for x in beasts if x[0] == 777)
+    beasts.remove(tiger)
+    ev = []
+    give = lambda t, n, f: f'AddPet:{rid[t]}\nEvent_End:{f}\n'
+    ev.append(('LV>0&TRANS>4&ENDEV!=130', '五转的礼物，白虎佩露夏。学过骑乘就可以骑。', give(*tiger)))
+    last = beasts[-1][2]
+    ev.append((f'LV>0&ENDEV={last}&ENDEV={bull[2]}', '四圣兽和布尔摩都已经交给你了，\\n好好照顾它们。', ''))
+    ev.append((f'LV>0&TRANS>2&ENDEV={last}', f'这是{bull[1]}，交给你了。', give(*bull)))
+    for k in range(len(beasts) - 1, 0, -1):
+        t, n, f = beasts[k]
+        ev.append((f'{c5}&ENDEV={beasts[k - 1][2]}', f'这是{n}，交给你了。\\n（天空奖励 {k + 1}/3）', give(t, n, f)))
+    t, n, f = beasts[0]
+    ev.append((c5, f'精灵王看到了你的力量。\\n这是{n}，交给你了。\\n（天空奖励 1/3，再来找我领下一只）', give(t, n, f)))
+    ev.append((f'LV>0&ENDEV={bull[2]}', '布尔摩已经给过你了。\\n五转、140 级、走过天空之岛以后，\\n再来领另外三只圣兽。', ''))
+    ev.append(('LV>0&TRANS>2', f'三转了啊。这是{bull[1]}，交给你了。', give(*bull)))
+    events = ''.join(GIVE.format(n=i + 1, cond=c, msg=m, act=act) for i, (c, m, act) in enumerate(ev))
+    def pets(pairs):
+        ids = []
+        for t, c in pairs:
+            ids += [str(rid[t])] * c
+        return ','.join(ids)
+    def exchange(item, name, pairs, tier=0):
+        # 先匹配高转数的完整池，再回退到低转数池。未开放的签、卡不收走。
+        blocks = []
+        for level in sorted({unlock(t) for t, _ in pairs}, reverse=True):
+            available = [(t, w) for t, w in pairs if unlock(t) <= level]
+            gate = f'&TRANS>{level - 1}' if level else ''
+            blocks.append(EXCHANGE_ONE.format(item=item, name=name, gate=gate, pets=pets(available),
+                                              draw=f'CircuitDraw:{tier}\n' if tier else ''))
+        return ''.join(blocks)
+
+    exch = EXCHANGE_HEAD
+    for iid, name, tier, ps in ticket_pools():
+        exch += exchange(iid, name, ps, tier)
+    for s, ts in CARDS:
+        exch += exchange(CARD[s], f'来吉卡（{s}）', [(t, 1) for t in ts])
+    exch += exchange(UNIVERSAL_CARD, '来吉卡（通用）', [(t, 1) for _, ts in CARDS for t in ts])
+    exch += EXCHANGE_BLANK.format(item=LOT0)
+    exch += EXCHANGE_NONE
+    files = {
+        'exchange': exch,
+        'messenger.arg': MESSENGER.format(events=events),
+    }
+    mx, my = TRIAL_SPOTS[0]
+    create = ['NPCCREATE',
+              '{', 'name=神社交换所', f'floorid={EXCHANGER[0]}', f'borncenter={EXCHANGER[1]},{EXCHANGER[2]}', 'time=0', 'dir=4',
+              'createnum=1', 'ignoreinvincible=1', 'enemy=changeevent|file:official_gifts/exchange', 'graphicname=100445', '}',
+              '{', 'name=精灵王的使者', f'floorid={TRIAL_FL}', f'borncenter={mx},{my}', 'time=0', 'dir=4', 'createnum=1',
+              'ignoreinvincible=1', 'enemy=npcgen_warpman|file:official_gifts/messenger.arg', 'graphicname=100444', '}']
+    files['finish.arg'] = '{\nGAMBLE_TYPE:3\n}\n'
+    for floor, x, y in FINISH_SHOPS:
+        create.extend(['{', 'name=环岛积分兑换员', f'floorid={floor}', f'borncenter={x},{y}',
+                       'time=0', 'dir=6', 'createnum=1', 'ignoreinvincible=1',
+                       'enemy=GambleBank|file:official_gifts/finish.arg', 'graphicname=16096', '}'])
+    for old in [d / 'trial.template', *d.glob('guard*.arg')]:   # 12-18 试炼守护者撤了
+        if old.exists():
+            old.unlink()
+    files['official_gifts.create'] = '\n'.join(create) + '\n'
+    n = 0
+    for name, text in files.items():
+        b = text.encode('gbk')
+        f = d / name
+        if not f.exists() or f.read_bytes() != b:
+            f.write_bytes(b)
+            n += 1
+    return n
+
+
+def names_json(data: Path) -> str:
+    """给图鉴生成（tools/encounter_table.mjs）用：每个模板号怎么拿。"""
+    import json
+    rid = reward_ids()
+    out = {}
+    for s, ts in CARDS:
+        for t in ts:
+            out.setdefault(t, []).append({'kind': 'card', 'series': s, 'trans': unlock(t)})
+    for _, name, tier, ps in ticket_pools():
+        for t, _ in ps:
+            if t not in DEX_ONLY:
+                out.setdefault(t, []).append({'kind': 'lot', 'name': name, 'tier': tier, 'trans': unlock(t)})
+    for k, (t, n, trans, lv) in enumerate(TRIALS):
+        kind = 'beast' if t in BEASTS else 'bull' if trans == 3 else 'dex'
+        out.setdefault(t, []).append({'kind': kind, 'trans': trans, 'reward': reward_ids()[t]})
+    return json.dumps({'exchanger': list(EXCHANGER), 'points': POINTS, 'prices': PRICES, 'trialFl': TRIAL_FL, 'messenger': list(TRIAL_SPOTS[0]),
+                       'temps': {str(k): v for k, v in out.items()}, 'n': len(rid)}, ensure_ascii=False)
+
+
+def main(data) -> None:
+    data = Path(data)
+    info = temp_info(data)
+    rid = reward_ids()
+    missing = [t for t in rid if t not in info]
+    if missing:
+        print(f'官服送的宠：模板 {missing} 不在 enemybase1.txt，跳过')
+        return
+    a = add_items(data, rid)
+    b = add_enemies(data, rid, info)
+    c = add_drops(data)
+    add_tickets(data)
+    add_habitats(data)
+    e = add_npcs(data, rid, info)
+    print(f'官服送的宠（来吉卡、环岛和积分兑换、圣兽）：道具 {a}，怪 {b}，掉来吉卡的怪 {c}，NPC 文件 {e}')
+
+
+if __name__ == '__main__':
+    if sys.argv[1] == '--names':
+        print(names_json(Path(sys.argv[2]) if len(sys.argv) > 2 else Path('.')))
+    else:
+        main(sys.argv[1])

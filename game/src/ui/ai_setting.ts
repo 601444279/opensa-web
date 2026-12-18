@@ -274,11 +274,13 @@ export class AiSettingWindow {
     const name = document.createElement('span'); name.className = 'ai-t white'; name.textContent = '自动丢肉';
     name.style.left = 'calc(var(--u) * 25)'; name.style.top = 'calc(var(--u) * 12)';
     const sw = document.createElement('button'); sw.type = 'button'; sw.className = 'ai-o'; sw.textContent = this.work.dropMeat ? ' ＹＥＳ ' : ' Ｎ  Ｏ ';
+    sw.setAttribute('aria-pressed', String(this.work.dropMeat));
     sw.style.left = 'calc(var(--u) * 100)'; sw.style.top = 'calc(var(--u) * 12)';
     sw.onclick = () => { this.work.dropMeat = !this.work.dropMeat; this.renderOther(); };
     const name2 = document.createElement('span'); name2.className = 'ai-t white'; name2.textContent = '宠物自动';
     name2.style.left = 'calc(var(--u) * 25)'; name2.style.top = 'calc(var(--u) * 34)';
     const sw2 = document.createElement('button'); sw2.type = 'button'; sw2.className = 'ai-o'; sw2.textContent = this.work.petAuto ? ' ＹＥＳ ' : ' Ｎ  Ｏ ';
+    sw2.setAttribute('aria-pressed', String(this.work.petAuto));
     sw2.style.left = 'calc(var(--u) * 100)'; sw2.style.top = 'calc(var(--u) * 34)';
     sw2.onpointerenter = () => showBottomLine('宠物自动（我们加的）：手动打的时候，宠物的回合自动用第一个技能打第一个敌人。');
     sw2.onpointerleave = () => showBottomLine('');

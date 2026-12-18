@@ -185,3 +185,35 @@ file map/moon/8262               # 私服「魔法都市市长家」占了官服
 # 不换：渔村 2000（整张重画，传送点 2003/1997/2005/2012/2020 的位置跟着改了，医院 2005 也换了大小；总经理 12-10 定保持现状，见路线图第七节）；
 #       1995 是私服图（进不去）；7449 迷雾森林就是 8.0 的 7464 换了个号，内容一样，不动；
 #       瑞尔亚斯庄园族长家 7531、专卖店二 7538（8.0 里这个庄园用 10030 那组图，整合包挪到 7530 一组，跟家族系统绑着）不动
+
+# 12-17 老板「图鉴怎么会有 2 个青龙」：整合包把这些官服宠物模板那一行改成了私服宠（四神兽、天界护法、冥王、机器暴龙……的复制品），
+# 怪物表 enemy1 里用它们的怪名字还是官服的；没有遇敌组和 NPC 用到。换回流出 8.0 的原行。
+officialpet 1270   # 官服：斑尼迪克
+officialpet 1271   # 官服：阿米朵
+officialpet 1272   # 官服：邦司凉朵
+officialpet 1273   # 官服：佩露夏
+officialpet 1274   # 官服：美拉
+officialpet 1275   # 官服：凯恩
+officialpet 1276   # 官服：菲奇亚
+officialpet 1277   # 官服：卡芙丽
+officialpet 1278   # 官服：卡萝丽
+officialpet 1279   # 官服：卡普莉
+officialpet 1280   # 官服：利则诺顿
+officialpet 1281   # 官服：扬奇洛斯
+officialpet 1282   # 官服：邦浦洛斯
+officialpet 1283   # 官服：邦奇诺
+officialpet 1284   # 官服：布鲁顿
+officialpet 1285   # 官服：邦诺斯娜
+officialpet 1286   # 官服：杨格斯
+officialpet 1287   # 官服：迪基格斯
+officialpet 1288   # 官服：奥卡洛斯
+officialpet 1289   # 官服：朵巴奈特
+officialpet 2443   # 官服：波益达布
+officialpet 2444   # 官服：波益提拉
+officialpet 11006  # 官服：死神
+officialpet 12009  # 官服：天界法师
+officialpet 12010  # 官服：天界护卫
+officialpet 14032  # 官服：溶岩奈巴特
+officialpet 14033  # 官服：溶火奈巴特
+officialpet 14034  # 官服：溶岩卡帝亚蒙
+officialpet 14035  # 官服：溶火卡帝亚蒙

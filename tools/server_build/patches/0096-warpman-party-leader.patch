@@ -1,0 +1,26 @@
+# 补丁 0096：传送守卫（npc_warpman）组队也能过：队长和守卫说话/说暗号，全队一起传
+# 原因：12-16 老板：带路去强恩一族的洞窟 7 楼，4→5、6→7 楼的山贼守卫要说暗号，原版组队就「请解散团队」。
+#   单机只有自己和 AI 伙伴，老板说不影响游戏就别加这种规定。
+# 修法：NPC_PARTY_CHAECK 改成只拦队员（CHAR_PARTY_CLIENT），队长放行；NPC_WarpMsg 本来就会把队员一起传过去。
+--- a/server/gmsv/npc/npc_warpman.c
++++ b/server/gmsv/npc/npc_warpman.c
+@@ -568,7 +568,8 @@
+ }
+ 
+ BOOL NPC_PARTY_CHAECK(int npc_index, int talker) {
+-  if (CHAR_getWorkInt(talker, CHAR_WORKPARTYMODE) != CHAR_PARTY_NONE) {
++  // 0096：只拦队员，队长可以（传送时 NPC_WarpMsg 会把队员一起带走）
++  if (CHAR_getWorkInt(talker, CHAR_WORKPARTYMODE) == CHAR_PARTY_CLIENT) {
+     return FALSE;
+   }
+   return TRUE;
+@@ -723,8 +724,7 @@
+   }
+   if (parent < 0)
+     return TRUE;
+-  if (NPC_Util_GetStrFromStrWithDelim(arg, "PartyMsg", buf, sizeof(buf)))
+-    return TRUE;
++  // 0096：原来写了 PartyMsg 的守卫这里不带队员（原版本来就不让组队过）；现在队长能过，队员要一起走
+ 
+   for (i = 0; i < getPartyNum(parent); i++) {
+     subindex = CHAR_getWorkInt(parent, CHAR_WORKPARTYINDEX1 + i);

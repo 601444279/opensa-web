@@ -1,0 +1,70 @@
+--- a/server/gmsv/npc/npc_transmigration.c
++++ b/server/gmsv/npc/npc_transmigration.c
+@@ -973,6 +973,14 @@
+     return FALSE;
+   if (NPC_TransmigrationAddPet(meindex, toindex, present) == FALSE)
+     return FALSE;
++  /* Same reward and receipt as the messenger. A full bag leaves it claimable. */
++  if (CHAR_getInt(toindex, CHAR_TRANSMIGRATION) == 5 &&
++      !NPC_EventCheckFlg(toindex, 130)) {
++    if (NPC_TransmigrationAddPet(meindex, toindex, 15440))
++      s_eventsetend(toindex, 130);
++    else
++      CHAR_talkToCli(toindex, -1, "宠物栏已满，留一个空位找精灵王的使者补领白虎。", CHAR_COLORWHITE);
++  }
+   // Robin 0718
+   {
+     int tenseiNo;
+@@ -1198,6 +1206,7 @@
+     return FALSE;
+ 
+   ret = ENEMY_createPetFromEnemyIndex(talker, i);
++  if (!CHAR_CHECKINDEX(ret)) return FALSE;
+ 
+   for (i = 0; i < CHAR_MAXPETHAVE; i++) {
+     if (CHAR_getCharPet(talker, i) == ret)
+@@ -1247,13 +1256,13 @@
+ #endif
+ #ifdef _PET_TRANS
+ #ifdef _PROSK99
+-  int endevflg[] = {69,  70,  71,  72,  109, 118, 122,
++  int endevflg[] = {128, 129, 130, 132, 170, 202, 203, 204, 205, 69,  70,  71,  72,  109, 118, 122,
+                     131, 127, 158, 159, 181, -1}; // 181:鐧界嫾濂栧搧
+ #else
+ #ifdef _CLR_PETTRANS_
+-  int endevflg[] = {71, 72, 109, 118, 122, 131, 127, 158, 159, -1};
+-#else
+-  int endevflg[] = {69, 70, 71, 72, 109, 118, 122, 131, 127, 158, 159, -1};
++  int endevflg[] = {128, 129, 130, 132, 170, 202, 203, 204, 205, 71, 72, 109, 118, 122, 131, 127, 158, 159, -1};
++#else
++  int endevflg[] = {128, 129, 130, 132, 170, 202, 203, 204, 205, 69, 70, 71, 72, 109, 118, 122, 131, 127, 158, 159, -1};
+ #endif
+ #endif
+ #ifdef _CLR_PETTRANS_
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -3703,6 +3703,24 @@
+     return FALSE;
+   }
+ 
++  /* Apply to every catch route, including alternate item encounters. */
++  int minTrans = 0;
++  switch (CHAR_getInt(defindex, CHAR_PETID)) {
++  case 129: case 148: case 149: case 176: case 177: case 179:
++  case 1070: case 1113: case 1119: case 1147: case 3030: case 3031:
++    minTrans = 4; break;
++  case 80: case 89: case 117: case 118: case 119: case 120: case 3028:
++    minTrans = 5; break;
++  case 145: case 146: case 3029: case 203:
++    minTrans = 6; break;
++  }
++  if (CHAR_getInt(attackindex, CHAR_TRANSMIGRATION) < minTrans) {
++    char msg[96];
++    snprintf(msg, sizeof(msg), "这只宠物需要人物%d转后才能捕捉。", minTrans);
++    CHAR_talkToCli(attackindex, -1, msg, CHAR_COLORWHITE);
++    return FALSE;
++  }
++
+   if (CHAR_getWorkInt(attackindex, CHAR_PickAllPet) != TRUE) {
+     if (CHAR_getInt(attackindex, CHAR_LV) + 5 <
+         CHAR_getInt(defindex, CHAR_LV)) {

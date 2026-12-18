@@ -1,0 +1,97 @@
+--- a/server/gmsv/battle/battle.c	2026-12-17 12:30:55
++++ b/server/gmsv/battle/battle.c	2026-12-17 12:31:31
+@@ -4241,7 +4241,36 @@
+         pEntryChara->getitem[i] = -1;
+       } else {
+         if (item_index >= 0) {
+-          ITEM_endExistItemsOne(item_index);
++          /* 12-17 单机版：自己背包满了，转给队里有空位的人；全队都满才丢，并且告诉玩家 */
++          int m, other, oret, given = 0, leader;
++          char szFull[256];
++          leader = CHAR_getPartyIndex(char_index, 0);
++          for (m = 0; m < CHAR_PARTYMAX && !given; m++) {
++            other = CHAR_getPartyIndex(char_index, m);
++            if (!CHAR_CHECKINDEX(other) || other == char_index)
++              continue;
++            if (CHAR_findEmptyItemBox(other) < 0)
++              continue;
++            oret = CHAR_addItemSpecificItemIndex(other, item_index);
++            if (CHAR_CHECKITEMINDEX(other, oret)) {
++              CHAR_sendItemDataOne(other, oret);
++              snprintf(szFull, sizeof(szFull), "%s背包满了，%s放进了%s的背包",
++                       CHAR_getUseName(char_index), ITEM_getAppropriateName(item_index),
++                       CHAR_getUseName(other));
++              CHAR_talkToCli(char_index, -1, szFull, CHAR_COLORYELLOW);
++              if (CHAR_CHECKINDEX(leader) && leader != char_index)
++                CHAR_talkToCli(leader, -1, szFull, CHAR_COLORYELLOW);
++              given = 1;
++            }
++          }
++          if (!given) {
++            snprintf(szFull, sizeof(szFull), "背包满了，%s没拿到（全队背包都满了）",
++                     ITEM_getAppropriateName(item_index));
++            CHAR_talkToCli(char_index, -1, szFull, CHAR_COLORYELLOW);
++            if (CHAR_CHECKINDEX(leader) && leader != char_index)
++              CHAR_talkToCli(leader, -1, szFull, CHAR_COLORYELLOW);
++            ITEM_endExistItemsOne(item_index);
++          }
+         } else {
+         }
+         pEntryChara->getitem[i] = -1;
+@@ -5561,6 +5590,38 @@
+   return 0;
+ }
+ 
++/* 12-17 单机版：战利品先分给队里背包有空位的人（随机挑一个），都没空位才照旧随便分。
++ * 原来随便分，分到背包满的人身上道具就直接没了（老板背包满，刚格的龙的玉打出来也拿不到）。 */
++static int BATTLE_pickLootTaker(BATTLE_ENTRY **pp, int allnum) {
++  int cand[BATTLE_ENTRY_MAX + 1], n = 0, i, m, pending, freeget, ci, empty;
++  for (i = 0; i < allnum; i++) {
++    if (pp[i] == NULL)
++      continue;
++    ci = pp[i]->char_index;
++    if (!CHAR_CHECKINDEX(ci) || CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEPLAYER)
++      continue;
++    if (CHAR_getFlg(ci, CHAR_ISDIE) != FALSE)
++      continue;
++    pending = 0;
++    freeget = 0;
++    for (m = 0; m < 3; m++) {
++      if (pp[i]->getitem[m] == -1)
++        freeget = 1;
++      else
++        pending++;
++    }
++    empty = 0;
++    for (m = CHAR_STARTITEMARRAY; m < CheckCharMaxItem(ci); m++)
++      if (!ITEM_CHECKINDEX(CHAR_getItemIndex(ci, m)))
++        empty++;
++    if (freeget && empty > pending)
++      cand[n++] = i;
++  }
++  if (n > 0)
++    return cand[RAND(0, n - 1)];
++  return RAND(0, (allnum - 1));
++}
++
+ int BATTLE_ItemDelCheck(int item_index) {
+   int icnt, jcnt, playernum;
+   playernum = getFdnum();
+@@ -5843,7 +5904,7 @@
+             continue;
+           }
+           CHAR_setItemIndex(enemy_index, item, -1);
+-          k = RAND(0, (allnum - 1));
++          k = BATTLE_pickLootTaker(pEntryPlayer, allnum);
+           for (itemloop = 0; itemloop < 3; itemloop++) {
+             if (pEntryPlayer[k]->getitem[itemloop] == -1) {
+               pEntryPlayer[k]->getitem[itemloop] = item_index;
+@@ -5969,7 +6030,7 @@
+             continue;
+           }
+           CHAR_setItemIndex(enemy_index, item, -1);
+-          k = RAND(0, (allnum - 1));
++          k = BATTLE_pickLootTaker(pEntryPlayer, allnum);
+           for (itemloop = 0; itemloop < 3; itemloop++) {
+             if (pEntryPlayer[k]->getitem[itemloop] == -1) {
+               pEntryPlayer[k]->getitem[itemloop] = item_index;

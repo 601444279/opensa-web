@@ -278,8 +278,8 @@ class StoneAgeArchive:
 if __name__ == "__main__":
     import sys
 
-    client_data = os.environ.get("SA_CLIENT_DIR", "./client") + "/data"
-    out_dir = Path("data/unpacked_preview")
+    client_data = str(Path(__file__).resolve().parents[2] / "data/orig/client/data")
+    out_dir = Path(__file__).resolve().parents[2] / "data/unpacked_preview"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     arc = StoneAgeArchive(client_data)

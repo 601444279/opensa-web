@@ -35,7 +35,6 @@ for _p in "$SA_WEB_PORT" "$SA_GATEWAY_PORT" "$SA_ASSET_PORT"; do
     kill "$_pid" 2>/dev/null
   done
 done
-[ "$R" = "$ROOT/upstream/_run" ] && command -v colima >/dev/null 2>&1 && colima status >/dev/null 2>&1 && colima stop >/dev/null 2>&1
 
 # 确认真关干净了
 left=""
@@ -50,7 +49,7 @@ for i in $(seq 1 10); do
 done
 if [ -n "$left" ]; then
   echo "【没关干净】还开着：$left"
-  echo "再双击一次「停止游戏」试试；还在的话把这个窗口截图发给总经理。"
+  echo "再双击一次「停止游戏」试试；还在的话把这个窗口截图发到 GitHub Issues。"
   pause; exit 1
 fi
 echo "已全部关掉。存档都在，下次双击「开始游戏」接着玩。"

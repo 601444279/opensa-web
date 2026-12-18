@@ -1,0 +1,21 @@
+# 补丁 0110：伊尼机场 ↔ 伊甸园航线加进点飞机菜单（补丁 0099 的表只有加美航空）；菜单标题用飞机自己的名字。12-17 带路实测：飞龙航空只回「飞行中」，伊甸一带去不了
+--- a/server/gmsv/npc/npc_airplane.c	2026-12-17 20:22:34
++++ b/server/gmsv/npc/npc_airplane.c	2026-12-17 20:22:34
+@@ -176,6 +176,8 @@
+     {{"达那村", 5100, 39, 38, 1000}, {"奇努伊村", 6000, 42, 84, 1000}, 0},
+     {{"福尔德村", 5000, 45, 70, 3000}, {"西吉鲁区", 300, 159, 296, 3000}, 1},
+     {{"福尔德村", 5000, 43, 70, 3000}, {"北吉鲁区", 300, 166, 94, 3000}, 1},
++    /* 补丁 0110（12-17 带路实测）：伊尼机场飞龙航空 ↔ 伊甸园，照原版 eden1/eden_airway_1~3.arg 票价 10000；伊甸园那头的停机点 fix_data_text.py 补一架 */
++    {{"伊尼机场", 5579, 15, 18, 10000}, {"伊甸园", 7000, 103, 49, 10000}, 0},
+ };
+ #define SP_AIR_ROUTEN ((int)(sizeof(sp_air_routes) / sizeof(sp_air_routes[0])))
+ 
+@@ -225,7 +227,7 @@
+     return;
+   }
+   np = SP_AirParty(talker, who);
+-  snprintf(buf, sizeof(buf), "2\n  加美航空：要飞去哪里？\n  （全队 %d 人，票价按人算）", np);
++  snprintf(buf, sizeof(buf), "2\n  %s：要飞去哪里？\n  （全队 %d 人，票价按人算）", CHAR_getChar(meindex, CHAR_NAME), np);   /* 0110：用飞机自己的名字（飞龙航空、加美航空） */
+   for (i = 0; i < n; i++) {
+     size_t l = strlen(buf);
+     snprintf(buf + l, sizeof(buf) - l, "\n        ＜ %s　每人 %d 石币 ＞", d[i].name, d[i].price);

@@ -1,0 +1,30 @@
+# 0120-quiz-ticket-one.patch
+# 猜谜塔参加券（2751/2752）每场战斗每人只给一张，多的不给（12-18 老板：每层只收一张，剩的把背包塞满；弟子数量不动）
+diff -ruN a/server/gmsv/battle/battle.c b/server/gmsv/battle/battle.c
+--- a/server/gmsv/battle/battle.c	2026-12-18 07:45:35
++++ b/server/gmsv/battle/battle.c	2026-12-18 07:45:35
+@@ -3979,6 +3979,7 @@
+   RS_LIST aRsList[RS_LIST_MAX];
+   int itemgroup[CHAR_MAXITEMHAVE - CHAR_STARTITEMARRAY];
+   int itemnum = 0;
++  int saTicketGot = 0;
+   memset(aRsList, 0, sizeof(aRsList));
+   if (BATTLE_CHECKINDEX(battle_index) == FALSE)
+     return BATTLE_ERR_BATTLEINDEX;
+@@ -4160,6 +4161,16 @@
+       int ItemGet = FALSE;
+       szEscItemString[0] = 0;
+       item_index = pEntryChara->getitem[i];
++      /* 补丁 0120：猜谜塔的参加券（2751/2752）一场只给一张，多的不给（12-18 老板：背包塞满券） */
++      if (item_index >= 0 && ITEM_CHECKINDEX(item_index) &&
++          (ITEM_getInt(item_index, ITEM_ID) == 2751 || ITEM_getInt(item_index, ITEM_ID) == 2752)) {
++        if (saTicketGot) {
++          ITEM_endExistItemsOne(item_index);
++          pEntryChara->getitem[i] = -1;
++          continue;
++        }
++        saTicketGot = 1;
++      }
+ 
+ #ifdef _BATTLE_GETITEM_RATE
+       if (item_index < 0) {

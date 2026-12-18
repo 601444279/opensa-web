@@ -1,5 +1,7 @@
 # 新客户端（game/）
 
+第一次搭建请先读[新手教程](../新手搭建教程.md)，下载带 base.tar.xz 的完整游戏包。下文供已启动过游戏的开发者参考。
+
 连原版服务端（`upstream/BismarckDD-Stoneage` 编译出来的 gmsv）的网页客户端。旧的 `client/` 和 `server/`（Gemini 时期的原型）已删除。
 
 ## 怎么跑

@@ -1,0 +1,26 @@
+# 补丁 0094：走路消息方向串 "gcgc" = 原地请服务端开一场遇敌战斗（每 3 秒最多一次）
+# 原因：12-16 老板嫌原地遇敌来回走二十来步才一场。遇敌由服务端走路时判定（每步约 4%），客户端发 EN 这服务端不收；原版留的 gcgc 原地遇敌在 _FIX_STW_SPEED_ENEMY 里没开、也只在 W2。
+# 修法：common/gmsv_server_recv.c GmsvServer_W_recv 开头（交易检查后）认 gcgc：不在战斗、不是队员、BDTime 过了就 GmsvServer_EN_recv，设 3 秒冷却，return。
+diff -ru a/common/gmsv_server_recv.c b/common/gmsv_server_recv.c
+--- a/server/common/gmsv_server_recv.c	2026-12-16 13:44:51
++++ b/server/common/gmsv_server_recv.c	2026-12-16 13:44:51
+@@ -632,6 +632,19 @@
+   if (CHAR_getWorkInt(char_index, CHAR_WORKTRADEMODE) != CHAR_TRADE_FREE) {
+     return;
+   }
++  /* 补丁 0094（老板 12-16）：网页的「原地遇敌」发方向串 "gcgc" = 站着请服务端直接开一场遇敌战斗
++     （照同文件 _FIX_STW_SPEED_ENEMY 那段，每 3 秒最多一次；不在遇敌区 BATTLE_CreateVsEnemy 自己会失败）。
++     原来只能来回走靠每步约 4% 撞遇敌，二十来步一场 */
++  if (direction != NULL && strcmp(direction, "gcgc") == 0) {
++    if (CHAR_CHECKINDEX(char_index) &&
++        CHAR_getWorkInt(char_index, CHAR_WORKBATTLEMODE) == BATTLE_CHARMODE_NONE &&
++        CHAR_getWorkInt(char_index, CHAR_WORKPARTYMODE) != CHAR_PARTY_CLIENT &&
++        CONNECT_getBDTime(client_fd) < time(NULL)) {
++      GmsvServer_EN_recv(client_fd, ix, iy);
++      CONNECT_setBDTime(client_fd, (int)time(NULL) + 3);
++    }
++    return;
++  }
+   // nuke 0407
+   if (checkNu(client_fd) < 0) {
+     print("NU-Error\n");

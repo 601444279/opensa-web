@@ -1,0 +1,14 @@
+# 0122-record-with-vanish-items.patch
+# å›è®°å½•ç‚¹ï¼šèº«ä¸Šæœ‰ç™»å‡ºå°±æ¶ˆå¤±çš„é“å…·ï¼ˆçŒœè°œå¡”å‚åŠ åˆ¸ã€é“å…·äº¤æ¢å·ç­‰ï¼‰åŸæ¥ä¸è®©å›ï¼Œå•æœºæ”¹æˆç…§æ ·å›ã€é“å…·ç•™ç€ï¼ˆ12-18 è€æ¿ï¼‰
+diff -ruN a/server/common/gmsv_server_recv.c b/server/common/gmsv_server_recv.c
+--- a/server/common/gmsv_server_recv.c	2026-12-18 07:54:45
++++ b/server/common/gmsv_server_recv.c	2026-12-18 07:54:45
+@@ -420,7 +420,7 @@
+           return;
+         }
+ #ifdef _ITEM_CHECKDROPATLOGOUT
+-        if (CheckDropatLogout(char_index)) {
++        if (0 && CheckDropatLogout(char_index)) { /* ²¹¶¡ 0122£ºµ¥»úÉíÉÏÓĞµÇ³öÏûÊ§µÄµÀ¾ß£¨²ÂÃÕËşµÄÈ¯µÈ£©Ò²ÄÜ»Ø¼ÇÂ¼µã£¬µÀ¾ßÁô×Å£¨12-18 ÀÏ°å£© */
+           CHAR_talkToCli(char_index, -1, "æœ‰ä¸¢æ‰çš„ç‰©å“", CHAR_COLORYELLOW);
+           return;
+         }

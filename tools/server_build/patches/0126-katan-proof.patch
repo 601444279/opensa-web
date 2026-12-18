@@ -1,0 +1,15 @@
+--- a/server/gmsv/npc/npc_exchangeman.c
++++ b/server/gmsv/npc/npc_exchangeman.c
+@@ -736,4 +736,12 @@
+  --------------------------------*/
+ BOOL NPC_EventBigSmallCheck(int meindex, int talker, char *buf) {
++  // Only the Katan reminder checks equipped rings. ITEM and DelItem stay bag-only.
++  if (!strcmp(buf, "KATANRING")) {
++    for (int i = 0; i < CHAR_STARTITEMARRAY; ++i) {
++      int item = CHAR_getItemIndex(talker, i);
++      if (ITEM_CHECKINDEX(item) && ITEM_getInt(item, ITEM_ID) == 2607) return TRUE;
++    }
++    return FALSE;
++  }
+ 
+   char buff2[128];

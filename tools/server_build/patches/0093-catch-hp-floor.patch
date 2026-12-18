@@ -1,0 +1,35 @@
+# 补丁 0093：捕捉成功率里血量那项最低算 0（满血不倒扣）；捕捉日志失败也写成功率
+# 原因：12-16 老板满血 1 级贝鲁卡扔了约 70 次全失败——原版满血扣「最大血量 - 10」，贝鲁卡捕捉基数 5，算出来是负数；1 级血少一压就死。老板选满血不扣分。
+# 修法：battle_event.c BATTLE_CaptureCheck 里 Df_HpPer < 0 时取 0；BATTLE_Capture 的 capture_debug.log 失败也写 per。
+diff -ru a/battle/battle_event.c b/battle/battle_event.c
+--- a/server/gmsv/battle/battle_event.c	2026-12-16 13:15:57
++++ b/server/gmsv/battle/battle_event.c	2026-12-16 13:15:57
+@@ -3723,6 +3723,10 @@
+     Df_MaxHp = 1;
+ 
+   Df_HpPer = 10 - (Df_HpPer * Df_HpPer) / Df_MaxHp;
++  /* 补丁 0093（老板 12-16）：血量那项最低算 0，满血不倒扣。原版满血扣「最大血量 - 10」，
++     捕捉基数低的宠（贝鲁卡 5）满血时成功率算出来是负数，1 级的血少一打就死，等于抓不到 */
++  if (Df_HpPer < 0)
++    Df_HpPer = 0;
+   Df_Level = (At_Level / 2 - Df_Level / 2);
+   Df_Dex = At_Dex / 15 - Df_Dex / 15;
+ 
+@@ -3943,7 +3947,7 @@
+ #ifndef _CAPTURE_FREES
+   int i, needItemId, item_index;
+ #endif
+-  float per;
++  float per = 0;
+ 
+   attackindex = BATTLE_No2Index(battleindex, attackNo);
+   defindex = BATTLE_No2Index(battleindex, defNo);
+@@ -3971,7 +3975,7 @@
+   CHAR_setWorkInt(attackindex, CHAR_WORKMODCAPTURE, 0);
+   BATTLE_CaptureTrace("check complete battle=%d attack=%d def=%d result=%d per=%.2f",
+                       battleindex, attackindex, defindex, flg,
+-                      flg ? per : 0.0f);
++                      per);   /* 补丁 0093：失败也写算出来的成功率，方便查（原来失败一律写 0） */
+   if (flg == 1) {
+     BATTLE_CaptureTrace("create begin battle=%d attack=%d def=%d",
+                         battleindex, attackindex, defindex);

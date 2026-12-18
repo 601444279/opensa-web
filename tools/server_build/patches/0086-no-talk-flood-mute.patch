@@ -1,0 +1,60 @@
+# 补丁 0086：去掉说话防刷屏禁言（单机版不需要）
+# 原因：12-15 老板一直被禁言。网页每次背包变化会发 @quest 要任务标记，挂机时 10 秒超过 8 句被禁言，禁言中每发一句再加 10 秒，永远解不开。
+# 修法：GmsvServer_TK_recv 里禁言和刷屏计数整段去掉，角色身上的禁言时间清零。GM 的 silent 指令设了也不再生效。
+--- a/server/common/gmsv_server_recv.c
++++ b/server/common/gmsv_server_recv.c
+@@ -1106,50 +1106,10 @@
+   char_index = CONNECT_getCharaindex(client_fd);
+   fmindex = CHAR_getInt(char_index, CHAR_FMINDEX);
+   channel = CHAR_getWorkInt(char_index, CHAR_WORKFMCHANNEL);
+-  { // Robin 0629 silent
+-    int silentSec, talkCount;
+-    silentSec = CHAR_getInt(char_index, CHAR_SILENT);
+-    if (silentSec > 0) {
+-      int loginTime;
+-      char buf[256];
+-      int leftSec;
+-      loginTime = CHAR_getWorkInt(char_index, CHAR_WORKLOGINTIME);
+-      // Robin 20040817
+-      if ((int)NowTime.tv_sec < loginTime) {
+-        CHAR_setInt(char_index, CHAR_SILENT, 0);
+-        return;
+-      }
+-      if (((int)NowTime.tv_sec - loginTime) > silentSec) {
+-        CHAR_setInt(char_index, CHAR_SILENT, 0);
+-        return;
+-      }
+-      silentSec += 10; //
+-      leftSec = silentSec - ((int)NowTime.tv_sec - loginTime);
+-      sprintf(buf, "被禁言!!还有%d秒，再讲话加10分钟。", leftSec);
+-      CHAR_talkToCli(char_index, -1, buf, color);
+-      CHAR_setInt(char_index, CHAR_SILENT, silentSec);
+-      return;
+-    }
+-
+-    talkCount = CHAR_getWorkInt(char_index, CHAR_WORKTALKCOUNT);
+-    talkCount++;
+-    CHAR_setWorkInt(char_index, CHAR_WORKTALKCOUNT, talkCount);
+-    if (talkCount > 8) {
+-      int lastTalkTime = CHAR_getWorkInt(char_index, CHAR_WORKTALKTIME);
+-      if ((int)NowTime.tv_sec - lastTalkTime < 10) {
+-        CHAR_setInt(char_index, CHAR_SILENT, 60);
+-        CHAR_setWorkInt(char_index, CHAR_WORKLOGINTIME, (int)NowTime.tv_sec);
+-        CHAR_talkToCli(char_index, -1,
+-                       "你太多话了唷，请等一分钟后再发信息吧！",
+-                       color);
+-        CHAR_setWorkInt(char_index, CHAR_WORKTALKCOUNT, 0);
+-        return;
+-      } else {
+-        CHAR_setWorkInt(char_index, CHAR_WORKTALKTIME, (int)NowTime.tv_sec);
+-        CHAR_setWorkInt(char_index, CHAR_WORKTALKCOUNT, 0);
+-      }
+-    }
+-  }
++  /* 补丁 0086（12-15 老板一直被禁言）：原来 10 秒内说话超过 8 句就禁言 1 分钟、禁言中再说一句加 10 秒。
++   * 网页客户端每次背包变化会发 "@quest" 要任务标记，挂机时道具变得勤，就被当成刷屏，越发越长、永远解不开。
++   * 单机版不需要防刷屏：整段去掉，已有的禁言也清零。 */
++  if (CHAR_getInt(char_index, CHAR_SILENT) != 0) CHAR_setInt(char_index, CHAR_SILENT, 0);
+   x = CHAR_getInt(char_index, CHAR_X);
+   y = CHAR_getInt(char_index, CHAR_Y);
+   CHAR_setMyPosition(char_index, x, y, TRUE);

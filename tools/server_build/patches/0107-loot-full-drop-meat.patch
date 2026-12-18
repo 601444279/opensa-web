@@ -1,0 +1,51 @@
+diff -ru a/server/gmsv/battle/battle.c b/server/gmsv/battle/battle.c
+--- a/server/gmsv/battle/battle.c	2026-12-17 14:28:20
++++ b/server/gmsv/battle/battle.c	2026-12-17 14:28:20
+@@ -4263,6 +4263,47 @@
+               given = 1;
+             }
+           }
++          /* 补丁 0107（老板 12-17：背包满了打到任务物品怎么办）：全队都满时，打到的不是肉，就丢掉队里一格肉（自己先、再队友）腾位置。
++             肉进店本来就全卖（网页 ui/meat_keep.ts KEEP_MEAT=0），任务物品、装备、素材不能因为背包满白白没了。
++             名字最后一个字是 GBK 的“肉”（C8 E2）就算肉，和网页 isMeat 一样。 */
++          if (!given) {
++            const char *nm = ITEM_getChar(item_index, ITEM_NAME);
++            int nl = nm ? (int)strlen(nm) : 0;
++            int isMeatIn = nl >= 2 && (unsigned char)nm[nl - 2] == 0xC8 && (unsigned char)nm[nl - 1] == 0xE2;
++            for (m = -1; m < CHAR_PARTYMAX && !given && !isMeatIn; m++) {
++              int s2, mi, mlen;
++              const char *mn;
++              char meatName[128];
++              other = m < 0 ? char_index : CHAR_getPartyIndex(char_index, m);
++              if (!CHAR_CHECKINDEX(other) || (m >= 0 && other == char_index))
++                continue;
++              if (CHAR_getInt(other, CHAR_WHICHTYPE) != CHAR_TYPEPLAYER)
++                continue;
++              for (s2 = CHAR_STARTITEMARRAY; s2 < CheckCharMaxItem(other) && !given; s2++) {
++                mi = CHAR_getItemIndex(other, s2);
++                if (!ITEM_CHECKINDEX(mi))
++                  continue;
++                mn = ITEM_getChar(mi, ITEM_NAME);
++                mlen = mn ? (int)strlen(mn) : 0;
++                if (mlen < 2 || (unsigned char)mn[mlen - 2] != 0xC8 || (unsigned char)mn[mlen - 1] != 0xE2)
++                  continue;
++                snprintf(meatName, sizeof(meatName), "%s", ITEM_getAppropriateName(mi));
++                CHAR_setItemIndex(other, s2, -1);
++                ITEM_endExistItemsOne(mi);
++                CHAR_sendItemDataOne(other, s2);
++                oret = CHAR_addItemSpecificItemIndex(other, item_index);
++                if (CHAR_CHECKITEMINDEX(other, oret)) {
++                  CHAR_sendItemDataOne(other, oret);
++                  snprintf(szFull, sizeof(szFull), "全队背包满了，丢掉%s的%s，换成%s",
++                           CHAR_getUseName(other), meatName, ITEM_getAppropriateName(item_index));
++                  CHAR_talkToCli(char_index, -1, szFull, CHAR_COLORYELLOW);
++                  if (CHAR_CHECKINDEX(leader) && leader != char_index)
++                    CHAR_talkToCli(leader, -1, szFull, CHAR_COLORYELLOW);
++                  given = 1;
++                }
++              }
++            }
++          }
+           if (!given) {
+             snprintf(szFull, sizeof(szFull), "背包满了，%s没拿到（全队背包都满了）",
+                      ITEM_getAppropriateName(item_index));

@@ -1,0 +1,99 @@
+# 补丁 0117：猜谜三兄弟的家 猜拳参加券和猜谜参加票通用（12-17 老板：身上有参加券还不让参加）。
+diff -ruN a/server/gmsv/npc/npc_janken.c b/server/gmsv/npc/npc_janken.c
+--- a/server/gmsv/npc/npc_janken.c	2026-12-17 23:13:39
++++ b/server/gmsv/npc/npc_janken.c	2026-12-17 23:13:39
+@@ -12,6 +12,9 @@
+ #include "object.h"
+ #include "log.h"
+ #include "npc_exchangeman.h"
++
++/* 补丁 0117：猜拳的参加券(2751)、猜谜的参加票(2752) 通用。弟子随机掉两种，单机不用反复刷对的那种（12-17 老板） */
++#define SA_TICKET_EQ(a, b) ((a) == (b) || (((a) == 2751 || (a) == 2752) && ((b) == 2751 || (b) == 2752)))
+ /*
+  *元扎氏仃氏
+  */
+@@ -387,7 +390,7 @@
+ 				item_index = CHAR_getItemIndex( talker , i );
+ 				if( ITEM_CHECKINDEX(item_index) ){
+ 					id = ITEM_getInt(item_index ,ITEM_ID );
+-					if(itemno == id){
++					if(SA_TICKET_EQ(itemno, id)){
+ 						cnt++;
+ 						if(cnt == kosuu){
+ 							flg = TRUE;
+@@ -411,7 +414,7 @@
+ 				item_index = CHAR_getItemIndex( talker , i );
+ 				if( ITEM_CHECKINDEX(item_index) ){
+ 					id = ITEM_getInt(item_index ,ITEM_ID );
+-					if(itemno == id){
++					if(SA_TICKET_EQ(itemno, id)){
+ 						flg = TRUE;
+ 						break;
+ 					}
+@@ -452,7 +455,7 @@
+ 				item_index = CHAR_getItemIndex( talker , i );
+ 				if( ITEM_CHECKINDEX(item_index) ){
+ 					id=ITEM_getInt(item_index ,ITEM_ID );
+-					if(itemno==id){
++					if(SA_TICKET_EQ(itemno, id)){
+ 						cnt++;
+ 						LogItem(
+ 							CHAR_getChar( talker, CHAR_NAME ), /* 平乓仿   */
+@@ -487,7 +490,7 @@
+ 				item_index = CHAR_getItemIndex( talker ,j);
+ 
+ 				if( ITEM_CHECKINDEX(item_index) ){
+-					if( atoi( buff3) == ITEM_getInt(item_index,ITEM_ID)){
++					if( SA_TICKET_EQ(atoi(buff3), ITEM_getInt(item_index, ITEM_ID))){
+ 						LogItem(
+ 							CHAR_getChar( talker, CHAR_NAME ), /* 平乓仿   */
+ 							CHAR_getChar( talker, CHAR_CDKEY ),
+diff -ruN a/server/gmsv/npc/npc_quiz.c b/server/gmsv/npc/npc_quiz.c
+--- a/server/gmsv/npc/npc_quiz.c	2026-12-17 23:13:39
++++ b/server/gmsv/npc/npc_quiz.c	2026-12-17 23:13:39
+@@ -13,6 +13,9 @@
+ #include "object.h"
+ #include "readmap.h"
+ 
++/* 补丁 0117：猜拳的参加券(2751)、猜谜的参加票(2752) 通用。弟子随机掉两种，单机不用反复刷对的那种（12-17 老板） */
++#define SA_TICKET_EQ(a, b) ((a) == (b) || (((a) == 2751 || (a) == 2752) && ((b) == 2751 || (b) == 2752)))
++
+ #define MEPLAYER 8
+ #define OLDNO 100
+ 
+@@ -1281,7 +1284,7 @@
+         item_index = CHAR_getItemIndex(talker, i);
+         if (ITEM_CHECKINDEX(item_index)) {
+           id = ITEM_getInt(item_index, ITEM_ID);
+-          if (itemno == id) {
++          if (SA_TICKET_EQ(itemno, id)) {
+             cnt++;
+             /*
+             LogItem(
+@@ -1310,7 +1313,7 @@
+         item_index = CHAR_getItemIndex(talker, j);
+ 
+         if (ITEM_CHECKINDEX(item_index)) {
+-          if (atoi(buff3) == ITEM_getInt(item_index, ITEM_ID)) {
++          if (SA_TICKET_EQ(atoi(buff3), ITEM_getInt(item_index, ITEM_ID))) {
+             /*
+             LogItem(
+                     CHAR_getChar( talker, CHAR_NAME ),
+@@ -1366,7 +1369,7 @@
+         item_index = CHAR_getItemIndex(talker, i);
+         if (ITEM_CHECKINDEX(item_index)) {
+           id = ITEM_getInt(item_index, ITEM_ID);
+-          if (itemno == id) {
++          if (SA_TICKET_EQ(itemno, id)) {
+             cnt++;
+             if (cnt == kosuu) {
+               flg = TRUE;
+@@ -1386,7 +1389,7 @@
+         item_index = CHAR_getItemIndex(talker, i);
+         if (ITEM_CHECKINDEX(item_index)) {
+           id = ITEM_getInt(item_index, ITEM_ID);
+-          if (itemno == id) {
++          if (SA_TICKET_EQ(itemno, id)) {
+             flg = TRUE;
+             break;
+           }

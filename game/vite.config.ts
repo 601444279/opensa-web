@@ -5,6 +5,7 @@ import { defineConfig } from 'vite';
 // 共用一个缓存会互相重建、把对方页面里的 pixi 加载成两份（报 Extension type environment already has a handler）
 const port = process.env.SA_WEB_PORT ?? '5180';
 export default defineConfig({
+  build: { target: "es2022" },
   cacheDir: port === '5180' ? undefined : `node_modules/.vite-${port}`,
   server: {
     proxy: {

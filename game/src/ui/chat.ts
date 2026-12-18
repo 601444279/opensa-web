@@ -16,15 +16,19 @@ export class ChatUI {
     this.log = document.createElement('div');
     this.log.className = 'log';
     this.input = document.createElement('input');
-    this.input.placeholder = '回车说话';
+    // 手机（12-17）：没有实体键盘，提示改成“点这里说话”；软键盘右下角显示“发送”，发完收起键盘
+    const touch = matchMedia('(pointer: coarse)').matches;
+    this.input.placeholder = touch ? '点这里说话' : '回车说话';
+    this.input.enterKeyHint = 'send';
     this.input.maxLength = 60;
     this.input.addEventListener('keydown', (e) => {
       e.stopPropagation();
-      if (e.key === 'Enter' && this.input.value.trim()) { this.onSend(this.input.value.trim()); this.input.value = ''; }
+      if (e.key === 'Enter' && this.input.value.trim()) { this.onSend(this.input.value.trim()); this.input.value = ''; if (touch) this.input.blur(); }
     });
     const bar = document.createElement('div');
     bar.className = 'bar';
     bar.append(this.input);
+    bar.addEventListener('pointerdown', (e) => { if (e.target === bar) { e.preventDefault(); this.input.focus(); } });   // 输入框才 14 高，点到边框也算（手机）
     box.append(this.log, bar);
     this.log.addEventListener('scroll', () => { this.pinned = this.log.scrollTop + this.log.clientHeight >= this.log.scrollHeight - 4; });
     new ResizeObserver(() => this.toBottom()).observe(this.log);

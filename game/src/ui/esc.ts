@@ -1,15 +1,9 @@
-// Esc 统一管（12-11 老板：任务窗按 Esc 关不掉）。
-// 原版 menu.cpp：开着菜单窗（MenuToggleFlag）或战斗结算时按 ESC 全关；什么都没开时 ESC 开关系统窗；正在打字（GetImeString）时不管。
-// 我们：按下 Esc 关“最后打开的那个窗”；它要是原版菜单窗（人物/宠物/道具/地图/邮件/相簿/系统/结算），就跟原版一样把开着的原版菜单窗一起关。
-// 各窗原来自己的 Esc 处理（NPC 对话按“取消”、职业窗先关确认框……）照旧，只是由这里挑一个来调，别的不再跟着一起响。
-
+// 每次 Esc 只退一层，确认框优先，空闲时沿用原版系统菜单。
 export interface EscEntry {
   name: string;
   isOpen: () => boolean;
   /** 按 Esc 时做什么（关窗，或者该窗原有的 Esc 行为） */
   esc: () => void;
-  /** 原版的菜单窗：原版 Esc 一起关 */
-  menu?: boolean;
 }
 
 const list: EscEntry[] = [];
@@ -27,26 +21,41 @@ function tick() {
   }
 }
 
-export function escRegister(...es: EscEntry[]) { list.push(...es); }
+// 每次重新登录都绑定当前会话，避免旧窗口继续响应。
+export function escRegister(...es: EscEntry[]) {
+  list.splice(0, list.length, ...es);
+  openedAt.clear();
+}
 export function escIdle(fn: () => void) { idle = fn; }
 /** 现在开着的窗，最后打开的在前（调试用） */
 export function escOpen() { tick(); return list.filter((e) => e.isOpen()).sort((a, b) => (openedAt.get(b) ?? 0) - (openedAt.get(a) ?? 0)).map((e) => e.name); }
 
 export function escInstall() {
+  // 两次快速点击也能区分先后，异步弹出的窗口由定时检查补记。
+  window.addEventListener('pointerdown', tick, true);
   setInterval(tick, 150);
-  // 捕获阶段、最先装：挑中一个处理完就拦住，各窗自己的 Esc 监听不再响
   window.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Escape') return;
-    const t = ev.target as HTMLElement;
-    // 正在打字（聊天框、建角色的输入框……）：不管，交给输入框自己（原版打字时 ESC 也不关窗）
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
-    ev.stopImmediatePropagation(); ev.preventDefault();
+    if (ev.key !== 'Escape' || ev.isComposing || ev.keyCode === 229) return;
+    const t = ev.target;
+    if (t instanceof Element && t.closest('#login, #charScreen')) return;
+    // 地图搜索有文字时先交给搜索框清空，下一次再关闭地图。
+    if (t instanceof HTMLInputElement && t.closest('#bigmap') && t.value && !ev.repeat) return;
+    ev.stopImmediatePropagation();
+    ev.preventDefault();
+    if (ev.repeat) return;
+    const popup = Array.from(document.querySelectorAll<HTMLElement>('[data-popup], [data-cancel]'))
+      .filter(el => el.getClientRects().length).pop();
+    if (popup) {
+      if (popup.hasAttribute('data-cancel')) popup.click();
+      else popup.dispatchEvent(new Event('dismiss'));
+      return;
+    }
+    if (t instanceof HTMLElement && t.closest('#chat')) { t.blur(); return; }
     tick();
-    const open = list.filter((e) => e.isOpen());
+    const open = list.filter(e => openedAt.has(e));
     if (!open.length) { idle(); return; }
-    const top = open.reduce((a, b) => ((openedAt.get(b) ?? 0) > (openedAt.get(a) ?? 0) ? b : a));
-    if (top.menu) { for (const e of open) if (e.menu) e.esc(); }
-    else top.esc();
+    const top = open.reduce((a, b) => openedAt.get(b)! > openedAt.get(a)! ? b : a);
+    top.esc();
     tick();
   }, true);
 }

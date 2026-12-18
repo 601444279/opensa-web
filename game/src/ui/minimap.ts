@@ -22,6 +22,11 @@ interface Landmark {
   toX: number;
   toY: number;
 }
+/** 露天 NPC 地标：[地图, 名字, x, y] */
+const NPC_MARKS: [number, string, number, number][] = [
+  [1000, '神社交换所', 62, 92], [1000, '特殊宠物研究员', 41, 84],
+  [32021, '精灵王的使者', 35, 13],
+];
 interface HitTarget {
   lm: Landmark;
   px: number;
@@ -63,8 +68,8 @@ function cleanPlaceName(raw: string): string {
 /** 根据地名和目标地图号判断地标级别：村子/庄园/大陆大地图出口（整百号） > 洞窟/通道/矿坑 > 房屋/商店等 */
 function classifyLandmark(name: string, toFloor: number): LandmarkKind {
   if (toFloor > 0 && toFloor < 1000 && toFloor % 100 === 0) return 'village';
-  if (/(村|庄园|莊園|渔村|漁村)$/.test(name)) return 'village';
-  if (/(洞|窟|坑|通道|通路|矿|礦|塔|巢穴|回廊|山岭|山嶺|山寨|海底|祠|战场|戰場|道路|遗迹|遺跡|火山|神殿|迷宫|迷宮)/.test(name)) {
+  if (/(村|庄园|莊園|城|镇|鎮)$/.test(name)) return 'village';
+  if (/(洞|窟|坑|通道|通路|基地|矿|礦|塔|巢穴|回廊|山岭|山嶺|山寨|海底|祠|战场|戰場|道路|遗迹|遺跡|火山|神殿|迷宫|迷宮)/.test(name)) {
     return 'cave';
   }
   return 'other';
@@ -145,6 +150,17 @@ export class MiniMap {
     this.mini.onclick = () => this.toggleBig();
     wrap.append(this.title, this.mini);
     host.append(wrap);
+    // 手机（12-17）：竖屏时小地图连任务追踪占掉右上一大块、挡人。点标题那行收起成一行字、再点展开，记住选择；
+    // 没选过时竖屏（窄屏）默认收起
+    const FOLD = 'sa.mmFold';
+    let fold: string | null = null;
+    try { fold = localStorage.getItem(FOLD); } catch { /* 无痕窗口 */ }
+    wrap.classList.toggle('fold', fold === null ? document.documentElement.classList.contains('topstack') : fold === '1');
+    this.title.title = '点这一行收起 / 展开小地图';
+    this.title.onclick = () => {
+      const on = wrap.classList.toggle('fold');
+      try { localStorage.setItem(FOLD, on ? '1' : '0'); } catch { /* 同上 */ }
+    };
 
     this.big = document.createElement('div');
     this.big.id = 'bigmap'; this.big.hidden = true;
@@ -533,6 +549,10 @@ export class MiniMap {
       }
     }
 
+    // 12-17 老板：交换所在萨村哪里找不到。地图只标建筑入口，单机加的这几个站在露天的 NPC 也标上（坐标同 tools/server_build/official_gifts.py、special_pets.py）
+    for (const [f, name, x, y] of NPC_MARKS) {
+      if (f === floor) out.push({ name, rawName: name, kind: 'other', x, y, toFloor: floor, toX: x, toY: y });
+    }
     out.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.name.localeCompare(b.name, 'zh'));
     this.lmFloor = floor;
     this.lmWarpsRef = fl.warps;
@@ -542,7 +562,8 @@ export class MiniMap {
 
   /** 构建搜索候选：本图入口优先，其次全服所有有可达入口的有名字地图（按去层号名字合并，优先入口层） */
   private updateSearch() {
-    const q = this.searchInput.value.trim().toLowerCase();
+    const q = this.searchInput.value.trim().toLowerCase()
+      .replace('霍特村', '霍特尔村').replace('萨伊纳斯', '萨伊那斯');
     const fl = this.world.floorsData();
     const i = this.world.miniInfo();
     if (!q || !fl || !i) {
@@ -801,6 +822,12 @@ export class MiniMap {
           { x: px - tw / 2 - 3, y: py - r - th - 2, w: tw + 6, h: th },
           { x: px + r + 4, y: py - th / 2, w: tw + 6, h: th },
         ];
+        // 门口密集时再试左侧和四角，保持地标与点击区域在同一位置。
+        const right = candidates[2], left = { ...right, x: px - r - 4 - right.w };
+        candidates.push(left);
+        for (const side of [right, left]) {
+          candidates.push({ ...side, y: py - th - 2 }, { ...side, y: py + 2 });
+        }
         const chosen = hovered
           ? candidates[0]
           : candidates.find((c) => c.x >= 4 && c.x + c.w <= W - 4 && c.y >= 4 && c.y + c.h <= H - 4 && !overlaps(c));

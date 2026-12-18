@@ -1,0 +1,41 @@
+# 补丁 0087：队长给队友放道具、从队友拿道具，不走交易、不离队
+# 原因：12-16 老板：给 AI 队友放道具每次都“脱离团队、交易锁定、交易OK、加入团队”刷一串，太麻烦。
+# 修法：char_talk.c 加私下指令 "@give 队里第几个 背包格" / "@take 队里第几个 背包格"，整格直接挪到对方背包，回 "@GV ok 格号" 或 "@GV no 原因"，不广播。
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -859,6 +859,35 @@
+   if (stringlen <= 0)
+     return;
+ 
++  /* 补丁 0087（12-16 老板：给 AI 队友道具不要每次脱离团队、交易锁定再加入）：
++   * 队长说 "@give 队里第几个 背包格" 把自己背包那格整格放进那个队友的背包，"@take 队里第几个 背包格" 从队友背包拿回来。
++   * 不广播；回一行 "@GV ok 到了第几格" 或 "@GV no 原因" 给队长，网页客户端自己拦下。队友算老板自己的，不走交易协议，不离队。 */
++  if (strncmp(messageeraseescape, "@give ", 6) == 0 || strncmp(messageeraseescape, "@take ", 6) == 0) {
++    int take = messageeraseescape[1] == 't', who = -1, slot = -1, mem, from, to, it, ret;
++    char gbuf[128];
++    sscanf(messageeraseescape + 6, "%d %d", &who, &slot);
++    if (CHAR_getWorkInt(index, CHAR_WORKPARTYMODE) != CHAR_PARTY_LEADER || who <= 0 || who >= getPartyNum(index)) {
++      CHAR_talkToCli(index, -1, "@GV no party", CHAR_COLORWHITE); return;
++    }
++    mem = CHAR_getWorkInt(index, CHAR_WORKPARTYINDEX1 + who);
++    if (!CHAR_CHECKINDEX(mem)) { CHAR_talkToCli(index, -1, "@GV no party", CHAR_COLORWHITE); return; }
++    from = take ? mem : index; to = take ? index : mem;
++    if (slot < CHAR_STARTITEMARRAY || slot >= CheckCharMaxItem(from)) { CHAR_talkToCli(index, -1, "@GV no slot", CHAR_COLORWHITE); return; }
++    it = CHAR_getItemIndex(from, slot);
++    if (!ITEM_CHECKINDEX(it)) { CHAR_talkToCli(index, -1, "@GV no item", CHAR_COLORWHITE); return; }
++    if (CHAR_findEmptyItemBox(to) < 0) { CHAR_talkToCli(index, -1, "@GV no full", CHAR_COLORWHITE); return; }
++    CHAR_setItemIndex(from, slot, -1);
++    CHAR_sendItemDataOne(from, slot);
++    ret = CHAR_addItemSpecificItemIndex(to, it);
++    if (ret < 0 || ret >= CheckCharMaxItem(to)) {   /* 放不进去就放回原格 */
++      CHAR_setItemIndex(from, slot, it); ITEM_setWorkInt(it, ITEM_WORKCHARAINDEX, from); CHAR_sendItemDataOne(from, slot);
++      CHAR_talkToCli(index, -1, "@GV no full", CHAR_COLORWHITE); return;
++    }
++    snprintf(gbuf, sizeof(gbuf), "@GV ok %d", ret);
++    CHAR_talkToCli(index, -1, gbuf, CHAR_COLORWHITE);
++    return;
++  }
++
+   /* 补丁 0019：网页客户端的任务面板（M5-4）要读事件标记。玩家说 "@quest" 时不广播，
+      只回给他自己一行 "@QS e=完成标记 n=进行中标记"，各 8 个 32 位数（事件 0~255，十六进制，逗号隔开），
+      就是 NPC 脚本里 ENDEV=n / NOWEV=n 查的那两组（npc/npcutil.c NPC_EventCheckFlg、NPC_NowEventCheckFlg）。

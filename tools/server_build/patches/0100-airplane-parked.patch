@@ -1,0 +1,13 @@
+diff -ruN a/server/gmsv/npc/npc_airplane.c b/server/gmsv/npc/npc_airplane.c
+--- a/server/gmsv/npc/npc_airplane.c	2026-12-17 09:04:41
++++ b/server/gmsv/npc/npc_airplane.c	2026-12-17 09:04:41
+@@ -323,6 +323,9 @@
+   int npc_wave = CHAR_getWorkInt(meindex, NPC_WORK_RUNWAVE);
+   switch (CHAR_getWorkInt(meindex, NPC_WORK_MODE)) {
+   case 0:
++    /* 单机补丁 0100：点飞机就能全队传送（补丁 0099），飞机一直停在机场不起飞，免得老板到了机场找不到飞机（12-17） */
++    CHAR_setWorkInt(meindex, NPC_WORK_CURRENTTIME, NowTime.tv_sec);
++    return;
+     /* 谨切乒□玉及凛］凛棉毛民尼永弁允月 */
+     /* 凛棉互烦匀凶及匹］请  允月 */
+     if (CHAR_getWorkInt(meindex, NPC_WORK_CURRENTTIME) +

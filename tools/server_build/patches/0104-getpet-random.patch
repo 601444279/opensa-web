@@ -1,0 +1,11 @@
+--- a/server/gmsv/npc/npc_exchangeman.c	2026-12-17 13:39:04
++++ b/server/gmsv/npc/npc_exchangeman.c	2026-12-17 13:39:12
+@@ -3191,6 +3191,8 @@
+   /* 娄醒及ID井日index毛潸   */
+   if (strstr(buff2, ",") != NULL) {
+     char buf2[16];
++    /* 补丁 0104：原来没把 i 重置，从「第一个空宠物格」数起，GetPet 写几只随机给一只时，宠物栏空着总给第一只 */
++    i = 1;
+     while (getStringFromIndexWithDelim(buff2, ",", i, buf2, sizeof(buf2)) !=
+            FALSE) {
+       i++;
