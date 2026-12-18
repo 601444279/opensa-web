@@ -9,9 +9,15 @@
 | [Windows x64](https://github.com/601444279/opensa-web/releases/latest/download/OpenSA-Windows.zip) | 安装并启动 Docker Desktop，使用 Linux 容器 | Start-Windows.cmd | Stop-Windows.cmd |
 | [Apple 芯片 Mac](https://github.com/601444279/opensa-web/releases/latest/download/OpenSA-Mac.zip) | 安装 Node.js 24 和苹果命令行工具 | 开始游戏.command | 停止游戏.command |
 
-两个包都含 8.0 原图、声音、地图、界面和本机服务端。**只下一个包即可**。GitHub 的 Code → Download ZIP 和 Source code 缺少运行数据。
+**主包只带原版素材。** Windows 和 Mac 都从 8.0 原版文件读取场景、人物、宠物和界面，包含声音、地图和本机服务端。新增功能用原版按钮底图显示文字。**只下一个包即可**。GitHub 的 Code → Download ZIP 和 Source code 缺少运行数据。
 
-想换高清贴图，Windows 双击 HD-Windows.cmd，Mac 双击安装高清.command。脚本会从[高清仓库](https://github.com/ttjing218/opensa-hd-pack/releases)下载，只需首次安装。重启游戏后按 H 切换。关浏览器不会停止服务。
+## 可选高清包
+
+[独立高清仓库](https://github.com/ttjing218/opensa-hd-pack/releases/tag/v8.0.3) 提供重绘界面和 45,768 张贴图。主包不含这些图片，首次启动不会自动下载。
+
+先用原版玩一次，停止游戏后按需安装。Windows 双击 `HD-Windows.cmd`，Mac 双击 `安装高清.command`。脚本自动下载三个 ZIP（共约 5.13 GB）。重新启动后界面使用高清图，地图内按 H 可切换场景和角色画质。**只玩原版可跳过这一步。**
+
+从 8.0.2 或更早版本更新，请先用旧版停止脚本退出并备份存档，再把新版解压到新目录。旧高清图包不与新版混用。
 
 Windows 版为首次测试发布。已在 Windows 测试机上用模拟的 Docker 响应验证启动和停止脚本。已在 Linux x64 容器里验证启动、注册、建角、进地图、高清贴图和存档备份。尚未在 Windows 桌面完整实测。
 

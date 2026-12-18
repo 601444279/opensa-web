@@ -10,9 +10,9 @@
   GET /api/spr/<造型编号>.json   一个角色/宠物造型的全部动作和每帧用的图。
   GET /api/bmap/<战场编号>.json  战斗背景：客户端 data/battleMap/battle<编号>.sabex 的 33×33 格地表编号，以及用到的图片的尺寸和偏移（M6）。
   GET /api/sound/bgm/<文件名>.wav、/api/sound/se/<文件名>.wav   原版的背景音乐和音效（客户端 data/bgm、data/se 里的 WAV，原样给）。
-  GET /api/ui/<路径>              方向 D 正式界面图（design/ui-v1/d-hd/ 下的 png 和 manifest.json、game/labels.json，原样给；M6）
+  GET /api/ui/<路径>              默认读取 8.0 界面，另装高清包后使用其 UI
 
-高清替换包的约定：把重绘好的图放到 data/hd_pack/gfx/<图片编号>.png，这里就会优先用它。
+高清替换包的约定：把重绘好的图放到 data/hd-8.0.3/gfx/<图片编号>.png，这里就会优先用它。
 （倍率等细节等真正开始批量替换时再定，现在只留这个入口。）
 
 用法：python3 game/asset_server.py        默认端口 5174，只监听本机
@@ -34,17 +34,23 @@ from sa_unpack import StoneAgeArchive  # noqa: E402
 sys.path.insert(0, str(ROOT / "tools" / "server_build"))
 import map_fix  # noqa: E402
 
-UI_DIR = ROOT / "design" / "ui-v1" / "d-hd"   # 方向 D 正式界面图（M6）
+import original_ui
 
+PACK_DIR = ROOT / "data" / "hd-8.0.3"
+UI_DIR = PACK_DIR / "ui"
 CLIENT_DIR = Path(os.environ.get("SA_CLIENT_DIR", str(ROOT / "data" / "orig" / "client")))
 PORT = int(os.environ.get("SA_ASSET_PORT", "5174"))
 SERVER_DATA = Path(os.environ.get("SA_SERVER_DATA", str(ROOT / "data" / "orig" / "server" / "gmsv" / "data")))
 # 原版图解出来的缓存（不进版本库）。12-09 调色板照原版改过（sa_unpack.load_palette），换了目录名，旧的 gfx/ 里是错色的图
 CACHE_DIR = ROOT / "data" / "unpacked_raw" / "gfx_pal2"
-HD_DIR = ROOT / "data" / "hd_pack" / "gfx"           # 高清替换包
+HD_DIR = PACK_DIR / "gfx"           # 高清替换包
 
 print("读取原版素材索引…", flush=True)
 ARC = StoneAgeArchive(str(CLIENT_DIR / "data"))
+ORIGINAL = not (UI_DIR / "manifest.json").is_file()
+if ORIGINAL:
+    UI_META = original_ui.manifest(ARC)
+    UI_PARTS = original_ui.parts(ARC)
 LOCK = threading.Lock()  # 解包器读同一个大文件，串行着用
 print(f"图片 {len(ARC.adrn_map)} 张，地图图素 {len(ARC.map_no_to_bmp)} 种，造型 {len(ARC.spr_index)} 个", flush=True)
 
@@ -446,8 +452,22 @@ class Handler(BaseHTTPRequestHandler):
             if not f.is_file():
                 return self._send(404, b"not found", "text/plain")
             return self._send(200, f.read_bytes(), "audio/wav")
-        u = re.fullmatch(r"/api/ui/([A-Za-z0-9_/.-]+\.(png|json))", self.path.split("?")[0])
+        u = re.fullmatch(r"/api/ui/([A-Za-z0-9_/.-]+\.(png|json|svg))", self.path.split("?")[0])
         if u:
+            if ORIGINAL:
+                name = u.group(1)
+                if name == "manifest.json":
+                    return self._json(UI_META)
+                if name == "game/labels.json":
+                    return self._json({"btn": {}, "title": {}, "original": True})
+                data = UI_PARTS.get(name)
+                if data is None and re.fullmatch(r"[0-9]+[.]png", name):
+                    g = int(name[:-4])
+                    if g in UI_META and g in ARC.map_no_to_bmp:
+                        data, _ = gfx_png(ARC.map_no_to_bmp[g], True)
+                if not data:
+                    return self._send(404, b"not found", "text/plain")
+                return self._send(200, data, "image/png", {"Cache-Control": "no-cache"})
             f = (UI_DIR / u.group(1)).resolve()
             if ".." in u.group(1) or not f.is_file() or UI_DIR.resolve() not in f.parents:
                 return self._send(404, b"not found", "text/plain")
@@ -455,7 +475,7 @@ class Handler(BaseHTTPRequestHandler):
             tag = f'"{int(f.stat().st_mtime)}-{f.stat().st_size}"'
             if self.headers.get("If-None-Match") == tag:
                 return self._send(304, b"", "image/png", {"ETag": tag, "Cache-Control": "no-cache"})
-            return self._send(200, f.read_bytes(), "image/png" if u.group(2) == "png" else "application/json", {"ETag": tag, "Cache-Control": "no-cache"})
+            return self._send(200, f.read_bytes(), {"png": "image/png", "svg": "image/svg+xml", "json": "application/json"}[u.group(2)], {"ETag": tag, "Cache-Control": "no-cache"})
         if self.path.split("?")[0] == "/api/floors.json":
             return self._json(FLOORS)
         if self.path.split("?")[0] == "/api/petbase.json":

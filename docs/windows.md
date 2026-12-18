@@ -1,6 +1,8 @@
 # Windows 新手搭建教程 · 石器时代 8.0
 
-适用于支持 Docker Desktop 的 Windows x64 电脑。按 **Win + I → 系统 → 系统信息（关于）**，查看「系统类型」。处理器标有 x64 就选这个包。首次安装建议预留 15 GB 空间。Windows ARM 设备暂未验证。
+适用于支持 Docker Desktop 的 Windows x64 电脑。按 **Win + I → 系统 → 系统信息（关于）**，查看「系统类型」。处理器标有 x64 就选这个包。首次安装原版建议预留 15 GB 空间。Windows ARM 设备暂未验证。
+
+旧版用户请先用旧文件夹中的 `Stop-Windows.cmd` 停止游戏并备份存档，再把新版解压到新目录。
 
 ## 1. 安装运行环境，只做一次
 
@@ -26,11 +28,19 @@
 
 进度保存在 Docker 数据卷 `opensa-data-80`，同一 Docker 环境的多个游戏目录会共用这个存档。正常停止后，游戏目录的 `Saves/latest.tgz` 会更新为最近一次备份。换电脑、重装 Docker 或清理数据卷前，把这个文件另存到安全位置。
 
-## 5. 安装高清贴图（可选）
+## 5. 安装高清界面和贴图（可选）
 
-双击 **HD-Windows.cmd**，等下载和校验完成，停止并重新启动游戏，进入地图按 H 切换。
+**只玩原版就到这里。** 主包里的 8.0 原图和原版界面可以独立运行。第一次开游戏不会下载高清图片。
 
-下载失败可以[手动下载高清包](https://github.com/ttjing218/opensa-hd-pack/releases/download/v1.0/hd-pack-v1.0.zip)。将原 ZIP 放到 `HD-Windows.cmd` 旁边，再双击脚本。不要手动覆盖 data 或 design。
+1. 双击 `Stop-Windows.cmd` 停止游戏。高清包额外需要约 11 GB 空间，包含下载文件和解压后的图片。
+2. 双击 **HD-Windows.cmd**，等三个 ZIP（共约 5.13 GB）下载并校验。中断后可再双击续传。
+3. 双击 `Start-Windows.cmd`，等待界面加载。Windows 会在这次启动时解压高清包，可能要等几分钟。界面会换成高清版。进入地图按 **H** 切换场景和角色画质，界面不受 H 键影响。
+
+下载太慢时，在[独立高清仓库的 8.0.3 发布页](https://github.com/ttjing218/opensa-hd-pack/releases/tag/v8.0.3)中手动下载下面三个文件，原样放到 `HD-Windows.cmd` 旁边，再双击这个安装脚本。不要手动覆盖 data 或 design，也不要混入旧的 v1.0 包。
+
+- `hd-8.0.3-1.zip`
+- `hd-8.0.3-2.zip`
+- `hd-8.0.3-3.zip`
 
 ## 常见问题
 

@@ -418,7 +418,13 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   dialog.pets = () => session.status.pets.map((p, i) => p && { name: p.freeName || p.name, level: p.level, maxHp: p.maxHp, pet: p, riding: session.status.player.ridePetNo === i,
     unavailable: session.status.player.ridePetNo === i ? '骑乘中' : session.status.battlePet === i ? '出战中'
       : ({ 1: '待命中', 4: '邮件中' } as Record<number, string>)[session.status.petState[i]] });
-  const toggleHd = () => { world.setHd(!world.hd); panels?.render('P'); };
+  const toggleHd = () => {
+    if (document.documentElement.classList.contains('original-ui')) {
+      alert('当前使用原版素材。需要高清时，退出游戏后运行 HD-Windows.cmd 或「安装高清.command」。');
+      return;
+    }
+    world.setHd(!world.hd); panels?.render('P');
+  };
   panels.extraButtons = [
     { label: () => '系统', click: () => sysWin?.toggle() },
     { label: () => (world.hd ? '画质：高清(H)' : '画质：原图(H)'), click: toggleHd },

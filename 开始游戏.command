@@ -64,7 +64,7 @@ if [ -f base.tar.xz ] && [ ! -f data/.base-installed ]; then
   echo "正在展开 8.0 原图、地图和服务端，请等窗口提示完成……"
   /usr/bin/tar -xf base.tar.xz --strip-components 1 && touch data/.base-installed || fail "展开游戏数据失败。请检查磁盘空间或重新下载完整包。"
 fi
-for f in data/orig/client/data/{real_138,spr_116,sbin/real_13}.bin data/orig/server/gmsv/data/enemy1.txt upstream/BismarckDD-Stoneage/db/setup.cf upstream/gavinlinasd-StoneAge/gmsv/data/enemybase1.txt design/ui-v1/d-hd/manifest.json; do
+for f in data/orig/client/data/{real_138,spr_116,sbin/real_13}.bin data/orig/server/gmsv/data/enemy1.txt upstream/BismarckDD-Stoneage/db/setup.cf upstream/gavinlinasd-StoneAge/gmsv/data/enemybase1.txt; do
   [ -s "$f" ] || fail "缺少 $f。请下载完整游戏包 https://github.com/601444279/opensa-web/releases/latest 并解压，Code → Download ZIP 只有源码。"
 done
 [[ "$ROOT" != *" "* ]] || fail "请把游戏文件夹移到不含空格的路径，例如 ~/Games/opensa-web"

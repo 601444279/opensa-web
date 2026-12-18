@@ -23,7 +23,7 @@ html.skin body .panel, html.skin body #dialog, html.skin body #shop, html.skin b
 html.skin body #disconnect .box, html.skin body .sk-win {
   border-style: solid;
   border-width: calc(var(--u) * 12);
-  border-image: url(/api/ui/game/frame_stone.png) 48 fill / calc(var(--u) * 12) stretch;
+  border-image: url(/api/ui/game/frame_stone.png) var(--stone-cut, 48) fill / calc(var(--u) * 12) stretch;
   background: none;
   border-radius: 0;
   box-shadow: 0 calc(var(--u) * 3) calc(var(--u) * 8) rgba(0, 0, 0, .45);
@@ -93,7 +93,7 @@ html.skin button.sk-lbl {
 html.skin button.sk-plain {
   min-height: calc(var(--u) * 18); padding: calc(var(--u) * 1) calc(var(--u) * 8) !important;
   border-style: solid !important; border-width: calc(var(--u) * 4) calc(var(--u) * 6) !important; border-radius: 0 !important;
-  border-image: url(/api/ui/game/blank_btn.png) 16 24 fill / calc(var(--u) * 4) calc(var(--u) * 6) stretch !important;
+  border-image: url(/api/ui/game/blank_btn.png) var(--button-cut, 16 24) fill / calc(var(--u) * 4) calc(var(--u) * 6) stretch !important;
   background: none !important;
   color: var(--ink) !important; font-weight: 700; text-shadow: 0 0 2px var(--cream), 0 0 1px var(--cream) !important;
   font-size: var(--fs); cursor: pointer; line-height: 1.3;
@@ -154,7 +154,7 @@ html.skin body .panel .k, html.skin body .panel .stats .k { color: var(--txt-dim
 html.skin body .statusbar, html.skin body #hud { display: none !important; }
 /* 小地图挪到右上石板下面（原版右上角是石板和昼夜钟） */
 html.skin body #minimap { top: calc(var(--u) * 66); right: calc(var(--u) * 4); z-index: 7;
-  border-style: solid; border-width: calc(var(--u) * 6); border-image: url(/api/ui/game/frame_stone.png) 48 fill / calc(var(--u) * 6) stretch;
+  border-style: solid; border-width: calc(var(--u) * 6); border-image: url(/api/ui/game/frame_stone.png) var(--stone-cut, 48) fill / calc(var(--u) * 6) stretch;
   background: none; border-radius: 0; padding: 0; }
 html.skin body #minimap .mmtitle { color: var(--txt); text-shadow: 1px 1px 0 #000; }
 /* 聊天：原版 chat.cpp 消息从 (8,400) 往上排、输入行在 (8,432)，都直接写在地图上。老板 12-10 要输入框和底部菜单做一排：
@@ -166,7 +166,7 @@ html.skin body #chat .log { text-shadow: 1px 1px 0 #000, -1px 0 0 #000, 0 -1px 0
   width: calc(var(--u) * 220); max-width: calc(100vw - 16px); box-sizing: border-box;
   max-height: calc(var(--u) * 92); padding: 0 calc(var(--u) * 7) calc(var(--u) * 2); margin-bottom: calc(var(--u) * 2); overflow-wrap: anywhere; }
 html.skin body #chat .bar { border-style: solid; border-width: calc(var(--u) * 5); box-sizing: border-box; height: calc(var(--u) * 24);
-  border-image: url(/api/ui/game/frame_stone.png) 48 fill / calc(var(--u) * 5) stretch; }
+  border-image: url(/api/ui/game/frame_stone.png) var(--stone-cut, 48) fill / calc(var(--u) * 5) stretch; }
 html.skin body #chat input { display: block; margin: 0; width: 100%; box-sizing: border-box; height: calc(var(--u) * 14); padding: 0 calc(var(--u) * 2);
   background: transparent; border: 0; border-radius: 0; outline: none; font-size: var(--fs); color: var(--txt); }
 html.skin body #chat input::placeholder { color: var(--txt-dim); }
@@ -292,7 +292,7 @@ html.skin body #battle .sk-cnt .sk-digit { position: absolute; z-index: 2; }
 /* 子菜单：正中间的石框小窗（没有原版图时的后备）。有图时精灵 26068、宠物技能 26130、道具 26061、换宠物 26040 走下面 .bwin，职业技能 26389 走 .skillwin.pfbattle */
 html.skin body #battle .submenu { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; display: flex; flex-direction: column; align-items: stretch; gap: calc(var(--u) * 3);
   width: calc(var(--u) * 240); max-height: calc(var(--u) * 400); overflow: auto; max-width: none;
-  border: solid calc(var(--u) * 12); border-image: url(/api/ui/game/frame_stone.png) 48 fill / calc(var(--u) * 12) stretch; padding: calc(var(--u) * 4) calc(var(--u) * 8); }
+  border: solid calc(var(--u) * 12); border-image: url(/api/ui/game/frame_stone.png) var(--stone-cut, 48) fill / calc(var(--u) * 12) stretch; padding: calc(var(--u) * 4) calc(var(--u) * 8); }
 html.skin body #battle .submenu:empty { display: none; }   /* 没有内容时不画空框（原来一直在画面中间挡着） */
 html.skin body #battle .submenu .sk-list { display: flex; flex-direction: column; gap: calc(var(--u) * 3); overflow: auto; min-height: 0; }
 /* 选技能窗 26389（300×447，只给职业技能 profession.ts 用）：木牌 y21~39，羊皮纸 39~305，木板 306~371，下面放按钮 */
@@ -327,7 +327,7 @@ html.skin body #login::after { content: ''; position: absolute; left: 50%; top: 
   background: var(--bg) center / 100% 100% no-repeat; box-shadow: 0 0 30px rgba(0,0,0,.6); }
 /* 登录框：石框小窗，放在左边草地上（右边是插画） */
 html.skin body #login #loginForm { position: absolute; z-index: 2; left: calc(50% - var(--u) * 270); top: calc(50% - var(--u) * 90); width: calc(var(--u) * 230) !important;
-  border: solid calc(var(--u) * 12); border-image: url(/api/ui/game/frame_stone.png) 48 fill / calc(var(--u) * 12) stretch; padding: calc(var(--u) * 4) calc(var(--u) * 10);
+  border: solid calc(var(--u) * 12); border-image: url(/api/ui/game/frame_stone.png) var(--stone-cut, 48) fill / calc(var(--u) * 12) stretch; padding: calc(var(--u) * 4) calc(var(--u) * 10);
   gap: calc(var(--u) * 6); color: var(--txt); text-shadow: 1px 1px 0 #000; box-shadow: 0 calc(var(--u) * 3) calc(var(--u) * 8) rgba(0,0,0,.45); }
 html.skin body #login #loginForm[hidden] { display: none; }
 html.skin body #login #loginForm label { display: grid; gap: calc(var(--u) * 2); }
@@ -355,7 +355,7 @@ html.skin body #charScreen .cs-msg.bad { color: #ffb29a; }
 html.skin body #charScreen .cm-char { pointer-events: none; image-rendering: auto; }
 html.skin body #charScreen .cm-hit { background: none !important; border: 1px solid transparent !important; border-radius: 0 !important; padding: 0 !important; min-height: 0; cursor: pointer; box-shadow: none !important; }
 html.skin body #charScreen .cm-hit:hover, html.skin body #charScreen .cm-hit.on { border-color: #ffe27a !important; }
-html.skin body #charScreen .cm-menu { box-sizing: border-box; border: solid calc(var(--u) * 10); border-image: url(/api/ui/game/frame_stone.png) 48 fill / calc(var(--u) * 10) stretch; }
+html.skin body #charScreen .cm-menu { box-sizing: border-box; border: solid calc(var(--u) * 10); border-image: url(/api/ui/game/frame_stone.png) var(--stone-cut, 48) fill / calc(var(--u) * 10) stretch; }
 html.skin body #charScreen .cm-menu[hidden] { display: none; }
 html.skin body #charScreen .cm-menuitem { background: none !important; border: 0 !important; padding: 0 !important; min-height: 0; color: #ffe27a; font-weight: 700; text-align: left; cursor: pointer; text-shadow: 0 1px 2px #000; }
 html.skin body #charScreen .cm-menuitem:hover { color: #fff; }
@@ -611,7 +611,7 @@ html.skin body #autoCatchWin .sk-opt.aqua { color: #7ff; }
 html.skin body .sa-strip, html.skin body #idleBar, html.skin body #battle .tip, html.skin body #battle .bbanner .bline, html.skin body #battle .blog {
   background: none; border-radius: 0; box-shadow: none;
   border-style: solid; border-width: calc(var(--u) * 5);
-  border-image: url(/api/ui/game/frame_stone.png) 48 fill / calc(var(--u) * 5) stretch;
+  border-image: url(/api/ui/game/frame_stone.png) var(--stone-cut, 48) fill / calc(var(--u) * 5) stretch;
   color: var(--txt); text-shadow: 1px 1px 0 #000, 0 0 2px rgba(0, 0, 0, .6);
   padding: 0 calc(var(--u) * 6); box-sizing: border-box; font-size: var(--fs); line-height: 1.4;
 }
@@ -638,7 +638,7 @@ html.skin body #battle .bad { color: #ffb29a; font-weight: 700; }
 /* “战报”钮：和别处带字的钮一样，空白石钮底 + 靛蓝字；开着时压下去一点 */
 html.skin body #battle .breport { position: absolute; left: calc(var(--u) * 4); bottom: calc(var(--u) * 76); z-index: 945; cursor: pointer; font: inherit; font-size: var(--fs); font-weight: 700; line-height: 1.3;
   border-style: solid; border-width: calc(var(--u) * 4) calc(var(--u) * 6); border-radius: 0; padding: 0 calc(var(--u) * 4);
-  border-image: url(/api/ui/game/blank_btn.png) 16 24 fill / calc(var(--u) * 4) calc(var(--u) * 6) stretch; background: none; box-shadow: none;
+  border-image: url(/api/ui/game/blank_btn.png) var(--button-cut, 16 24) fill / calc(var(--u) * 4) calc(var(--u) * 6) stretch; background: none; box-shadow: none;
   color: var(--ink); text-shadow: 0 0 2px var(--cream), 0 0 1px var(--cream); }
 html.skin body #battle .breport:hover { filter: brightness(1.08); }
 html.skin body #battle .breport.on { filter: brightness(1.18) drop-shadow(0 0 3px gold); }
@@ -705,7 +705,7 @@ html.skin body .sk-members button.sk-member {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
   box-sizing: border-box; width: calc(var(--u) * 58); height: calc(var(--u) * 36);
   margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none;
-  border-image: url(/api/ui/game/blank_btn.png) 16 24 fill / calc(var(--u) * 6) calc(var(--u) * 8) stretch;
+  border-image: url(/api/ui/game/blank_btn.png) var(--button-cut, 16 24) fill / calc(var(--u) * 6) calc(var(--u) * 8) stretch;
   font-family: inherit; font-size: calc(var(--u) * 11); line-height: 1.2; color: var(--ink);
   text-shadow: 0 1px 1px var(--cream); cursor: pointer;
   filter: brightness(.83) saturate(.85) drop-shadow(0 2px 2px #26130999);
@@ -730,7 +730,7 @@ html.skin body .sk-members button.sk-member.on::before {
 html.skin body .sk-members.no-left button.sk-member.on::before { left: auto; right: calc(var(--u) * -1); transform: translateY(-50%) scaleX(-1); }
 /* 看伙伴时人物窗左下的“离队 / 带路”、道具窗和宠物状况页的“放道具 / 取回道具 / 放宠物 / 收回宠物”（ui/panels.ts） */
 html.skin body .panel.sk-full button.sk-memact { position: absolute; left: calc(var(--u) * 40); top: calc(var(--u) * 406); }
-#companionDialog { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 35; width: min(calc(var(--u) * 320), calc(100vw - 24px)); border: solid calc(var(--u) * 12); border-image: url(/api/ui/game/frame_stone.png) 48 fill / calc(var(--u) * 12) stretch; padding: calc(var(--u) * 8) calc(var(--u) * 12); color: var(--txt); text-shadow: 1px 1px 0 #000; display: flex; flex-direction: column; gap: calc(var(--u) * 6); box-shadow: 0 calc(var(--u) * 4) calc(var(--u) * 14) rgba(0, 0, 0, .6); }
+#companionDialog { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 35; width: min(calc(var(--u) * 320), calc(100vw - 24px)); border: solid calc(var(--u) * 12); border-image: url(/api/ui/game/frame_stone.png) var(--stone-cut, 48) fill / calc(var(--u) * 12) stretch; padding: calc(var(--u) * 8) calc(var(--u) * 12); color: var(--txt); text-shadow: 1px 1px 0 #000; display: flex; flex-direction: column; gap: calc(var(--u) * 6); box-shadow: 0 calc(var(--u) * 4) calc(var(--u) * 14) rgba(0, 0, 0, .6); }
 #companionDialog[hidden] { display: none; }
 #companionDialog .speaker { color: #ffe08a; font-weight: 700; font-size: calc(var(--u) * 13); }
 #companionDialog .line { font-size: calc(var(--u) * 11); line-height: 1.5; }
@@ -910,7 +910,7 @@ html.skin body #pokedexWin {
 .team-bags .bag-list button span:last-child { color: #dfbd88; }
 .team-bags .sk-foot { display: flex; gap: .6em; }
 /* 旧邮件按钮只借用定位，按下和松开都从无字木板排字。 */
-#hudLayer .task-plank { background: url('./task-label.svg') center 60% / auto 86% no-repeat, url('/api/ui/game/blank_plank.png') center / 100% 100% no-repeat; }
+html.skin:not(.original-ui) #hudLayer .task-plank { background: url('/api/ui/game/task-label.svg') center 60% / auto 86% no-repeat, url('/api/ui/game/blank_plank.png') center / 100% 100% no-repeat; }
 /* 底栏木牌为按键，按下和窗口打开时都用暗色；顶栏的功能开关仍是亮色开启。 */
 #hudLayer .bar-btn:not(:disabled) { filter: brightness(1.15); }
 #hudLayer .bar-btn:is(.down, :active, [aria-pressed=true]):not(:disabled) { filter: saturate(.65) brightness(.76); }
@@ -919,3 +919,17 @@ html.skin body .team-bags .bag-title { text-align: center; font-weight: bold; co
 html.skin body .team-bags .sk-foot { justify-content: space-between; align-items: center; }
 html.skin body .team-bags .sk-foot button { width: auto; font-size: inherit; }
 #hudLayer .bar-btn.reward-ready::after { background: #ff1712; border-color: white; width: max(11px, calc(var(--u) * 8)); }
+
+/* 原版图为 1 倍，高清图为 4 倍。新增功能直接在原版底上显示文字。 */
+html.original-ui body #login #loginForm { background-color: #291f14; }
+html.original-ui body #inventory.sk-full { background-color: #231b13; background-clip: content-box; }
+html.original-ui { --stone-cut: 12; --button-cut: 4 6; }
+html.original-ui #hudLayer .task-plank { background: url('/api/ui/game/blank_plank.png') center / 100% 100% no-repeat; }
+html.original-ui .sk-ib[data-original-label]::after,
+html.original-ui .task-plank::after {
+  content: attr(aria-label); position: absolute; inset: 0;
+  display: grid; place-items: center; padding: calc(var(--u) * 2);
+  font: bold calc(var(--u) * 10)/1.05 sans-serif; color: #44220e;
+  text-shadow: 0 0 2px #fff0c0; white-space: normal; pointer-events: none;
+}
+html.original-ui .sk-ib[data-original-label]:active { filter: brightness(.75); }

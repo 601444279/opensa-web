@@ -569,6 +569,7 @@ export class World {
   }
 
   async init(host: HTMLElement) {
+    if (document.documentElement.classList.contains('original-ui')) hdMode = false;
     await this.app.init({ resizeTo: host, background: 0x101418, antialias: false, autoDensity: true, resolution: window.devicePixelRatio || 1 });
     host.appendChild(this.app.canvas);
     this.fade = document.createElement('div');

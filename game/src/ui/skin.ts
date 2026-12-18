@@ -1,5 +1,5 @@
 // 方向 D 正式界面的“皮肤层”（M6）。
-// - 图从素材服务 /api/ui/ 取，就是仓库里的 design/ui-v1/d-hd/（manifest.json 记着每张图的原版尺寸和偏移，键是原版 CG_ 图号）。
+// - 图从素材服务 /api/ui/ 取，默认从 8.0 解包，另装高清后读独立图包（manifest.json 记着每张图的原版尺寸和偏移，键是原版 CG_ 图号）。
 // - 坐标照原版客户端源码（system/field.cpp、menu.cpp、game/battle_menu.cpp）：逻辑画面 720×480（原版 640×480，右边界面照
 //   原版 DISPLACEMENT_X 往右挪 80），整体按窗口等比放大，放大倍数写在 CSS 变量 --u（1 个原版像素 = --u 个屏幕像素）。
 // - 固定的字（按钮、窗口标题）一律是图（繁体娃娃体，tools/ui_d/game_skin.py 出的 game/labels.json）：按钮上的简体字查得到就换成图，
@@ -88,6 +88,7 @@ export async function loadSkin() {
     fetch('/api/ui/game/labels.json').then((r) => r.json()).catch(() => ({ btn: {}, title: {} })),
   ]);
   MAN = m; LABELS = l;
+  document.documentElement.classList.toggle('original-ui', !!l.original);
   // 素材服务没有 /api/ui（老板那套素材服务还是旧进程时就是 404）：不开皮肤样式，界面退回原来的深色简版，
   // 不然窗框图取不到，只剩一大圈米色边框（skin.css 里的窗口规则都挂在 html.skin 下）
   document.documentElement.classList.toggle('skin', Object.keys(MAN).length > 0);
@@ -205,10 +206,16 @@ export function imgButton(up: number, down: number | null, ax: number, ay: numbe
   b.className = 'sk-ib';
   b.type = 'button';
   const span = document.createElement('span'); span.textContent = label; b.appendChild(span);
+  if (up >= 99100 && document.documentElement.classList.contains('original-ui')) {
+    b.dataset.originalLabel = label;
+  }
   // 按下的图和平时的图偏移不一定一样（原版两张图各有自己的偏移），换图时按那张图自己的偏移重新摆
-  const setImg = (g: number) => { b.style.setProperty('--img', `url(${uiUrl(g)})`); place(b, g, ax, ay, anchor); };
+  const setImg = (g: number) => {
+    b.style.setProperty('--img', b.dataset.originalLabel ? 'url(/api/ui/game/blank_btn.png)' : `url(${uiUrl(g)})`);
+    place(b, g, ax, ay, anchor);
+  };
   setImg(up);
-  if (down != null) new Image().src = uiUrl(down);
+  if (down != null && !b.dataset.originalLabel) new Image().src = uiUrl(down);
   b.setAttribute('aria-label', label);
   b.onpointerdown = () => { if (down != null) setImg(down); b.classList.add('down'); };
   const release = () => { setImg(up); b.classList.remove('down'); };

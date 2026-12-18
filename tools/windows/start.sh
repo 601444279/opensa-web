@@ -9,18 +9,8 @@ if [ ! -f .base-80 ]; then
   touch .base-80
 fi
 cp -R /opt/app/. .
-if [ -f /bundle/hd-pack-v1.0.zip ] && [ ! -d data/hd_pack ]; then
-  echo "正在安装高清图包……"
-  echo '55b6823f7cb83bd37aa303c2a9053d8d6bffc553c5ad494f5b20aedfaaca8ec3  /bundle/hd-pack-v1.0.zip' | sha256sum -c -
-  python3 - <<'PY'
-from pathlib import Path
-from zipfile import ZipFile
-with ZipFile('/bundle/hd-pack-v1.0.zip') as z:
-    for name in z.namelist():
-        if name.startswith('data/hd_pack/'):
-            z.extract(name, '.hd-stage')
-Path('.hd-stage/data/hd_pack').rename('data/hd_pack')
-PY
+if [ -f /bundle/hd-8.0.3-1.zip ] && [ ! -d data/hd-8.0.3 ]; then
+  python3 tools/install_hd.py /bundle || echo "高清包不完整，继续使用原版。"
 fi
 shutdown() {
   trap - EXIT TERM INT
