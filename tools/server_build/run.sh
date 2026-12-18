@@ -93,6 +93,8 @@ esac
 stop
 backup
 
+inplace=(-i)
+if [ "$(uname)" = Darwin ]; then inplace=(-i ''); fi
 # 1. 运行目录：程序 + 作者的默认配置 + 整合包的数据 + 作者自带的 Lua
 if [ ! -d "$R/gmsv/data" ]; then
   mkdir -p "$R/gmsv" "$R/saac"
@@ -104,10 +106,10 @@ if [ ! -d "$R/gmsv/data" ]; then
   mkdir -p "$R/gmsv/log" && cp "$PACK/gmsv/log/log.cf" "$R/gmsv/log/"
 fi
 mkdir -p "$R/gmsv/Dengon" "$R/gmsv/Schedule"            # 留言板和日程的存放处，缺了会刷屏报错
-sed -i '' -E 's/^AutoReg[[:space:]]+[0-9]+/AutoReg          1/' "$R/saac/acserv.cf"   # 本机测试服：账号不存在就自动注册
+sed "${inplace[@]}" -E 's/^AutoReg[[:space:]]+[0-9]+/AutoReg          1/' "$R/saac/acserv.cf"   # 本机测试服：账号不存在就自动注册
 # 单机用不到上千人同时在线：把人数、宠物数、对象数等上限和预先分配的内存池调小（原来 gmsv 启动就占约 1.9GB）。
 # 每项的原值写在后面，要改回去照着改。
-sed -i '' -E \
+sed "${inplace[@]}" -E \
   -e 's/^usememoryunitnum=.*/usememoryunitnum=8000000/' \
   -e 's/^fdnum=.*/fdnum=100/' -e 's/^charnum=.*/charnum=100/' \
   -e 's/^petnum=.*/petnum=5000/' -e 's/^othercharnum=.*/othercharnum=15000/' \
@@ -118,7 +120,7 @@ sed -i '' -E \
 #  编出的 gmsv（含老板那套正在跑的）里没有这几个配置名和对应函数，所以现在写什么都不生效、原版行为本来就是这样。
 #  留着是防以后有人把这些宏编进去：MAPHEAL 打完仗自动回满血（全写 -1，32 个）、CTRLTRANS 宠物出生浮动交给不存在的 lua（0 = 原版）、
 #  PMOVE /go 瞬移、PANNOUNCE /gg 喇叭（-1 关掉）
-sed -i '' -E -e "s/^MAPHEAL=.*/MAPHEAL=$(printf -- '-1,%.0s' {1..31})-1/" -e 's/^CTRLTRANS=.*/CTRLTRANS=0/' \
+sed "${inplace[@]}" -E -e "s/^MAPHEAL=.*/MAPHEAL=$(printf -- '-1,%.0s' {1..31})-1/" -e 's/^CTRLTRANS=.*/CTRLTRANS=0/' \
   -e 's/^PMOVE=.*/PMOVE=-1/' -e 's/^PANNOUNCE=.*/PANNOUNCE=-1/' "$R/gmsv/setup.cf"
 # enemy1.txt 里有一行小标题「8隆魔王」漏了注释符 #，启动时报“文件语法错误 第3214行”；补上 #（整合包原文件不动）。
 perl -pi -e 's/^8\xc2\xa5\xc4\xa7\xcd\xf5$/#$&/' "$R/gmsv/data/enemy1.txt"
@@ -142,11 +144,11 @@ if [ -f "$AIRF" ]; then
 fi
 # 单机数值开关：把仓库根目录 单机数值.cf 里的 SP_ 开头的几项写进 setup.cf（先删旧的再追加）。服务端靠补丁 0012 认这几项。
 #  名字里可以带数字（12-16 加 SP_LV1RATE 时发现原来只认字母，补丁 0092 那项被漏掉）
-sed -i '' -E '/^SP_[A-Z0-9]+=/d' "$R/gmsv/setup.cf"
+sed "${inplace[@]}" -E '/^SP_[A-Z0-9]+=/d' "$R/gmsv/setup.cf"
 [ -f "$ROOT/单机数值.cf" ] && grep -E '^SP_[A-Z0-9]+=-?[0-9]+' "$ROOT/单机数值.cf" >> "$R/gmsv/setup.cf"
 # 端口：默认 19065 / 10001；另开测试服时用 SA_GAME_PORT、SA_AC_PORT 换掉（每次启动都按环境变量重写，不设就写回默认）
-sed -i '' -E -e "s/^port=.*/port=${SA_GAME_PORT:-19065}/" -e "s/^acservport=.*/acservport=${SA_AC_PORT:-10001}/" "$R/gmsv/setup.cf"
-sed -i '' -E "s/^port[[:space:]]+[0-9]+/port ${SA_AC_PORT:-10001}/" "$R/saac/acserv.cf"
+sed "${inplace[@]}" -E -e "s/^port=.*/port=${SA_GAME_PORT:-19065}/" -e "s/^acservport=.*/acservport=${SA_AC_PORT:-10001}/" "$R/gmsv/setup.cf"
+sed "${inplace[@]}" -E "s/^port[[:space:]]+[0-9]+/port ${SA_AC_PORT:-10001}/" "$R/saac/acserv.cf"
 for d in data log lock char char_sleep mail data/wklog data/family data/fmpointdir data/fmsmemodir; do mkdir -p "$R/saac/$d"; done
 # 删除人物时 saac 不真删存档，而是挪进 char_delet/0x??/（char.c unlinkCharFile，目录名写死、不会自己建）；缺了就删不掉，选人物画面报「人物无法删除.」
 for i in $(seq 0 255); do mkdir -p "$R/saac/char_delet/$(printf '0x%x' "$i")"; done

@@ -5,9 +5,11 @@
 cd "$(dirname "$0")"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 # 客户端如果已经以“只给本机”的方式开着，先关掉，下面按联机方式重开（服务端不动）
-for _p in 5180 5175 5174; do for _pid in $(lsof -nP -iTCP:$_p -sTCP:LISTEN -t); do _pp=$(ps -o ppid= -p $_pid | tr -d " "); ps -o command= -p $_pp 2>/dev/null | grep -qE "dev.sh|npm exec vite" && kill $_pp; kill $_pid; done; done   # 只按老板这套的端口关，不按名字 pkill（会连带关掉开发会话的测试服）
+for _p in 5180 5175 5174; do for _pid in $(lsof -nP -iTCP:$_p -sTCP:LISTEN -t); do
+  [ "$(lsof -a -p "$_pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')" = "$PWD/game" ] || continue
+  _pp=$(ps -o ppid= -p $_pid | tr -d " "); ps -o command= -p $_pp 2>/dev/null | grep -qE "dev.sh|npm exec vite" && kill $_pp; kill $_pid; done; done   # 只按老板这套的端口关，不按名字 pkill（会连带关掉开发会话的测试服）
 sleep 1
-SA_LAN=1 bash ./开始游戏.command
+SA_LAN=1 bash ./开始游戏.command || exit 1
 IP="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null)"
 echo
 if [ -n "$IP" ]; then

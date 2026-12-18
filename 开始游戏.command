@@ -31,7 +31,9 @@ listen_pids() { lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null; }
 up() { [ -n "$(listen_pids "$1")" ]; }
 who() { local p; p="$(listen_pids "$1" | head -1)"; [ -n "$p" ] && ps -o comm= -p "$p" 2>/dev/null | xargs basename; }
 # 页面那三个端口上的进程是不是我们自己的（dev.sh 起的 vite / gateway.mjs / asset_server.py）
-ours_web() { ps -o command= -p "$1" 2>/dev/null | grep -qE "vite|gateway\.mjs|asset_server\.py"; }
+ours_web() {
+  [ "$(lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')" = "$ROOT/game" ] || return 1
+  ps -o command= -p "$1" 2>/dev/null | grep -qE "vite|gateway\.mjs|asset_server\.py"; }
 
 # 同一套同时只许一个「开始/停止」在跑：连点两次时，后一个等前一个做完再看要不要动手
 LOCK="$R.cmdlock"; mkdir -p "$(dirname "$R")"
@@ -131,9 +133,10 @@ if client_up; then echo "已经开着"; else
   client_up || fail "网页服务等了 2 分钟没起来。" "$DEVLOG"
 fi
 # 页面真能打开才算好（第一次开 vite 要预处理依赖，可能慢几秒）
-for i in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/")" = 200 ] && break; sleep 1; done
-[ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/")" = 200 ] || fail "网页服务开着，但打开 $URL 没反应。" "$DEVLOG"
+for i in $(seq 1 60); do [ "$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' "$URL/")" = 200 ] && break; sleep 1; done
+[ "$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' "$URL/")" = 200 ] || fail "网页服务开着，但打开 $URL 没反应。" "$DEVLOG"
 
+curl --noproxy '*' -fsS --max-time 5 "$URL/" | grep -q 'content="OpenSA-Web"' || fail "页面不是 OpenSA，请检查端口 $SA_WEB_PORT。"
 [ -z "${SA_NO_OPEN:-}" ] && open "$URL"
 echo
 echo "好了：$URL"

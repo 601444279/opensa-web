@@ -11,7 +11,9 @@ export SA_WEB_PORT="${SA_WEB_PORT:-5180}" SA_GATEWAY_PORT="${SA_GATEWAY_PORT:-51
 R="$SA_RUN_DIR"
 pause() { [ -t 0 ] && read -n1 -p "按任意键关闭这个窗口"; echo; }
 listen_pids() { lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null; }
-ours_web() { ps -o command= -p "$1" 2>/dev/null | grep -qE "vite|gateway\.mjs|asset_server\.py"; }
+ours_web() {
+  [ "$(lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')" = "$ROOT/game" ] || return 1
+  ps -o command= -p "$1" 2>/dev/null | grep -qE "vite|gateway\.mjs|asset_server\.py"; }
 
 # 「开始游戏」还在跑的话，等它做完再关（不然它刚开起来的又被关掉一半）
 LOCK="$R.cmdlock"

@@ -19,3 +19,6 @@ release/
 *.patch.new
 /hd-pack-*.zip*
 /base.tar.xz
+
+/Saves/
+/opensa-linux.tar.gz
