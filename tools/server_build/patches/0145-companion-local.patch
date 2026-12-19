@@ -1,0 +1,80 @@
+--- a/server/gmsv/main.c
++++ b/server/gmsv/main.c
+@@ -26,6 +26,69 @@
+ #include "mylua/ablua.h"
+ #endif
+ 
++#include "chatmagic.h"
++#include <sys/stat.h>
++#include <sys/socket.h>
++#include <netinet/in.h>
++#include <fcntl.h>
++#include <unistd.h>
++extern void CHAR_CHAT_DEBUG_pettransparty(int, char *);
++
++/* Only the local gateway writes fixed-size records. Match both active
++ * loopback connections, not just the two account names, before dispatch. */
++static int companion_player(const char *id, int port) {
++  int i, count = CHAR_getPlayerMaxNum();
++  for (i = 0; i < count; ++i) {
++    struct sockaddr_in peer;
++    socklen_t len = sizeof(peer);
++    if (!CHAR_CHECKINDEX(i) || strcmp(id, CHAR_getChar(i, CHAR_CDKEY))) continue;
++    int fd = getfdFromCharaIndex(i);
++    if (fd >= 0 && !getpeername(fd, (struct sockaddr *)&peer, &len)
++        && peer.sin_family == AF_INET && ntohl(peer.sin_addr.s_addr) == INADDR_LOOPBACK
++        && ntohs(peer.sin_port) == port) return i;
++  }
++  return -1;
++}
++
++static void companion_poll(void) {
++  static int fd = -1, used = 0;
++  static char buf[128];
++  if (fd < 0) {
++    struct stat st;
++    mkfifo("companion.pipe", 0600);
++    if (lstat("companion.pipe", &st) || !S_ISFIFO(st.st_mode)
++        || st.st_uid != geteuid() || (st.st_mode & 077)) return;
++    fd = open("companion.pipe", O_RDWR | O_NONBLOCK | O_NOFOLLOW);
++    if (fd < 0) return;
++  }
++  for (int count = 0; count < 32; ++count) {
++    int n = read(fd, buf + used, sizeof(buf) - used);
++    if (n <= 0) return;
++    used += n;
++    if (used < sizeof(buf)) return;
++    used = 0;
++    buf[127] = 0;
++    char owner[16], target[16], action[16], arg[64];
++    int op, tp, a, b, c;
++    if (sscanf(buf, "%15s %d %15s %d %15s %d %d %d", owner,&op,target,&tp,action,&a,&b,&c) != 8) continue;
++    int player = companion_player(owner,op), other = companion_player(target,tp);
++    if (player < 0 || other < 0 || player == other || a < 0) continue;
++    snprintf(arg, sizeof(arg), "%d %s", a, target);
++    if (!strcmp(action,"send") && a > 0 && b >= 0 && b <= 2000 && c >= 0 && c <= 2000) {
++      CHAR_warpToSpecificPoint(other,a,b,c);
++    } else if (!strcmp(action,"level") && a >= 1 && a <= 140) {
++      CHAR_CHAT_DEBUG_level(player,arg);
++    } else if (!strcmp(action,"pettransparty") && a <= 4) {
++      CHAR_CHAT_DEBUG_pettransparty(player,arg);
++    } else if (a <= 43700) {
++      if (!strcmp(action,"vital")) CHAR_CHAT_DEBUG_vital(player,arg);
++      if (!strcmp(action,"str")) CHAR_CHAT_DEBUG_str(player,arg);
++      if (!strcmp(action,"tgh")) CHAR_CHAT_DEBUG_tgh(player,arg);
++      if (!strcmp(action,"dex")) CHAR_CHAT_DEBUG_dex(player,arg);
++    }
++  }
++}
++
+ static void ShutdownProc(void);
+ void main_loop(void);
+ struct tm tmNow, tmOld;
+@@ -166,6 +229,7 @@
+ 
+   NETWATCH_start();
+   while (TRUE) {
++    companion_poll();
+ 
+     NETWATCH_set("main_time_update", -1, NULL);
+ #ifdef _ASSESS_SYSEFFICACY

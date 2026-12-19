@@ -1,5 +1,5 @@
 // M9 AI 伙伴生命周期管理（第二版）：
-// - 伙伴是真实角色号（伙伴 1~4 各一个，账号 <老板账号>c1~c4）：独立 Session 连同一 gateway，本机测试服 AutoReg 自动注册，无角色时 createChar 出生在自己的村子（types.ts COMPANION_DEFS）。
+// - 伙伴是真实角色号（伙伴 1~4 各一个，新账号按主账号和角色区分）：独立 Session 连同一 gateway，本机测试服 AutoReg 自动注册，无角色时 createChar 出生在自己的村子（types.ts COMPANION_DEFS）。
 // - 监听老板任务标记（伙伴 1：e15 完成 / e16 进行中；2：13 号；3：21 号；4：41/42 号）：弹一句提示（不改原版台词），让伙伴上线站在自己村子广场。
 // - 入队：确保老板开启组队开关（FS_FLAG.PARTY），通过本机 gateway 的 GM 接口定级/传送到老板相邻格，伙伴朝向老板发 PR(1)。
 // - 逃跑/断队自动回队：原版服务端 battle/battle_event.c:4222（BATTLE_Escape）逃跑成功会调用 CHAR_DischargePartyNoMsg，
@@ -7,7 +7,8 @@
 // - 战斗经验：监听伙伴自己的 RS 战斗结算（battle/battle.c:4052-4150 BATTLE_GetExpGold），把伙伴（及伙伴宠物）经验转发给老板战斗结算窗显示。
 // - 宠物/装备分配与收回：真实走原版交易协议（char/trade.c:419-463 要求双方不在组队且不在战斗），若在队中先静默暂离、挪到相邻格、双方自动确认成交，完成后静默回队。
 import { summonCompanion } from '../profile_sync.ts';
-import { BTN, FS_FLAG, Session, type BattleResult } from '../net/session.ts';
+import { legacyAccount, roleAccount } from './account.ts';
+import { BTN, FS_FLAG, LoginError, pageGroup, Session, type BattleResult } from '../net/session.ts';
 import { EQUIP_SLOTS, type Item, type Pet } from '../net/status.ts';
 import { equipSlotOf } from '../ui/panels.ts';
 import builds from './builds.json' with { type: 'json' };
@@ -129,6 +130,26 @@ interface AutoTradeState {
 export class CompanionManager {
   private host: CompanionHost;
   private save: CompanionSave;
+  private rejected = false;
+
+  get canReplaceLegacy() {
+    return this.rejected && !this.online && !this.save.joined && !this.save.levelInited &&
+      this.save.account === legacyAccount(this.host.ownerUser, this.def.idx);
+  }
+
+  async replaceLegacy() {
+    if (!this.canReplaceLegacy || this.destroyed || this.loginPromise) return false;
+    const before = this.save;
+    this.save = { ...before, account: roleAccount(this.host.ownerUser, this.host.ownerChar, this.def.idx) };
+    if (!await this.ensureOnline()) {
+      this.save = before;
+      this.persist();
+      return false;
+    }
+    this.persist();
+    this.host.onQuestRefresh();
+    return this.spawnAtHome();
+  }
   private comp: Session | null = null;
   private brain: CompanionBrain | null = null;
   private compPos = { floor: 0, x: 0, y: 0 };
@@ -346,20 +367,20 @@ export class CompanionManager {
     return party.some((m) => m && m.name === this.save.charName);
   }
 
-  /** 调本机 gateway 的伙伴 GM 接口（口令由 gateway 自己读 setup.cf 拼装，不经浏览器） */
+  /** 由本机网关核对两条连接，再把限定的伙伴操作交给游戏服 */
   private async callGm(action: 'level' | 'send' | 'stats' | 'pettrans', extra: Record<string, number>): Promise<boolean> {
     const pos = this.host.ownerPos();
     try {
       if (location.port === '5181') {
         return action === 'send' && !!(await summonCompanion(this.host.ownerUser, {
-          target: this.save.account, x: pos.x, y: pos.y, ...extra,
+          target: this.save.account, group: pageGroup, x: pos.x, y: pos.y, ...extra,
         }));
       }
       const res = await fetch('/gm/companion', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          owner: this.host.ownerUser,
+          owner: this.host.ownerUser, character: this.host.ownerChar, group: pageGroup,
           target: this.save.account,
           action,
           personality: this.save.personality,
@@ -455,6 +476,7 @@ export class CompanionManager {
     };
     try {
       const list = await s.login(this.host.wsUrl, this.save.account, this.save.pass);
+      this.rejected = false;
       let charName = this.save.charName;
       if (list.length > 0) {
         // 账号已有角色（可能上次建过），沿用已有角色名
@@ -498,6 +520,12 @@ export class CompanionManager {
     } catch (e) {
       s.close();
       brain.destroy();
+      if (!this.destroyed && e instanceof LoginError && e.rejected) {
+        this.rejected = true;
+        this.host.onChat(this.canReplaceLegacy
+          ? this.save.displayName + ' 的旧伙伴账号无法登录。请先检查原浏览器和存档，或点左上「伙伴」选择新建。'
+          : this.save.displayName + ' 登录失败。请用原浏览器和原角色检查存档，不要清除网站数据。');
+      }
       console.warn('[companion] 伙伴登录失败：', e);
       return false;
     }
@@ -561,16 +589,19 @@ export class CompanionManager {
   async spawnAtHome(): Promise<boolean> {
     if (!(await this.ensureOnline())) return false;
     await sleep(400);
-    await this.moveCompTo(this.def.home.floor, this.def.home.x, this.def.home.y);
-    return true;
+    return this.moveCompTo(this.def.home.floor, this.def.home.x, this.def.home.y);
   }
 
   /** 传送伙伴到指定位置（若已经在目标格附近就不重复传） */
   private async moveCompTo(floor: number, tx: number, ty: number): Promise<boolean> {
     if (this.compPos.floor === floor && this.compPos.x === tx && this.compPos.y === ty) return true;
     const ok = await this.callGm('send', { floor, tx, ty });
-    if (ok) await sleep(500);
-    return ok;
+    if (!ok) return false;
+    for (let n = 0; n < 20 && !this.destroyed; n++) {
+      await sleep(100);
+      if (this.compPos.floor === floor && this.compPos.x === tx && this.compPos.y === ty) return true;
+    }
+    return false;
   }
 
   /** 给伙伴改名（改本地显示名 + 同步游戏内头顶称号） */

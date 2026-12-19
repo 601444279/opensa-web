@@ -1,4 +1,5 @@
 // 正式服本机创建配对。只保存密文，不记录请求内容或客户端的配对凭据。
+import { isCompanionOf } from './src/companion/account.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -31,12 +32,11 @@ export function profileSync(dir = fileURLToPath(new URL('../upstream/_run/saac/d
       if (old && old.auth !== auth) return reply(403);
       if (summon) {
         const {target, floor, tx, ty, x, y} = summon;
-        const base = owner.replace(/[^a-z0-9]/gi, '').slice(0,14) || 'comp';
-        if (!old || ![1,2,3,4].some(i => target === base+'c'+i) ||
+        if (!old || !isCompanionOf(owner, target, character) ||
             ![floor, tx, ty, x, y].every(Number.isSafeInteger) ||
             Math.max(Math.abs(tx-x),Math.abs(ty-y)) !== 1) return reply(403);
         const r = await fetch('http://127.0.0.1:5175/gm/companion', {method:'POST',
-          headers:{'Content-Type':'application/json'}, body:JSON.stringify({owner,target,action:'send',floor,tx,ty,x,y})});
+          headers:{'Content-Type':'application/json'}, body:JSON.stringify({owner,character,target,group:summon.group,action:'send',floor,tx,ty,x,y})});
         return reply(r.status, {ok: (await r.json()).ok === true});
       }
       if (box === undefined) return reply(200, old ? {revision:old.revision,box:old.box,team:old.team} : {revision:0});

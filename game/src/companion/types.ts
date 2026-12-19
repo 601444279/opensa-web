@@ -1,4 +1,5 @@
 // M9 AI 伙伴（1~4）：基础配置与本机持久化（浏览器保留本机副本，正式服按角色加密同步）。
+import { roleAccount, legacyAccount } from './account.ts';
 import { skey } from '../store.ts';
 
 export interface CompanionHome { floor: number; x: number; y: number; place: string }
@@ -94,12 +95,6 @@ export interface CompanionSave {
   personality: PersonalityId;
 }
 
-/** 根据老板账号派生伙伴账号：原版服务端只允许字母和数字（带下划线会被拒绝），截取前 14 位再拼 c1 */
-export function companionAccount(ownerUser: string, idx = 1): string {
-  const base = ownerUser.replace(/[^a-zA-Z0-9]/g, '').slice(0, 14) || 'comp';
-  return `${base}c${idx}`;
-}
-
 function randomPass(len = 10): string {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
   let out = '';
@@ -145,6 +140,11 @@ export function loadCompanionSave(ownerUser: string, ownerChar: string, idx = 1)
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<CompanionSave>;
       if (parsed.account && parsed.pass && parsed.charName) {
+        // 16 位旧号从未通过服务端的长度检查，只修正这一类无效记录。
+        if (parsed.account.length >= 16 && parsed.account === legacyAccount(ownerUser, idx)) {
+          parsed.account = roleAccount(ownerUser, ownerChar, idx);
+          localStorage.setItem(key, JSON.stringify(parsed));
+        }
         return {
           account: parsed.account,
           pass: parsed.pass,
@@ -169,7 +169,7 @@ export function loadCompanionSave(ownerUser: string, ownerChar: string, idx = 1)
     } catch { /* 忽略损坏的旧记录 */ }
   }
   const fresh: CompanionSave = {
-    account: companionAccount(ownerUser, idx),
+    account: roleAccount(ownerUser, ownerChar, idx),
     pass: randomPass(),
     charName: name,
     displayName: name,

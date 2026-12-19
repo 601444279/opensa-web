@@ -18,12 +18,12 @@ jobs:
           $ErrorActionPreference = 'Stop'
           mkdir 'test directory'
           Copy-Item *.cmd 'test directory'
-          mkdir 'test directory/Update805'
-          mkdir 'test directory/Update805/linux'
-          Copy-Item tools/update/Install-Windows.cmd 'test directory/Update805/'
-          Copy-Item Start-Windows.cmd 'test directory/Update805/'
-          Copy-Item tools/windows/start.sh 'test directory/Update805/'
-          New-Item 'test directory/Update805/linux/gmsv' -ItemType File
+          mkdir 'test directory/Update806'
+          mkdir 'test directory/Update806/linux'
+          Copy-Item tools/update/Install-Windows.cmd 'test directory/Update806/'
+          Copy-Item Start-Windows.cmd 'test directory/Update806/'
+          Copy-Item tools/windows/start.sh 'test directory/Update806/'
+          New-Item 'test directory/Update806/linux/gmsv' -ItemType File
           cd 'test directory'
           New-Item base.tar.xz,opensa-linux.tar.gz -ItemType File
           $env:Path = "$pwd;" + $env:Path
@@ -48,12 +48,12 @@ jobs:
           Set-Content api/floors.json ('1' * 1200)
           Start-Process python -ArgumentList '-m http.server 5180 --bind 127.0.0.1'
           Start-Sleep 2
-          cmd /d /c 'Update805\Install-Windows.cmd <nul'
+          cmd /d /c 'Update806\Install-Windows.cmd <nul'
           if ($LASTEXITCODE) { throw "Start failed" }
           cmd /d /c 'Stop-Windows.cmd <nul'
           if ($LASTEXITCODE) { throw "Stop failed" }
           Get-Content calls.txt
-          foreach ($line in @('load -i opensa-linux.tar.gz','run -d','--entrypoint bash opensa-local:8.0.3 /bundle/Update805/start.sh','stop -t 60 fab123')) {
+          foreach ($line in @('load -i opensa-linux.tar.gz','run -d','--entrypoint bash opensa-local:8.0.3 /bundle/Update806/start.sh','stop -t 60 fab123')) {
             if (!(Select-String -SimpleMatch $line calls.txt)) { throw $line }
           }
           Set-Content hd-8.0.3-1.zip 'broken'

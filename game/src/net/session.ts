@@ -96,6 +96,7 @@ export interface CharSlot {
 export interface NewChar { slot: number; name: string; gfx: number; face: number; stats: number[]; attrs: number[]; hometown: number }
 /** 登录各步的错误，kind 让界面知道出在哪一步 */
 export class LoginError extends Error {
+  rejected = false;
   kind: 'connect' | 'password' | 'create' | 'enter';
   constructor(kind: 'connect' | 'password' | 'create' | 'enter', message: string) { super(message); this.kind = kind; }
 }
@@ -133,6 +134,8 @@ function parseAddressBook(data: string): (AddressCard | null)[] {
   return Array.from({ length: ADDRESS_MAX }, (_, i) => parseCard(t, i * stride));
 }
 
+// 一个页面内的玩家与伙伴共用连接分组，刷新即失效。
+export const pageGroup = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
 export class Session {
   private ws!: WebSocket;
   private pending = new Uint8Array(0);
@@ -348,9 +351,14 @@ export class Session {
       if (/繁忙|已有/.test(this.hello)) throw new LoginError('connect', '游戏服务端说现在忙，没让登录。多半是别的石器网页还停在登录或选人物画面：把其他石器网页关掉，等几秒再登录。');
       throw new LoginError('password', '账号或密码不对。');
     }
-    if (this.str(m, 0) !== 'ok') { this.close(); throw new LoginError('password', '账号或密码不对。'); }
+    if (this.str(m, 0) !== 'ok') {
+      this.close();
+      const error = new LoginError('password', '账号或密码不对。');
+      error.rejected = true;
+      throw error;
+    }
     // 通知本机 gateway 本连接对应的账号（仅文本控制帧，不发给 gmsv；伙伴 GM 接口用）
-    try { if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ __owner: user })); } catch { /* 忽略 */ }
+    try { if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ __owner: user, group: pageGroup })); } catch { /* 忽略 */ }
     this.log('登录成功');
     return this.charList();
   }

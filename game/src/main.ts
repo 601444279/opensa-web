@@ -598,13 +598,20 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     menu: () => partyUI?.toggleSwitch(),
     party: () => session.party(partyUI?.inParty ? 0 : 1),
     trade: () => session.trade('D|D'),
-    companion: () => {
+    companion: async () => {
       if (!companionMgrs.length) { showBottomLine(profileHint); return; }
       const avail = companionMgrs.filter((m) => m.state.unlocked || m.state.joined);
       if (!avail.length) {
         showBottomLine('还没有伙伴。');
         chat.add('还没有伙伴。');
         return;
+      }
+      const failed = avail.find(m => m.canReplaceLegacy);
+      if (failed && !battle.active) {
+        if (await ask(`旧伙伴「${failed.displayName}」登录失败。新建伙伴不会继承旧伙伴的等级、宠物或装备。已备份存档并确定新建吗？`)) {
+          chat.add(await failed.replaceLegacy() ? '新伙伴已上线，请按任务追踪去广场邀请。' : '伙伴未到广场，请保留存档并重新登录。');
+          return;
+        }
       }
       // 招募过、不在队里的：一个个召回（12-16 老板：别每次离队后又去广场找）
       const back = avail.filter((m) => m.state.met && !m.state.inParty);
