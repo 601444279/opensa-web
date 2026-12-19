@@ -283,7 +283,9 @@ export class Actor {
       if (!anim && acts) { const first = Object.values(acts)[0]; anim = first ? Object.values(first)[0] : undefined; }
     }
     if (!anim || !anim.frames.length) { this.frame = this.spr?.still; return !loop; }
-    const per = speed || Math.max(1, Math.floor(anim.time / anim.frames.length / 16));
+    // 合击要逐个交接，限制单人出手时长，仍逐帧经过所有命中标记。
+    const duration = this.sync && this.act === ANIM.ATTACK ? Math.min(anim.time, 320) : anim.time;
+    const per = speed || Math.max(1, Math.floor(duration / anim.frames.length / 16));
     if (this.frameI >= anim.frames.length) {
       if (!loop) { this.frameTim = 255; return true; }
       this.frameI = 0;
@@ -1333,6 +1335,8 @@ export class Stage {
     }
     a.act = ANIM.ATTACK;
     if (a.pattern(false)) {   // 动作放完
+      // 动作缺少最后的命中帧时也要交接，不能让余下的人一直停在 19。
+      if (a.sync === 1) this.syncPass(a);
       if (a.kind & ATT_COUNTER && !a.isMaster) a.vct = 0; else a.vct = 3;
       return;
     }
@@ -1383,7 +1387,7 @@ export class Stage {
       if (k & ATT_COUNTER && !v.combo) this.icon(a, 26507, -64 + 16);   // 反击的人头上冒“Counter!”
       this.hooks.sound(this.hitSe(a.hit), a.x);
       this.sparks(k, a.hitStop, v);
-      if (v.combo) a.hitStop = HIT_STOP_TIM;
+      if (v.combo) a.hitStop = a.sync ? 2 : HIT_STOP_TIM;
     }
     a.hit = 0;
     if (!(a.pow || a.petPow)) { a.hitStop = 0; this.hooks.sound(8, a.x); }
@@ -2065,9 +2069,12 @@ export class Stage {
     this.effects.push({ kind: 'spark', img: CG_HIT_MARK_32, imgStep: [CG_HIT_MARK_32, CG_HIT_MARK_32 - 1, CG_HIT_MARK_32 - 2], x: t.x, y: t.y - 32, t: 0, life: HIT_STOP_TIM, vct: 0, spd: 0, crs: 0, moves: false });
   }
   private stepAnim(e: Effect): boolean {
+    // 常驻状态和属性反转的首帧带音效，只在图加载好、首次挂上时播放。
+    const repeat = e.ready && (e.mode === 'status' || e.mode === 'mark');
     const r = this.stepAnim1(e);
     const an = e.anim!;
-    if (an.se.length) { for (const n of an.se) this.hooks.sound(n, e.x); an.se.length = 0; }   // 特效帧上带的音效
+    if (!repeat) for (const n of an.se) this.hooks.sound(n, e.x);
+    an.se.length = 0;
     return r;
   }
   private stepAnim1(e: Effect): boolean {

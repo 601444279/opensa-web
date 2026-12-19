@@ -26,6 +26,7 @@ export interface IdleWorld {
   busy(): boolean;
   /** 原地请服务端开战（补丁 0094） */
   stayEncount(): void;
+  prepareItems(floor: number, x: number, y: number): Promise<boolean>;
 }
 
 const KEY = 'sa.idleHpLine';
@@ -71,7 +72,7 @@ class Idle {
     if (!this.bar) {
       this.bar = document.createElement('div'); this.bar.id = 'idleBar'; this.bar.hidden = true;
       this.bar.title = '点一下停止原地遇敌（G 键一样）';
-      this.bar.onclick = () => this.stop('原地遇敌停了：手动停止');
+      this.bar.onclick = () => this.stop('');
       document.body.appendChild(this.bar);
       window.addEventListener('keydown', (e) => {
         const t = e.target as HTMLElement;
@@ -85,8 +86,8 @@ class Idle {
   pendingStart = false;
   private pendTimer = 0;
   toggle() {
-    if (this.on) { this.stop('原地遇敌停了：手动停止'); return; }
-    if (this.pendingStart) { this.cancelPending(); this.say('原地遇敌：不开了'); return; }
+    if (this.on) { this.stop(''); return; }
+    if (this.pendingStart) { this.cancelPending(); return; }
     if (this.inBattle()) {
       this.pendingStart = true;
       this.say('原地遇敌：这场打完就开');
@@ -110,6 +111,9 @@ class Idle {
     if (enc === null) { this.say('读不到遇敌区域表，先不开原地遇敌'); return; }
     const why = this.unsafe();
     if (why) { this.say(`不能原地遇敌：${why}`); return; }
+    if (!await w.prepareItems(me.floor, me.x, me.y)) return;
+    const current = w.tile();
+    if (this.on || this.inBattle() || current?.floor !== me.floor || current.x !== me.x || current.y !== me.y) return;
     // 原地旁边找一格能走、也在遇敌区里的，两格来回走
     this.other = null;
     for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
@@ -118,11 +122,10 @@ class Idle {
     if (!this.other) { this.say('脚边没有能走的格子，换个地方再开原地遇敌'); return; }
     this.origin = { ...me }; this.toOther = true;
     this.battles = 0; this.exp = 0; this.petExp = 0;
-    if (noEnemy.on) { noEnemy.set(false); this.say('原地遇敌要遇怪，先把不遇敌关了'); }
+    if (noEnemy.on) noEnemy.set(false);
     this.aiWas = aiMode.on;
     if (!aiMode.on) aiMode.set(true);
     this.on = true;
-    this.say(`开始原地遇敌（停手血量线 ${hpLine}%，按 G 或点上面那行字停）`);
     this.paint();
     this.timer = window.setInterval(() => this.step(), 250);
     for (const f of this.listeners) f();
@@ -135,7 +138,7 @@ class Idle {
     clearInterval(this.timer);
     if (!this.aiWas && aiMode.on) aiMode.set(false);
     if (this.bar) this.bar.hidden = true;
-    if (why) this.say(`${why}（共打 ${this.battles} 场，人物经验 +${this.exp}，宠物经验 +${this.petExp}）`);
+    if (why) this.say(why);
     for (const f of this.listeners) f();
   }
 
@@ -147,7 +150,7 @@ class Idle {
     this.paint();
   }
   /** 玩家自己点地走路 */
-  onUserMove() { if (this.on) this.stop('原地遇敌停了：你自己走动了'); }
+  onUserMove() { if (this.on) this.stop(''); }
   /** 开了对话、商店、交易这些窗 */
   onWindow(name: string) { if (this.on) this.stop(`原地遇敌停了：${name}`); }
 

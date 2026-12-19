@@ -1,0 +1,24 @@
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -1070,5 +1070,9 @@
+-// Explicit non-quest crafting materials only. Never classify by name.
++// Only stack verified materials. The honor, dance and mining events
++// take one unit at a time (DelItem:id*1).
+ int ITEM_isBagMaterial(int id) {
+   switch (id) {
++  case 2006: case 2007: case 2008:
++  case 2010: case 2011: case 2012:
++  case 2534: case 3263:
+   case 1697: case 1698: case 1703: case 1704: case 1705: case 1706:
+   case 1841: case 1842: case 2192: case 2193: case 2194: case 2195:
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -109,5 +109,7 @@
+   }
+-  CHAR_setItemIndex(char_index, itemchar_index, -1);
++  // A unit split off a stack has its own index. Keep the original stack.
++  if (CHAR_getItemIndex(char_index, itemchar_index) == item_index)
++    CHAR_setItemIndex(char_index, itemchar_index, -1);
+   ITEM_endExistItemsOne(item_index);
+   return 1;
+ }

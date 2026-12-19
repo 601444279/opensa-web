@@ -1,0 +1,98 @@
+--- a/server/gmsv/include/enemy.h
++++ b/server/gmsv/include/enemy.h
+@@ -190,6 +190,7 @@
+ BOOL ENEMY_initEnemy(const char* filename);
+ BOOL ENEMY_reinitEnemy(void);
+ int ENEMY_createEnemy(int array, int baselevel);
++int ENEMY_rememberPetQuests(int player, int flags);
+ int *ENEMY_getEnemy(int char_index, int x, int y);
+ int ENEMY_createPetFromEnemyIndex( int char_index, int array);
+ int ENEMY_createPet(int array, int vital, int str, int tgh, int dex);
+--- a/server/gmsv/char/enemy.c
++++ b/server/gmsv/char/enemy.c
+@@ -1153,11 +1153,48 @@
+ }
+ 
+ /* Bonus encounters use the existing level-one enemy rows. */
+-static int questEncounter(int player, int x, int y) {
++/* Match the active encounter area, not every tile on the same map.
++ * area index, completed event, minimum rebirth, level-one enemy, permanent save bit.
++ * Bits 1..10 belong to 0129. Keep save bits stable even if rows are reordered. */
++static const struct { int zone, event, trans, enemy, bit; } petQuests[] = {
++  {744, 82, 1, 15156, 11},
++  {661, 63, 3, 15175, 12},
++  {915, 65, 3, 15176, 13},
++  {915, 55, 3, 15177, 14},
++  {638, 56, 3, 15163, 15},
++  {638, 57, 3, 15162, 16},
++  {714, 87, 3, 15178, 17},
++  {713, 88, 3, 15168, 18},
++  {713, 115, 4, 15169, 19},
++  {878, 110, 4, 15179, 20},
++  {879, 112, 4, 15181, 21},
++  {879, 114, 4, 15182, 22},
++  {880, 111, 5, 15183, 23},
++  {880, 126, 5, 15184, 24},
++  {1123, 125, 5, 2246, 25},
++  {878, 72, 6, 15180, 26},
++};
++
++static BOOL petQuestComplete(int player, int event) {
++  if (!NPC_EventCheckFlg(player, event)) return FALSE;
++  /* Talking to Kraken can set 88 before the rescue is complete. */
++  if (event == 88) return NPC_EventCheckFlg(player, 89);
++  if (event == 87) return NPC_EventCheckFlg(player, 86);
++  return TRUE;
++}
++
++int ENEMY_rememberPetQuests(int player, int flags) {
++  for (size_t i = 0; i < sizeof(petQuests)/sizeof(petQuests[0]); i++)
++    if (petQuestComplete(player, petQuests[i].event))
++      flags |= 1 << petQuests[i].bit;
++  return flags;
++}
++
++static int questEncounter(int player, int x, int y, int area) {
+   int floor = CHAR_getInt(player, CHAR_FLOOR);
+   int trans = CHAR_getInt(player, CHAR_TRANSMIGRATION);
+   int flags = CHAR_getInt(player, CHAR_QUEST_HABITATS);
+-  int options[5], n = 0;
++  int options[sizeof(petQuests)/sizeof(petQuests[0]) + 5], n = 0;
+   if (floor == 31705 && ((flags & (1 << 8)) || NPC_EventCheckFlg(player, 31))) {
+     static const int brothers[] = {54,55,56,57,481};
+     return brothers[RAND(0,4)];
+@@ -1182,6 +1219,14 @@
+     if (flags & 32) options[n++] = 15159;
+     if (flags & 64) options[n++] = 15160;
+     if (flags & 128) options[n++] = 15158;
++  }
++  if (trans > 0) {
++    int zone = ENCOUNT_getEncountIndexFromArray(area);
++    for (size_t i = 0; i < sizeof(petQuests)/sizeof(petQuests[0]); i++) {
++      if (petQuests[i].zone == zone && trans >= petQuests[i].trans &&
++          ((flags & (1 << petQuests[i].bit)) || petQuestComplete(player, petQuests[i].event)))
++        options[n++] = petQuests[i].enemy;
++    }
+   }
+   return n ? options[RAND(0,n-1)] : -1;
+ }
+@@ -1216,7 +1261,7 @@
+   }
+ 
+   if (RAND(1, 100) <= 5) {
+-    int id = questEncounter(char_index, x, y);
++    int id = questEncounter(char_index, x, y, array);
+     if (id >= 0) {
+       int bonus = ENEMY_getEnemyArrayFromId(id);
+       if (bonus >= 0) {
+--- a/server/gmsv/npc/npc_transmigration.c
++++ b/server/gmsv/npc/npc_transmigration.c
+@@ -1304,7 +1304,7 @@
+   if (NPC_EventCheckFlg(toindex, 31)) habitats |= 1 << 8;
+   if (NPC_EventCheckFlg(toindex, 34)) habitats |= 1 << 9;
+   if (NPC_EventCheckFlg(toindex, 45)) habitats |= 1 << 10;
+-  CHAR_setInt(toindex, CHAR_QUEST_HABITATS, habitats);
++  CHAR_setInt(toindex, CHAR_QUEST_HABITATS, ENEMY_rememberPetQuests(toindex, habitats));
+   CHAR_setInt(toindex, CHAR_ENDEVENT, 0);
+   CHAR_setInt(toindex, CHAR_ENDEVENT2, 0);
+   CHAR_setInt(toindex, CHAR_ENDEVENT3, 0);

@@ -1,13 +1,15 @@
 // M11 热闹的大陆（12-11 老板定；12-17 老板：人物随机、队伍随机、带的宠物和骑宠全随机、动作状态全部随机，就是营造热闹）。
-// 只在老板当前画面附近生成“路人”：纯网页端画，不进服务端、不挡路；村里多、野外少、洞窟稀；点一下只说句话，不交易不组队。
+// 只在老板当前画面附近生成“路人”：纯网页端画，不进服务端、不挡路；村里多、野外少、洞窟稀；普通路人点一下说话，村镇摊主打开游戏服货单。
 // 不要私服那套特效、称号、发光坐骑——只用原版的人物造型、两张骑宠表（server char_base.c ridePetTable 的 9 种老骑宠；12-17 老板说只看到老虎，补上 _NEW_RIDEPETS 那 16 种：庄园宠帖拉所伊朵、左迪洛斯、巴朵兰恩，三种鸡，白虎等，每个人物骑上去的造型取 RideNoList）、原版野外宠物。
 // 地图上的接口在 world/world.ts「路人」一节（fake*），id 一律 crowd 开头。
+import { plazas, stallOffsets } from './plazas.ts';
+import type { VillageMarket } from './market.ts';
 import type { World } from '../world/world.ts';
 import { ACT, DIRS } from '../world/world.ts';
 import { skey } from '../store.ts';
-import RIDES from '../data/crowd_rides.json';
-import DEX from '../data/encounter.json';
-import SPRITES from '../data/crowd_animations.json';
+import RIDES from '../data/crowd_rides.json' with { type: 'json' };
+import DEX from '../data/encounter.json' with { type: 'json' };
+import SPRITES from '../data/crowd_animations.json' with { type: 'json' };
 const animated = new Set(SPRITES);
 const mounts = new Set(DEX.pets.filter(p => p.ride).map(p => p.gfx));
 
@@ -55,7 +57,6 @@ const SAY: Record<string, string[]> = {
   pet: ['我家{pet}可爱吧', '{pet}又饿了', '别看{pet}小，打架可凶了', '{pet}，跟紧点！', '溜{pet}中～'],
   ride: ['骑着{pet}兜风真舒服', '{pet}跑得可快了', '想骑？自己去抓一只吧'],
   afk: ['zzz……', '（挂机中，勿扰）', '……嗯？刚才睡着了', '（发呆中）'],
-  stall: ['便宜卖肉啦～', '好东西，走过路过别错过', '收购皮毛，价格好商量', '今天的货都是新的', '摊子刚摆好，随便看看'],
   sit: ['走累了，坐一会儿', '风好舒服', '等人中……', '今天运气不错'],
   greet: ['你好呀！', '嗨～', '欢迎欢迎', '一起加油吧！', '你的宠物好帅'],
   team: ['跟上跟上', '队长等等我！', '下一站去哪？', '大家血都够吗？'],
@@ -65,12 +66,12 @@ const CHATS: [string, string][] = [
   ['借我点钱呗', '你上次的还没还！'], ['这把武器多少钱？', '不贵不贵'], ['明天还来吗？', '老时间老地方'],
   ['听说要更新了', '真的假的？'], ['刚才那只好难抓', '用绳子啊'], ['肚子饿了', '去吃顿好的'],
 ];
-const STALL_SIGNS = ['〔摆摊〕便宜卖肉', '〔摆摊〕收皮毛', '〔摆摊〕好宠出售', '〔摆摊〕装备大甩卖', '〔摆摊〕药品齐全', '〔摆摊〕石币换物'];
+let market: VillageMarket;
+let activeStalls: number[] = [];
 
-// ---------- 一个路人 ----------
 type State = 'wander' | 'idle' | 'afk' | 'sit' | 'emote' | 'stall' | 'chat';
 interface Person {
-  id: string; name: string; gfx: number;
+  id: string; name: string; gfx: number; stall?: number;
   ridePet?: number;              // 骑着的宠物造型（说话用）
   pet?: { id: string; gfx: number; prev: { x: number; y: number } | null };
   lead: Person | null;           // 组队：跟着谁走（null = 自己是队长或单人）
@@ -129,20 +130,18 @@ function freeNear(p: { x: number; y: number }): { x: number; y: number } | null 
   return null;
 }
 
-function newPerson(at: { x: number; y: number }, lead: Person | null): Person | null {
+function newPerson(at: { x: number; y: number }, lead: Person | null, stall?: number): Person | null {
   const w = world!;
   const base = pick(LOOKS);
   const rides = RIDE_BY_CHAR.get(base);
   let gfx = base, ridePet: number | undefined;
-  if (rides && chance(0.25)) { const r = pick(rides); gfx = r[0]; ridePet = r[1]; }
+  if (stall == null && rides && chance(0.25)) { const r = pick(rides); gfx = r[0]; ridePet = r[1]; }
   const id = `crowd${++seq}`;
   const name = randomName(names);
-  const k = kind ?? 'town';
-  const stall = !lead && k === 'town' && chance(0.12);
-  if (!w.fakeAdd(id, { x: at.x, y: at.y, dir: rnd(8), gfx, name, family: stall ? pick(STALL_SIGNS) : undefined })) return null;
-  const p: Person = { id, name, gfx, ridePet, lead, team: [], state: stall ? 'stall' : 'idle', until: 0, anchor: { ...at }, target: null, prev: null, greetAt: 0, sayAt: performance.now() + 3000 + rnd(15000) };
+  if (!w.fakeAdd(id, { x: at.x, y: at.y, dir: stall == null ? rnd(8) : 4, gfx, name, sign: stall != null ? market.sign(stall) : undefined })) return null;
+  const p: Person = { id, name, gfx, ridePet, lead, team: [], stall, state: stall != null ? 'stall' : 'idle', until: 0, anchor: { ...at }, target: null, prev: null, greetAt: 0, sayAt: performance.now() + 3000 + rnd(15000) };
   // 一部分人遛一只宠物（骑着的也可以再带一只）
-  if (!stall && PET_LIST.length && chance(ridePet ? 0.15 : 0.4)) {
+  if (stall == null && PET_LIST.length && chance(ridePet ? 0.15 : 0.4)) {
     const c = freeNear(at);
     const pg = pick(PET_LIST);
     if (c && w.fakeAdd(`${id}p`, { x: c.x, y: c.y, dir: rnd(8), gfx: pg, name: '' })) p.pet = { id: `${id}p`, gfx: pg, prev: null };
@@ -242,22 +241,38 @@ function tick() {
   const w = world;
   if (!w) return;
   const v = w.fakeView();
-  if (!on || !v) { if (!on && people.length) clearAll(); return; }
+  if (!on || !v) { market.enter(-1); floor = -1; if (!on && people.length) clearAll(); return; }
   if (v.floor !== floor) {
     // 换图：旧的路人地图那边已经清了；查这张图是村镇、野外还是洞窟
     clearAll(); floor = v.floor; kind = null;
+    market.enter(plazas[floor] ? floor : -1);
     const tk = ++kindToken;
     void w.fakeFloorKind().then((r) => { if (tk === kindToken && r) kind = r.kind; });
     return;
   }
   if (!kind || v.frozen) return;   // 还没查到地图类型；战斗、开窗时不动
   const now = performance.now();
-  // 离自己太远的收掉（只在画面附近才有）
+  // 普通路人随视野替换。摊主留在集市，走远再回来仍是同一个人。
   for (const p of [...people]) {
     const pos = w.fakePos(p.id);
-    if (!pos || dist(pos, v) > 18) removePerson(p);
+    if (!pos || (p.stall == null && dist(pos, v) > 18)) removePerson(p);
   }
   for (const p of people) if (p.lead && !people.includes(p.lead)) p.lead = null;
+  market.update();
+  if (activeStalls !== market.stalls) {
+    for (const p of [...people]) if (p.stall != null) removePerson(p);
+    activeStalls = market.stalls;
+  }
+  const plaza = plazas[floor];
+  if (plaza) {
+    for (let i = 0; i < activeStalls.length && i < stallOffsets.length; i++) {
+      if (people.some(p => p.stall === i)) continue;
+      const [dx, dy] = stallOffsets[i];
+      const x = plaza[0] + dx, y = plaza[1] + dy;
+      // 进村时该格有人，等腾空再摆，不把摊位挪到玩家身边。
+      if (w.fakeFree(x, y)) newPerson({ x, y }, null, i);
+    }
+  }
   // 补人：刚进图直接摆在画面里，之后从画面边上走进来
   const n = want(kind);
   if (people.length < n) {
@@ -306,7 +321,7 @@ function tick() {
       w.fakeFace(p.id, rnd(8));
     }
     // 时不时自己冒一句（聊天的另有台词）
-    if (now >= p.sayAt) {
+    if (p.stall == null && now >= p.sayAt) {
       p.sayAt = now + 15000 + rnd(30000);
       if (p.state !== 'chat' && dist(pos, v) <= 12 && chance(0.5)) w.fakeSay(p.id, lineFor(p), 3500);
     }
@@ -316,8 +331,7 @@ function tick() {
 function lineFor(p: Person): string {
   const pet = p.ridePet ? PET_NAME.get(p.ridePet) : p.pet ? PET_NAME.get(p.pet.gfx) : undefined;
   let pool: string[];
-  if (p.state === 'stall') pool = SAY.stall;
-  else if (p.state === 'afk') pool = SAY.afk;
+  if (p.state === 'afk') pool = SAY.afk;
   else if (p.state === 'sit') pool = SAY.sit;
   else if (p.team.length || p.lead) pool = chance(0.5) ? SAY.team : SAY[kind ?? 'town'];
   else if (p.ridePet && pet && chance(0.5)) pool = SAY.ride;
@@ -333,7 +347,8 @@ function onClick(id: string) {
   const p = people.find((q) => q.id === id || q.pet?.id === id);
   if (!p) return;
   const v = w.fakeView(), pos = w.fakePos(p.id);
-  if (v && pos && p.state !== 'sit') { const d = dirTo(pos, v); if (d >= 0) w.fakeFace(p.id, d); }
+  if (v && pos && p.stall == null && p.state !== 'sit') { const d = dirTo(pos, v); if (d >= 0) w.fakeFace(p.id, d); }
+  if (p.stall != null) { market.visit(p.stall, p.name); return; }
   const t = p.pet?.id === id ? `（${PET_NAME.get(p.pet.gfx) ?? '宠物'}歪着头看你）` : lineFor(p);
   w.fakeSay(p.id, t, 3500);
   addChat(`${p.name}：${t}`);
@@ -341,8 +356,8 @@ function onClick(id: string) {
 
 export const crowd = {
   get on() { return on; },
-  attach(o: { world: World; chat: (t: string) => void }) {
-    world = o.world; addChat = o.chat;
+  attach(o: { market: VillageMarket; world: World; chat: (t: string) => void }) {
+    market = o.market; world = o.world; addChat = o.chat;
     world.onFakeClick = onClick;
     clearInterval(timer);
     timer = setInterval(tick, 300);
@@ -350,7 +365,7 @@ export const crowd = {
   set(v: boolean) {
     on = v;
     try { localStorage.setItem(skey(KEY), v ? '1' : '0'); } catch { /* 无痕模式 */ }
-    if (!v) clearAll();
+    if (!v) { clearAll(); market.enter(-1); }
     floor = -1;
   },
   /** 给自动化检查用 */

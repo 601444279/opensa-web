@@ -15,7 +15,8 @@ export SA_GAME_PORT="${SA_GAME_PORT:-19065}" SA_AC_PORT="${SA_AC_PORT:-10001}"
 export SA_WEB_PORT="${SA_WEB_PORT:-5180}" SA_GATEWAY_PORT="${SA_GATEWAY_PORT:-5175}" SA_ASSET_PORT="${SA_ASSET_PORT:-5174}"
 export SA_PORT="$SA_GAME_PORT"   # 转接层要连的游戏端口
 R="$SA_RUN_DIR"
-BIN="${SA_BIN_DIR:-$ROOT/upstream/_build_mac}"
+export SA_BIN_DIR="${SA_BIN_DIR:-$ROOT/upstream/_build_mac804}"
+BIN="$SA_BIN_DIR"
 URL="http://127.0.0.1:$SA_WEB_PORT"
 LOG="$R/gmsv/log/stdout.log"
 DEVLOG="$R/dev.log"
@@ -75,7 +76,8 @@ if ! .venv/bin/python3 -c 'from PIL import Image' 2>/dev/null; then
   /usr/bin/python3 -m venv .venv && .venv/bin/python3 -m pip install pillow || fail "Pillow 安装失败，请检查网络后重试。"
 fi
 export PATH="$ROOT/.venv/bin:$PATH"
-if [ ! -x game/node_modules/.bin/vite ] || [ ! -d game/node_modules/ws ]; then
+python3 tools/update/hd.py . || echo "高清更新未安装，继续使用当前画质。"
+if [ ! -d game/node_modules/@noble/ciphers ] || [ ! -x game/node_modules/.bin/vite ] || [ ! -d game/node_modules/ws ]; then
   echo "正在安装网页依赖……"
   (cd game && npm ci --no-audit --no-fund) || fail "网页依赖安装失败，请检查网络后重试。"
 fi

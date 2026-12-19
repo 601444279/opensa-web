@@ -1,0 +1,114 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -846,5 +846,5 @@
+   CHAR_QUEST_HABITATS,
+   CHAR_WATER_FILL,
+-  CHAR_CARD_LOW, CHAR_CARD_HIGH, CHAR_CARD_STATE,
++  CHAR_CARD_LOW, CHAR_CARD_HIGH, CHAR_CARD_STATE, CHAR_DEX_AWARDS,
+   CHAR_DATAINTNUM,
+ 
+@@ -2255,4 +2255,6 @@
+ int circuitBit(int pet);
+ int cardIndex(int pet);
++/* Keep the original 18 low bits, append new species in the high word. */
++#define CARD_MASK(k) (1 << ((k) < 18 ? (k) : (k) - 18))
+ int cardHasAxe(int player);
+ extern char *CHAR_setintdata[CHAR_DATAINTNUM];
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -1059,5 +1059,5 @@
+     "questhabitats",
+     "waterfill",
+-    "cardlow", "cardhigh", "cardstate",
++    "cardlow", "cardhigh", "cardstate", "dexawards",
+ };
+ 
+@@ -1652,8 +1652,8 @@
+ 
+ /* Stable template bits. Never reorder existing entries. */
+-/* Stable save order, independent of NPC pool ordering. 18 bits per word. */
++/* Stable save order, independent of NPC pool ordering. 18 low bits, 20 high bits. */
+ int cardIndex(int pet) {
+   static const int ids[] = {231,311,1072,901,902,903,904,968,1056,1057,1058,1059,335,1060,
+-    732,741,781,1082,1085,750,1112,789,811,1089,768,125,126,148,149,80,89,129,179,118,145,146};
++    732,741,781,1082,1085,750,1112,789,811,1089,768,125,126,148,149,80,89,129,179,118,145,146,733,1097};
+   switch (pet) {
+     case 561: case 706: pet = 231; break;
+@@ -1688,5 +1688,5 @@
+   if (k < 0) return;
+   int key = k < 18 ? CHAR_CARD_LOW : CHAR_CARD_HIGH;
+-  CHAR_setInt(owner, key, CHAR_getInt(owner, key) | (1 << (k % 18)));
++  CHAR_setInt(owner, key, CHAR_getInt(owner, key) | CARD_MASK(k));
+ }
+ 
+--- a/server/gmsv/npc/npc_exchangeman.c
++++ b/server/gmsv/npc/npc_exchangeman.c
+@@ -2759,5 +2759,5 @@
+     if (!CHAR_CHECKINDEX(pet)) continue;
+     int k = cardIndex(CHAR_getInt(pet, CHAR_PETID));
+-    if (k >= 0) seen[k/18] |= 1 << (k%18);
++    if (k >= 0) seen[k >= 18] |= CARD_MASK(k);
+   }
+   int count[2] = {0}, missing[2] = {0}, pick[2] = {0}, fresh[2] = {0};
+@@ -2769,5 +2769,5 @@
+     int now = i > older && turn == CHAR_getInt(player, CHAR_TRANSMIGRATION);
+     if (rand() % (++count[now]) == 0) pick[now] = id;
+-    if (!(seen[k/18] & (1 << (k%18))) && rand() % (++missing[now]) == 0)
++    if (!(seen[k >= 18] & CARD_MASK(k)) && rand() % (++missing[now]) == 0)
+       fresh[now] = id;
+   }
+@@ -2778,8 +2778,8 @@
+   int id = guaranteed ? (fresh[1] ? fresh[1] : fresh[0]) : pick[now];
+   int k = cardIndex(ENEMY_getEnemyTempNoFromId(id));
+-  int duplicate = seen[k/18] & (1 << (k%18));
++  int duplicate = seen[k >= 18] & CARD_MASK(k);
+   snprintf(token, sizeof(token), "%d", id);
+   if (!NPC_EventAddPet(npc, player, token, 1)) return FALSE;
+-  seen[k/18] |= 1 << (k%18);
++  seen[k >= 18] |= CARD_MASK(k);
+   repeats = need && duplicate ? repeats + 1 : 0;
+   CHAR_setInt(player, CHAR_CARD_LOW, seen[0]);
+--- a/server/gmsv/char/enemy.c
++++ b/server/gmsv/char/enemy.c
+@@ -1199,4 +1199,9 @@
+   int flags = CHAR_getInt(player, CHAR_QUEST_HABITATS);
+   int options[sizeof(petQuests)/sizeof(petQuests[0]) + 5], n = 0;
++  /* Existing quest bits, separate 9x9 sites away from the original catches. */
++  if (floor == 300 && trans >= 1 && (flags & 2) &&
++      abs(x - 159) <= 4 && abs(y - 94) <= 4) return 15482;
++  if (floor == 500 && trans >= 2 && ((flags & (1 << 12)) || petQuestComplete(player, 63)) &&
++      abs(x - 140) <= 4 && abs(y - 312) <= 4) return 15483;
+   if (floor == 31705 && ((flags & (1 << 8)) || NPC_EventCheckFlg(player, 31))) {
+     static const int brothers[] = {54,55,56,57,481};
+--- a/server/gmsv/char/chatmagic.c
++++ b/server/gmsv/char/chatmagic.c
+@@ -1571,4 +1571,7 @@
+       return;
+ 
++    /* One receipt per character for the four replacement album rewards. */
++    int award = enemyid >= 15478 && enemyid <= 15481 ? 1 << (enemyid - 15478) : 0;
++    if (award && (CHAR_getInt(char_index, CHAR_DEX_AWARDS) & award)) return;
+     ret = ENEMY_createPetFromEnemyIndex(char_index, i);
+     if (!CHAR_CHECKINDEX(ret))
+@@ -1585,4 +1588,6 @@
+       return;
+ 
++    if (award)
++      CHAR_setInt(char_index, CHAR_DEX_AWARDS, CHAR_getInt(char_index, CHAR_DEX_AWARDS) | award);
+     if (CHAR_CHECKINDEX(ret) == TRUE) {
+       CHAR_setMaxExpFromLevel(ret, CHAR_getInt(ret, CHAR_LV));
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -993,9 +993,10 @@
+     }
+     cardHasAxe(index);
+-    snprintf(qbuf + qlen, sizeof(qbuf) - qlen, " h=%x a=%x c=%x,%x,%x,%x",
++    snprintf(qbuf + qlen, sizeof(qbuf) - qlen, " h=%x a=%x c=%x,%x,%x,%x d=%x",
+              (unsigned)habitats, (unsigned)CHAR_getInt(index, CHAR_CARD_STATE), (unsigned)seen,
+              (unsigned)CHAR_getInt(index, CHAR_CIRCUIT_PITY),
+              (unsigned)CHAR_getInt(index, CHAR_GAMBLENUM),
+-             (unsigned)CHAR_getInt(index, CHAR_SAVEPOINT) & 15);
++             (unsigned)CHAR_getInt(index, CHAR_SAVEPOINT) & 15,
++             (unsigned)CHAR_getInt(index, CHAR_DEX_AWARDS));
+     CHAR_talkToCli(index, -1, qbuf, CHAR_COLORWHITE);
+     return;

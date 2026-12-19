@@ -42,15 +42,18 @@ export const ADDRESS_MAX = 80;
 /** 战斗结算（原版 netproc.cpp lssproto_RS_recv）：pet 为 -2 是人物自己，0~4 是宠物格 */
 export interface BattleResult { gains: { pet: number; levelUp: boolean; exp: number }[]; items: string[] }
 
+export type Circuit = { seen: number; pity: number; points: number; village: number; cardState?: number; daily?: number; dexAwards?: number };
+
 export interface SessionEvents {
   onSelf?: (pos: SelfPos) => void;            // 自己的位置（登录、切地图、被服务端纠正时）
   onObjects?: (objs: WorldObject[]) => void;  // 视野里出现或更新的对象
   /** 事件标记：end[i]/now[i] 是第 i 组 32 个事件（事件 n 在第 n>>5 组第 n&31 位），来自补丁 0019 */
-  onQuestFlags?: (end: number[], now: number[]) => void;
+  onQuestFlags?: (end: number[], now: number[], habitats?: number, circuit?: Circuit) => void;
   onAction?: (ev: ActionEvent) => void;       // 某个对象做了动作（走路、转身等）
   onRemove?: (ids: string[]) => void;         // 对象离开视野
   onWindow?: (w: ServerWindow) => void;       // 服务端弹窗
   /** 精灵召唤发起结果（补丁 0115 回的 "@AG ok 名字" / "@AG no 原因"） */
+  onMarket?: (text: string) => void;
   onAngelReply?: (text: string) => void;
   onMapEvents?: (m: MapEvents) => void;
   onEncounterResult?: (result: number, field: number) => void;   // EN 的回复：result>0 表示进战斗，field 是战斗背景
@@ -265,11 +268,15 @@ export class Session {
     // 补丁 0019 的回复：事件标记（任务面板用），不进聊天框
     if (index < 0 && text.startsWith('@QS ')) {
       const word = (k: string) => (unescapeStr(text).match(new RegExp(` ${k}=([0-9a-f,]+)`))?.[1] ?? '').split(',').map((h) => parseInt(h, 16) >>> 0);
-      this.events.onQuestFlags?.(word('e'), word('n'));
+      const habitats = unescapeStr(text).match(/ h=([0-9a-f]+)/)?.[1];
+      const c = word('c');
+      const circuit = c.length === 4 ? { seen: c[0], pity: c[1], points: c[2], village: c[3], cardState: word('a')[0], dexAwards: word('d')[0], daily: word('r')[0] } : undefined;
+      this.events.onQuestFlags?.(word('e'), word('n'), habitats == null ? undefined : parseInt(habitats, 16), circuit);
       return;
     }
     // 补丁 0087 的回复：队友间直接挪道具的结果，不进聊天框
     // 补丁 0115 的回复：精灵召唤发起结果（ok 使者名字 / no 原因），不进聊天框
+    if (index < 0 && text.startsWith('@MK ')) { this.events.onMarket?.(readable(text).slice(4)); return; }
     if (index < 0 && text.startsWith('@AG ')) { this.events.onAngelReply?.(unescapeStr(text).slice(4).trim()); return; }
     if (index < 0 && text.startsWith('@GV ')) { const f = this.gvWait; this.gvWait = null; f?.(unescapeStr(text).slice(4).trim()); return; }
     const shown = readable(text);
@@ -462,6 +469,7 @@ export class Session {
 
   /** 把道具丢在脚下（原版 lssproto_DI_send(x, y, 道具格)） */
   dropItem(slot: number) { this.send(MSG.DI, [['i', this.pos.x], ['i', this.pos.y], ['i', slot]]); }
+  pickUp(dir: number) { this.send(MSG.PI, [['i', this.pos.x], ['i', this.pos.y], ['i', dir]]); }
   /** 把宠物丢在脚下（原版 lssproto_DP_send(x, y, 宠物格 0~4)；骑着、出战中的服务端自己挡） */
   dropPet(slot: number) { this.send(MSG.DP, [['i', this.pos.x], ['i', this.pos.y], ['i', slot]]); }
 

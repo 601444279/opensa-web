@@ -1,5 +1,7 @@
 # Mac 新手搭建教程 · 石器时代 8.0
 
+**[v8.0.4 增量更新教程](update.md)** · 已有 v8.0.3 的玩家只需下载约 2.2 MB 补丁。新玩家先装下方完整包，再装补丁。
+
 适用于 Apple 芯片 Mac。点屏幕左上角的苹果标志 →「关于本机」，芯片一栏写着 Apple M 系列就可以跟着做。原版建议预留 15 GB 空间，首次启动需要联网。
 
 旧版用户请先用旧文件夹中的 `停止游戏.command` 停止游戏并备份存档，再把新版解压到新目录。
@@ -17,7 +19,7 @@
 
 ## 2. 下载一个完整包
 
-点击 **[下载 OpenSA-Mac.zip](https://github.com/601444279/opensa-web/releases/latest/download/OpenSA-Mac.zip)**。如果打开的是[版本页面](https://github.com/601444279/opensa-web/releases/latest)，在 Assets 下面选同名文件。
+点击 **[下载 OpenSA-Mac.zip](https://github.com/601444279/opensa-web/releases/download/v8.0.3/OpenSA-Mac.zip)**。如果打开的是[版本页面](https://github.com/601444279/opensa-web/releases/latest)，在 Assets 下面选同名文件。
 
 双击 ZIP 解压。把整个 `opensa-web` 文件夹放到准备长期保存的位置，路径里不要有空格。Safari 如果已经自动解压，直接打开文件夹。检查这几个文件是否在一起。
 

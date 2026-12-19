@@ -1,6 +1,6 @@
 // 方向 D 的几个新窗口（M6-1/M6-2）：系统设定（底部“系統”）、相簿，加一个通用的是/否确认框。名片/邮件在 mail.ts。
 // 窗口位置照原版 menu.cpp：左边的窗口 MakeWindowDisp(4, 4, 272, …)，系统窗口 (4, 4, 3×7 格)。
-import { claimSlot, showBottomLine } from './skin.ts';
+import { claimSlot, showBottomLine, touchTap } from './skin.ts';
 import { battleSpeed } from './battle_speed.ts';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
@@ -73,6 +73,7 @@ export class SystemWindow extends SkWindow {
   render() {
     const opt = (label: string, fn: () => void, cls = '') => {
       const b = el('button', `sk-opt noskin ${cls}`, label); b.type = 'button';
+      touchTap(b);
       b.onclick = () => { fn(); this.render(); };
       return b;
     };
@@ -96,8 +97,7 @@ export class SystemWindow extends SkWindow {
         opt('回记录点', go('record')),
         opt('原地登出', go('quit')),
         opt('聊天设定', () => showBottomLine('聊天设定还没做（原版有，这一版先不开）。')),
-        opt('背景音乐', go('bgm')),
-        opt('音效设定', go('se')),
+        ...(matchMedia('(pointer: coarse)').matches ? [] : [opt('背景音乐', go('bgm')), opt('音效设定', go('se'))]),
         opt('滑鼠设定', () => showBottomLine('滑鼠设定还没做（原版有，这一版先不开）。')),
         // 12-11 老板：自动战斗设定、画质、战斗速度不放这里（自动战斗设定、战斗速度在右上「動作」面板；画质在状况栏的钮上）
         opt('关　闭', () => this.close(), 'aqua'),   // 原版最下面一行青色字“关闭”，不是图钮

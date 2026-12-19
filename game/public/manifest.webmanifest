@@ -1,0 +1,9 @@
+{
+  "name": "石器时代",
+  "short_name": "石器时代",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#101418",
+  "theme_color": "#101418"
+}

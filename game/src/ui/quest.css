@@ -51,6 +51,10 @@ html.skin body #quests, #quests {
 #quests .qtitle .qkind.doing { color: #b9df93; }
 #quests .qtitle .qlv.warn { color: #ff9c7a; }
 #quests .qtext { font-size: 1em; margin: .12em 0; line-height: 1.4; }
+#quests .qreward { margin: .14em 0; color: #dac5a3; font-size: .95em; line-height: 1.4; overflow-wrap: anywhere; }
+#quests .qreward.ready { color: var(--gold, #ffda72); }
+#quests .qreward.unlocked { color: #b9df93; }
+#quests .qcard .qtip { white-space: pre-line; }
 #quests .qact, #quests .qtrackline { display: flex; align-items: center; gap: .35em; margin: .24em 0 0; }
 #quests .qtrackline { padding: .4em .2em; background: none; border: none; font-size: 1em; color: #ffe0a2; }
 #quests .qact .qplace { color: #dac5a3; font-size: .92em; }

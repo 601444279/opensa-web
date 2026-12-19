@@ -10,7 +10,7 @@
   GET /api/spr/<造型编号>.json   一个角色/宠物造型的全部动作和每帧用的图。
   GET /api/bmap/<战场编号>.json  战斗背景：客户端 data/battleMap/battle<编号>.sabex 的 33×33 格地表编号，以及用到的图片的尺寸和偏移（M6）。
   GET /api/sound/bgm/<文件名>.wav、/api/sound/se/<文件名>.wav   原版的背景音乐和音效（客户端 data/bgm、data/se 里的 WAV，原样给）。
-  GET /api/ui/<路径>              默认读取 8.0 界面，另装高清包后使用其 UI
+  GET /api/ui/<路径>              方向 D 正式界面图（design/ui-v1/d-hd/ 下的 png 和 manifest.json、game/labels.json，原样给；M6）
 
 高清替换包的约定：把重绘好的图放到 data/hd-8.0.3/gfx/<图片编号>.png，这里就会优先用它。
 （倍率等细节等真正开始批量替换时再定，现在只留这个入口。）
@@ -19,12 +19,14 @@
 环境变量：SA_CLIENT_DIR 原版客户端目录；SA_ASSET_PORT 端口；SA_GMSV_DIR 运行中的服务端 gmsv 目录（默认 upstream/_run/gmsv）
 """
 import io
+import hashlib
 import json
 import os
 import re
 import struct
 import sys
 import threading
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -257,55 +259,40 @@ def hit_of(bmp: int) -> int:
 
 def block_grid(w, h, tiles, objs):
     """算出每格能不能走：0 能走，1 挡路。照原版客户端 readHitMap。"""
-    hm = [0] * (w * h)
+    # 同一种图素只查一次阻挡、占地。地表逐格赋值，物件按原顺序覆盖，强制通行(2)优先。
     small_block = {1, 2, 5, 6, 9, 10}
-    for i in range(h):
-        for j in range(w):
-            t = tiles[i * w + j]
-            if t > 99 or 60 <= t <= 79:
-                b = ARC.map_no_to_bmp.get(t)
-                hit = hit_of(b) if b is not None else 1
-                if hit == 0 and hm[i * w + j] != 2:
-                    hm[i * w + j] = 1
-                elif hit == 2:
-                    hm[i * w + j] = 2
-            elif t == 0 or t in small_block:
-                if hm[i * w + j] != 2:
-                    hm[i * w + j] = 1
-            elif t == 4:
-                hm[i * w + j] = 2
-    for i in range(h):
-        for j in range(w):
-            o = objs[i * w + j]
-            if o > 99:
-                b = ARC.map_no_to_bmp.get(o)
-                if b is None:
-                    continue
-                hit = hit_of(b)
-                if hit not in (0, 2):
-                    continue
-                info = ARC.adrn_map.get(b)
-                hx, hy = (info[6], info[7]) if info else (1, 1)
-                for k in range(max(1, hy)):
-                    for l in range(max(1, hx)):
-                        y, x = i - k, j + l
-                        if 0 <= y and x < w:
-                            if hit == 2:
-                                hm[y * w + x] = 2
-                            elif hm[y * w + x] != 2:
-                                hm[y * w + x] = 1
-            elif 60 <= o <= 79:
-                b = ARC.map_no_to_bmp.get(o)
-                hit = hit_of(b) if b is not None else 1
-                if hit == 0 and hm[i * w + j] != 2:
-                    hm[i * w + j] = 1
-                elif hit == 2:
-                    hm[i * w + j] = 2
-            elif o in small_block:
-                if hm[i * w + j] != 2:
-                    hm[i * w + j] = 1
-            elif o == 4:
-                hm[i * w + j] = 2
+
+    def state(no):
+        if no > 99 or 60 <= no <= 79:
+            bmp = ARC.map_no_to_bmp.get(no)
+            hit = hit_of(bmp) if bmp is not None else 1
+            return 1 if hit == 0 else 2 if hit == 2 else 0
+        return 1 if no == 0 or no in small_block else 2 if no == 4 else 0
+
+    ground = {no: state(no) for no in set(tiles)}
+    hm = [ground[no] for no in tiles]
+    covers = {}
+    for no in set(objs):
+        if not no:
+            continue
+        value = state(no)
+        if not value:
+            continue
+        info = ARC.adrn_map.get(ARC.map_no_to_bmp.get(no)) if no > 99 else None
+        hx, hy = (max(1, info[6]), max(1, info[7])) if info else (1, 1)
+        covers[no] = value, hx, hy
+    for k, no in enumerate(objs):
+        if no not in covers:
+            continue
+        value, hx, hy = covers[no]
+        if hx == hy == 1:
+            hm[k] = max(hm[k], value)
+            continue
+        i, j = divmod(k, w)
+        for y in range(i, max(-1, i - hy), -1):
+            for x in range(j, min(w, j + hx)):
+                idx = y * w + x
+                hm[idx] = max(hm[idx], value)
     return [1 if v == 1 else 0 for v in hm]
 
 
@@ -326,7 +313,9 @@ def bmp_meta(bmp_no: int):
 
 
 def gfx_png(bmp_no: int, orig: bool = False):
-    hd = HD_DIR / f"{bmp_no}.png"
+    hd = ROOT / "data" / "hd-8.0.4" / "gfx" / f"{bmp_no}.png"
+    if ORIGINAL or not hd.is_file():
+        hd = HD_DIR / f"{bmp_no}.png"
     if hd.exists() and not orig:
         return hd.read_bytes(), True
     cached = CACHE_DIR / f"{bmp_no}.png"
@@ -345,12 +334,14 @@ def gfx_png(bmp_no: int, orig: bool = False):
     return data, False
 
 
-def map_json(floor: int):
-    path = None
+def _client_map(floor: int):
     for name in (f"{floor}.dat", f"{floor}.DAT"):
         if (CLIENT_DIR / "map" / name).exists():
-            path = CLIENT_DIR / "map" / name
-            break
+            return CLIENT_DIR / "map" / name
+
+
+def map_json(floor: int):
+    path = _client_map(floor)
     # 地表和物件以服务端地图为准：原版客户端进图后服务端按格发过来（M 指令），客户端照写进自己的 .dat（system/map.cpp writeMap），
     # 整合包客户端 .dat 里私服自己加的摆设玩家其实看不到。服务端那份再按 私服内容清单.txt 去掉私服摆设（tools/server_build/map_fix.py）
     srv = map_fix.display(SERVER_DATA, floor)
@@ -361,8 +352,9 @@ def map_json(floor: int):
         raw = path.read_bytes()
         w, h = struct.unpack_from("<II", raw, 0)
         n = w * h
-        tiles = list(struct.unpack_from(f"<{n}H", raw, 8))
-        objs = list(struct.unpack_from(f"<{n}H", raw, 8 + n * 2))
+        if not srv:
+            tiles = list(struct.unpack_from(f"<{n}H", raw, 8))
+            objs = list(struct.unpack_from(f"<{n}H", raw, 8 + n * 2))
         # 第三层是事件层（原版 system/map.cpp 的 readMap），低 12 位：1=NPC 2=遇敌 3=传送 4=门 6/7/8=早/午/晚才开的传送
         if len(raw) >= 8 + n * 6 and (not srv or (srv[0], srv[1]) == (w, h)):
             for i, e in enumerate(struct.unpack_from(f"<{n}H", raw, 8 + n * 4)):
@@ -385,7 +377,37 @@ def map_json(floor: int):
         meta = bmp_meta(bmp) if bmp is not None else None
         if meta:
             gfx[str(no)] = meta
-    return {"floor": floor, "w": w, "h": h, "tiles": list(tiles), "objs": list(objs), "block": block_grid(w, h, tiles, objs), "events": events, "gfx": gfx}
+    return {"floor": floor, "w": w, "h": h, "tiles": tiles, "objs": objs, "block": block_grid(w, h, tiles, objs), "events": events, "gfx": gfx}
+
+
+def _stamp(path):
+    if path is None or not path.is_file():
+        return None
+    st = path.stat()
+    return path, st.st_mtime_ns, st.st_ctime_ns, st.st_size
+
+
+def map_response(floor: int):
+    # 客户端事件、服务端地形、清单和替换图任何一份有改动，下一次进图就重新生成。
+    server = map_fix.floor_files(SERVER_DATA).get(floor)
+    override = None
+    if server:
+        official, _ = map_fix.rules()
+        src = official.get(server.relative_to(SERVER_DATA).as_posix())
+        if src:
+            override = map_fix.OFF80 / src
+    files = (_client_map(floor), server, map_fix.LIST, override)
+    return _map_bytes(floor, tuple(_stamp(f) for f in files))
+
+
+@lru_cache(maxsize=8)
+def _map_bytes(floor, version):
+    """只保留最近八份序列化结果，不把百万格的 Python 列表常驻内存。"""
+    data = map_json(floor)
+    if data is None:
+        return None, None
+    body = json.dumps(data, separators=(",", ":")).encode()
+    return body, '"' + hashlib.sha256(body).hexdigest() + '"'
 
 
 def bmap_json(no: int):
@@ -428,10 +450,16 @@ def spr_json(spr_no: int):
 
 
 class Handler(BaseHTTPRequestHandler):
+    # 同一画面的数百张图复用本机连接，空闲后放掉线程。
+    protocol_version = "HTTP/1.1"
+    timeout = 15
+    disable_nagle_algorithm = True
+
     def _send(self, code, body: bytes, ctype: str, extra=None):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
+        if code != 304:
+            self.send_header("Content-Length", str(len(body)))
         self.send_header("Access-Control-Allow-Origin", "*")
         if code == 200 and "Cache-Control" not in (extra or {}):  # 图片可以缓存；地图和造型的数据开发期常改，不缓存
             self.send_header("Cache-Control", "max-age=3600" if ctype in ("image/png", "audio/wav") else "no-store")
@@ -452,6 +480,14 @@ class Handler(BaseHTTPRequestHandler):
             if not f.is_file():
                 return self._send(404, b"not found", "text/plain")
             return self._send(200, f.read_bytes(), "audio/wav")
+        market = re.fullmatch(r"/api/market/(3534[345])[.]png", self.path)
+        if market:
+            f = ROOT / "data" / "hd-8.0.4" / "market" / (market[1] + ".png")
+            if not ORIGINAL and f.is_file():
+                return self._send(200, f.read_bytes(), "image/png")
+            bmp = ARC.map_no_to_bmp.get(int(market[1]))
+            if bmp is not None:
+                return self._send(200, gfx_png(bmp, True)[0], "image/png")
         u = re.fullmatch(r"/api/ui/([A-Za-z0-9_/.-]+\.(png|json|svg))", self.path.split("?")[0])
         if u:
             if ORIGINAL:
@@ -496,7 +532,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(404, b"not found", "text/plain")
                 return self._send(200, data, "image/png", {"X-SA-HD": "1" if is_hd else "0"})
             if kind == "map":
-                return self._json(map_json(num))
+                data, tag = map_response(num)
+                if data is None:
+                    return self._json(None)
+                headers = {"ETag": tag, "Cache-Control": "no-store"}
+                if self.headers.get("If-None-Match") == tag:
+                    return self._send(304, b"", "application/json", headers)
+                return self._send(200, data, "application/json", headers)
             if kind == "bmap":
                 return self._json(bmap_json(num))
             return self._json(spr_json(num))

@@ -1,7 +1,9 @@
 // 状态条、道具栏、宠物栏的临时界面（只求能用，正式界面以后由设计岗位做）。
 import type { StatusStore, Item } from '../net/status.ts';
+import { partyTarget } from './quick_heal.ts';
 import { bagSlots as sortedSlots, category, groups } from './bag_view.ts';
 import { EQUIP_SLOTS } from '../net/status.ts';
+import { loadSpr } from '../sprites.ts';
 import { toGbk } from '../net/saproto.ts';
 import { claimSlot, uiUrl, meta, imgButton, showBottomLine } from './skin.ts';
 import { attrBars, paintAttr } from './bars.ts';
@@ -37,17 +39,8 @@ export function equipSlotOf(type: number, items: (Item | null)[]): number {
 }
 
 /** 道具/宠物图标：图号先按"地图图素编号"换成图片编号（和静态 NPC 一样），再取图 */
-const iconCache = new Map<number, Promise<string | null>>();
-export function iconUrl(no: number): Promise<string | null> {
-  let p = iconCache.get(no);
-  if (!p) {
-    p = fetch(`/api/spr/${no}.json`).then((r) => (r.ok ? r.json() : null)).then((d) => {
-      const bmp = d?.still?.bmp ?? (d?.actions ? (Object.values(Object.values(d.actions)[0] as Record<string, { frames: { bmp: number }[] }>)[0]?.frames[0]?.bmp) : null);
-      return bmp != null ? `/api/gfx/${bmp}.png` : null;
-    }).catch(() => null);
-    iconCache.set(no, p);
-  }
-  return p;
+export async function iconUrl(no: number): Promise<string | null> {
+  return (await iconInfo(no))?.url ?? null;
 }
 /** 道具图原尺寸和偏移（造型的静止图），原版道具图按自己的偏移画在格子中心 */
 type IconInfo = { url: string; w: number; h: number; ox: number; oy: number };
@@ -55,10 +48,12 @@ const iconInfoCache = new Map<number, Promise<IconInfo | null>>();
 function iconInfo(no: number): Promise<IconInfo | null> {
   let p = iconInfoCache.get(no);
   if (!p) {
-    p = fetch(`/api/spr/${no}.json`).then((r) => (r.ok ? r.json() : null)).then((d) => {
-      const f = d?.still ?? (d?.actions ? (Object.values(Object.values(d.actions)[0] as Record<string, { frames: IconInfo[] & { bmp: number }[] }>)[0]?.frames[0]) : null);
-      return f ? { url: `/api/gfx/${f.bmp}.png`, w: f.w, h: f.h, ox: f.ox, oy: f.oy } : null;
-    }).catch(() => null);
+    p = loadSpr(no).then((d) => {
+      const act = d?.actions && Object.values(d.actions)[0];
+      const f = d?.still ?? (act && Object.values(act)[0]?.frames[0]);
+      if (!f) { iconInfoCache.delete(no); return null; }
+      return { url: `/api/gfx/${f.bmp}.png`, w: f.w, h: f.h, ox: f.ox, oy: f.oy };
+    });
     iconInfoCache.set(no, p);
   }
   return p;
@@ -129,8 +124,6 @@ export class Panels {
   private memberKey = '';
   /** 用道具；target 照原版 ID 包：0 自己、1~5 第几只宠物（+1）、6~10 第几个队友（+6）（server gmsv_server_recv.c Callfromcli_Util_getTargetCharaindex） */
   onUseItem: (slot: number, target?: number) => void = () => {};
-  /** 自己背包的道具给伙伴的宠物用（伙伴代用，剩下的拿回来，见 companion/manager.ts useOwnerItemOnPet） */
-  onUseItemOnCompPet: (slot: number, compId: string, petIdx: number) => void = () => {};
   /** 把宠物丢在地上 */
   onDropPet: (no: number) => void = () => {};
   onMoveItem: (from: number, to: number) => void = () => {};
@@ -453,16 +446,16 @@ export class Panels {
       const eqSlot = it.slot < EQUIP_SLOTS ? it.slot : equipSlotOf(it.type, items);
       if (it.slot < EQUIP_SLOTS) hint = '双击卸下';
       else if (eqSlot >= 0) hint = (p.level ?? 0) < it.level ? `要 ${it.level} 级才能装` : `双击装到「${EQUIP_NAMES[eqSlot]}」${items[eqSlot] ? `，换下${items[eqSlot]!.name}` : ''}`;
-      // 12-17 实测：签、来吉卡、探险证、通过证这类是拿去给 NPC 的，双击没反应，别写「双击使用」
-      else if (it.name.includes('探险证')) hint = '随身携带，在对应区域遇敌'
-      else if (/长毛象签|来吉卡|通过证/.test(it.name)) hint = '不能直接用，拿去找对应的 NPC';
+      // 12-17 实测：签、来吉卡这类是拿去给 NPC 的，双击没反应，别写「双击使用」
+      else if (it.name === '阿斯玛鲁矿石') hint = this.mineComplete() ? '采掘权任务已完成，余矿可清理' : '采掘权任务用，先保留';
+      else if (/长毛象签|来吉卡/.test(it.name)) hint = '不能直接用，拿去找对应的 NPC';
       else hint = this.useTargets(it) ? '双击选给谁用（自己、宠物、队友）' : `双击使用（${FIELD_NAMES[it.field] ?? ''}）`;
     }
     txt(hint, 35, 391, 238, 'left').classList.add('hint');
     this.transferBtn(box, 'item', it ? it.slot : -1, it?.name ?? '');
     if (it) this.dropItemBtn(box, it.slot, it.name);
     // 12-16 老板：一键整理（自己和伙伴身上的杂物一起丢，任务要的留够），放在石币下面那个空框里；看伙伴时不出
-    if (!this.viewingCompanion) box.append(imgButton(99115, null, 237, 147, 'abs', '整理背包', '按类别查看全队道具，合并各自的普通素材', () => this.showBags()));
+    if (!this.viewingCompanion) box.append(imgButton(99115, null, 237, 147, 'abs', '整理背包', '按类别查看全队道具，合并各自可堆叠的素材', () => this.showBags()));
     // 最底下一条：原版右边是關閉钮（mx+60, y+422），左边那个“叠加”钮是私服加的（55246，高清包没有），不做
     box.append(imgButton(26042, null, 214, 421, 'abs', '关闭', '关闭道具窗', () => this.toggle(this.inv)));
   }
@@ -520,7 +513,9 @@ export class Panels {
   private dropPetBtn(box: HTMLElement, slot: number, name: string) {
     const b = imgButton(99114, null, 232, 69, 'abs', '丢宠物', '', () => {}) as HTMLButtonElement;
     b.classList.add('sk-drop-pet');
-    b.title = `把「${name}」丢在脚下（丢了别人也能捡）`;
+    const item = this.status.items[slot];
+    const ore = name === '阿斯玛鲁矿石';
+    b.title = ore ? '矿石丢弃后会消失' : `把「${name}」丢在脚下（丢了别人也能捡）`;
     const p = this.status.player;
     if (p.ridePetNo === slot) { b.disabled = true; b.title = '骑着的宠物不能丢，先下来'; }
     else if (this.status.battlePet === slot) { b.disabled = true; b.title = '出战的宠物不能丢，先换下来'; }
@@ -535,13 +530,18 @@ export class Panels {
   /** 道具窗的「丢弃」：丢在脚下（原版把道具拖出窗口丢），先问一句；装备着的先卸下才能丢 */
   private dropItemBtn(box: HTMLElement, slot: number, name: string) {
     const b = imgButton(99111, null, 136, 421, 'abs', '丢弃', '', () => {}) as HTMLButtonElement;
-    b.title = `把「${name}」丢在脚下（丢了别人也能捡）`;
+    const item = this.status.items[slot];
+    const ore = name === '阿斯玛鲁矿石';
+    b.title = ore ? '矿石丢弃后会消失' : `把「${name}」丢在脚下（丢了别人也能捡）`;
     if (slot < EQUIP_SLOTS) { b.disabled = true; b.title = '装备着的先双击卸下才能丢'; }
     b.onclick = (e) => {
       e.stopPropagation();
       if (b.disabled) return;
       this.lastXY = [e.clientX, e.clientY];
-      this.popPick(`把「${name}」丢在地上？`, [['丢掉', () => this.onDropItem(slot)], ['算了', () => {}]]);
+      const question = ore ? '丢弃 1 块阿斯玛鲁矿石？丢弃后会消失。' : `把「${name}」丢在地上？`;
+      this.popPick(question, [['丢掉', () => {
+        if (item && this.status.items[slot] === item) this.onDropItem(slot);
+      }], ['算了', () => {}]]);
     };
     box.append(b);
   }
@@ -591,6 +591,7 @@ export class Panels {
     this.onUseItem(it.slot);
   }
   private lastXY: [number, number] = [0, 0];
+  mineComplete = () => false;
   onPileBag = () => {};
   private dismissTarget?: () => void;
   private refreshBag?: () => void;
@@ -660,7 +661,6 @@ export class Panels {
   /**
    * 选使用对象的小窗：原版是打开状态窗“使用对象”页（menu.cpp 14897）去点名字，这里直接在鼠标旁边弹（12-11 老板要更快）。
    * 12-16 老板：队友多了、各自带宠物，一列排不下 → 一人一行：左边是人，右边跟着他的宠物（带血量）。
-   * 伙伴的宠物服务端不让直接对它用（目标只有自己 / 自己的宠物 / 队友），点了由伙伴代用：整格交给伙伴、伙伴对自己的宠物用一次、剩下的拿回来。
    */
   private pickTarget(it: Item) {
     this.closePopup();
@@ -691,15 +691,15 @@ export class Panels {
       const who = it.target === 1 ? btn('自己', hp(me), 'tg-who', () => this.onUseItem(it.slot, 0)) : Object.assign(document.createElement('span'), { className: 'tg-who off', textContent: '自己' });
       row(who, myPets); rows++;
     }
-    // 队友：伙伴的宠物由伙伴代用
+    // 队友和宠物直接使用当前背包选中的道具
     const comps = this.members().filter((m) => m.id !== 'self');
     this.status.party.forEach((m, i) => {
       if (!m || m.name === me.name) return;
       const comp = comps.find((c) => (c.charName ?? c.name) === m.name || c.name === m.name);
       const pets: HTMLButtonElement[] = [];
       const st = comp ? this.statusOf(comp.id) : null;
-      if (withPets && comp && st) st.pets.forEach((pet, j) => { if (pet && j < 5) pets.push(btn(pet.freeName || pet.name, hp(pet), 'tg-pet', () => this.onUseItemOnCompPet(it.slot, comp.id, j))); });
-      row(btn(comp?.name ?? m.name, m.maxHp ? `${m.hp}/${m.maxHp}` : '', 'tg-who', () => this.onUseItem(it.slot, i + 6)), pets); rows++;
+      if (withPets && comp && st) st.pets.forEach((pet, j) => { if (pet && j < 5) pets.push(btn(pet.freeName || pet.name, hp(pet), 'tg-pet', () => this.onUseItem(it.slot, partyTarget(i, j)))); });
+      row(btn(comp?.name ?? m.name, m.maxHp ? `${m.hp}/${m.maxHp}` : '', 'tg-who', () => this.onUseItem(it.slot, partyTarget(i))), pets); rows++;
     });
     if (!rows) { const n = document.createElement('div'); n.textContent = '身边没有能用的对象'; pop.append(n); }
     document.body.append(pop);

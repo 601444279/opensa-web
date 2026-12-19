@@ -6,10 +6,11 @@
 //   char/char_party.c:381-448 队长调用时整队解散。我们在双方均离开战斗且 save.joined 为真时自动把伙伴挪回老板身边重新入队并说性格台词。
 // - 战斗经验：监听伙伴自己的 RS 战斗结算（battle/battle.c:4052-4150 BATTLE_GetExpGold），把伙伴（及伙伴宠物）经验转发给老板战斗结算窗显示。
 // - 宠物/装备分配与收回：真实走原版交易协议（char/trade.c:419-463 要求双方不在组队且不在战斗），若在队中先静默暂离、挪到相邻格、双方自动确认成交，完成后静默回队。
+import { summonCompanion } from '../profile_sync.ts';
 import { BTN, FS_FLAG, Session, type BattleResult } from '../net/session.ts';
 import { EQUIP_SLOTS, type Item, type Pet } from '../net/status.ts';
 import { equipSlotOf } from '../ui/panels.ts';
-import { hasFreeSlot } from '../ui/quest_items_auto.ts';
+import builds from './builds.json' with { type: 'json' };
 import type { CompanionSave } from './types.ts';
 import { COMPANION_DEFS, type CompanionDef, type CompanionHome, PERSONALITIES, type PersonalityId, loadCompanionSave, lookFace, lookFromFace, lookGfx, otherCompanionLooks, pickTeamLook, saveCompanion } from './types.ts';
 import { CompanionBrain } from './brain.ts';
@@ -244,9 +245,6 @@ export class CompanionManager {
     return !!this.comp?.status.items.some((it) => it?.name === name);
   }
   get displayName() { return this.save.displayName; }
-  /** 老板这次登录里亲手交给伙伴的道具名：任务道具自动交回（main.ts）不拿这些，免得刚给出去又被拿回来 */
-  readonly ownerGave = new Set<string>();
-
   /** 判断被点击的玩家是不是我们的伙伴 1 */
   isCompanionPlayer(name: string): boolean {
     return !!name && (name === this.save.charName || name === this.save.displayName);
@@ -352,6 +350,11 @@ export class CompanionManager {
   private async callGm(action: 'level' | 'send' | 'stats' | 'pettrans', extra: Record<string, number>): Promise<boolean> {
     const pos = this.host.ownerPos();
     try {
+      if (location.port === '5181') {
+        return action === 'send' && !!(await summonCompanion(this.host.ownerUser, {
+          target: this.save.account, x: pos.x, y: pos.y, ...extra,
+        }));
+      }
       const res = await fetch('/gm/companion', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -359,6 +362,7 @@ export class CompanionManager {
           owner: this.host.ownerUser,
           target: this.save.account,
           action,
+          personality: this.save.personality,
           x: pos.x,
           y: pos.y,
           ...extra,
@@ -461,7 +465,7 @@ export class CompanionManager {
           this.persist();
         }
       } else {
-        // 出生村是这个伙伴自己的村子（types.ts COMPANION_DEFS 的 hometown），初始属性偏体/攻。
+        // 出生村是这个伙伴自己的村子（types.ts COMPANION_DEFS 的 hometown），初始属性按性格分配。
         // 四属性随机（12-16 老板：原来全是 5 地 5 水）：随机挑一对相邻属性（地水/水火/火风/风地，对立的地火、水风服务端会拒），10 点随机分
         const attrs = [0, 0, 0, 0], i = Math.floor(Math.random() * 4), a = Math.floor(Math.random() * 11);
         attrs[i] = a; attrs[(i + 1) % 4] = 10 - a;
@@ -474,7 +478,7 @@ export class CompanionManager {
           name: charName,
           gfx: lookGfx(this.save.look),
           face: lookFace(this.save.look),
-          stats: [8, 6, 3, 3],
+          stats: [0, 1, 2, 3].map(i => builds[this.save.personality].filter(n => n === i).length),
           attrs,
           hometown: this.def.hometown,
         });
@@ -534,16 +538,19 @@ export class CompanionManager {
     else emit();
   }
 
+  private lastPoints = 0;
   /** 伙伴属性/等级变动：自动加点 + 等级不超过老板 */
   private onCompPlayerStatus() {
     if (!this.comp) return;
-    // 升级后自动加点：优先体力、腕力、耐力、速度轮流加
-    if (this.comp.status.skillUpPoints > 0) {
-      const pts = Math.min(this.comp.status.skillUpPoints, 10);
-      const order = [0, 1, 0, 1, 2, 3];
-      for (let i = 0; i < pts; i++) this.comp.skillUp(order[i % order.length]);
+    // 建角、定级和升级沿用同一套 20 点顺序（体、腕、耐、速）。连续状态包不重复发。
+    const { player, skillUpPoints } = this.comp.status;
+    const compLv = player.level ?? 1;
+    if (skillUpPoints > 0 && skillUpPoints !== this.lastPoints && player.vital != null) {
+      const order = builds[this.save.personality];
+      const start = Math.max(0, 20 + (compLv - 1) * 3 - skillUpPoints);
+      this.comp.skillUp(order[start % order.length]);
     }
-    const compLv = this.comp.status.player.level ?? 1;
+    this.lastPoints = player.vital == null ? 0 : skillUpPoints;
     const ownerLv = this.host.ownerSession.status.player.level ?? 0;
     if (ownerLv > 0 && compLv > ownerLv) {
       void this.callGm('level', { level: ownerLv });
@@ -1127,7 +1134,6 @@ export class CompanionManager {
     if (ownerSlot < EQUIP_SLOTS) return { ok: false, msg: '请先将已穿戴的装备卸到背包里再交给伙伴。' };
     const item = this.host.ownerSession.status.items[ownerSlot];
     if (!item) return { ok: false, msg: '没找到这件道具。' };
-    this.ownerGave.add(item.name);
 
     this.busy = true;
     this.setTip(`正在把 ${item.name} 交给 ${this.save.displayName}…`);
@@ -1223,64 +1229,22 @@ export class CompanionManager {
         }
         this.comp.moveItem(compSlot, freeBag);
         await sleep(350);
+        const moved = this.comp?.status.items[freeBag];
+        if (!moved || moved.name !== item.name || moved.gfx !== item.gfx) return { ok: false, msg: '伙伴卸下装备尚未确认，请重试。' };
         tradeSlot = freeBag;
       }
 
-      const res = (await this.directItem('take', tradeSlot)) ?? await this.runTrade('take', 'I', tradeSlot);
+      const res = (await this.directItem('take', tradeSlot)) ?? (quiet
+        ? { ok: false, msg: '队内取回未确认，请检查背包后重试。' }
+        : await this.runTrade('take', 'I', tradeSlot));
       if (res.ok) {
         const msg = `已从 ${this.save.displayName} 收回 ${item.name}。`;
         this.setTip(msg);
-        if (!quiet) this.host.onChat(msg);   // quiet：自动交回任务道具时由调用方自己在聊天栏说
+        if (!quiet) this.host.onChat(msg);   // 自动取回成功时保持安静
         return { ok: true, msg };
       }
       this.setTip(res.msg);
       return res;
-    } finally {
-      this.busy = false;
-      this.host.onChange();
-    }
-  }
-
-  /**
-   * 12-16 老板：老板背包里的道具（肉、药……）给伙伴的宠物用。服务端用道具的目标只有自己 / 自己的宠物 / 队友，
-   * 碰不到队友的宠物，所以由伙伴代用：整格交给伙伴 → 伙伴对自己第 petIdx 只宠物用一次 → 剩下的拿回老板身上。
-   */
-  async useOwnerItemOnPet(ownerSlot: number, petIdx: number): Promise<{ ok: boolean; msg: string }> {
-    if (this.busy) return { ok: false, msg: '伙伴正忙，请稍候。' };
-    if (!this.comp || !this.online) return { ok: false, msg: '伙伴尚未上线。' };
-    const item = this.host.ownerSession.status.items[ownerSlot];
-    const pet = this.comp.status.pets[petIdx];
-    if (!item || ownerSlot < EQUIP_SLOTS) return { ok: false, msg: '没找到这件道具。' };
-    if (!pet) return { ok: false, msg: '伙伴没有这只宠物。' };
-    const petName = pet.freeName || pet.name;
-    // 12-17 老板：给山野的宠物喂肉有时没用掉——伙伴背包满了，整格交不过去，什么都没发生。
-    // 伙伴背包满：他身上有同名的就用他自己的；没有就说清楚要先腾一格。
-    if (!hasFreeSlot(this.comp.status.items)) {
-      const own = this.comp.status.items.findIndex((it, i) => i >= EQUIP_SLOTS && it?.name === item.name);
-      if (own < 0) return { ok: false, msg: `${this.save.displayName} 的背包满了，${item.name} 交不过去。先给他腾一格（卖掉或丢掉点东西）再喂。` };
-      this.comp.useItem(own, petIdx + 1);
-      await sleep(600);
-      this.host.onChange();
-      return { ok: true, msg: `${this.save.displayName} 的背包满了，用他自己身上的 ${item.name} 给 ${petName} 吃了。` };
-    }
-    this.busy = true;
-    try {
-      const before = new Map<number, string>();
-      this.comp.status.items.forEach((it, i) => { if (i >= EQUIP_SLOTS && it) before.set(i, `${it.name}#${it.pile}`); });
-      const res = (await this.directItem('give', ownerSlot)) ?? await this.runTrade('give', 'I', ownerSlot);
-      if (!res.ok) return res;
-      let slot = -1;
-      for (let i = EQUIP_SLOTS; i < this.comp.status.items.length; i++) {
-        const it = this.comp.status.items[i];
-        if (it && it.name === item.name && before.get(i) !== `${it.name}#${it.pile}`) { slot = i; break; }
-      }
-      if (slot < 0) return { ok: false, msg: `${item.name} 交给 ${this.save.displayName} 了，但没找到放在哪格。` };
-      this.comp.useItem(slot, petIdx + 1);
-      await sleep(600);
-      const left = this.comp.status.items[slot];
-      if (left && left.name === item.name) (await this.directItem('take', slot)) ?? await this.runTrade('take', 'I', slot);
-      const msg = `${this.save.displayName} 给 ${petName} 用了 ${item.name}。`;
-      return { ok: true, msg };   // main.ts say() 会写进聊天，这里不再写一遍
     } finally {
       this.busy = false;
       this.host.onChange();

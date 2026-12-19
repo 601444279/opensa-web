@@ -1,0 +1,117 @@
+diff -ruN a/server/gmsv/char/char_base.c b/server/gmsv/char/char_base.c
+--- a/server/gmsv/char/char_base.c	2026-12-19 12:45:23
++++ b/server/gmsv/char/char_base.c	2026-12-19 12:48:04
+@@ -1058,7 +1058,7 @@
+     "lotpity",
+     "questhabitats",
+     "waterfill",
+-    "cardlow", "cardhigh", "cardstate", "dexawards",
++    "cardlow", "cardhigh", "cardstate", "dexawards", "circuitday",
+ };
+ 
+ char *CHAR_setchardata[CHAR_DATACHARNUM] = {
+@@ -1688,6 +1688,13 @@
+   if (k < 0) return;
+   int key = k < 18 ? CHAR_CARD_LOW : CHAR_CARD_HIGH;
+   CHAR_setInt(owner, key, CHAR_getInt(owner, key) | CARD_MASK(k));
++}
++
++// UTC+8 date in the high bits, SOT/JOT/EOT completion in bits 0..2.
++int CHAR_circuitToday(int player) {
++  int day = (int)((time(NULL) + 8 * 3600) / 86400);
++  int saved = CHAR_getInt(player, CHAR_CIRCUIT_DAILY);
++  return saved / 8 == day ? saved : day * 8;
+ }
+ 
+ int circuitBit(int pet) {
+diff -ruN a/server/gmsv/char/char_talk.c b/server/gmsv/char/char_talk.c
+--- a/server/gmsv/char/char_talk.c	2026-12-19 12:45:23
++++ b/server/gmsv/char/char_talk.c	2026-12-19 12:48:04
+@@ -992,12 +992,13 @@
+         seen |= circuitBit(CHAR_getInt(pet, CHAR_PETID));
+     }
+     cardHasAxe(index);
+-    snprintf(qbuf + qlen, sizeof(qbuf) - qlen, " h=%x a=%x c=%x,%x,%x,%x d=%x",
++    snprintf(qbuf + qlen, sizeof(qbuf) - qlen, " h=%x a=%x c=%x,%x,%x,%x d=%x r=%x",
+              (unsigned)habitats, (unsigned)CHAR_getInt(index, CHAR_CARD_STATE), (unsigned)seen,
+              (unsigned)CHAR_getInt(index, CHAR_CIRCUIT_PITY),
+              (unsigned)CHAR_getInt(index, CHAR_GAMBLENUM),
+              (unsigned)CHAR_getInt(index, CHAR_SAVEPOINT) & 15,
+-             (unsigned)CHAR_getInt(index, CHAR_DEX_AWARDS));
++             (unsigned)CHAR_getInt(index, CHAR_DEX_AWARDS),
++             (unsigned)CHAR_circuitToday(index) & 7);
+     CHAR_talkToCli(index, -1, qbuf, CHAR_COLORWHITE);
+     return;
+   }
+diff -ruN a/server/gmsv/include/char_base.h b/server/gmsv/include/char_base.h
+--- a/server/gmsv/include/char_base.h	2026-12-19 12:45:23
++++ b/server/gmsv/include/char_base.h	2026-12-19 12:48:04
+@@ -845,7 +845,7 @@
+   CHAR_CIRCUIT_PITY,
+   CHAR_QUEST_HABITATS,
+   CHAR_WATER_FILL,
+-  CHAR_CARD_LOW, CHAR_CARD_HIGH, CHAR_CARD_STATE, CHAR_DEX_AWARDS,
++  CHAR_CARD_LOW, CHAR_CARD_HIGH, CHAR_CARD_STATE, CHAR_DEX_AWARDS, CHAR_CIRCUIT_DAILY,
+   CHAR_DATAINTNUM,
+ 
+ } CHAR_DATAINT;
+@@ -2252,6 +2252,7 @@
+ // Forward declaration (defined later in this file)
+ extern int CheckCharMaxItem(int charindex);
+ extern int CheckCharMaxItemChar(Char *ch);
++int CHAR_circuitToday(int player);
+ int circuitBit(int pet);
+ int cardIndex(int pet);
+ /* Keep the original 18 low bits, append new species in the high word. */
+diff -ruN a/server/gmsv/npc/npc_exchangeman.c b/server/gmsv/npc/npc_exchangeman.c
+--- a/server/gmsv/npc/npc_exchangeman.c	2026-12-19 12:45:23
++++ b/server/gmsv/npc/npc_exchangeman.c	2026-12-19 12:48:04
+@@ -151,6 +151,23 @@
+ /*********************************
+  *   仄井仃日木凶凛及质
+  *********************************/
++// Both routes share the same registration, checkpoint and finish gate.
++static int circuitIsland(int npc) {
++  const char *arg = CHAR_getChar(npc, CHAR_NPCARGUMENT);
++  if (!arg) return 0;
++  if (strstr(arg, "file:sainasu/event/oev_")) return 1;
++  if (strstr(arg, "file:jaruga/event/oev_")) return 2;
++  if (strstr(arg, "file:sa50/eot/oev_")) return 4;
++  return 0;
++}
++
++static BOOL circuitBlocked(int npc, int player) {
++  int island = circuitIsland(npc);
++  if (!island || !(CHAR_circuitToday(player) & island)) return FALSE;
++  CHAR_talkToCli(player, -1, "本岛环岛今日已完成，明天再来吧。", CHAR_COLORWHITE);
++  return TRUE;
++}
++
+ void NPC_ExChangeManTalked(int meindex, int talkerindex, char *szMes,
+                            int color) {
+   /* 皿伊奶乩□卞覆仄化分仃  杀允月 */
+@@ -165,6 +182,7 @@
+   CHAR_setWorkInt(talkerindex, CHAR_WORKSHOPRELEVANTSEC, 0);
+   CHAR_setWorkInt(talkerindex, CHAR_WORKSHOPRELEVANTTRD, 0);
+   /*--正奶皿  卞坌仃月--*/
++  if (circuitBlocked(meindex, talkerindex)) return;
+   NPC_TypeCheck(meindex, talkerindex, szMes);
+ }
+ 
+@@ -541,6 +559,7 @@
+     return;
+   }
+ 
++  if (circuitBlocked(meindex, talkerindex)) return;
+   switch (seqno) {
+ 
+     /*--白仿弘毛壅允凛及它奶件玉它--*/
+@@ -3221,6 +3240,8 @@
+     if (points > 0 && points <= 350 && balance >= 0 && balance <= 2147483647 - points) {
+       char message[128];
+       CHAR_setInt(talker, CHAR_GAMBLENUM, balance + points);
++      CHAR_setInt(talker, CHAR_CIRCUIT_DAILY,
++                  CHAR_circuitToday(talker) | circuitIsland(meindex));
+       snprintf(message, sizeof(message), "环岛完赛，游乐场积分增加%d，现有%d分。", points, balance + points);
+       CHAR_talkToCli(talker, -1, message, CHAR_COLORWHITE);
+     }

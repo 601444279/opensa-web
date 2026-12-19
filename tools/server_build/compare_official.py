@@ -17,7 +17,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-UP = ROOT / "upstream"
+UP = Path("/Users/kane/stoneage-re/upstream") if not (ROOT / "upstream").exists() else ROOT / "upstream"
 PACK = ROOT / "data/orig/server/gmsv/data"
 CLIENT = ROOT / "data/orig/client/data"
 OFF25 = UP / "chenmingbiao-stone-age/gmsv/data"

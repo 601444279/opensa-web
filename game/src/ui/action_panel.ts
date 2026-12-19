@@ -102,7 +102,7 @@ export class ActionPanel {
     this.body.replaceChildren(
       // 12-17 老板：自动战斗、原地遇敌、一键补血、自动捉宠开关都在顶上一排了，这里只留设定（选要抓的、点亮图鉴也挪上去了）
       opt(`原地遇敌停手血量：${idle.hpLine}%`, '原地遇敌时，人或出战宠物的耐久力低于这条线、又没有回复手段，就停下来。点一下换 10%~50%。', () => idle.cycleHpLine()),
-      opt(`路人：${on(crowd.on)}`, '路人：画面附近随机出现的路人（溜宠物、骑宠、组队、摆摊、聊天、坐着打招呼），只是画面，不挡路；点一下会说句话。', () => crowd.set(!crowd.on), crowd.on ? 'lit' : ''),
+      opt(`路人：${on(crowd.on)}`, '路人：画面附近随机出现的路人（溜宠物、骑宠、组队、摆摊、聊天、坐着打招呼），不挡路。点摊主能买东西，点其他路人会说话。', () => crowd.set(!crowd.on), crowd.on ? 'lit' : ''),
       opt(`战斗速度：${battleSpeed.label}`, '战斗演出的快慢：1 倍是原版，点一下换 1 → 1.5 → 2 → 3 → 4 倍。', () => battleSpeed.cycle()),
       opt('自动战斗设定…', '原版的自动战斗设定窗：首次精灵、补血、复活、补气、普通攻击。', () => { this.close(); this.openAiSetting(); }),
       note('── 人物动作 ──'),

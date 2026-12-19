@@ -1,0 +1,9 @@
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -2876,4 +2876,6 @@
+   }
+ 
++  // Zero EXP is omitted by _SIMPLIFY_PETSTRING. Older saves may contain -1.
++  if (ch->data[CHAR_EXP] == -1) ch->data[CHAR_EXP] = 0;
+   return TRUE;
+ }

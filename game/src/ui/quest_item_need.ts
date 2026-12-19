@@ -1,4 +1,4 @@
-// 交付/出示前只检查玩家自己身上的道具；缺少时先取回伙伴的，或去已核实的来源。
+// 在队伙伴已计入总数；仍缺少时提示队外伙伴或已核实的来源。
 interface Where { floor: number; x: number; y: number; who: string }
 interface Ctx { has: (name: string) => boolean; count: (name: string) => number; compHas: (name: string) => string }
 export function itemNeed(c: Ctx, name: string, where?: Where, tip = '不确定从哪拿', amount = 1) {

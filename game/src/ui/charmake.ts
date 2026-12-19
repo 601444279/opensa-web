@@ -8,6 +8,7 @@
 //   不能带 gm、admin（服务端 gmsv_server_recv.c 按字节查，中文字的第二个字节也算）；同一个账号下不能重名
 // - 出生地 hometown 0~3：萨姆吉尔、玛丽娜丝、加加、卡鲁它那的村长家（服务端 char_data.c 的 elders 表），M6-4 起四个都能选
 // - 画面照原版：选人物 29032 → 选外形 29030 → 人物編成 29031 → 选出身地 29039（方向 D 的背景，坐标照 login.cpp）
+import { loadSpr, type SprData } from '../sprites.ts';
 import { toGbk } from '../net/saproto.ts';
 import { imgButton, U } from './skin.ts';
 import { paintAttr } from './bars.ts';
@@ -54,26 +55,13 @@ export function nameProblem(raw: string, taken: string[] = []): string | null {
   return null;
 }
 
-/** 在 canvas 里播一个造型的某个动作（原版图片按帧轮播，偏移照素材服务给的 ox/oy） */
-interface SprFrame { bmp: number; w: number; h: number; ox: number; oy: number }
-interface SprJson { actions: Record<string, Record<string, { time: number; frames: SprFrame[] }>> }
-const sprCache = new Map<number, Promise<SprJson>>();
-const imgCache = new Map<number, HTMLImageElement>();
-function loadSpr(gfx: number): Promise<SprJson> {
-  let p = sprCache.get(gfx);
-  if (!p) { p = fetch(`/api/spr/${gfx}.json`).then((r) => r.json()); sprCache.set(gfx, p); }
-  return p;
-}
-function img(bmp: number): HTMLImageElement {
-  let i = imgCache.get(bmp);
-  if (!i) { i = new Image(); i.src = `/api/gfx/${bmp}.png`; imgCache.set(bmp, i); }
-  return i;
-}
 /** 画布的像素密度：按画面放大倍数 × 屏幕像素比画，高清人物缩下来不糊（最多 4 倍，原版图就是 4 倍画的） */
 const res = () => Math.max(1, Math.min(4, Math.ceil(U * (window.devicePixelRatio || 1))));
 export class SpritePreview {
   canvas = document.createElement('canvas');
-  private spr: SprJson | null = null;
+  private spr: SprData | null = null;
+  private frames = new Map<number, HTMLImageElement>();
+  private warmDir = -1;
   private gfx = 0;
   private start = performance.now();
   private raf = 0;
@@ -96,19 +84,36 @@ export class SpritePreview {
     this.gfx = gfx; this.spr = null;
     const s = await loadSpr(gfx);
     if (this.gfx !== gfx) return;
-    // 站立、走路 8 个方向的帧先全下好（转身、换色、鼠标指着才走都不用等）
-    for (const a of ['3', '4']) for (const d of Object.values(s.actions[a] ?? {})) for (const f of d.frames) img(f.bmp);
     this.spr = s;
+    this.warmDir = -1;
+    this.warm();
   }
-  stop() { cancelAnimationFrame(this.raf); }
+  // 只留当前朝向的站立、走路帧。转向或换色时旧图留在画布上，等新图就绪再覆盖。
+  private warm() {
+    if (!this.spr?.actions || this.warmDir === this.dir) return;
+    this.warmDir = this.dir;
+    this.frames.clear();
+    for (const key of ['3', '4']) {
+      const a = this.spr.actions[key];
+      const d = a?.[this.dir] ?? (a && Object.values(a)[0]);
+      if (d) for (const f of d.frames) this.img(f.bmp);
+    }
+  }
+  private img(bmp: number) {
+    let im = this.frames.get(bmp);
+    if (!im) { im = new Image(); im.src = `/api/gfx/${bmp}.png`; this.frames.set(bmp, im); }
+    return im;
+  }
+  stop() { cancelAnimationFrame(this.raf); this.gfx = -1; this.frames.clear(); }
   private draw() {
-    if (!this.spr || !this.canvas.isConnected) return;
+    if (!this.spr?.actions || !this.canvas.isConnected) return;
+    this.warm();
     const a = this.spr.actions[String(this.action)] ?? this.spr.actions['3'];
     const d = a?.[String(this.dir)] ?? (a && Object.values(a)[0]);
     if (!d || !d.frames.length) return;
     const n = Math.floor(((performance.now() - this.start) / (d.time || 800)) * d.frames.length) % d.frames.length;
     const f = d.frames[n];
-    const im = img(f.bmp);
+    const im = this.img(f.bmp);
     // 这一帧的图还没下好：画布上留着上一帧，不清空（原来先清空再返回，选人物画面的人一闪一闪，老板 12-10 提）
     if (!im.complete || !im.naturalWidth) return;
     const key = `${this.gfx}/${f.bmp}`;

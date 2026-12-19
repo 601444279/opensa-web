@@ -142,6 +142,7 @@ export const MSG = {
   ID: 17,              // 使用道具
   MU: 57,              // 平时用精灵（common/gmsv_server.h:68 LSSPROTO_MU_RECV：x|y|精灵装备位|目标）
   DI: 19,              // 丢道具（自动战斗“自动丢肉”用）
+  PI: 18,              // 拾取面前或脚下的物品、宠物
   DP: 21,              // 丢宠物（原版 lssproto_DP_send(x, y, 宠物格)，server gmsv_server_recv.c GmsvServer_DP_recv）
   I_R: 22,             // 道具栏变化
   MI: 23,              // 挪道具（装备、卸下、换格子）

@@ -1,15 +1,6 @@
-// 12-16 老板：「任务道具掉伙伴身上自动转给我，身上如果满了就丢肉或者普通素材」。
-// 任务道具表 data/quest_items.json 由 tools/quest_items_table.py 生成：怪会掉、NPC 会收走（DelItem）的道具，比如萨顿家传家宝；
-// 杂物、肉、回血药不在表里，伙伴自己的装备和药不动。
-// 老板背包满了先腾一格：先丢杂物（junk.json，全队合计先留够任务要的数，ui/bag_clean.ts planClean），
-// 再丢肉（ui/meat_keep.ts meatToSell，12-16 起不留肉）。装备栏不碰。
-import QUEST from '../data/quest_items.json' with { type: 'json' };
 import { EQUIP_SLOTS, type Item } from '../net/status.ts';
 import { planClean, type BagHolder } from './bag_clean.ts';
 import { meatToSell } from './meat_keep.ts';
-
-const QUEST_SET = new Set(QUEST as string[]);
-export const isQuestItem = (name: string) => QUEST_SET.has(name);
 
 const bagEnd = (items: (Item | null)[]) => Math.max(items.length, EQUIP_SLOTS + 15);
 
@@ -19,19 +10,69 @@ export function hasFreeSlot(items: (Item | null)[]): boolean {
   return false;
 }
 
-/** 伙伴背包里第一件任务道具的格子（穿着的不算：只有老板亲手给的才会被穿上），skip 里的名字跳过，没有给 -1 */
-export function questSlotOf(items: (Item | null)[], skip?: Set<string>): number {
-  return items.findIndex((it, i) => !!it && i >= EQUIP_SLOTS && isQuestItem(it.name) && !skip?.has(it.name));
-}
-
-/** 老板背包满时挑一格丢掉：先杂物，再多出来的肉。desc 是给聊天栏看的“1 块小块肉”。没得丢给 null */
-export function pickDrop(owner: BagHolder, others: BagHolder[]): { slot: number; desc: string } | null {
-  const junk = planClean([owner, ...others]).drops.find((d) => d.h === owner && (owner.items[d.slot]?.pile ?? 1) <= 1);
+/** 老板背包满时挑一格丢掉：先杂物，再多出来的肉。当前要取回或交付的道具不丢。没得丢给 null */
+export function pickDrop(owner: BagHolder, others: BagHolder[], protect: ReadonlySet<string>): { slot: number; desc: string } | null {
+  const junk = planClean([owner, ...others]).drops.find((d) => d.h === owner && !protect.has(owner.items[d.slot]!.name) && (owner.items[d.slot]?.pile ?? 1) <= 1);
   if (junk) {
     const it = owner.items[junk.slot]!;
     return { slot: junk.slot, desc: `${Math.max(1, it.pile || 1)} 个${it.name}` };
   }
-  const slots = owner.items.flatMap((it, i) => it && i >= EQUIP_SLOTS ? [{ key: i, name: it.name, memo: it.memo, price: 0, count: it.pile || 1 }] : []);
+  const slots = owner.items.flatMap((it, i) => it && i >= EQUIP_SLOTS && !protect.has(it.name) ? [{ key: i, name: it.name, memo: it.memo, price: 0, count: it.pile || 1 }] : []);
   const meat = meatToSell(slots).find((m) => m.n >= Math.max(1, m.s.count));
   return meat ? { slot: meat.s.key, desc: `${meat.n} 块${meat.s.name}` } : null;
+}
+
+export type Needs = Map<string, number>;
+export function itemCount(items: (Item | null)[], name: string) {
+  return items.reduce((n, it) => n + (it?.name === name ? Math.max(1, it.pile || 1) : 0), 0);
+}
+
+export interface QuestBag extends BagHolder {
+  ready: () => boolean;
+  take: (slot: number) => Promise<{ ok: boolean; msg: string }>;
+}
+
+// 与神社交换所的 EVENT 顺序和最低转数一致。没中的签只会被销毁，不从伙伴取。
+const shrineItems: [string, number][] = [
+  ['长毛象签·三等', 0], ['长毛象签·二等', 1], ['长毛象签·一等', 4],
+  ['来吉卡（初代）', 0], ['来吉卡（马年）', 1], ['来吉卡（羊年）', 2], ['来吉卡（通用）', 0],
+];
+
+export function shrineNeed(turn: number, items: (Item | null)[], mates: QuestBag[]): Needs | undefined {
+  const unlocked = shrineItems.filter(([, min]) => turn >= min);
+  if (unlocked.some(([name]) => itemCount(items, name))) return;
+  const next = unlocked.find(([name]) => mates.some(b => b.ready() && itemCount(b.items, name)));
+  if (next) return new Map([[next[0], 1]]);
+}
+
+const wait = () => new Promise(resolve => setTimeout(resolve, 100));
+
+/** 一次只发一笔队内转移，等主角背包实际更新后才继续。服务端按整格移动。 */
+export async function retrieve(need: Needs, owner: BagHolder, mates: QuestBag[], active: () => boolean) {
+  const protect = new Set(need.keys());
+  for (const [name, amount] of need) {
+    while (itemCount(owner.items, name) < amount) {
+      if (!active()) return '队伍状态变化，请稍后再试';
+      const bag = mates.find(b => b.ready() && b.items.some(i => i?.name === name));
+      if (!bag) return `暂时无法取回${name}，请确认伙伴在队且空闲`;
+      const slot = bag.items.findIndex((it, i) => i >= EQUIP_SLOTS && it?.name === name);
+      const pos = slot >= 0 ? slot : bag.items.findIndex(it => it?.name === name);
+      const item = bag.items[pos];
+      if (!hasFreeSlot(owner.items)) {
+        const d = pickDrop(owner, mates, protect);
+        if (!d) return `背包已满，${name}在${bag.name}身上`;
+        owner.drop(d.slot);
+        for (let i = 0; i < 20 && owner.items[d.slot]; i++) await wait();
+        if (!hasFreeSlot(owner.items)) return '请先腾出背包空位';
+      }
+      if (!active() || !bag.ready() || bag.items[pos] !== item) return '背包有变化，请重试';
+      const before = itemCount(owner.items, name);
+      if (before >= amount) break;
+      const r = await bag.take(pos);
+      if (!r.ok) return r.msg;
+      for (let i = 0; i < 20 && itemCount(owner.items, name) <= before; i++) await wait();
+      if (itemCount(owner.items, name) <= before) return `尚未确认收到${name}，请检查背包`;
+    }
+  }
+  return '';
 }

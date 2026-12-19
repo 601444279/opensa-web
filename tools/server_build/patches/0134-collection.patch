@@ -1,0 +1,20 @@
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -985,4 +985,16 @@
+     int habitats = ENEMY_rememberPetQuests(index, CHAR_getInt(index, CHAR_QUEST_HABITATS));
+-    snprintf(qbuf + qlen, sizeof(qbuf) - qlen, " h=%x", (unsigned int)habitats);
++    /* Read the same collection as circuitDraw, including pets from older saves. */
++    int seen = CHAR_getInt(index, CHAR_CIRCUIT_COLLECTION);
++    for (qi = 0; qi < CHAR_MAXPETHAVE + CHAR_MAXPOOLPETHAVE; qi++) {
++      int pet = qi < CHAR_MAXPETHAVE ? CHAR_getCharPet(index, qi)
++          : CHAR_getCharPoolPet(index, qi - CHAR_MAXPETHAVE);
++      if (CHAR_CHECKINDEX(pet))
++        seen |= circuitBit(CHAR_getInt(pet, CHAR_PETID));
++    }
++    snprintf(qbuf + qlen, sizeof(qbuf) - qlen, " h=%x c=%x,%x,%x,%x",
++             (unsigned)habitats, (unsigned)seen,
++             (unsigned)CHAR_getInt(index, CHAR_CIRCUIT_PITY),
++             (unsigned)CHAR_getInt(index, CHAR_GAMBLENUM),
++             (unsigned)CHAR_getInt(index, CHAR_SAVEPOINT) & 15);
+     CHAR_talkToCli(index, -1, qbuf, CHAR_COLORWHITE);
+     return;

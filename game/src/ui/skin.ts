@@ -1,5 +1,5 @@
 // 方向 D 正式界面的“皮肤层”（M6）。
-// - 图从素材服务 /api/ui/ 取，默认从 8.0 解包，另装高清后读独立图包（manifest.json 记着每张图的原版尺寸和偏移，键是原版 CG_ 图号）。
+// - 图从素材服务 /api/ui/ 取，就是仓库里的 design/ui-v1/d-hd/（manifest.json 记着每张图的原版尺寸和偏移，键是原版 CG_ 图号）。
 // - 坐标照原版客户端源码（system/field.cpp、menu.cpp、game/battle_menu.cpp）：逻辑画面 720×480（原版 640×480，右边界面照
 //   原版 DISPLACEMENT_X 往右挪 80），整体按窗口等比放大，放大倍数写在 CSS 变量 --u（1 个原版像素 = --u 个屏幕像素）。
 // - 固定的字（按钮、窗口标题）一律是图（繁体娃娃体，tools/ui_d/game_skin.py 出的 game/labels.json）：按钮上的简体字查得到就换成图，
@@ -36,6 +36,11 @@ function setScale() {
   // 菜单能居中就居中（原版锚点 (320,468)），挡到输入框就往右挪
   let cw0 = Math.min(220, Math.max(150, LW - 652));
   let bk = Math.min(1, Math.max(0.75, (LW - 12 - cw0) / 640));
+  // 手机横屏单独放大底部木条，留出聊天框，不跟窗口一起缩小。
+  if (U < 1 && LW >= 800) {
+    cw0 = 150;
+    bk = Math.min(1.08 / U, (LW - 12 - cw0) / 640);
+  }
   let cw = Math.min(cw0, LW - 12 - 640 * bk);
   let bl = Math.max((LW - 640 * bk) / 2, 8 + cw);
   // 手机竖屏这类窄屏（12-17）：一排放不下就拆两排——上排 地图/状况/宠物/道具（368 宽），下排 邮件/图鉴/系统；
@@ -95,8 +100,18 @@ export async function loadSkin() {
   if (!Object.keys(MAN).length) retrySkin();
   // 预载按钮图，免得第一次打开窗口时闪
   for (const v of Object.values(LABELS.btn)) new Image().src = `/api/ui/game/${v.file}`;
-  const obs = new MutationObserver(() => schedule());
-  obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+  // 血量、坐标、特效每次变化都可能触发观察器。只处理改字的控件和新插入的子树。
+  const obs = new MutationObserver((records) => {
+    for (const r of records) {
+      const node = r.target instanceof Element ? r.target : r.target.parentElement;
+      const owner = node?.closest<HTMLElement>(SKIN_SEL);
+      if (owner) changed.add(owner);
+      for (const added of r.addedNodes) if (added instanceof HTMLElement) collect(added);
+    }
+    schedule();
+  });
+  obs.observe(document.body, { childList: true, subtree: true, characterData: true, attributeFilter: ['data-title'] });
+  collect(document.body);
   schedule();
 }
 
@@ -108,16 +123,27 @@ export const hasLabel = (t: string) => !!LABELS.btn[labelKey(t)];
 
 /** 这些地方的 .title 是窗口标题，换成木牌图 */
 const TITLE_SEL = '[data-title], .panel .title, .sk-win .title, #dialog .title, #shop .title, #petSkillShop .title, #trade .title, #battleResult > b, #battle .submenu .title';
-let pending = false;
-function schedule() {
-  if (pending) return;
-  pending = true;
-  requestAnimationFrame(() => { pending = false; skinAll(); });
+const BUTTON_SEL = 'button:not(.sk-ib):not(.noskin)';
+const SKIN_SEL = BUTTON_SEL + ', ' + TITLE_SEL;
+const changed = new Set<HTMLElement>();
+function collect(root: HTMLElement) {
+  if (root.matches(SKIN_SEL)) changed.add(root);
+  if (root.childElementCount) for (const el of root.querySelectorAll<HTMLElement>(SKIN_SEL)) changed.add(el);
 }
 
-function skinAll() {
-  for (const b of document.querySelectorAll<HTMLButtonElement>('button:not(.sk-ib):not(.noskin)')) skinButton(b);
-  for (const t of document.querySelectorAll<HTMLElement>(TITLE_SEL)) skinTitle(t);
+let pending = false;
+function schedule() {
+  if (pending || !changed.size) return;
+  pending = true;
+  requestAnimationFrame(() => {
+    pending = false;
+    for (const el of changed) {
+      if (!el.isConnected) continue;
+      if (el instanceof HTMLButtonElement && el.matches(BUTTON_SEL)) skinButton(el);
+      if (el.matches(TITLE_SEL)) skinTitle(el);
+    }
+    changed.clear();
+  });
 }
 
 function skinButton(b: HTMLButtonElement) {
@@ -197,6 +223,23 @@ export function showBottomLine(t: string) {
   bottomLine.hidden = !t;
 }
 
+// iOS 上悬停换图和提示可能吞掉合成 click。轻点松手时直接触发按钮，取消随后的合成点击。
+export function touchTap(button: HTMLButtonElement) {
+  let start: Touch | undefined;
+  button.addEventListener('touchstart', e => {
+    start = e.touches.length === 1 ? e.touches[0] : undefined;
+  }, { passive: true });
+  button.addEventListener('touchcancel', () => { start = undefined; });
+  button.addEventListener('touchend', e => {
+    const from = start, to = e.changedTouches[0];
+    start = undefined;
+    if (!e.cancelable) return;
+    e.preventDefault();
+    if (!from || e.touches.length || !to || from.identifier !== to.identifier) return;
+    if (Math.hypot(from.clientX - to.clientX, from.clientY - to.clientY) <= 14) button.click();
+  }, { passive: false });
+}
+
 /**
  * 图片按钮：平时 up 图，按下 down 图（原版 StockDispBuffer 第 5 个参数 2 = 可点，按下换成“_ON”那张），鼠标指着变亮并在底部写说明。
  * label 是按钮的意思（简体），留在按钮里给自动化脚本和读屏用，看不见。
@@ -221,7 +264,7 @@ export function imgButton(up: number, down: number | null, ax: number, ay: numbe
   const release = () => { setImg(up); b.classList.remove('down'); };
   b.onpointerup = b.onpointercancel = release;
   b.onpointerleave = () => { release(); showBottomLine(''); };
-  b.onpointerenter = () => showBottomLine(tip);
+  b.onpointerenter = e => { if (e.pointerType !== 'touch') showBottomLine(tip); };
   b.onclick = (e) => { e.stopPropagation(); onClick(); };
   (b as HTMLButtonElement & { setOn: (on: boolean) => void }).setOn = (on: boolean) => { b.dataset.on = on ? '1' : ''; b.setAttribute('aria-pressed', String(on)); };
   return b;

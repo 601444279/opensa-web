@@ -1,0 +1,230 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -847,4 +847,5 @@
+   CHAR_WATER_FILL,
+   CHAR_CARD_LOW, CHAR_CARD_HIGH, CHAR_CARD_STATE, CHAR_DEX_AWARDS, CHAR_CIRCUIT_DAILY,
++  CHAR_MARKET_BATCH, CHAR_MARKET_FIRST, CHAR_MARKET_LAST = CHAR_MARKET_FIRST + 23,
+   CHAR_DATAINTNUM,
+ 
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -1060,4 +1060,5 @@
+     "waterfill",
+     "cardlow", "cardhigh", "cardstate", "dexawards", "circuitday",
++    "mkbatch", "mk0", "mk1", "mk2", "mk3", "mk4", "mk5", "mk6", "mk7", "mk8", "mk9", "mk10", "mk11", "mk12", "mk13", "mk14", "mk15", "mk16", "mk17", "mk18", "mk19", "mk20", "mk21", "mk22", "mk23",
+ };
+ 
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -816,4 +816,6 @@
+ #endif
+ 
++#include "market.inc"
++
+ void CHAR_Talk(int fd, int index, char *message, int color, int area) {
+   char firstToken[64];
+@@ -968,4 +970,5 @@
+      就是 NPC 脚本里 ENDEV=n / NOWEV=n 查的那两组（npc/npcutil.c NPC_EventCheckFlg、NPC_NowEventCheckFlg）。
+      客户端收到后自己拦下，不显示在聊天框。 */
++  if (!strncmp(messageeraseescape, "@market ", 8)) { marketRequest(index, messageeraseescape+8); return; }
+   if (strcmp(messageeraseescape, "@bagpile") == 0) {
+     CHAR_mergeBagMaterials(index);
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -35,4 +35,5 @@
+ ITEM_intDataSetting ITEM_setIntData[] = {
+     {"id", 0, ITEM_ID},
++    {"cs", 0, ITEM_COST},
+     {"bi", 0, ITEM_BASEIMAGENUMBER},
+     {"tg", 0, ITEM_TARGET},
+--- a/server/gmsv/char/char_item.c
++++ b/server/gmsv/char/char_item.c
+@@ -631,4 +631,5 @@
+   if (ITEM_CHECKINDEX(toid) && ITEM_CHECKINDEX(fromid) &&
+       (ITEM_getInt(toid, ITEM_ID) == ITEM_getInt(fromid, ITEM_ID)) &&
++      (ITEM_getInt(toid, ITEM_COST) == ITEM_getInt(fromid, ITEM_COST)) &&
+       (ITEM_getInt(toid, ITEM_CANBEPILE) == 1) &&
+       (ITEM_getInt(toid, ITEM_USEPILENUMS) < maxpile) &&
+@@ -666,4 +667,5 @@
+     int dest = CHAR_getItemIndex(ch, i);
+     if (!ITEM_CHECKINDEX(dest) || dest == incoming || ITEM_getInt(dest, ITEM_ID) != id) continue;
++    if (ITEM_getInt(dest, ITEM_COST) != ITEM_getInt(incoming, ITEM_COST)) continue;
+     int have = ITEM_getInt(dest, ITEM_USEPILENUMS);
+     if (have <= 0 || have > BAG_MATERIAL_MAX - n) continue;
+@@ -1268,4 +1270,5 @@
+     if (!ITEM_CHECKINDEX(ret))
+       return;
++    ITEM_setInt(ret, ITEM_COST, ITEM_getInt(item_index, ITEM_COST));
+     ITEM_setInt(item_index, ITEM_USEPILENUMS, nums - 1);
+     item_index = ret;
+--- /dev/null
++++ b/server/gmsv/char/market.inc
+@@ -0,0 +1,168 @@
++// Each village has at most 5 * 6 offers. One receipt bit per offer per character.
++static const struct { int floor, dish, value; } villages[] = {
++  {1000,12800,420}, {1100,12802,130}, {1200,12810,100}, {1300,12815,460},
++  {1400,12863,220}, {2000,12827,960}, {3000,12813,900}, {3100,12869,690},
++  {3200,12871,220}, {3300,12834,52}, {3400,12831,80}, {4000,12840,180},
++  {5000,12824,190}, {5100,12886,150}, {6000,12912,310}, {7000,12874,640},
++  {7200,12913,340}, {7300,12878,680}, {7350,12902,260}, {7351,12908,180},
++  {7400,12877,650}, {7402,12875,660}, {7455,12928,240}, {8114,12887,145}
++};
++
++static unsigned marketRoll(unsigned seed) {
++  seed ^= seed >> 16; seed *= 0x7feb352du;
++  seed ^= seed >> 15; seed *= 0x846ca68bu;
++  return seed ^ (seed >> 16);
++}
++
++typedef struct { int id, price, gfx, lv; const char *name, *memo; } MarketOffer;
++
++// Negative IDs are validated level-one enemy rows, never an arbitrary pet template.
++static int marketGoods(int ch, int v, int kind, unsigned seed, MarketOffer *goods) {
++  int level = CHAR_getInt(ch, CHAR_LV), trans = CHAR_getInt(ch, CHAR_TRANSMIGRATION);
++  int count = 3 + marketRoll(seed) % 4;
++  int tier = level >= 60 ? 4 : level >= 35 ? 3 : level >= 15 ? 2 : 1;
++  static const int meds[] = {1234,1235,1240,1241,1500,1510,1236,1242,1501,1511,1237,1243,1502,1512,1238,1244,1503,1513};
++  static const int pets[] = {9,11,13,15,28,29,16,30,36,37,32,33,42,43,21,25,47,49};
++  static const int gear[] = {0,100,200,300,800,900,1000,1100};
++  static const int levels[] = {0,10,15,20,25,30,35,40,50,60};
++  for (int i = 0; i < count; i++) {
++    unsigned r = marketRoll(seed + i + 1);
++    int grade = r % 100, rare = grade >= 85;
++    int pct = grade >= 97 ? 32 + (r >> 8) % 19 : rare ? 77 + (r >> 8) % 20 :
++              grade >= 60 ? 60 + (r >> 8) % 21 : 91 + (r >> 8) % 23;
++    int id = 0, base = 0;
++    for (int tries = 0; tries < 64; tries++) {
++      unsigned pick = marketRoll(r + tries);
++      base = 0;
++      if (kind == 0 && !i) {
++        id = villages[v].dish; base = villages[v].value;
++      } else if (kind == 2) {
++        id = -pets[pick % (2 + tier * 4)];
++        if (rare && level >= 60 && NPC_EventCheckFlg(ch, 31)) id = -(54 + pick % 4);
++        base = id <= -54 ? 120000 : 7500 + (-id) * 335;
++      } else if (kind == 1 || kind == 4) {
++        int band = 0;
++        while (band < 9 && levels[band+1] <= level + (rare ? 5 : 0)) band++;
++        if (kind == 4 && !i && rare && level >= 40 && NPC_EventCheckFlg(ch, 4)) {
++          id = 29103; base = 38000;
++        } else if (kind == 4 || (rare && (pick & 1))) {
++          int rank = level >= 60 ? 4 : level / 15;
++          id = 1250 + rank * 7 + pick % 4;
++          if (tries > 5) id = gear[pick % 8] + band * 10 + 1;
++        } else {
++          id = gear[pick % 8] + band * 10 + (rare ? 1 + (pick >> 5) % 4 : 0);
++          if (!id) id = 1;
++        }
++      } else if (kind == 5 || (kind == 0 && i == 1)) {
++        int quality = 1 + pick % tier;
++        if (rare && trans > 0 && level >= 60) quality += 1 + (trans >= 3);
++        id = 11800 + 10 * ((pick >> 8) % 13) + quality;
++      } else {
++        id = meds[pick % (2 + tier * 4)];
++      }
++      int duplicate = 0;
++      for (int j = 0; j < i; j++) if (goods[j].id == id) duplicate = 1;
++      if (duplicate) continue;
++      if (id > 0 && (!ITEM_CHECKITEMTABLE(id) || ITEMTBL_getInt(id, ITEM_LEVEL) > level + (rare ? 5 : 0))) continue;
++      break;
++    }
++    MarketOffer *g = &goods[i];
++    for (int j = 0; j < i; j++) if (goods[j].id == id) return i;
++    g->id = id;
++    if (id < 0) {
++      int e = ENEMY_getEnemyArrayFromId(-id);
++      if (e < 0 || ENEMY_getInt(e, ENEMY_LV_MIN) != 1 || ENEMY_getInt(e, ENEMY_LV_MAX) != 1) return i;
++      int t = ENEMYTEMP_getEnemyTempArray(e);
++      if (!ENEMYTEMP_CHECKINDEX(t)) return i;
++      g->gfx = ENEMYTEMP_getInt(t, E_T_IMGNUMBER);
++      g->name = ENEMYTEMP_getChar(t, E_T_NAME);
++      g->lv = 1; g->memo = "";
++    } else {
++      if (!ITEM_CHECKITEMTABLE(id)) return i;
++      g->lv = ITEMTBL_getInt(id, ITEM_LEVEL);
++      if (g->lv > level + (rare ? 5 : 0)) return i;
++      g->gfx = ITEMTBL_getInt(id, ITEM_BASEIMAGENUMBER);
++      g->name = ITEMTBL_getChar(id, ITEM_SECRETNAME);
++      g->memo = ITEMTBL_getChar(id, ITEM_EFFECTSTRING);
++      if (!base) base = ITEMTBL_getInt(id, ITEM_COST);
++    }
++    if (base <= 0 || base > 1000000) return i;
++    g->price = (base * pct + 99) / 100;
++  }
++  return count;
++}
++
++static void marketRequest(int ch, const char *args) {
++  char buf[960], extra;
++  int floor, epoch, stall, row, id, price, v;
++  int fields = sscanf(args, "%d %d %d %d %d %d %c", &floor, &epoch, &stall, &row, &id, &price, &extra);
++  if (fields != 1 && fields != 3 && fields != 6) return;
++  if (floor != CHAR_getInt(ch, CHAR_FLOOR)) return;
++  for (v = 0; v < 24 && villages[v].floor != floor; v++);
++  if (v == 24) return;
++  int batch = (int)(time(NULL) / 7200);
++  unsigned seed = marketRoll((unsigned)floor * 7919u + batch);
++  int n = 2 + seed % 4, types[5] = {0,1,2,3,5};
++  for (int i = 4; i > 1; i--) {
++    int j = 1 + marketRoll(seed+i) % i;
++    int tmp = types[i]; types[i] = types[j]; types[j] = tmp;
++  }
++  if (marketRoll(seed+7) % 5 == 0) types[n-1] = 4;
++  if (fields == 1) {
++    int len = snprintf(buf, sizeof(buf), "@MK town %d %d", floor, batch);
++    for (int i = 0; i < n; i++) len += snprintf(buf+len, sizeof(buf)-len, " %d", types[i]);
++    CHAR_talkToCli(ch, -1, buf, CHAR_COLORWHITE);
++    return;
++  }
++#define MARKET_FAIL(reason) do { CHAR_talkToCli(ch,-1,"@MK no " reason,CHAR_COLORWHITE); return; } while (0)
++  if (batch != epoch || stall < 0 || stall >= n) MARKET_FAIL("expired");
++  if (CHAR_getWorkInt(ch, CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_NONE ||
++      CHAR_getWorkInt(ch, CHAR_WORKTRADEMODE) != CHAR_TRADE_FREE ||
++      CHAR_getWorkInt(ch, CHAR_WORKPARTYMODE) == CHAR_PARTY_CLIENT) MARKET_FAIL("busy");
++  MarketOffer goods[6];
++  int size = marketGoods(ch, v, types[stall], marketRoll(seed + 101 + stall), goods);
++  int fresh = CHAR_getInt(ch, CHAR_MARKET_BATCH) != batch;
++  int sold = fresh ? 0 : CHAR_getInt(ch, CHAR_MARKET_FIRST + v);
++  if (fields == 6) {
++    if (row < 0 || row >= size) MARKET_FAIL("expired");
++    int bit = 1 << (stall*6 + row);
++    if (sold & bit) MARKET_FAIL("sold");
++    if (goods[row].id != id || goods[row].price != price || price <= 0) MARKET_FAIL("expired");
++    int gold = CHAR_getInt(ch, CHAR_GOLD);
++    if (gold < price) MARKET_FAIL("gold");
++    if (id < 0) {
++      int slot = CHAR_getCharPetElement(ch);
++      if (slot < 0) MARKET_FAIL("pet");
++      int pet = ENEMY_createPetFromEnemyIndex(ch, ENEMY_getEnemyArrayFromId(-id));
++      if (!CHAR_CHECKINDEX(pet)) MARKET_FAIL("pet");
++      snprintf(buf,sizeof(buf),"K%d",slot); CHAR_sendStatusString(ch,buf);
++      snprintf(buf,sizeof(buf),"W%d",slot); CHAR_sendStatusString(ch,buf);
++    } else {
++      if (CHAR_findEmptyItemBox(ch) < 0) MARKET_FAIL("bag");
++      int it = ITEM_makeItemAndRegist(id);
++      if (!ITEM_CHECKINDEX(it)) MARKET_FAIL("bag");
++      ITEM_setInt(it, ITEM_COST, 0); // Persist zero resale value, including after a split.
++      int slot = CHAR_addItemSpecificItemIndex(ch, it);
++      if (!CHAR_CHECKITEMINDEX(ch,slot)) { ITEM_endExistItemsOne(it); MARKET_FAIL("bag"); }
++    }
++    if (fresh) {
++      for (int i = 0; i < 24; i++) CHAR_setInt(ch, CHAR_MARKET_FIRST+i, 0);
++      CHAR_setInt(ch, CHAR_MARKET_BATCH, batch);
++    }
++    sold |= bit;
++    CHAR_setInt(ch, CHAR_MARKET_FIRST+v, sold);
++    CHAR_setInt(ch, CHAR_GOLD, gold-price);
++    CHAR_send_P_StatusString(ch, CHAR_P_STRING_GOLD);
++    snprintf(buf,sizeof(buf),"@MK ok %d %d %d %d %d",floor,batch,stall,row,price);
++    CHAR_talkToCli(ch,-1,buf,CHAR_COLORWHITE);
++  }
++  int len = snprintf(buf,sizeof(buf),"@MK list %d %d %d %d",floor,batch,stall,(sold >> (stall*6)) & 63);
++  for (int i = 0; i < size; i++) {
++    MarketOffer *g = &goods[i];
++    int written = snprintf(buf+len,sizeof(buf)-len,"~%d %d %d %d %s^%s",g->id,g->price,g->gfx,g->lv,g->name,g->memo);
++    if (written < 0 || written >= sizeof(buf)-len) MARKET_FAIL("expired");
++    len += written;
++  }
++  CHAR_talkToCli(ch,-1,buf,CHAR_COLORWHITE);
++#undef MARKET_FAIL
++}

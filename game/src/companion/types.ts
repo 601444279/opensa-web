@@ -1,4 +1,4 @@
-// M9 AI 伙伴（1~4）：基础配置与本机持久化（密码、名字、入队状态只存 localStorage，不写进仓库）。
+// M9 AI 伙伴（1~4）：基础配置与本机持久化（浏览器保留本机副本，正式服按角色加密同步）。
 import { skey } from '../store.ts';
 
 export interface CompanionHome { floor: number; x: number; y: number; place: string }
@@ -61,7 +61,7 @@ export function pickTeamLook(team: CompanionLook[]): CompanionLook {
   return best[rnd(best.length)];
 }
 
-/** 性格：只影响说话口气（入队对话、入队/重登回队/逃跑走散回队/离队时说的话） */
+/** 性格：决定属性加点和说话口气（入队对话、入队/重登回队/逃跑走散回队/离队时说的话） */
 export const PERSONALITIES = {
   hot: { name: '热血', intro: '一直想离开村子出去闯闯，浑身力气没处使！', ask: '30 级的贝鲁卡？听着就带劲，带上我！', askAny: '听说你很能打，带上我，一起去打更强的家伙！', join: '走走走，先打哪个？', back: '我回来啦，接着干！', rejoin: '刚才跑散了，我这就赶回来啦！', leave: '那我先回广场练练拳，想我了就来找我。' },
   calm: { name: '沉稳', intro: '在村里待了很久，想到外面看看。', ask: '一个人去抓 30 级的贝鲁卡太冒险了，我陪你去。', askAny: '前面的路越来越难走，我陪你一起去。', join: '准备好了，跟在你后面。', back: '我在，继续吧。', rejoin: '刚才走散了，我回到队里了。', leave: '我回广场等你，需要时再来。' },
@@ -77,7 +77,7 @@ const NAME_POOL = ['阿石', '岩风', '岚歌', '山野', '苍木', '赤羽', '
 export interface CompanionSave {
   /** 派生账号名（<老板账号前13位>_p1） */
   account: string;
-  /** 自动生成的登录密码（只存本机 localStorage） */
+  /** 自动生成的伙伴登录密码，随队伍资料加密同步 */
   pass: string;
   /** 服务端角色真实名（建角时定下） */
   charName: string;
@@ -160,6 +160,14 @@ export function loadCompanionSave(ownerUser: string, ownerChar: string, idx = 1)
     }
   } catch { /* 隐私模式或旧数据损坏 */ }
   const name = pickName(otherCompanionNames(ownerUser, ownerChar, idx));
+  const available = new Set(PIDS);
+  for (const d of COMPANION_DEFS) {
+    if (d.idx === idx) continue;
+    try {
+      const raw = localStorage.getItem(saveKey(ownerUser, ownerChar, d.idx));
+      if (raw) available.delete(JSON.parse(raw).personality);
+    } catch { /* 忽略损坏的旧记录 */ }
+  }
   const fresh: CompanionSave = {
     account: companionAccount(ownerUser, idx),
     pass: randomPass(),
@@ -169,7 +177,7 @@ export function loadCompanionSave(ownerUser: string, ownerChar: string, idx = 1)
     introShown: false,
     levelInited: false,
     look: randomLook(),
-    personality: PIDS[rnd(PIDS.length)],
+    personality: [...available][rnd(available.size)],
   };
   saveCompanion(ownerUser, ownerChar, fresh, idx);
   return fresh;

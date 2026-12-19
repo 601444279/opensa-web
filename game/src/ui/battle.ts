@@ -9,13 +9,14 @@
 //     S|宠物格 换宠物（S|-1 收回）   W|技能格|目标 宠物下指令（W|FF|FF 宠物待机）   N 什么都不做
 //   目标除了单位编号 0~19，还有 20 = 0~9 号这一边全体、21 = 10~19 号那一边全体、22 = 场上所有人、23~26 = 某一排。
 //   一方全倒或收到 BU 就算结束，客户端发 EO 告诉服务端"我离开战斗了"（battle_proc.cpp 里的 lssproto_EO_send）。
+import { loadSpr as sprData } from '../sprites.ts';
 import { aiMode } from './ai_mode.ts';
 import { idle } from './idle.ts';
 import { autoCatch, estimateCatch } from './auto_catch.ts';
 import { battleSpeed } from './battle_speed.ts';
 import { chooseAction, type AiUnit } from './battle_ai.ts';
 import { aiSetting } from './ai_setting.ts';
-import { imgButton, meta, pic, place, showBottomLine, U, uiUrl } from './skin.ts';
+import { imgButton, LH, LW, meta, pic, place, showBottomLine, U, uiUrl } from './skin.ts';
 import type { ImgButton } from './skin.ts';
 import type { PetSkill, StatusStore } from '../net/status.ts';
 import type { ProfessionUI } from './profession.ts';
@@ -34,6 +35,7 @@ export interface BattleUnit {
 type BannerItem = { kind: 'text'; text: string; short?: string } | { kind: 'hit'; atks: string[]; verb: string; tgt: string; dmgs: number[]; down: boolean };
 const SIDE_OFFSET = 10;            // 服务端 battle.h：编号 0~9 是我方（0~4 人，5~9 宠物），10~19 是敌方
 const BC_FLG_DEAD = 1 << 1;
+const BC_NO_CAPTURE = 0x80000000;  // 0138：同名同造型的任务怪和野生宠也能区分
 /** 睡眠状态位（server/gmsv/include/battle.h:379 BC_FLG_SLEEP；ui/battle_movie.ts:46） */
 const BC_FLG_SLEEP = 1 << 5;
 const BC_FLG_FADE_OUT = 1 << 9, BC_FLG_REVERSE = 1 << 10;
@@ -98,7 +100,7 @@ export function catchOrder(units: Map<number, BattleUnit>, owner: BattleUnit, lo
   const rank = (u: BattleUnit) => Number(u.no === locked) * 8
     + Number(autoCatch.hasTarget(u.name, u.gfx)) * 4 + Number(u.level === 1) * 2 + Number(!!(u.flags & BC_FLG_SLEEP));
   return [...units.values()].filter(u => (u.no < 10) !== (owner.no < 10)
-    && u.hp > 0 && !(u.flags & BC_FLG_DEAD) && u.level <= owner.level + 5
+    && u.hp > 0 && !(u.flags & (BC_FLG_DEAD | BC_NO_CAPTURE)) && u.level <= owner.level + 5
     && autoCatch.wants(u.name, u.gfx, u.level))
     .sort((a, b) => rank(b) - rank(a) || a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp) || a.no - b.no);
 }
@@ -119,6 +121,46 @@ export function backupCatch(units: Map<number, BattleUnit>, owner: BattleUnit, t
         return { helper, target };
     }
   }
+}
+
+// 各连接按同一份回合快照选人，所有普攻合计仍须低于目标余血的一半。
+export function catchPress(units: Map<number, BattleUnit>, owner: BattleUnit, team: CatchTeam, target: BattleUnit, backup?: number) {
+  const chosen = new Set<number>();
+  if (!aiMode.on || owner.hp <= 0 || target.hp <= target.maxHp * 0.3 ||
+      target.flags & (BC_FLG_SLEEP | BC_FLG_DEAD | BC_NO_CAPTURE)) return chosen;
+  if (backup === undefined) {
+    const s = team.owner, pl = s.player, pet = s.battlePet;
+    if (s.pets.filter(Boolean).length >= 5 || estimateCatch({ ...target, sleep: false },
+      { level: owner.level, quick: pl.quick ?? 0, charm: pl.charm ?? 50, luck: pl.luck ?? 0 }) <= 0) return chosen;
+    // 催眠回合也停手，避免伙伴后出手把它打醒。
+    if (pet >= 0 && (units.get(owner.no + 5)?.hp ?? 0) > 0 &&
+        pickSleepSkill(s.petSkills[pet] ?? [], s.pets[pet]?.atk ?? 0, target.hp)) return chosen;
+  }
+  const hits: { no: number; atk: number }[] = [];
+  // 麻痹、睡眠、石化、酒醉、混乱不计入可控出手。
+  const ready = (u: BattleUnit | undefined) => u && u.hp > 0 && !(u.flags & (BC_FLG_DEAD | 0x1f0));
+  for (const u of units.values()) {
+    if ((u.no < 10) !== (owner.no < 10) || u.no % 10 >= 5 || !ready(u)) continue;
+    const s = u.no === owner.no ? team.owner : team.helpers.find(h => h.name === u.name)?.status;
+    if (!s) continue;
+    if (u.no !== backup && u.hp > u.maxHp * 0.4 && ![4, 17, 18, 19].includes(s.items[2]?.type ?? -1)) {
+      const ride = s.player.ridePetNo ?? -1;
+      const atk = (s.player.atk ?? 0) + (ride >= 0 ? s.pets[ride]?.atk ?? 0 : 0);
+      if (atk > 0) hits.push({ no: u.no, atk });
+    }
+    const pet = s.battlePet;
+    if (pet < 0 || !ready(units.get(u.no + 5))) continue;
+    const skills = (s.petSkills[pet] ?? []).filter(k => k && k.field !== 2);
+    const atk = s.pets[pet]?.atk ?? 0;
+    if (atk > 0 && skills.some(k => k.id === 1)) hits.push({ no: u.no + 5, atk });
+  }
+  let left = target.hp / 2;
+  for (const hit of hits.sort((a,b) => b.atk - a.atk || a.no - b.no)) {
+    if (hit.atk >= left) continue;
+    chosen.add(hit.no);
+    left -= hit.atk;
+  }
+  return chosen;
 }
 
 // 指令石板的锚点：原版 buttonX 从 820+DX 滑进来停在 -325 处，buttonY = 65（battle_menu.cpp）；方向 D 的图整体再挪 (-34, +10)，和设计稿一致
@@ -146,36 +188,31 @@ function battlePos(no: number): [number, number] {
 /** 双方站定后到第一回合之间至少停多久（毫秒），倍速再高也不短于它 */
 const SETTLE_MIN_MS = 800;
 const GROUND_BOX = { X0: -240, Y0: -160, W: 1200, H: 800, K: 2 } as const;
-interface UnitEl { root: HTMLDivElement; body: HTMLImageElement; hp: HTMLDivElement; rhp: HTMLDivElement; no: HTMLImageElement; gfx: number; bmp: number; actor: Actor; drawnLife?: number }
-const sprCache = new Map<number, Promise<SprJson>>();
-function sprData(gfx: number): Promise<SprJson> {
-  let p = sprCache.get(gfx);
-  if (!p) { p = fetch(`/api/spr/${gfx}.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null); sprCache.set(gfx, p); }
-  return p;
-}
+interface UnitEl { root: HTMLDivElement; body: HTMLImageElement; hp: HTMLDivElement; rhp: HTMLDivElement; no: HTMLImageElement; gfx: number; bmp: number; actor: Actor; drawnLife?: number; x?: number; y?: number; z?: number; hidden?: boolean }
 
 /** 战斗里单位和特效的帧图：下好、解码好才换上去（没好之前接着画上一帧，图和位置都不动）。
  *  原来是位置先按新帧挪、img 的 src 换了还在下，高清图一张 100 多 KB，出招时人会闪（老板 12-10 提） */
 const imgReady = new Set<number>();
-const imgLoading = new Map<number, Promise<void>>();
-function loadImg(bmp: number): Promise<void> {
-  let p = imgLoading.get(bmp);
-  if (!p) {
-    p = new Promise<void>((res) => {
-      const im = new Image();
-      const done = () => { imgReady.add(bmp); res(); };
-      im.onload = () => { im.decode().then(done, done); };
-      im.onerror = done;
-      im.src = `/api/gfx/${bmp}.png`;
-    });
-    imgLoading.set(bmp, p);
-  }
-  return p;
+const imgLoading = new Set<number>();
+function loadImg(bmp: number) {
+  if (imgReady.has(bmp) || imgLoading.has(bmp)) return;
+  imgLoading.add(bmp);
+  const im = new Image();
+  // 只在下载中保留标记，临时断线后允许重新取图。
+  const failed = () => { setTimeout(() => imgLoading.delete(bmp), 3000); };
+  im.onload = () => {
+    void im.decode().then(() => {
+      imgLoading.delete(bmp);
+      imgReady.add(bmp);
+    }, failed);
+  };
+  im.onerror = failed;
+  im.src = `/api/gfx/${bmp}.png`;
 }
 /** 单位一进场就把它朝着的方向上所有动作的帧都先下好 */
 function preloadUnit(d: SprJson, dir: number) {
-  const acts = d?.actions; if (!acts) { if (d?.still) void loadImg(d.still.bmp); return; }
-  for (const a of Object.values(acts)) for (const fr of (a[String(dir)] ?? Object.values(a)[0])?.frames ?? []) void loadImg(fr.bmp);
+  const acts = d?.actions; if (!acts) { if (d?.still) loadImg(d.still.bmp); return; }
+  for (const a of Object.values(acts)) for (const fr of (a[String(dir)] ?? Object.values(a)[0])?.frames ?? []) loadImg(fr.bmp);
 }
 
 /** 等着点目标的那条指令：cmd 是 H/T/J/I/W，arg 是精灵/道具/技能编号，kind 区分三套目标规则 */
@@ -188,6 +225,12 @@ export class BattleUI {
   private ground!: HTMLCanvasElement;
   private quakeCv!: HTMLCanvasElement;
   private groundNo = -1;
+  private opaque = false;
+  get coversMap() {
+    // 背景居中。水波、地震在底部最多移走 24 行，缩放边缘再留 2 格像素。
+    return this.active && this.opaque && !this.root.hidden && !this.ground.hidden &&
+      LW <= GROUND_BOX.W - 4 && LH <= GROUND_BOX.H - 2 * (24 + 2);
+  }
   /** 战斗背景画好（或放弃）时 resolve，进场切场要等它 */
   private groundReady: Promise<void> = Promise.resolve();
   /** 开场切场（地图碎块掉下去、战场碎块掉下来）还在放：这时不处理服务端消息（原版 BATTLE_SUBPROC_IN_PRODUCE 放完才收 BC） */
@@ -198,7 +241,7 @@ export class BattleUI {
   /** 进战斗那一刻地图画面的快照（main 接 world.snapshot），切场时把它切成碎块往下掉 */
   mapShot: () => { canvas: HTMLCanvasElement; rect: DOMRect } | null = () => null;
   private unitEls = new Map<number, UnitEl>();
-  private animRaf = 0;
+  private animRaf: number | null = null;
   /** 演出舞台（battle_movie.ts，照原版 oft.cpp）：单位的位置、动作都在里面一拍一拍推进（一拍 = 原版 16 毫秒 ÷ 战斗速度） */
   private stage!: Stage;
   /** 演出放着的时候，后面的消息（BC、BA…）排队等它演完，照原版 battle_proc 的顺序 */
@@ -293,7 +336,7 @@ export class BattleUI {
   onCatchBlocked: (msg: string) => void = () => {};
   /** 战斗里右下「宠物」钮：开关宠物窗（12-17 老板：战斗时宠物面板也常驻） */
   onPets: () => void = () => {};
-  /** 每回合场上的单位（图鉴「见过就点亮」用） */
+  /** 每回合场上的单位（图鉴解锁资料用） */
   onSeen: (units: { name: string; gfx: number }[]) => void = () => {};
   /** 战斗中的音效钩子（M2-5 接声音用）：attack / hurt / capture / levelup / win / lose */
   onSound: (kind: string) => void = () => {};
@@ -430,6 +473,8 @@ export class BattleUI {
     this.ground.hidden = false;
     if (no === this.groundNo) return;
     this.groundNo = no;
+    this.opaque = false;
+    this.wavePhase = -1;
     const { X0, Y0, W, H, K } = GROUND_BOX;
     const cv = this.ground;
     cv.width = W * K; cv.height = H * K;
@@ -463,7 +508,17 @@ export class BattleUI {
       }
       const loaded = await Promise.all(draws.map((t) => img(t.m.bmp)));
       if (this.groundNo !== no) return;
+      this.wavePhase = -1;
       draws.forEach((t, k) => { const im = loaded[k]; if (im) g.drawImage(im, (t.x - X0) * K, (t.y - Y0) * K, t.m.w * K, t.m.h * K); });
+      // 切换战场时只验一次透明度。缺图、透底或窗口超出战场时继续画下面的地图。
+      const check = () => {
+        if (this.groundNo !== no) return;
+        const pixels = g.getImageData(0, 0, cv.width, cv.height).data;
+        for (let i = 3; i < pixels.length; i += 4) if (pixels[i] !== 255) return;
+        this.opaque = true;
+      };
+      if (typeof requestIdleCallback !== 'undefined') requestIdleCallback(check, { timeout: 1500 });
+      else setTimeout(check, 0);
     }).catch(() => { /* 取不到就留着暗下去的地图 */ });
   }
 
@@ -594,7 +649,10 @@ export class BattleUI {
       gfx: (no, g) => {   // BN 换装备换了造型：直接换图，不重建单位
         const u = this.units.get(no); if (u) u.gfx = g;
         const ue = this.unitEls.get(no); if (!ue) return;
-        ue.gfx = g; void sprData(g).then((d) => { preloadUnit(d, ue.actor.baseDir); ue.actor.spr = d; ue.actor.restart(); });
+        ue.gfx = g; void sprData(g).then((d) => {
+          if (ue.gfx !== g || this.unitEls.get(no) !== ue) return;
+          preloadUnit(d, ue.actor.baseDir); ue.actor.spr = d; ue.actor.restart();
+        });
       },
       text: (lines) => this.showKanji(lines),
       nix: (no) => this.startNix(no),
@@ -829,8 +887,13 @@ export class BattleUI {
 
   // ---------- 战场上的单位（原版 oft.cpp 的站位表和 battle_menu.cpp HpMeterDisp） ----------
   /** 每帧：按原版每拍 16 毫秒推进演出（battle_movie.ts；战斗速度 1.5~4 倍时一拍相应变短；飘字最多 2 倍），再照着摆单位、换图、画飘字 */
+  private requestFrame() {
+    // 演出中刷新血条、换人或冒 No! 也会触发 render。同一帧只排一次下一拍。
+    if (this.active && this.animRaf === null) this.animRaf = requestAnimationFrame(this.animate);
+  }
+
   private animate = () => {
-    this.animRaf = 0;
+    this.animRaf = null;
     if (!this.active) return;
     const now = performance.now();
     const T = battleSpeed.tickMs;
@@ -847,7 +910,7 @@ export class BattleUI {
     if (nt > 30) { nt = 30; this.lastTextTick = now; }
     for (let k = 0; k < nt; k++) this.stage.tickText();
     this.draw();
-    this.animRaf = requestAnimationFrame(this.animate);
+    this.requestFrame();
   };
 
   /** 不听指挥：照 pet_nix_tbl 左右扭头，“No!”到时收起 */
@@ -869,15 +932,21 @@ export class BattleUI {
     // 地震时（还有 148~150 号战场一直）单位按自己的纵坐标上下错开（原版 set_raster_pos）；跟着单位的特效一起错开
     const wave = st.quaking || this.waveMap();
     const qdy = (y: number) => (wave ? -RASTER_TBL[((Math.floor(y) >> 3) + st.piyoPoint + (st.quaking ? st.quakeCur : 0)) & 63] : 0);
-    let lifeChanged = false;
     for (const ue of this.unitEls.values()) {
       const a = ue.actor;
-      ue.root.style.display = a.hidden ? 'none' : '';
-      if (a.life !== ue.drawnLife) lifeChanged = true;   // 演出里扣了血、补了血：这一帧重画血条
-      pos(ue.root, a.x, a.y + qdy(a.y));
-      ue.root.style.zIndex = String(Math.round(a.y));
+      if (a.life !== ue.drawnLife || a.hidden !== ue.hidden) {
+        const u = this.units.get(a.no);
+        if (u) this.drawMeters(u, ue);
+      }
+      const y = a.y + qdy(a.y);
+      if (ue.x !== a.x || ue.y !== y) {
+        pos(ue.root, a.x, y);
+        ue.x = a.x; ue.y = y;
+      }
+      const z = Math.round(a.y);
+      if (ue.z !== z) { ue.root.style.zIndex = String(z); ue.z = z; }
       const fr = a.frame ?? a.spr?.still;
-      if (fr && fr.bmp !== ue.bmp && !imgReady.has(fr.bmp)) void loadImg(fr.bmp);
+      if (fr && fr.bmp !== ue.bmp && !imgReady.has(fr.bmp)) loadImg(fr.bmp);
       else if (fr && fr.bmp !== ue.bmp) {
         ue.bmp = fr.bmp;
         const st = ue.body.style;
@@ -886,7 +955,6 @@ export class BattleUI {
         ue.body.src = `/api/gfx/${fr.bmp}.png`;
       }
     }
-    if (lifeChanged) this.render();
     // 飘字：伤害数字（原版字体，颜色照调色板）、Miss/Guard/Counter 字图、打中火花
     const live = new Set(this.stage.effects);
     for (const [e, el] of this.effEls) if (!live.has(e)) { el.remove(); this.effEls.delete(e); }
@@ -918,7 +986,7 @@ export class BattleUI {
         // 精灵、状态、倒地星星：自己的动作帧，跟单位一样摆
         const f = e.anim!.frame, im = el as HTMLImageElement;
         el.style.display = f && !e.hide ? '' : 'none';
-        if (f && im.dataset.img !== String(f.bmp) && !imgReady.has(f.bmp)) void loadImg(f.bmp);
+        if (f && im.dataset.img !== String(f.bmp) && !imgReady.has(f.bmp)) loadImg(f.bmp);
         else if (f && im.dataset.img !== String(f.bmp)) {
           im.dataset.img = String(f.bmp);
           im.src = `/api/gfx/${f.bmp}.png`;
@@ -942,6 +1010,7 @@ export class BattleUI {
   }
 
   /** 148~150 号战场（原版水底那几张）一直像水波一样晃，和地震同一套 */
+  private wavePhase = -1;
   private waveMap() { return this.groundNo >= 148 && this.groundNo <= 150; }
   /** 地震（攻击魔法放的时候）：背景每 8 行一条，各自往上错开 piyo_tbl[(条号 + piyo_point + 地震格) & 63] + 12（原版 DrawBattleMap raster） */
   private drawQuake() {
@@ -950,15 +1019,18 @@ export class BattleUI {
       if (!this.quakeCv.hidden) { this.quakeCv.hidden = true; this.ground.style.visibility = ''; }
       return;
     }
-    const { X0, Y0, W, H, K } = GROUND_BOX;
+    // 水面每隔几拍才换相位，地震时按实际偏移更新。相位没变就沿用上一张画布。
+    const value = (st.piyoPoint + st.quakeCur) & 63;
     const cv = this.quakeCv;
+    if (!cv.hidden && this.wavePhase === value) return;
+    this.wavePhase = value;
+    const { Y0, W, H, K } = GROUND_BOX;
     if (cv.width !== this.ground.width) { cv.width = this.ground.width; cv.height = this.ground.height; }
     cv.style.cssText = this.ground.style.cssText;
     cv.style.visibility = '';
     cv.hidden = false; this.ground.style.visibility = 'hidden';
     const g = cv.getContext('2d')!;
     g.clearRect(0, 0, cv.width, cv.height);
-    const value = st.piyoPoint + st.quakeCur;
     for (let y = Y0; y < Y0 + H; y += 8) {
       const off = RASTER_TBL[((y >> 3) + value) & 63] + 12;
       g.drawImage(this.ground, 0, (y + off - Y0) * K, W * K, 8 * K, 0, (y - Y0) * K, W * K, 8 * K);
@@ -969,7 +1041,7 @@ export class BattleUI {
   private unitInfo(u: BattleUnit) {
     if (u.no === this.myNo) return `${u.name} Lv:${u.level} HP:${u.hp}/${u.maxHp} MP:${this.status ? (this.s.player.mp ?? 0) : this.mp}`;
     if ((u.no >= SIDE_OFFSET) === (this.myNo >= SIDE_OFFSET)) return `${u.name} Lv:${u.level} HP:${u.hp}/${u.maxHp}`;
-    return `${u.name}  Lv:${u.level}`;
+    return `${u.name}  Lv:${u.level}${u.flags & BC_NO_CAPTURE ? " · 不可捕捉" : ""}`;
   }
 
   private unitEl(u: BattleUnit): UnitEl {
@@ -1022,7 +1094,11 @@ export class BattleUI {
       root.animate([{ transform: `translate(calc(var(--u, 1px) * ${off}), calc(var(--u, 1px) * ${off}))` }, { transform: 'none' }], { duration: battleSpeed.ms(42), easing: 'ease-out' });
     }
     const keep = ue;
-    void sprData(u.gfx).then((d) => { keep.actor.spr = d; preloadUnit(d, keep.actor.baseDir); });
+    const gfx = u.gfx;
+    void sprData(gfx).then((d) => {
+      if (keep.gfx !== gfx || this.unitEls.get(u.no) !== keep) return;
+      keep.actor.spr = d; preloadUnit(d, keep.actor.baseDir);
+    });
     this.unitEls.set(u.no, ue);
     return ue;
   }
@@ -1161,14 +1237,14 @@ export class BattleUI {
       mp: this.player.mp ?? this.mp, maxMp: this.player.maxMp ?? 100,
       items: this.s.items, magics: this.s.magics,
       petSkills: pet >= 0 ? this.s.petSkills[pet] ?? [] : [], hasBattlePet: pet >= 0 && this.petInBattle(),
-      first: this.aiFirst && !candidates.length,
+      catching: candidates.length > 0, first: this.aiFirst && !candidates.length,
     }, aiSetting());
     if (r.usedFirst) this.aiFirst = false;
     // 自动捉宠（ui/auto_catch.ts，12-11 老板方案）：
     //   1. 捕捉公式见 server/gmsv/battle/battle_event.c:3691 BATTLE_CaptureCheck（高人 5 级以上必失败，残血/睡眠加成大）；
     //      受伤害会立刻打醒睡眠（battle_event.c:1442），所以目标睡着时绝不打。
     //   2. 指定宠按任务或培养抓，其他宠按点亮图鉴抓。主角满栏时优先让伙伴代抓指定宠。
-    //   3. 宠物有安全催眠技先催眠 → 已睡直接抓 → 未睡且血 > 30% 时估伤不打死（宠物攻 < 目标剩余血一半）则宠物普攻压血、人防御 → 否则人捕捉、宠物待机。
+    //   3. 宠物有安全催眠技先催眠 → 已睡直接抓 → 未睡且血 > 30% 时全队按合计攻击力分配普攻 → 否则人捕捉、宠物待机。
     const canCatchNow = !this.caughtThisBattle && autoCatch.on && r.player !== 'E' && !!me && !(me.flags & BC_FLG_DEAD) && me.hp > 0;
     if (canCatchNow) {
       const myLv = me.level;
@@ -1191,8 +1267,11 @@ export class BattleUI {
           aiMode.set(false);
           this.onCatchBlocked(r.label);
         }
-        if (!playerOff) r.player = 'G';
-        r.pet = 'W|FF|FF';
+        const press = plan && catchPress(this.units, me, this.catchTeam(), plan.target, plan.helper.no);
+        if (!playerOff) r.player = plan && press?.has(me.no) ? `H|${X(plan.target.no)}|FIX` : 'G';
+        const normal = press?.has(this.myPetNo) && !(this.bpFlag & BP_PET_MENU_OFF) &&
+          this.s.petSkills[pet]?.find(k => k && k.field !== 2 && k.id === 1);
+        r.pet = plan && normal ? `W|${X(normal.slot)}|${X(plan.target.no)}|FIX` : 'W|FF|FF';
         target = undefined;
       } else if (target && playerOff) {
         r.pet = 'W|FF|FF';
@@ -1217,8 +1296,7 @@ export class BattleUI {
         const sleepSk = !sleeping && petReady ? pickSleepSkill(petSkills, petAtk, target.hp) : null;
         // 宠物普通攻击（petskill2.txt id=1 PETSKILL_NormalAttack，同 battle_ai.ts:228）
         const normalAtk = petReady ? petSkills.find((k) => k.id === 1) ?? null : null;
-        // BC 包不含敌人防御，按保守规则：宠物攻击力 >= 目标剩余血的 1/2 就不打，宁可不打也别打死
-        const safeHit = petAtk > 0 && petAtk < target.hp / 2;
+        const press = catchPress(this.units, me, this.catchTeam(), target);
 
         if (sleepSk) {
           const skTgt = sleepSk.target === 3 ? otherSide : sleepSk.target === 4 ? 22 : target.no;
@@ -1229,9 +1307,9 @@ export class BattleUI {
           r.player = `T|${X(target.no)}|FIX`; autoCatch.noteTry(target.name, target.gfx);
           r.pet = 'W|FF|FF';
           r.label = `自动捉宠：捕捉 ${target.name}（已催眠）`;
-        } else if (hpRatio > 0.3 && normalAtk && safeHit) {
-          r.player = 'G';
-          r.pet = `W|${X(normalAtk.slot)}|${X(target.no)}|FIX`;
+        } else if (press.has(me.no) || (normalAtk && press.has(this.myPetNo))) {
+          r.player = press.has(me.no) ? `H|${X(target.no)}|FIX` : 'G';
+          r.pet = normalAtk && press.has(this.myPetNo) ? `W|${X(normalAtk.slot)}|${X(target.no)}|FIX` : 'W|FF|FF';
           r.label = `自动捉宠：先压血 ${target.name}（剩 ${hpPct}%）`;
         } else {
           r.player = `T|${X(target.no)}|FIX`; autoCatch.noteTry(target.name, target.gfx);
@@ -1322,6 +1400,10 @@ export class BattleUI {
     const p = this.pending;
     if (!p || this.phase === 'none') return;
     const dead = !!(u.flags & BC_FLG_DEAD);
+    if (p.cmd === 'T' && (u.flags & BC_NO_CAPTURE)) {
+      showBottomLine(`这只${u.name}不可捕捉`);
+      return;
+    }
     if (!this.canTarget(p, u)) return;
     if (dead && !(p.kind === 'skill' && p.target === SKILL_DEATH)) return;
     const arg = p.arg != null ? `|${X(p.arg)}` : '';
@@ -1336,7 +1418,7 @@ export class BattleUI {
   private canTarget(p: Pending, u: BattleUnit): boolean {
     const enemy = (u.no >= SIDE_OFFSET) !== (this.myNo >= SIDE_OFFSET);
     const self = p.cmd === 'W' ? this.myPetNo : this.myNo;
-    if (p.cmd === 'T') return enemy;
+    if (p.cmd === 'T') return enemy && !(u.flags & BC_NO_CAPTURE);
     if (p.kind === 'magic' && (p.target === MAGIC_SINGLE || p.target === MAGIC_ONE_ROW)) return enemy;
     if (p.target === T.OTHER_NOT_ME) return u.no !== self;
     if (p.target === T.NOT_ME_AND_PET) return u.no !== this.myNo && u.no !== this.myPetNo;
@@ -1628,6 +1710,8 @@ export class BattleUI {
     this.onSound('bgmFade');
     void this.outProduce().then(() => {
       this.active = false;
+      if (this.animRaf !== null) cancelAnimationFrame(this.animRaf);
+      this.animRaf = null;
       this.root.hidden = true;
       this.hoverNo = -1;
       showBottomLine('');
@@ -1648,7 +1732,7 @@ export class BattleUI {
     const dir = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
     const pieces = clip.map((cp, i) => {
       const c = root.cloneNode(true) as HTMLElement;
-      c.querySelectorAll('canvas').forEach((cv, k) => { const s = srcCanvas[k]; if (s && s.width) cv.getContext('2d')?.drawImage(s, 0, 0); });
+      c.querySelectorAll('canvas').forEach((cv, k) => { const s = srcCanvas[k]; if (s && !s.hidden && s.style.visibility !== 'hidden' && s.width) cv.getContext('2d')?.drawImage(s, 0, 0); });
       c.style.clipPath = cp; c.style.pointerEvents = 'none';
       host.append(c);
       return c.animate([{ transform: 'none' }, { transform: `translate(${dir[i][0] * 360 * U}px, ${dir[i][1] * 360 * U}px)` }], { duration: battleSpeed.ms(90), easing: 'linear', fill: 'forwards' });   // 原版 Produce4Way 90 帧
@@ -1793,6 +1877,60 @@ export class BattleUI {
     if (at < text.length) host.append(text.slice(at));
   }
 
+  // 演出扣血时只改当事人的血条，不重建全场的血条、指令和按钮。
+  private drawMeters(u: BattleUnit, ue: UnitEl) {
+    const dead = !!(u.flags & BC_FLG_DEAD);
+    // 血条框照原版（battle_menu.cpp HpMeterDisp）：画在脚底往上 80，自己 26019（带 PLAYER 牌），自己的宠物 26020（带 PET 牌），其他人 26014。
+    // 框里画 1 像素高的细线：两根绿线是血，自己的框下面再两根黄线是气（原版用 pc.mp / pc.maxMp）；满条 40 像素，从框左边第 3 像素起。
+    // 线的位置照原版坐标换到框图左上角：26019 血 9~10 行、气 13~14 行；26020 血 9~10 行；26014 血 4~5 行。血 0 原版不画框。
+    const hp = ue.hp;
+    const frame = u.no === this.myNo ? 26019 : u.no === this.myPetNo ? 26020 : 26014;
+    if (hp.dataset.f !== String(frame)) {
+      hp.dataset.f = String(frame);
+      hp.style.backgroundImage = `url(${uiUrl(frame)})`;
+      const m = meta(frame) ?? { ox: -24, oy: -5, w: 48, h: 10 };
+      hp.style.left = `calc(var(--u, 1px) * ${m.ox})`; hp.style.top = `calc(var(--u, 1px) * ${-80 + m.oy})`;
+      hp.style.width = `calc(var(--u, 1px) * ${m.w})`; hp.style.height = `calc(var(--u, 1px) * ${m.h})`;
+    }
+    let lines = 0;
+    const line = (cls: string, top: number, v: number, max: number, box = hp) => {
+      const index = box === hp ? lines++ : 0;
+      let l = box.children[index] as HTMLElement | undefined;
+      if (l?.className !== cls) {
+        l = document.createElement('i'); l.className = cls;
+        box.insertBefore(l, box.children[index] ?? null);
+      }
+      // 取整到整像素：--u 不是整数时线会落在半个像素上，边发虚
+      l.style.top = `round(calc(var(--u) * ${top}), 1px)`;
+      l.style.width = `round(calc(var(--u) * ${max > 0 ? Math.floor(Math.max(0, Math.min(1, v / max)) * 40) : 0}), 1px)`;
+    };
+    // 12-16 老板：扣血要当场看到——演出单位的 life 是演出里实时扣的（每回合开头跟服务端同步），血条照它画
+    const lv = ue.actor.maxLife > 0 ? ue.actor.life : u.hp, lm = ue.actor.maxLife > 0 ? ue.actor.maxLife : u.maxHp;
+    ue.drawnLife = ue.actor.life;
+    if (ue.hidden !== ue.actor.hidden) {
+      ue.hidden = ue.actor.hidden;
+      ue.root.style.display = ue.hidden ? 'none' : '';
+    }
+    line('hpl', frame === 26014 ? 4 : 9, lv, lm);
+    // 12-16 老板说看不到伙伴气条：其实画了，只是伙伴打连场气常是 0，线长 0 看不见——气条底下垫一根暗黄的底槽，空了也看得出
+    if (frame === 26019 && this.status) { line('mpt', 13, 1, 1); line('mpl', 13, this.s.player.mp ?? 0, this.s.player.maxMp ?? 0); }
+    else if (frame === 26014) { const m = this.mpOf(u); if (m) { line('mpt', 6.5, 1, 1); line('mpl', 6.5, m.mp, m.maxMp); } }
+    // 12-15 老板：敌我双方的血条、气条常驻，演出时、等结果时也画（倒下的、冒“No!”的那一下照旧不画）
+    // 12-16 老板：怪死了血条还在——演出里已经打倒了（演出单位的 life 归 0），新血量要等这回合演完才到；以演出里的为准
+    hp.hidden = dead || u.hp <= 0 || ue.actor.life <= 0 || this.nix.has(u.no) || ue.actor.hidden;
+    // 12-16 老板：1 级宠出现做个标记（1 级抓回来成长最好），敌方 1 级的在血条左边挂个金色「1级」
+    if (u.level === 1 && (u.no >= SIDE_OFFSET) !== (this.myNo >= SIDE_OFFSET)) {
+      if (hp.children[lines]?.className !== 'lv1') {
+        const tag = document.createElement('b'); tag.className = 'lv1'; tag.textContent = '1级';
+        hp.insertBefore(tag, hp.children[lines] ?? null);
+      }
+      lines++;
+    }
+    while (hp.childElementCount > lines) hp.lastElementChild!.remove();
+    ue.rhp.hidden = hp.hidden || u.no !== this.myNo || !(u.ride > 0);
+    if (!ue.rhp.hidden) line('hpl', 9, u.petHp, u.petMaxHp, ue.rhp);
+  }
+
   private render() {
     this.aiLabelEl.textContent = this.aiLabel;
     this.aiLabelEl.hidden = !(this.aiLabel && this.stage.playing);
@@ -1802,45 +1940,7 @@ export class BattleUI {
       const dead = !!(u.flags & BC_FLG_DEAD);
       ue.root.classList.toggle('dead', dead);
       ue.root.classList.toggle('target', !!(this.pending && this.phase !== 'none' && this.canTarget(this.pending, u) && !dead));
-      // 血条框照原版（battle_menu.cpp HpMeterDisp）：画在脚底往上 80，自己 26019（带 PLAYER 牌），自己的宠物 26020（带 PET 牌），其他人 26014。
-      // 框里画 1 像素高的细线：两根绿线是血，自己的框下面再两根黄线是气（原版用 pc.mp / pc.maxMp）；满条 40 像素，从框左边第 3 像素起。
-      // 线的位置照原版坐标换到框图左上角：26019 血 9~10 行、气 13~14 行；26020 血 9~10 行；26014 血 4~5 行。血 0 原版不画框。
-      const hp = ue.hp;
-      const frame = u.no === this.myNo ? 26019 : u.no === this.myPetNo ? 26020 : 26014;
-      if (hp.dataset.f !== String(frame)) {
-        hp.dataset.f = String(frame);
-        hp.style.backgroundImage = `url(${uiUrl(frame)})`;
-        const m = meta(frame) ?? { ox: -24, oy: -5, w: 48, h: 10 };
-        hp.style.left = `calc(var(--u, 1px) * ${m.ox})`; hp.style.top = `calc(var(--u, 1px) * ${-80 + m.oy})`;
-        hp.style.width = `calc(var(--u, 1px) * ${m.w})`; hp.style.height = `calc(var(--u, 1px) * ${m.h})`;
-      }
-      hp.replaceChildren();
-      const line = (cls: string, top: number, v: number, max: number, box = hp) => {
-        const l = document.createElement('i'); l.className = cls;
-        // 取整到整像素：--u 不是整数时线会落在半个像素上，边发虚
-        l.style.top = `round(calc(var(--u) * ${top}), 1px)`;
-        l.style.width = `round(calc(var(--u) * ${max > 0 ? Math.floor(Math.max(0, Math.min(1, v / max)) * 40) : 0}), 1px)`;
-        box.appendChild(l);
-      };
-      // 12-16 老板：扣血要当场看到——演出单位的 life 是演出里实时扣的（每回合开头跟服务端同步），血条照它画
-      const lv = ue.actor.maxLife > 0 ? ue.actor.life : u.hp, lm = ue.actor.maxLife > 0 ? ue.actor.maxLife : u.maxHp;
-      ue.drawnLife = lv;
-      line('hpl', frame === 26014 ? 4 : 9, lv, lm);
-      // 12-16 老板说看不到伙伴气条：其实画了，只是伙伴打连场气常是 0，线长 0 看不见——气条底下垫一根暗黄的底槽，空了也看得出
-      if (frame === 26019 && this.status) { line('mpt', 13, 1, 1); line('mpl', 13, this.s.player.mp ?? 0, this.s.player.maxMp ?? 0); }
-      else if (frame === 26014) { const m = this.mpOf(u); if (m) { line('mpt', 6.5, 1, 1); line('mpl', 6.5, m.mp, m.maxMp); } }
-      // 什么时候画血条照原版：选指令时（BattleMenuProc）20 个全画；指令下完等结果时（RECEIVE_MOVIE）只画自己这一边；
-      // 演出时（MOVIE）不画——这版没有逐条演出，冒“No!”的那一下就是演出，那只单位先不画，免得“No!”压在框上
-      // 12-15 老板：敌我双方的血条、气条常驻，演出时、等结果时也画（倒下的、冒“No!”的那一下照旧不画）
-      // 12-16 老板：怪死了血条还在——演出里已经打倒了（演出单位的 life 归 0），新血量要等这回合演完才到；以演出里的为准
-      hp.hidden = dead || u.hp <= 0 || ue.actor.life <= 0 || this.nix.has(u.no) || ue.actor.hidden;
-      // 12-16 老板：1 级宠出现做个标记（1 级抓回来成长最好），敌方 1 级的在血条左边挂个金色「1级」
-      if (u.level === 1 && (u.no >= SIDE_OFFSET) !== (this.myNo >= SIDE_OFFSET)) {
-        const tag = document.createElement('b'); tag.className = 'lv1'; tag.textContent = '1级'; hp.appendChild(tag);
-      }
-      ue.rhp.replaceChildren();
-      ue.rhp.hidden = hp.hidden || u.no !== this.myNo || !(u.ride > 0);
-      if (!ue.rhp.hidden) line('hpl', 9, u.petHp, u.petMaxHp, ue.rhp);
+      this.drawMeters(u, ue);
       const t0 = this.nix.get(u.no);
       if (t0 != null && ue.no.hidden) {
         ue.no.hidden = false;
@@ -1848,7 +1948,7 @@ export class BattleUI {
       }
     }
     if (this.hoverNo >= 0) { const hu = this.units.get(this.hoverNo); showBottomLine(hu ? this.unitInfo(hu) : ''); }
-    if (!this.animRaf && this.active) this.animRaf = requestAnimationFrame(this.animate);
+    this.requestFrame();
 
     // 指令石板：人的回合出 PLAYER 石板，宠物的回合出 PET 石板，指令下完滑出画面
     (this.slabP.querySelector('button[aria-label="自动战斗"]') as ImgButton | null)?.setOn(aiMode.on);

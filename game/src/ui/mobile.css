@@ -4,7 +4,11 @@
    - (pointer: coarse) = 手指点的设备（手机、平板）。 */
 html, body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 * { -webkit-tap-highlight-color: transparent; }
-#stage canvas { touch-action: none; }
+#stage canvas { display: block; touch-action: none; }
+@media (pointer: coarse) {
+  #stage { height: 100dvh; overflow: hidden; }
+  html.skin body #systemWin[data-page="main"] { height: calc(var(--u) * 288); }
+}
 img { -webkit-touch-callout: none; }
 @media (pointer: coarse) {
   html.skin body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -51,3 +55,29 @@ html.bar2 #pokedexWin .px-detail { flex: 1 1 auto; }
 /* 动作面板选项多，横屏放不下：限高，里面滚动 */
 html.skin body #actionWin { max-height: calc(100vh - var(--u) * 90); }
 html.skin body #actionWin .sk-body { overflow-y: auto; min-height: 0; }
+
+/* 手机横屏，小地图保持 4:3，工具栏占用高度时给任务按钮留空间。 */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  :root { --home-gap: max(24px, env(safe-area-inset-bottom, 0px)); }
+  /* 顶栏自己等比放大，图标和底板共用原版坐标。 */
+  #hudLayer > :is(.hud-name, .sk-pic, #mailHit):not(.hud-tr, .bar-strip) {
+    --u: min(1.18px, 0.18vw);
+  }
+  #hudLayer .hud-name:not(.hud-tr)::before { content: ''; position: absolute; inset: -3px -1px; }
+  #hudLayer .hud-name > span { display: none; }
+  #hudLayer :is(.bar-strip, .bar-btn), html.skin body #chat {
+    translate: 0 calc(-1 * var(--home-gap));
+  }
+  html.skin body:has(#hudLayer:not([hidden])):not(:has(#battle:not([hidden]))) #aiMode {
+    top: auto; bottom: calc(var(--home-gap) + 38px); left: auto; right: 12px;
+  }
+  #bottomLine { bottom: calc(var(--home-gap) + 38px); }
+  html.skin body #systemWin .sk-opt { touch-action: manipulation; min-height: min(34px, 8dvh); min-width: 84%; }
+  html.skin body #systemWin .sk-body { gap: 0; }
+  html.skin body #systemWin .sk-optnote { font-size: max(12px, var(--fs)); }
+  html.skin body #minimap canvas { width: clamp(100px, 34dvh, 156px); height: auto; margin: auto; }
+  html.skin body #minimap .mmtitle { min-height: 24px; line-height: 24px; font-size: 12px; padding-bottom: 0; }
+  html.skin body #chat .bar { height: calc(var(--u) * var(--bar-k) * 24); }
+  html.skin body #chat input { font-size: 16px; height: 100%; }
+  html.skin body #chat .log { max-height: 16dvh; }
+}

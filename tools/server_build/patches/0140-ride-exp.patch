@@ -1,0 +1,11 @@
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -5866,7 +5866,7 @@
+           // andy_edit
+           if (CHAR_CHECKINDEX(ridepet)) {
+             int ridepet_level = CHAR_getInt(ridepet, CHAR_LV);
+-            fix_exp = BATTLE_calcExp(char_level, enemy_level, base_exp);
++            fix_exp = BATTLE_calcExp(ridepet_level, enemy_level, base_exp);
+             fix_exp *= 0.6;
+             CHAR_setWorkInt(ridepet, CHAR_WORKGETEXP,
+                             CHAR_getWorkInt(ridepet, CHAR_WORKGETEXP) + fix_exp);

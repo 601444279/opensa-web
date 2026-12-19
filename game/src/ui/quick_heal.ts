@@ -17,8 +17,6 @@ const healMemo = (memo: string) => has(memo, '耐久力') && /回复|恢复/.tes
 
 /** 一个出手补血的人：用他自己的精灵和包里的肉 */
 export interface Healer {
-  /** 说结果时叫他什么（你自己写“你”） */
-  name: string;
   status: StatusStore;
   useMagic: (slot: number, target: number) => void;
   useItem: (slot: number, target: number) => void;
@@ -36,23 +34,28 @@ export interface QuickHealDeps {
 }
 
 /** 要补的一个：第几个人（owner）的人物（pet = -1）或第几只宠物 */
-type Unit = { owner: number; pet: number; name: string; hp: number; max: number };
+type Unit = { owner: number; pet: number; hp: number; max: number };
 function wounded(hs: Healer[], upTo = 1): Unit[] {
   const out: Unit[] = [];
   const low = (hp: number, max: number) => hp > 0 && hp < max && hp < Math.ceil(max * upTo);   // 倒下的不补，要复活药
   hs.forEach((h, o) => {
     const p = h.status.player;
-    if (p.maxHp && low(p.hp ?? 0, p.maxHp)) out.push({ owner: o, pet: -1, name: h.name, hp: p.hp ?? 0, max: p.maxHp });
-    h.status.pets.forEach((pt, i) => { if (pt && low(pt.hp, pt.maxHp)) out.push({ owner: o, pet: i, name: pt.freeName || pt.name, hp: pt.hp, max: pt.maxHp }); });
+    if (p.maxHp && low(p.hp ?? 0, p.maxHp)) out.push({ owner: o, pet: -1, hp: p.hp ?? 0, max: p.maxHp });
+    h.status.pets.forEach((pt, i) => { if (pt && low(pt.hp, pt.maxHp)) out.push({ owner: o, pet: i, hp: pt.hp, max: pt.maxHp }); });
   });
   return out.sort((a, b) => a.hp / a.max - b.hp / b.max);
 }
+/** 手动用道具和一键补血共用的队伍目标编号（服务端补丁 0097）。 */
+export function partyTarget(idx: number, pet = -1): number {
+  return pet < 0 ? 6 + idx : 11 + idx * 5 + pet;
+}
+
 /** caster 补 u 时发的 target：自己 0、自己宠物 1~5、队友 6~10、队友的宠物 11 + 队里第几个*5 + 宠物栏（补丁 0097）；不在一个队里给 null */
 function targetFor(c: Healer, owner: Healer, pet: number): number | null {
   if (c === owner) return pet < 0 ? 0 : pet + 1;
   const idx = c.status.party.findIndex((m) => !!m && m.name === owner.status.player.name);
   if (idx < 0) return null;
-  return pet < 0 ? 6 + idx : 11 + idx * 5 + pet;
+  return partyTarget(idx, pet);
 }
 /** 精灵/肉的 target 能不能给这个人用：自己用 0、1；宠物（自己的、队友的）用 1、6；队友用 1、6、7 */
 const okTarget = (t: number, target: number) => (target === 0 ? t === 0 || t === 1 : target >= 6 && target <= 10 ? t === 1 || t === 6 || t === 7 : t === 1 || t === 6);
@@ -64,11 +67,11 @@ function mpGain(it: Item): number {
   return m ? +m[1] : 0;
 }
 /** 气不满的人物：第几个人、缺多少 */
-function lowMp(hs: Healer[], upTo = 1): { owner: number; name: string; mp: number; max: number }[] {
-  const out: { owner: number; name: string; mp: number; max: number }[] = [];
+function lowMp(hs: Healer[], upTo = 1): { owner: number; mp: number; max: number }[] {
+  const out: { owner: number; mp: number; max: number }[] = [];
   hs.forEach((h, o) => {
     const p = h.status.player, mp = p.mp ?? 0, max = p.maxMp ?? 0;
-    if (max && (p.hp ?? 0) > 0 && mp < max && mp < Math.ceil(max * upTo)) out.push({ owner: o, name: h.name, mp, max });
+    if (max && (p.hp ?? 0) > 0 && mp < max && mp < Math.ceil(max * upTo)) out.push({ owner: o, mp, max });
   });
   return out.sort((a, b) => a.mp / a.max - b.mp / b.max);
 }
@@ -79,10 +82,10 @@ export function healing(): boolean { return running; }
 export async function quickHeal(d: QuickHealDeps) {
   if (running) return;
   const upTo = d.upTo ?? 1, hs = d.healers;
-  if (d.inBattle()) { if (!d.auto) d.say('战斗里不能用一键补血，用战斗里的精灵、道具'); return; }
-  if (!wounded(hs, upTo).length && !lowMp(hs, upTo).length) { if (!d.auto) d.say('大家的耐久力和气都是满的（人物、宠物、伙伴）'); return; }
+  if (d.inBattle()) { if (!d.auto) d.say('战斗中无法一键补血'); return; }
+  if (!wounded(hs, upTo).length && !lowMp(hs, upTo).length) return;
   running = true;
-  const used = hs.map(() => ({ magic: 0, meat: 0, mpItem: 0 }));
+  let healed = false;
   try {
     let stuck = 0;
     for (let guard = 0; guard < 80; guard++) {
@@ -93,17 +96,19 @@ export async function quickHeal(d: QuickHealDeps) {
       for (const u of w) {
         const owner = hs[u.owner];
         const order = [owner, ...hs.filter((h) => h !== owner)];   // 先他主人自己出手，再别人
-        for (const kind of ['magic', 'meat'] as const) {
+        for (const kind of ['magic', 'meat', 'medicine'] as const) {
+          if (kind === 'medicine' && d.auto) continue; // 手动补血才动用备用药
           for (const c of order) {
             const t = targetFor(c, owner, u.pet);
             if (t === null) continue;
             const s = c.status;
             if (kind === 'magic') {
               const mg = s.magics.find((m): m is Magic => !!m && m.field !== 1 && healMemo(m.memo) && okTarget(m.target, t) && m.mp <= (s.player.mp ?? 0));
-              if (mg) { c.useMagic(mg.slot, t); used[hs.indexOf(c)].magic++; done = true; break; }
+              if (mg) { c.useMagic(mg.slot, t); healed = true; done = true; break; }
             } else {
-              const meat = (s.items as (Item | null)[]).find((it, i): it is Item => !!it && i >= 9 && it.field !== 1 && isMeat(it) && healMemo(it.memo) && okTarget(it.target, t));
-              if (meat) { c.useItem(meat.slot, t); used[hs.indexOf(c)].meat++; done = true; break; }
+              const supply = s.items.find((it, i): it is Item => !!it && i >= 9 && it.field !== 1 &&
+                (kind === 'meat' ? isMeat(it) : it.name === '耐久力回复药') && healMemo(it.memo) && okTarget(it.target, t));
+              if (supply) { c.useItem(supply.slot, t); healed = true; done = true; break; }
             }
           }
           if (done) break;
@@ -145,7 +150,7 @@ export async function quickHeal(d: QuickHealDeps) {
             if (better) best = { c, it, t, gain };
           });
         }
-        if (best) { const b = best as { c: Healer; it: Item; t: number }; b.c.useItem(b.it.slot, b.t); used[hs.indexOf(b.c)].mpItem++; done = true; break; }
+        if (best) { const b = best as { c: Healer; it: Item; t: number }; b.c.useItem(b.it.slot, b.t); done = true; break; }
       }
       if (!done) break;
       const snap = () => JSON.stringify(lowMp(hs).map((x) => [x.owner, x.mp]));
@@ -159,15 +164,5 @@ export async function quickHeal(d: QuickHealDeps) {
       await new Promise((r) => setTimeout(r, 250));
     }
   } finally { running = false; }
-  const lines = hs.map((h, i) => {
-    const u = used[i];
-    const x = [u.magic ? `精灵 ${u.magic} 次` : '', u.meat ? `肉 ${u.meat} 块` : '', u.mpItem ? `回气道具 ${u.mpItem} 个` : ''].filter(Boolean).join('、');
-    return x ? `${h.name}用了${x}` : '';
-  }).filter(Boolean);
-  if (d.auto && !lines.length) return;   // 战后自动补：什么都没补成就不说话，免得原地遇敌时每场都刷一句
-  const left = wounded(hs, upTo), leftMp = lowMp(hs, upTo);
-  const head = left.length ? `还没补到${upTo < 1 ? '八成' : '满'}：` + left.map((x) => `${x.name} ${x.hp}/${x.max}`).join('、') : upTo < 1 ? `都补到${Math.round(upTo * 10)}成以上了` : '全都补满了';
-  const why = left.length && !d.inBattle() ? '（全队的补血精灵气不够、也没有回耐久力的肉了）' : '';
-  const mpTail = leftMp.length ? `；气还缺：${leftMp.map((x) => `${x.name} ${x.mp}/${x.max}`).join('、')}（没有回气道具了）` : '';
-  d.say(`${d.auto ? '战后自动补血' : '一键补血'}：${head}${mpTail}${lines.length ? `（${lines.join('；')}）` : why}`);
+  if (d.auto && healed) d.say('战后已自动补血');
 }

@@ -141,7 +141,7 @@ def fight_edges(npc: Path):
         en = kv.get("enemy", "")
         if en.startswith(("npcgen_warp|", "npcgen_warpman|")):
             continue
-        m = re.match(r"[A-Za-z_]+\|file:(\S+)", en)
+        m = re.match(r"[A-Za-z_][A-Za-z0-9_]*\|file:(\S+)", en)
         arg = _arg(npc, m.group(1)) if m else ""
         if "warpfl" not in arg:
             continue
@@ -224,7 +224,7 @@ def quest_edges(npc: Path):
         en = kv.get("enemy", "")
         if en.startswith(("npcgen_warp|", "npcgen_warpman|", "airplane|")):
             continue
-        m = re.match(r"[A-Za-z_]+\|file:(\S+)", en)
+        m = re.match(r"[A-Za-z_][A-Za-z0-9_]*\|file:(\S+)", en)
         arg = _arg(npc, m.group(1)) if m else ""
         if "warpfl" in arg:
             continue

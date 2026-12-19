@@ -1,0 +1,36 @@
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -11,4 +11,5 @@
+ #include "chatmagic.h"
+ #include "config_file.h"
++#include "enemy.h"
+ #include "family.h"
+ #include "handletime.h"
+@@ -981,4 +982,7 @@
+       qlen += snprintf(qbuf + qlen, sizeof(qbuf) - qlen, "%s%x", qi ? "," : "",
+                        (unsigned int)CHAR_getInt(index, CHAR_NOWEVENT + qi));
++    /* Report saved and current pet unlocks without changing quest progress. */
++    int habitats = ENEMY_rememberPetQuests(index, CHAR_getInt(index, CHAR_QUEST_HABITATS));
++    snprintf(qbuf + qlen, sizeof(qbuf) - qlen, " h=%x", (unsigned int)habitats);
+     CHAR_talkToCli(index, -1, qbuf, CHAR_COLORWHITE);
+     return;
+--- a/server/gmsv/npc/npc_transmigration.c
++++ b/server/gmsv/npc/npc_transmigration.c
+@@ -1302,7 +1302,4 @@
+   /* Keep habitat access when normal quest progress resets. */
+   int habitats = CHAR_getInt(toindex, CHAR_QUEST_HABITATS);
+-  if (NPC_EventCheckFlg(toindex, 31)) habitats |= 1 << 8;
+-  if (NPC_EventCheckFlg(toindex, 34)) habitats |= 1 << 9;
+-  if (NPC_EventCheckFlg(toindex, 45)) habitats |= 1 << 10;
+   CHAR_setInt(toindex, CHAR_QUEST_HABITATS, ENEMY_rememberPetQuests(toindex, habitats));
+   CHAR_setInt(toindex, CHAR_ENDEVENT, 0);
+--- a/server/gmsv/char/enemy.c
++++ b/server/gmsv/char/enemy.c
+@@ -1185,4 +1185,7 @@
+ 
+ int ENEMY_rememberPetQuests(int player, int flags) {
++  if (NPC_EventCheckFlg(player, 31)) flags |= 1 << 8;
++  if (NPC_EventCheckFlg(player, 34)) flags |= 1 << 9;
++  if (NPC_EventCheckFlg(player, 45)) flags |= 1 << 10;
+   for (size_t i = 0; i < sizeof(petQuests)/sizeof(petQuests[0]); i++)
+     if (petQuestComplete(player, petQuests[i].event))

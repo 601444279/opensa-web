@@ -6,7 +6,16 @@
 // 设定照原版存成三排数：AI_method[5]、AI_target[5]、AI_limit[5]，五行依次是 补血、补气、首次、复活、攻击。
 
 import type { Item, Magic, PetSkill } from '../net/status.ts';
-import { attackMagic, healClaimed, supportAction } from './battle_support.ts';
+import { attackMagic, battleKind, healClaimed, supportAction } from './battle_support.ts';
+
+// petskill2.txt：破除防御、连续攻击、三段攻击、一击必杀。只选短的单体招式。
+const quickHits = new Set([3, 543, 10, 11, 39, 40]);
+export function petAttack(skills: PetSkill[], catching: boolean): PetSkill | undefined {
+  const normal = skills.find(k => k && k.field !== 2 && k.id === 1);
+  if (catching || (normal && Math.random() >= (battleKind.boss ? 0.30 : 0.20))) return normal;
+  const hits = skills.filter(k => k && k.field !== 2 && (k.target === 1 || k.target === 6) && quickHits.has(k.id));
+  return hits.length ? hits[Math.floor(Math.random() * hits.length)] : normal;
+}
 
 /** 原版 AI_target 的取值（ai_setting.cpp TARGET_*） */
 export const T = { MYSELF: 1, MYPET: 2, MYSIDE: 3, OTHERONE: 4, OTHERSIDE: 5, ALL: 6, P1: 7, P5: 11, ONE_ROW: 12 } as const;
@@ -49,6 +58,7 @@ export interface AiContext {
   /** 出战宠物的技能栏；没带宠物给空 */
   petSkills: PetSkill[];
   hasBattlePet: boolean;
+  catching: boolean;
   /** 这场战斗还没用过“首次”（原版 AI_First，每场战斗开头 InitBattle 置 1） */
   first: boolean;
 }
@@ -174,21 +184,10 @@ export function chooseAction(ctx: AiContext, set: AiSetting): AiResult {
       player = `H|${X(t >= 0 ? t : 0)}`; label = '自动攻击';
     }
   }
-  // 宠物：有普通攻击（技能 1）就用；没有就用最后一个不是“无”(0)、“防御”(2) 的技能；都没有就第一个能用的
   let petCmd = 'W|FF|FF';
   if (ctx.hasBattlePet && pet && pet.hp > 0 && !(ctx.petMenuOff || !me || me.hp <= 0 || escape)) {
-    let pick: PetSkill | null = null;
-    for (const k of ctx.petSkills) {
-      if (!k || k.field === 2) continue;
-      if (!pick) pick = k;
-      if (k.id !== 2 && k.id !== 0) pick = k;
-      if (k.id === 1) { pick = k; break; }
-    }
-    if (pick) {
-      // PETSKILL_TARGET_*：0 自己 1 别人 2 我方全体 3 敌方全体 4 全体 6 除自己外的别人
-      const t = pick.target === 0 ? petNo : pick.target === 2 ? mySide : pick.target === 3 ? otherSide : pick.target === 4 ? 22 : attackTarget(ctx);
-      petCmd = `W|${X(pick.slot)}|${X(t)}`;
-    }
+    const pick = petAttack(ctx.petSkills, ctx.catching);
+    if (pick) petCmd = `W|${X(pick.slot)}|${X(attackTarget(ctx))}`;
   }
   return { player, pet: petCmd, label, notes, usedFirst, safety };
 }

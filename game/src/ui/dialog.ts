@@ -38,6 +38,13 @@ export class DialogUI {
   get isOpen() { return this.current !== null || this.talkSpeaker !== null; }
   get isServerWindow() { return this.current !== null; }
 
+  exchangeInfo: (points: number) => string = () => '';
+  requestExchange = () => {};
+  refreshExchange() {
+    const hint = this.box.querySelector<HTMLElement>('.exchange-info');
+    if (hint && this.current) hint.textContent = this.exchangeInfo(Number(hint.dataset.points));
+  }
+
   show(w: ServerWindow) {
     if (!w.text && w.type !== WIN.LINEINPUT && w.type !== WIN.PETSELECT) return;   // 登录时服务端会发一个空的公告窗，原版也不显示
     if (this.special(w)) {
@@ -57,6 +64,16 @@ export class DialogUI {
     if (w.type === WIN.SELECT) {
       if (/^[0-7]$/.test(lines[0] ?? '')) start = Number(lines.shift());
       else start = 1;
+    }
+    // 独立显示，不改变服务端按行编号的选项。
+    const points = w.seqno === 393 && lines[0]?.match(/你有(\d+)积分/);
+    if (points && w.type === WIN.SELECT) {
+      const hint = document.createElement('div');
+      hint.className = 'exchange-info';
+      hint.dataset.points = points[1];
+      box.append(hint);
+      this.refreshExchange();
+      this.requestExchange();
     }
     const petPool = this.showPetPool(w, lines, start);
     if (!petPool) lines.forEach((line, i) => {

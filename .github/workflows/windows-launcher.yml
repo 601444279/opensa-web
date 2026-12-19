@@ -1,0 +1,62 @@
+name: Windows launcher smoke test
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  launchers:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run real cmd files with a simulated Docker CLI and local page
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          mkdir 'test directory'
+          Copy-Item *.cmd 'test directory'
+          mkdir 'test directory/Update804'
+          mkdir 'test directory/Update804/linux'
+          Copy-Item tools/update/Install-Windows.cmd 'test directory/Update804/'
+          Copy-Item Start-Windows.cmd 'test directory/Update804/'
+          Copy-Item tools/windows/start.sh 'test directory/Update804/'
+          New-Item 'test directory/Update804/linux/gmsv' -ItemType File
+          cd 'test directory'
+          New-Item base.tar.xz,opensa-linux.tar.gz -ItemType File
+          $env:Path = "$pwd;" + $env:Path
+          Add-Type -OutputAssembly "$pwd\docker.exe" -OutputType ConsoleApplication -TypeDefinition @'
+          using System;
+          using System.IO;
+          public class Docker {
+            public static int Main(string[] args) {
+              File.AppendAllText("calls.txt",String.Join(" ",args)+"\n");
+              switch(args[0]){
+                case "info": Console.WriteLine("linux");break;
+                case "image": return 1;
+                case "run": File.WriteAllText("running","1");break;
+                case "ps": if(File.Exists("running")) Console.WriteLine("fab123");break;
+              }
+              return 0;
+            }
+          }
+          '@
+          mkdir api
+          Set-Content index.html 'OpenSA-Web'
+          Set-Content api/floors.json ('1' * 1200)
+          Start-Process python -ArgumentList '-m http.server 5180 --bind 127.0.0.1'
+          Start-Sleep 2
+          cmd /d /c 'Update804\Install-Windows.cmd <nul'
+          if ($LASTEXITCODE) { throw "Start failed" }
+          cmd /d /c 'Stop-Windows.cmd <nul'
+          if ($LASTEXITCODE) { throw "Stop failed" }
+          Get-Content calls.txt
+          foreach ($line in @('load -i opensa-linux.tar.gz','run -d','--entrypoint bash opensa-local:8.0.3 /bundle/Update804/start.sh','stop -t 60 fab123')) {
+            if (!(Select-String -SimpleMatch $line calls.txt)) { throw $line }
+          }
+          Set-Content hd-8.0.3-1.zip 'broken'
+          cmd /d /c 'HD-Windows.cmd <nul'
+          if ($LASTEXITCODE -ne 1) { throw "Bad checksum accepted" }
+          exit 0

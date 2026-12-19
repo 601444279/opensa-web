@@ -1,5 +1,7 @@
 # Windows 新手搭建教程 · 石器时代 8.0
 
+**[v8.0.4 增量更新教程](update.md)** · 已有 v8.0.3 的玩家只需下载约 2.2 MB 补丁。新玩家先装下方完整包，再装补丁。
+
 适用于支持 Docker Desktop 的 Windows x64 电脑。按 **Win + I → 系统 → 系统信息（关于）**，查看「系统类型」。处理器标有 x64 就选这个包。首次安装原版建议预留 15 GB 空间。Windows ARM 设备暂未验证。
 
 旧版用户请先用旧文件夹中的 `Stop-Windows.cmd` 停止游戏并备份存档，再把新版解压到新目录。
@@ -10,7 +12,7 @@
 
 ## 2. 下载并解压
 
-[下载 OpenSA-Windows.zip](https://github.com/601444279/opensa-web/releases/latest/download/OpenSA-Windows.zip)，右键点「全部解压」，建议放到 `C:\Games`。打开 `opensa-web`，确认同一层有 `Start-Windows.cmd`、`base.tar.xz` 和 `opensa-linux.tar.gz`。系统可能隐藏 .cmd 后缀。
+[下载 OpenSA-Windows.zip](https://github.com/601444279/opensa-web/releases/download/v8.0.3/OpenSA-Windows.zip)，右键点「全部解压」，建议放到 `C:\Games`。打开 `opensa-web`，确认同一层有 `Start-Windows.cmd`、`base.tar.xz` 和 `opensa-linux.tar.gz`。系统可能隐藏 .cmd 后缀。
 
 只解压最外层 ZIP。里面的两个 tar 压缩文件保持原样。若看不到它们，检查是否误下了 GitHub 的 Source code 或 Download ZIP。
 

@@ -1,0 +1,59 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -1563,4 +1563,5 @@
+ #endif
+   CHAR_FUSION_MAIN, CHAR_FUSION_SUB1, CHAR_FUSION_SUB2,
++  CHAR_WORKRIDEEXP, // portion of WORKGETEXP earned while mounted
+   CHAR_WORKDATAINTNUM,
+   CHAR_WORKENCOUNTPROBABILITY_MIN = CHAR_NPCWORKINT1,
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -539,4 +539,5 @@
+   }
+   CHAR_setWorkInt(char_index, CHAR_WORKGETEXP, 0);
++  CHAR_setWorkInt(char_index, CHAR_WORKRIDEEXP, 0);
+   for (i = 0; i < CHAR_MAXPETHAVE; i++) {
+     pindex = CHAR_getCharPet(char_index, i);
+@@ -544,4 +545,5 @@
+       continue;
+     CHAR_setWorkInt(pindex, CHAR_WORKGETEXP, 0);
++    CHAR_setWorkInt(pindex, CHAR_WORKRIDEEXP, 0);
+   }
+   return 0;
+@@ -3621,6 +3623,10 @@
+      删掉，经验恢复按实际打的敌人算。 */
+   /* 补丁 0012：单机经验倍率（人和宠物都走这里） */
+-  if (baseExp > 0)
+-    baseExp = (int)((long long)baseExp * getSpExpRate() / 100);
++  if (baseExp > 0) {
++    // Keep the mounted portion at 3/5 through the server multiplier.
++    // Rounding each kill first made 1 base XP give zero even at 20x.
++    int mounted = min(baseExp, CHAR_getWorkInt(char_index, CHAR_WORKRIDEEXP));
++    baseExp = (int)((5LL * baseExp - 2LL * mounted) * getSpExpRate() / 500);
++  }
+   totalAddExp += baseExp; /* 基础经验作为加成基数 */
+ #ifdef _ITEM_ADDEQUIPEXP
+@@ -5780,5 +5786,6 @@
+             int ridepet_level = CHAR_getInt(ridepet, CHAR_LV);
+             fix_exp = BATTLE_calcExp(ridepet_level, enemy_level, exp);
+-            fix_exp *= 0.6;
++            CHAR_setWorkInt(ridepet, CHAR_WORKRIDEEXP,
++                            CHAR_getWorkInt(ridepet, CHAR_WORKRIDEEXP) + fix_exp);
+             CHAR_setWorkInt(ridepet, CHAR_WORKGETEXP,
+                             CHAR_getWorkInt(ridepet, CHAR_WORKGETEXP) + fix_exp);
+@@ -5868,5 +5875,6 @@
+             int ridepet_level = CHAR_getInt(ridepet, CHAR_LV);
+             fix_exp = BATTLE_calcExp(ridepet_level, enemy_level, base_exp);
+-            fix_exp *= 0.6;
++            CHAR_setWorkInt(ridepet, CHAR_WORKRIDEEXP,
++                            CHAR_getWorkInt(ridepet, CHAR_WORKRIDEEXP) + fix_exp);
+             CHAR_setWorkInt(ridepet, CHAR_WORKGETEXP,
+                             CHAR_getWorkInt(ridepet, CHAR_WORKGETEXP) + fix_exp);
+@@ -6158,5 +6166,6 @@
+             int ridepet_level = CHAR_getInt(ridepet, CHAR_LV);
+             fix_exp = BATTLE_calcExp(ridepet_level, enemy_level, base_exp);
+-            fix_exp *= 0.6;
++            CHAR_setWorkInt(ridepet, CHAR_WORKRIDEEXP,
++                            CHAR_getWorkInt(ridepet, CHAR_WORKRIDEEXP) + fix_exp);
+             CHAR_setWorkInt(ridepet, CHAR_WORKGETEXP,
+                             CHAR_getWorkInt(ridepet, CHAR_WORKGETEXP) + fix_exp);

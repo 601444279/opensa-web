@@ -1,0 +1,52 @@
+--- a/server/gmsv/char/enemy.c
++++ b/server/gmsv/char/enemy.c
+@@ -1263,7 +1263,9 @@
+     ENEMY_indextable[i] = -1;
+   }
+ 
+-  if (RAND(1, 100) <= 5) {
++  int encounterRoll = RAND(1, 100);
++  int mammothGroup = -1;
++  if (encounterRoll <= 5) {
+     int id = questEncounter(char_index, x, y, array);
+     if (id >= 0) {
+       int bonus = ENEMY_getEnemyArrayFromId(id);
+@@ -1308,6 +1310,13 @@
+           continue;
+       }
+ 
++      /* After the cargo check, reserve rolls 6..20 for the transport quest.
++         Exclude this group from ordinary draws even when the roll misses. */
++      if (groupid == 1221) {
++        if (encounterRoll > 5 && encounterRoll <= 20)
++          mammothGroup = g_array;
++        continue;
++      }
+       work[found] = i;
+       wr[found] = ENCOUNT_getGroupProbFromArray(array, i);
+       /* 补丁 0092：全是 1 级宠的组（比如 jal_s_191_1 一级贝鲁卡）按 SP_LV1RATE 加权 */
+@@ -1319,9 +1328,11 @@
+   }
+   r_max--;
+ 
+-  if (found <= 0)
+-    return NULL;
+-  {
++  if (mammothGroup >= 0) {
++    g_array = mammothGroup;
++  } else {
++    if (found <= 0)
++      return NULL;
+     int aaa = 0;
+     int r;
+     r = RAND(0, r_max);
+@@ -1412,7 +1423,8 @@
+         break;
+       }
+     }
+-    r = j;
++    /* Group 1221 starts with enemy 2223. Keep its original escorts. */
++    r = (mammothGroup >= 0 && i == 0) ? 0 : j;
+     cnt = 0;
+     for (j = 0; j < ENEMY_INDEXTABLEMAXSIZE && ENEMY_indextable[j] != -1; j++) {
+       if (ENEMY_indextable[j] == work[r])

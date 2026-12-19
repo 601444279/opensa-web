@@ -15,12 +15,86 @@
 run.sh 不让改，所以挂在这里；说明在 manor_data.py 开头。
 再跑 official_gifts.py（12-17：官服当年活动、礼包、抽奖、任务送的宠，改成单机能拿）和 special_pets.py（老板个人设置 12-17：38 只特殊宠的获取方式，不是官服内容；SA_NO_PERSONAL=1 不加）。
 """
+from pathlib import Path
+import json
 import os
 import re
 import sys
 
 # (文件, 原行里能唯一认出这一行的字节片段, 整行换成的文字)
 FIXES = [
+    # 吉鲁采石场、精灵之石、两位长老和扬恩米都。
+    ('npc/giiru/event/event30_1', 'NomalMainMsg:我是吉鲁采石场的管'.encode('gbk'), 'NomalMainMsg:我是吉鲁采石场的管理人。这里很危险，别乱碰石头。,采石场里要当心落石。'),
+    ('npc/giiru/event/event30_1', 'AcceptMsg:原来是我们打扰到精灵们的生活了摆？\\n我霹想说这里可以采取'.encode('gbk'), 'AcceptMsg:原来采石打扰了精灵的生活！我只顾着这里的吉鲁石纯度高，却没想到会伤害它们。'),
+    ('npc/giiru/event/event30_1', 'AcceptMsg:原来是我们打扰到精灵们的生活了摆？\\n我霹想说这里可以采到'.encode('gbk'), 'AcceptMsg:原来我们打扰了精灵的生活！再这样挖下去，精灵就没有家了。'),
+    ('npc/giiru/event/event30_1', 'ThanksMsg:我知道了，我们也不渧无视精'.encode('gbk'), 'ThanksMsg:我们会停止在这里采石。谢谢你查明真相！'),
+    ('npc/giiru/event/event30_1', 'AcceptMsg:谅谅你以前跃我们秆决与精灵之间的问题，我们已经很久没有在这里采撷矿石了，'.encode('gbk'), 'AcceptMsg:谢谢你当年帮我们解决了和精灵的纷争。我们早就停采了，我这就给你写份协议书。'),
+    ('npc/giiru/event/event30_1', 'NomalMsg:既然已经拿到协议书'.encode('gbk'), 'NomalMsg:协议书已经给你了，快去吧！'),
+    ('npc/giiru/event/event30_1', 'AcceptMsg:谅谅你以前跃我们秆决与精灵之间的问题，我们已经很久没有在这里采撷矿石了。'.encode('gbk'), 'AcceptMsg:多亏你当年帮忙，我们才知道精灵需要这些石头。这里已经停采很久了。'),
+    ('npc/giiru/event/event30_1', 'ThanksMsg:你想要协议书我可以'.encode('gbk'), 'ThanksMsg:我可以签协议书，不过你先去问问帖尼姆团长的意见吧。'),
+    ('npc/giiru/event/event30_1', 'ThanksMsg:我知道了，我们也不渧无视于'.encode('gbk'), 'ThanksMsg:谢谢你查出了真相。我们会停止采石，以免惹怒精灵。钥匙就交给你保管吧。'),
+    ('npc/giiru/event/event30_1', 'ThanksMsg:哎呀！我真是开始担'.encode('gbk'), 'ThanksMsg:这次可要收好了，再给你一把钥匙吧！'),
+    ('npc/giiru/event/event30_1', 'RequestMsg1:这个采石场是大约于'.encode('gbk'), 'RequestMsg1:大约一年前，我们从山外往里挖，发现了这座洞窟。这里的石头洁白坚硬，纯度也格外高。'),
+    ('npc/giiru/event/event30_1', 'RequestMsg2:因此，我们便在这里'.encode('gbk'), 'RequestMsg2:可开采还不到一年，怪事就接连发生。明明没有风，灯却突然灭了。洞里地动山摇，出了洞却什么事也没有。矿工们都不敢来了。'),
+    ('npc/giiru/event/event30_1', 'RequestMsg3:怎么样？愿不愿意跃'.encode('gbk'), 'RequestMsg3:你愿意帮我们查明原因吗？'),
+    ('npc/giiru/event/event30_1', 'ThanksMsg:那就陈烦你了。\\n'.encode('gbk'), 'ThanksMsg:那就拜托你了。带上钥匙，给二楼的看门人看，他会放你上去。'),
+    ('npc/giiru/event/event30_1', 'StopMsg:霹是没办法吗？'.encode('gbk'), 'StopMsg:你没法继续调查了吗？'),
+    ('npc/giiru/event/event30_1', 'EndStopMsg:那真是太对不起了。'.encode('gbk'), 'EndStopMsg:那我只好再找别人帮忙了。'),
+    ('npc/giiru/event/event30_2', 'NomalWindowMsg:快去‘真知之间’吧'.encode('gbk'), 'NomalWindowMsg:快去真知之间吧！我的使者会在那里帮你。'),
+    ('npc/giiru/event/event30_2', 'RequestMsg:似乎都已经找好线索'.encode('gbk'), 'RequestMsg:你找到真实之眼了。想知道怎么用它吗？'),
+    ('npc/giiru/event/event30_2', 'ThanksMsg1:其实这个‘真实之眼'.encode('gbk'), 'ThanksMsg1:你手上的真实之眼只是第一步。去找哈恩的使者，让他带你进入真知之间。'),
+    ('npc/giiru/event/event30_2', 'ThanksMsg2:然后用你的这个眼睛'.encode('gbk'), 'ThanksMsg2:找到真正的使者，你就能明白这些石头为什么对精灵如此重要。'),
+    ('npc/giiru/event/event30_2', 'NomalWindowMsg:似乎霹没找齐线索的'.encode('gbk'), 'NomalWindowMsg:你还没找到真实之眼。去问问达那村和福尔德村的长老吧。'),
+    ('npc/giiru/event/event30_2', 'RequestMsg2:若是想要知道你所追'.encode('gbk'), 'RequestMsg2:要弄清采石场里发生了什么，你得先找到真实之眼。你愿意去找吗？'),
+    ('npc/giiru/event/event30_3', 'NomalMainMsg:欢迎光临达那村，达'.encode('gbk'), 'NomalMainMsg:欢迎来到达那村。这里是世界最北端的村庄。,以前村里加工石料，很热闹。如今生意少了，村里也冷清了。,最近来拜访哈恩的人倒是多了起来。'),
+    ('npc/giiru/event/event30_3', 'NomalWindowMsg:\\n\\n原来你已经'.encode('gbk'), 'NomalWindowMsg:原来你已经见过伊拉大人，得到他的帮助了。'),
+    ('npc/giiru/event/event30_3', 'NomalWindowMsg:\\n\\n想要安全的'.encode('gbk'), 'NomalWindowMsg:要安全穿过裂缝，恐怕只有伊拉大人能帮你。去深红洞窟找他吧。'),
+    ('npc/giiru/event/event30_3', 'NomalWindowMsg:没想到你能潣见到扬'.encode('gbk'), 'NomalWindowMsg:你竟然见到了扬恩米都大人，真幸运！'),
+    ('npc/giiru/event/event30_3', 'AcceptMsg:喔！你见过哈恩大人'.encode('gbk'), 'AcceptMsg:你见过哈恩大人了？那你也是来找真实之眼的吧？'),
+    ('npc/giiru/event/event30_3', 'ThanksMsg1:那我就给你个提示吧'.encode('gbk'), 'ThanksMsg1:哈恩说过，眼睛看见的未必就是真的。'),
+    ('npc/giiru/event/event30_3', 'ThanksMsg2:我所知道的就只有这'.encode('gbk'), 'ThanksMsg2:听说要找到真实之眼，得先有一面镜子。福尔德村的长老也许还记得详情。'),
+    ('npc/giiru/event/event30_4', 'NomalMainMsg:欢迎来到福尔德的村'.encode('gbk'), 'NomalMainMsg:欢迎来到福尔德村！,村子在吉鲁岛南方，这里的土地多石，草木稀少。,这里也曾繁荣一时，如今大家的日子不太好过。'),
+    ('npc/giiru/event/event30_4', 'NomalWindowMsg:你已经见到扬恩米都'.encode('gbk'), 'NomalWindowMsg:你已经见到扬恩米都了？真幸运！'),
+    ('npc/giiru/event/event30_4', 'AcceptMsg:你是要见哈恩．罗乌'.encode('gbk'), 'AcceptMsg:你是为哈恩大人来的？想问真实之眼的事吧？'),
+    ('npc/giiru/event/event30_4', 'ThanksMsg1:好吧！那我就告诉你'.encode('gbk'), 'ThanksMsg1:要看清真相，先得看清自己的心。'),
+    ('npc/giiru/event/event30_4', 'ThanksMsg2:这就是要靠所谓的‘'.encode('gbk'), 'ThanksMsg2:去北边找库伊老爷爷吧。他有一面心性之镜，能帮上你的忙。'),
+    ('npc/giiru/event/event30_6', 'NomalMainMsg:有客人呀…！霹真是'.encode('gbk'), 'NomalMainMsg:很少有人能走到这里。,你是从萨伊那斯还是加鲁卡来的？'),
+    ('npc/giiru/event/event30_6', 'NomalWindowMsg:谅谅你，真的很感谅'.encode('gbk'), 'NomalWindowMsg:谢谢你愿意倾听精灵的心声。请把这里的事告诉采石场的管理人。'),
+    ('npc/giiru/event/event30_6', 'AcceptMsg1:来得好，我是吉鲁的'.encode('gbk'), 'AcceptMsg1:我是吉鲁岛的守护精灵扬恩米都。你想知道采石场为何会发生怪事吧？吉鲁岛的石头格外纯净，其中又以这座山的石头最为纯净。'),
+    ('npc/giiru/event/event30_6', 'AcceptMsg2:这附近的石头又白又'.encode('gbk'), 'AcceptMsg2:这些石头洁白坚硬，是精灵栖身的地方。这样的石头并不多，一旦被挖光，精灵就无家可归了。'),
+    ('npc/giiru/event/event30_6', 'AcceptMsg3:因此，在这里聚栋的'.encode('gbk'), 'AcceptMsg3:许多高阶精灵因此聚集在吉鲁岛。我们一起守护这座岛，维持大自然的平衡。'),
+    ('npc/giiru/event/event30_6', 'AcceptMsg4:烿然精灵也是可以直'.encode('gbk'), 'AcceptMsg4:精灵有力量阻止人类采石，可一旦动用这种力量，人与精灵之间的平衡也会被打破。'),
+    ('npc/giiru/event/event30_6', 'AcceptMsg5:不过，届时所有的生'.encode('gbk'), 'AcceptMsg5:若人类继续破坏自然，精灵终有一天会反击。到那时，所有生灵都可能遭殃。我们愿意相信人类，你能替我们把这番话带给采石场的管理人吗？'),
+    ('npc/giiru/event/event30_6', 'ThanksMsg:我们相信你的心。\\'.encode('gbk'), 'ThanksMsg:谢谢你愿意帮忙。请收下这件守护精灵的衣服，愿它能保护你。'),
+    ('npc/giiru/event/event30_7', 'NomalMsg:你已经答莱哈恩先生'.encode('gbk'), 'NomalMsg:你答应哈恩先生的请求了吗？'),
+    ('npc/giiru/event/event30_7', 'PartyMsg:如果是舱成团钉我无'.encode('gbk'), 'PartyMsg:请让队长来和我说话。'),
+    ('npc/giiru/event/event30_7', 'FreeMsg:让我带烩你到‘真知'.encode('gbk'), 'FreeMsg:让我带你去真知之间吧。'),
+    # 阿斯玛鲁矿山：两位团长和最上层守卫，区分采矿和参赛许可证，六楼见 fix_mine_access。
+    ('npc/giiru/event/giruev2_1', 'NomalMainMsg:你如果更强壮'.encode('gbk'), 'NomalMainMsg:我们还缺个选手，谁愿意帮忙？,等你到了30级，再来找我吧。'),
+    ('npc/giiru/event/giruev2_1', 'AcceptMsg:你为我们夺得'.encode('gbk'), 'AcceptMsg:你把采掘权利书带回来了！我们赢了！'),
+    ('npc/giiru/event/giruev2_1', 'NomalWindowMsg:巴巴洛的家伙'.encode('gbk'), 'NomalWindowMsg:巴巴洛答应让你参赛了！\\n带上参加许可证，去找矿工巴卡斯吧。'),
+    ('npc/giiru/event/giruev2_1', 'RequestMsg:我的名字是帖'.encode('gbk'), 'RequestMsg:我是帖尼姆，采矿团的团长。\\n我们和巴巴洛的采矿团约好，\\n用比赛决定这座矿山的采矿权。\\n谁知他们竟在赛前给我们的选手\\n喝了掺毒的水！'),
+    ('npc/giiru/event/giruev2_1', 'RequestMsg2:现在是一胜两'.encode('gbk'), 'RequestMsg2:我们已经赢了一场，输了两场。\\n眼下连一个能上场的人都没有了。\\n要是让巴巴洛拿到采矿权，\\n他肯定会抬高矿价。\\n最后一场，你愿意替我们出赛吗？'),
+    ('npc/giiru/event/giruev2_1', 'ThanksMsg:真的可以吗？'.encode('gbk'), 'ThanksMsg:太好了！不过还得让对方点头。\\n请去找巴巴洛，问问他肯不肯让你参赛。'),
+    ('npc/giiru/event/giruev2_1', 'StopMsg:怎么了？'.encode('gbk'), 'StopMsg:你改变主意，不想替我们出赛了吗？'),
+    ('npc/giiru/event/giruev2_1', 'EndStopMsg:这样呀…'.encode('gbk'), 'EndStopMsg:好吧，这事确实让你为难了。'),
+    ('npc/giiru/event/giruev2_1', 'NoStopMsg:不要吓我们粪'.encode('gbk'), 'NoStopMsg:吓我一跳！那就拜托你了！'),
+    ('npc/giiru/event/giruev2_1', 'NomalWindowMsg:感谅你纯经跃'.encode('gbk'), 'NomalWindowMsg:多亏你帮我们赢得了采矿权！\\n什么？你说我们采得太多了？\\n美鲁娜族也在采矿啊！\\n先请他们同意减少开采，再来找我吧。'),
+    ('npc/giiru/event/giruev2_1', 'RequestMsg:哼～！居然鲁'.encode('gbk'), 'RequestMsg:美鲁娜族真的同意了？\\n好吧，看在你帮过我们的份上，\\n我们也会减少开采。'),
+    ('npc/giiru/event/giruev2_2', 'NomalMainMsg:我就是巴巴洛'.encode('gbk'), 'NomalMainMsg:我是采矿团的团长巴巴洛。,这场比赛的赢家就能拿到采矿权。'),
+    ('npc/giiru/event/giruev2_2', 'NomalWindowMsg:这次是我们块'.encode('gbk'), 'NomalWindowMsg:这次算我们输了。\\n下次我一定会赢！我还留了一手呢。'),
+    ('npc/giiru/event/giruev2_2', 'NomalWindowMsg:真是…'.encode('gbk'), 'NomalWindowMsg:你竟然打败了巴卡斯！\\n给我记着，咱们走着瞧！'),
+    ('npc/giiru/event/giruev2_2', 'NomalWindowMsg:怎么了？害怕'.encode('gbk'), 'NomalWindowMsg:怎么，怕了？现在逃跑还来得及！'),
+    ('npc/giiru/event/giruev2_2', 'AcceptMsg:你真的要跃我'.encode('gbk'), 'AcceptMsg:还真让你找到了阿斯玛鲁矿石！\\n把它交给我，我就准你参赛。'),
+    ('npc/giiru/event/giruev2_2', 'ThanksMsg:哈哈哈！'.encode('gbk'), 'ThanksMsg:哈哈，省得我自己去挖了！\\n拿好参加许可证，去找矿工巴卡斯吧。\\n就凭你也想赢他？小心别受伤了！'),
+    ('npc/giiru/event/giruev2_2', 'ItemFullMsg:你不是要来拿'.encode('gbk'), 'ItemFullMsg:背包都满了，怎么拿参加许可证？\\n先腾个空位吧！'),
+    ('npc/giiru/event/giruev2_2', 'NomalWindowMsg:怎样？要放弃'.encode('gbk'), 'NomalWindowMsg:怎么，想放弃了？现在认输还来得及！'),
+    ('npc/giiru/event/giruev2_2', 'RequestMsg:什么？'.encode('gbk'), 'RequestMsg:什么？你想替帖尼姆的采矿团出赛？'),
+    ('npc/giiru/event/giruev2_2', 'ThanksMsg:这是我们干这'.encode('gbk'), 'ThanksMsg:这是我们矿工之间的事，外人别插手！\\n非要参赛，就拿着我的许可证下到一至三楼，\\n打倒阿斯玛鲁原石，带一块阿斯玛鲁矿石回来。\\n我就给你参加许可证。'),
+    ('npc/giiru/event/giruev2_2', 'StopMsg:怎样？你要放'.encode('gbk'), 'StopMsg:怎么，想放弃了？'),
+    ('npc/giiru/event/giruev2_2', 'EndStopMsg:哈哈哈！！！'.encode('gbk'), 'EndStopMsg:哈哈！我就知道你办不到，快回家吧！'),
+    ('npc/giiru/event/giruev2_2', 'NoStopMsg:哎呀。。'.encode('gbk'), 'NoStopMsg:还要逞强？那就让我看看你的本事！'),
+    ('npc/giiru/event/giruev2_2', 'ItemFullMsg:你不是要来取'.encode('gbk'), 'ItemFullMsg:先腾出一个空位，才能拿我的许可证。'),
     # 长毛象公车（野外 100 号地图等处的“长毛象客运”旁边那几只长毛象），6 个都是同一个名字
     ('npc/chatroom/bus.create', b'name=\xaa\xf8\xa4\xf2\xb6H\xa4\xbd\xa8\xae', 'name=长毛象公车'),
     # 加加～卡鲁它那线路的提示（照同类线路 bus5.arg 的简体原文）
@@ -145,6 +219,98 @@ def fix_item_gaps(data_dir: str) -> int:
     return n
 
 
+def fix_quest_dialogue(data_dir):
+    """按脚本路径和完整原句匹配，包括缺少分隔符的旧对白。保留原换行和未匹配的字节。"""
+    table = Path(__file__).with_name('quest_dialogue.json')
+    changed = 0
+    for rel, pairs in json.loads(table.read_text(encoding='utf8')).items():
+        path = Path(data_dir) / 'npc' / rel
+        if not path.is_file():
+            continue
+        fixes = {a.encode('gbk'): b.encode('gbk') for a, b in pairs.items()}
+        before = path.read_bytes()
+        lines = before.splitlines(keepends=True)
+        for i, raw in enumerate(lines):
+            key = raw.strip()
+            if key in fixes:
+                newline = b'\r\n' if raw.endswith(b'\r\n') else b'\n'
+                lines[i] = raw.replace(key, fixes[key].replace(b'\n', newline), 1)
+                changed += 1
+        after = b''.join(lines)
+        if before != after:
+            path.write_bytes(after)
+    return changed
+
+
+def fix_giiru_words(data_dir):
+    """同批吉鲁岛脚本的重复错字。按 GBK 整行解码，只替换对白字段。"""
+    words = {
+        '谅谅': '谢谢', '感谅': '感谢', '跃我锣交': '帮我转交', '跃我': '帮我', '跃忙': '帮忙',
+        '秆决': '解决', '这掔': '这些', '没岿': '没错', '烿然': '当然', '归霹': '归还',
+        '霹是': '还是', '霹给': '还给', '搂物': '礼物', '烯开': '离开', '其龟': '其实',
+        '真龟之眼': '真实之眼', '加疭洛族': '加特洛族', '行怲不明': '下落不明', '坨贵': '高贵',
+        '怿于': '关于', '计千年前': '数千年前', '坨度的文明': '高度的文明', '最坨潮': '最高潮',
+    }
+    changed = 0
+    folder = Path(data_dir) / 'npc/giiru/event'
+    for path in folder.glob('*'):
+        if not path.is_file() or path.suffix:
+            continue
+        before = path.read_bytes()
+        lines = before.splitlines(keepends=True)
+        for i, raw in enumerate(lines):
+            if not re.match(rb'^[A-Za-z]+Msg[0-9]*:', raw):
+                continue
+            try:
+                line = raw.decode('gbk')
+            except UnicodeDecodeError:
+                continue
+            for old, new in words.items():
+                line = line.replace(old, new)
+            if line != raw.decode('gbk'):
+                lines[i] = line.encode('gbk')
+                changed += 1
+        if b''.join(lines) != before:
+            path.write_bytes(b''.join(lines))
+    return changed
+
+
+def fix_mine_access(data_dir):
+    """27 号任务完成标志永久放行。保留帖尼姆的蛇牙和其他任务分支。"""
+    root = Path(data_dir) / 'npc'
+    chief = root / 'giiru/event/giruev2_1'
+    gate = root / 'genout/wpm_31805_22_4'
+    if not (chief.exists() and gate.exists()):
+        return 0
+    raw = chief.read_bytes().replace(b'\r\n', b'\n')
+    start = raw.find(b'EventNo:-1\nTYPE:REQUEST\nEVENT:ENDEV=27&ITEM!=2391')
+    info = r'六楼已永久开放，找五楼入场管理人免费进入。\n六楼能遇到奇卡宝斯和奥卡洛斯。'
+    spots = r'找1级宠物？奇卡宝斯在(5,7)附近，\n奥卡洛斯在(38,38)附近。'
+    if start >= 0:
+        end = raw.index(b'EventEnd', raw.index(b'EVENT:ITEM=2533&ENDEV!=27', start)) + len(b'EventEnd')
+        block = [
+            'EventNo:-1', 'TYPE:MESSAGE', 'EVENT:ENDEV=27&ITEM!=2391',
+            'NomalWindowMsg:' + info + r'\n' + spots, 'EventEnd', '',
+            'EventNo:27', 'TYPE:ACCEPT', 'EVENT:ITEM=2533&ENDEV!=27',
+            'AcceptMsg:你把采掘权利书带回来了！我们赢了！',
+            'ThanksMsg:' + info, 'ThanksMsg2:' + spots,
+            'DelItem:2533', 'EndSetFlg:27', 'EventEnd',
+        ]
+        raw = raw[:start] + '\n'.join(block).encode('gbk') + raw[end:]
+    door = '\n'.join([
+        'WARP:31806,34,6', 'FREE:ENDEV=27', 'MONEY:-1',
+        'FreeMsg:六楼已永久开放，免费进入。现在上去吗？',
+        'PayMsg:先帮帖尼姆赢得采掘权，再来这里上六楼。',
+        'MoneyMsg:完成采掘权任务后，六楼永久免费开放。', '',
+    ]).encode('gbk')
+    changed = 0
+    for path, data in [(chief, raw), (gate, door)]:
+        if path.read_bytes() != data:
+            path.write_bytes(data)
+            changed += 1
+    return changed
+
+
 def main(data_dir: str) -> None:
     changed = 0
     by_file: dict[str, list] = {}
@@ -191,6 +357,8 @@ def main(data_dir: str) -> None:
     changed += fix_meat_shops(data_dir)
     changed += fix_pet_trans(data_dir)
     changed += fix_pet_trans2(data_dir)
+    changed += fix_mine_access(data_dir)
+    changed += fix_giiru_words(data_dir)
     changed += fix_pet_elements(data_dir)
     changed += fix_skapik_gate(data_dir)
     changed += fix_zoo_gosgos(data_dir)
@@ -209,6 +377,9 @@ def main(data_dir: str) -> None:
     angel_summon.main(data_dir)
     import special_pets  # 老板个人设置（12-17）：38 只特殊宠的获取方式；SA_NO_PERSONAL=1 不加
     special_pets.main(data_dir)
+    import pet_access
+    pet_access.main(Path(data_dir))
+    print(f'任务对白修正：改了 {fix_quest_dialogue(data_dir)} 行')
 
 
 # 宠物属性（enemybase 第 16~19 列：地、水、火、风，10 点算 1 格）。12-17 老板：抽签一等的夏克、夏基服务端数据四属性全是 0，
@@ -220,16 +391,14 @@ PET_BASE = {1253: (34, 35, 23, 27), 1322: (34, 35, 23, 27), 1254: (28, 39, 20, 2
             36: (38, 44, 27, 29)}   # 12-18 老板：史卡皮克（水蝎子）原 54/40/30/30（154，野外最高），改回官服 2.5 的 38/44/27/29（138）
 
 
-# 旧版同编号、同名、同造型的初始倍率和体腕耐速，详见「宠物数值核对.md」。
-PET_RESTORE = {
-    123: (26, 36, 40, 18, 30),  # 多芬
-    124: (26, 29, 41, 20, 39),  # 温多芬
-    981: (27, 30, 39, 18, 27),  # 格林巴肯
-    982: (27, 34, 39, 16, 28),  # 雷恩巴肯
-    983: (27, 30, 41, 16, 28),  # 法亚巴肯
-    984: (27, 29, 39, 16, 30),  # 奇欧巴肯
-    1095: (26, 27, 37, 44, 20),  # 罗多克雷
-}
+# 旧版七种宠物的初始倍率和四项底子，见宠物数值核对.md。
+PET_INIT = {123: 26, 124: 26, 981: 27, 982: 27, 983: 27, 984: 27, 1095: 26}
+PET_BASE.update({
+    123: (36, 40, 18, 30), 124: (29, 41, 20, 39),
+    981: (30, 39, 18, 27), 982: (34, 39, 16, 28),
+    983: (30, 41, 16, 28), 984: (29, 39, 16, 30),
+    1095: (27, 37, 44, 20),
+})
 
 
 def fix_pet_elements(data_dir):
@@ -242,63 +411,55 @@ def fix_pet_elements(data_dir):
         hit = 0
         for i, ln in enumerate(lines):
             c = ln.split(b',')
+            if len(c) > 13 and c[6].strip().isdigit() and int(c[6]) in PET_INIT:
+                want = b'%d' % PET_INIT[int(c[6])]
+                if c[7] != want:
+                    c[7] = want
+                    lines[i] = b','.join(c)
+                    hit += 1
             if len(c) > 18 and c[6].strip().isdigit() and int(c[6]) in PET_ELEMENTS:
                 want = [b'%d' % v for v in PET_ELEMENTS[int(c[6])]]
                 if c[15:19] != want:
                     c[15:19] = want
                     lines[i] = b','.join(c)
                     hit += 1
-            if len(c) <= 13 or not c[6].strip().isdigit():
-                continue
-            no = int(c[6])
-            if no in PET_RESTORE:
-                init, *base = PET_RESTORE[no]
-                want = [b'%d' % init, c[8], *(b'%d' % v for v in base)]
-            elif no in PET_BASE:
-                want = c[7:9] + [b'%d' % v for v in PET_BASE[no]]
-            else:
-                continue
-            if c[7:13] != want:
-                c[7:13] = want
-                lines[i] = b','.join(c)
-                hit += 1
+            if len(c) > 13 and c[6].strip().isdigit() and int(c[6]) in PET_BASE:
+                want = [b'%d' % v for v in PET_BASE[int(c[6])]]
+                if c[9:13] != want:
+                    c[9:13] = want
+                    lines[i] = b','.join(c)
+                    hit += 1
         if hit:
             open(path, 'wb').write(b'\n'.join(lines))
             n += hit
     return n
-
-
-# 12-18 老板：史卡皮克底子 138，按特殊宠的尺子（126 以上）算五转档。原来在饲养丛林 7025 (91~96,70~75) 只出 1 级、约 0.1%，谁都能碰到。
-# 改成：身上带「特殊宠探险证（五转）」(29002，五转后找萨姆吉尔村特殊宠物研究员领) 才会遇到它那组（组 1406，组里另有 3 种普通怪），
-# 这组在遇敌表 1123 行的机率 1 → 27（这一区约 20% 是这组，组里 1/10 是史卡皮克，约 50 场一次，跟别的五转特殊宠一样）
-SKAPIK_GROUP, SKAPIK_PASS, SKAPIK_ROW, SKAPIK_PROB = 1406, 29002, 1123, 27
 
 
 def fix_skapik_gate(data_dir):
-    n = 0
-    for name, col_id, edit in (('group1.txt', 1, lambda c: (2, str(SKAPIK_PASS))),
-                               ('encount.txt', 0, None)):
-        path = os.path.join(data_dir, name)
-        if not os.path.exists(path):
+    # 史卡皮克改走 125 号任务。普通组恢复原权重，保留其余三个怪。
+    changed = 0
+    for name, col, key in [('group1.txt', 1, b'1406'), ('encount.txt', 0, b'1123')]:
+        path = Path(data_dir) / name
+        if not path.exists():
             continue
-        lines = open(path, 'rb').read().split(b'\n')
-        hit = 0
+        lines = path.read_bytes().split(b'\n')
         for i, ln in enumerate(lines):
             c = ln.split(b',')
-            if len(c) < 20 or c[col_id].strip() != (str(SKAPIK_GROUP if name == 'group1.txt' else SKAPIK_ROW)).encode():
+            if len(c) < 20 or c[col].strip() != key:
                 continue
             if name == 'group1.txt':
-                if c[2].strip() != str(SKAPIK_PASS).encode():
-                    c[2] = str(SKAPIK_PASS).encode(); hit += 1
-            else:
-                for j in range(10):
-                    if c[10 + j].strip() == str(SKAPIK_GROUP).encode() and c[20 + j].strip() != str(SKAPIK_PROB).encode():
-                        c[20 + j] = str(SKAPIK_PROB).encode(); hit += 1
+                c[2] = b'-1'
+                if c[4] == b'2246':
+                    for j in (4, 14):
+                        c[j:j+4] = c[j+1:j+4] + [b'']
+            elif b'1406' in c[10:20]:
+                c[c.index(b'1406', 10, 20) + 10] = b'1'
             lines[i] = b','.join(c)
-        if hit:
-            open(path, 'wb').write(b'\n'.join(lines))
-            n += hit
-    return n
+            if lines[i] != ln:
+                path.write_bytes(b'\n'.join(lines))
+                changed += 1
+            break
+    return changed
 
 
 # 12-17 老板采纳：伊甸园动物园任务（82 号进行中）从库房第 6 个饲料筒拿「杂食性饲料二号」(19725)，带着在伊甸园 7000(98~118,146~171)

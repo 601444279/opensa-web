@@ -4,7 +4,7 @@
 //   底部：木条 26012 + 地圖、狀況、寵物、道具、任務（原郵件格）、相簿、系統（menu.cpp 的 TASK_BAR，锚点 (320, 468)，720 宽时居中在 360）
 // 每个钮按原版的说明（ShowBottomLineString）在底部写一句；原版有、这边还没做的功能，点了在底部说“还没做”。
 import { noEnemy } from './no_enemy.ts';
-import { imgButton, pic, showBottomLine, type ImgButton } from './skin.ts';
+import { imgButton, touchTap, pic, showBottomLine, type ImgButton } from './skin.ts';
 
 export interface HudActions {
   map: () => void; status: () => void; pets: () => void; items: () => void; mail: () => void; album: () => void; system: () => void;
@@ -63,6 +63,7 @@ export class Hud {
     const todo = (what: string) => () => showBottomLine(`${what}还没做（原版有，这一版先不开）。`);
     const b = (key: string, up: number, down: number | null, x: number, y: number, anchor: 'tl' | 'tr' | 'bc' | 'bar', label: string, tip: string, fn: () => void) => {
       this.btn[key] = add(imgButton(up, down, x, y, anchor, label, tip, fn)) as ImgButton;
+      touchTap(this.btn[key]);
       if (anchor === 'tr') this.btn[key].classList.add('hud-tr');   // 右上那组：窄屏时整组往下挪一行（mobile.css）
       if (anchor === 'tl' || anchor === 'tr') this.btn[key].classList.add('hud-name');   // 12-17 老板：顶上的图标钮鼠标移上去在钮下面显示中文名
     };
@@ -82,7 +83,7 @@ export class Hud {
     b('dex', 99143, 99144, IC(5), 5, 'tl', '点亮图鉴', '点亮图鉴：点一下开 / 关，开着发金光。没勾的宠里图鉴还没有的就抓（不管几级），记进图鉴后自动放生；1 级的、特殊宠留着。要开着自动捉宠才抓。', a.dexCatch);
     b('companion', 99133, 99134, IC(6), 5, 'tl', '伙伴', '伙伴：不在队里的一键召回；都在队里就打开伙伴的状况窗。', a.companion);
     b('record', 99127, 99128, IC(7), 5, 'tl', '回记录点', '回记录点：回到最后记录的村子（战斗中、当队员时不能回）。', a.record);
-    b('heal', 99129, 99130, IC(8), 5, 'tl', '一键补血', '一键补血（B）：人物、宠物和队里伙伴先用补血精灵，气不够再吃肉，补满为止。战斗里不能用。', a.heal);
+    b('heal', 99129, 99130, IC(8), 5, 'tl', '一键补血', '一键补血（B）：人物、宠物和队里伙伴先用补血精灵，再吃肉，最后用耐久力回复药。战斗里不能用。', a.heal);
 
     // 信灯：有没读的信时在名片钮旁边一闪一闪（原版 field.cpp mailLamp：CG_FIELD_MAIL_LAMP 画在 (52,28)，1 秒亮 1 秒灭）
     this.lamp = add(pic(26107, 52, 28, 'tl', 'sk-pic mail-lamp')) as HTMLImageElement;

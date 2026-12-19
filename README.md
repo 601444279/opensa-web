@@ -1,13 +1,15 @@
 # OpenSA Web · 石器时代 8.0
 
+**[v8.0.4 增量更新教程](docs/update.md)** · 已有 v8.0.3 的玩家只需下载约 2.2 MB 补丁。新玩家先装下方完整包，再装补丁。
+
 在自己的电脑上玩石器时代。下载对应系统的**完整包**，解压后从文件夹里双击启动，浏览器会自动打开游戏。
 
 **[Windows 新手搭建教程](docs/windows.md)　·　[Mac 新手搭建教程](docs/mac.md)**
 
 | 下载完整包 | 首次准备 | 开始游戏 | 保存并退出 |
 | --- | --- | --- | --- |
-| [Windows x64](https://github.com/601444279/opensa-web/releases/latest/download/OpenSA-Windows.zip) | 安装并启动 Docker Desktop，使用 Linux 容器 | Start-Windows.cmd | Stop-Windows.cmd |
-| [Apple 芯片 Mac](https://github.com/601444279/opensa-web/releases/latest/download/OpenSA-Mac.zip) | 安装 Node.js 24 和苹果命令行工具 | 开始游戏.command | 停止游戏.command |
+| [Windows x64](https://github.com/601444279/opensa-web/releases/download/v8.0.3/OpenSA-Windows.zip) | 安装并启动 Docker Desktop，使用 Linux 容器 | Start-Windows.cmd | Stop-Windows.cmd |
+| [Apple 芯片 Mac](https://github.com/601444279/opensa-web/releases/download/v8.0.3/OpenSA-Mac.zip) | 安装 Node.js 24 和苹果命令行工具 | 开始游戏.command | 停止游戏.command |
 
 **主包只带原版素材。** Windows 和 Mac 都从 8.0 原版文件读取场景、人物、宠物和界面，包含声音、地图和本机服务端。新增功能用原版按钮底图显示文字。**只下一个包即可**。GitHub 的 Code → Download ZIP 和 Source code 缺少运行数据。
 

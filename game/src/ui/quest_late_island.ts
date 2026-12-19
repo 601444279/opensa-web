@@ -340,7 +340,7 @@ export const LATE_ISLAND_QUESTS: QuestDef[] = [
   {
     // JOT（jaruga/event/oev_*）：加加村询问台 3000(85,93) 报名拿通过证明石；12 站各说看板答案；
     // 终点 A 路线卡鲁它那检查人员(A) 4000(54,47)，B 路线加加检查人员(B) 3000(111,100)，交第 12 站的证明石领宠物和随机道具
-    id: 'ljot', title: G + '加鲁卡巡回全岛活动（JOT，能反复做）', level: 40,
+    id: 'ljot', title: G + '加鲁卡巡回全岛活动（JOT，每日一次）', level: 40,
     state: (c) => {
       const b = c.end(2);
       const route = b ? JOT_B : JOT_A;

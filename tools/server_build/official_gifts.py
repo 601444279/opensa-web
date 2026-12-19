@@ -34,7 +34,18 @@ CARDS = [  # (系列, [模板号...])
     ('马年', [901, 902, 903, 904, 968]),              # 葛雷基欧 葛雷洛比 葛雷吉鲁 葛雷马恩 艾迪希洛
     ('羊年', [1056, 1057, 1058, 1059, 335, 1060]),   # 查洛四只 雷帝斯洛两个模板
 ]
-CARD_PROB = 6          # enemy1 掉落机率按千分算，服务端 SP_DROPRATE=200 再翻倍：每只怪 1.2%，一场两三只怪约 3%，约 30 场一张（12-17 老板定；原来 2 约 50~100 场）
+# 旧系列卡仍只兑本系列。保留首批 22 种通用卡的原怪号顺序。
+CARD_EXTRAS = (
+    (732, 741, 781, 1082, 1085), (750, 1112, 789), (811, 1089), (768,),
+    (125, 126, 148, 149), (80, 89, 129, 179), (118, 145, 146),
+)
+CARD_TURNS = {t: level for level, pets in enumerate(CARD_EXTRAS) for t in pets}
+# 新怪号只追加。0137 补丁使用 15478～15481 记录图鉴领取，15482、15483 用于补抓。
+CARD_NEW = {733: 0, 1097: 2}
+CARD_TURNS.update(CARD_NEW)
+DEX_NEW = (119, 117, 120, 749, 1090, 1091, 1070)
+QUEST_NEW = (160, 1114)
+CARD_PROB = 2          # 按千分算，SP_DROPRATE=200 时每只可掉卡的怪有 0.4% 概率掉通用来吉卡。
 LOTS = [  # (道具, 名字, 档, [(模板号, 份数)...])  份数＝在签里出现几次（MysteriousGift 最多 20 份）
     (LOT3, '长毛象签·三等', 3, [(4, 1), (1232, 1), (1235, 1), (1233, 1), (1234, 1)]),
     (LOT2, '长毛象签·二等', 2, [(910, 1), (965, 1), (1133, 1), (800, 1), (1075, 1), (725, 1), (1076, 1), (1253, 1), (1254, 1)]),   # 12-18 夏克、夏基调成台服普通水平（119/113），从一等挪到二等
@@ -80,11 +91,13 @@ DEX_ONLY = {1244, 1245}
 
 
 def unlock(t):
+    if t in CARD_TURNS:
+        return CARD_TURNS[t]
     if t in EXTRA[2]:
         return 3
     if t in EXTRA[1]:
         return 6
-    if t in (968, 725, 1075, 1076, 1253, 1254):
+    if t in (335, 1060, 968, 725, 1075, 1076, 1253, 1254):
         return 2
     if t in (4008, 4009, 4010, 4011):
         return 5
@@ -110,6 +123,10 @@ def reward_ids():
     out = {}
     for t in temps:
         out.setdefault(t, REWARD0 + len(out))
+    # 不挤占 15400～15450，关闭个人设置也保持新编号不变。
+    first = [t for group in CARD_EXTRAS for t in group]
+    out.update({t: 15451 + i for i, t in enumerate((*first, *DEX_NEW[:3]))})
+    out.update({t: 15476 + i for i, t in enumerate((*CARD_NEW, *DEX_NEW[3:], *QUEST_NEW))})
     return out
 
 
@@ -186,15 +203,22 @@ def add_drops(data: Path):
     # 保留旧卡的定向兑换。新卡在交卡时按转数取并集，零转也能用。
     items = data / 'itemset6.txt'
     lines = rd(items)
-    if not has_id(lines, 16, [UNIVERSAL_CARD]):
+    for i, line in enumerate(lines):
+        c = line.split(',')
+        if len(c) > 16 and c[16] == str(UNIVERSAL_CARD):
+            break
+    else:
         c = next(c for c in (line.split(',') for line in lines)
                  if len(c) > 16 and c[16] == str(CARD['初代']))
         c[0] = c[1] = '来吉卡（通用）'
-        c[2] = '萨姆吉尔村神社交换所换宠。随转数开放马年、机豹和羊年。'
         c[16] = str(UNIVERSAL_CARD)
         while lines and not lines[-1].strip():
             lines.pop()
-        wr(items, lines + [','.join(c), ''])
+        i = len(lines)
+        lines.extend(['', ''])
+    c[2] = '萨姆吉尔村神社交换所换宠。按转数开放，连续重复四次后保底。'
+    lines[i] = ','.join(c)
+    wr(items, lines)
     p = data / 'enemy1.txt'
     lines = rd(p)
     cards = {str(v) for v in [*CARD.values(), UNIVERSAL_CARD]}
@@ -223,6 +247,47 @@ POINTS = {3: 50, 2: 150, 1: 350}
 PRICES = {3: 20, 2: 50, 1: 100}
 FINISH_SHOPS = [(1000, 110, 28), (2000, 85, 116), (4000, 52, 47),
                 (3000, 113, 100), (7200, 63, 95), (7200, 82, 58)]
+
+
+def trim_forest(data, info):
+    """只从饲养丛林撤出 28 种，包括同名同造型的别号。"""
+    targets = {info[t] for t in (*CARD_TURNS, *DEX_NEW[3:], *QUEST_NEW) if t not in (145, 146)}
+    enemies = {c[3] for line in rd(data / 'enemy1.txt') if not line.startswith('#')
+               for c in [line.split(',')] if len(c) > 4 and c[4].isdigit() and info.get(int(c[4])) in targets}
+    areas = rd(data / 'encount.txt')
+    groups = rd(data / 'group1.txt')
+    forest, other, empty = set(), set(), set()
+    for line in areas:
+        c = line.split(',')
+        if len(c) >= 30 and not line.startswith('#'):
+            (forest if c[1] == '7025' else other).update(c[10:20])
+
+    def compact(c, start, excluded):
+        pairs = [(i, w) for i, w in zip(c[start:start+10], c[start+10:start+20]) if i and i not in excluded]
+        if not pairs:
+            return False
+        pairs += [('', '')] * (10 - len(pairs))
+        c[start:start+20] = [i for i, _ in pairs] + [w for _, w in pairs]
+        return True
+
+    for n, line in enumerate(groups):
+        c = line.split(',')
+        if len(c) < 24 or line.startswith('#') or c[1] not in forest or enemies.isdisjoint(c[4:14]):
+            continue
+        if not compact(c, 4, enemies):
+            empty.add(c[1])
+        elif c[1] in other:
+            raise ValueError(f'饲养丛林与外区共用遇敌组 {c[1]}')
+        else:
+            groups[n] = ','.join(c)
+    for n, line in enumerate(areas):
+        c = line.split(',')
+        if len(c) >= 30 and c[1] == '7025' and not line.startswith('#') and not empty.isdisjoint(c[10:20]):
+            if not compact(c, 10, empty):
+                raise ValueError(f'饲养丛林遇敌区 {c[0]} 无可用组')
+            areas[n] = ','.join(c)
+    wr(data / 'group1.txt', groups)
+    wr(data / 'encount.txt', areas)
 
 
 def add_tickets(data: Path):
@@ -275,7 +340,7 @@ EXCHANGE_HEAD = '''###########################################################
 # 长毛象神社交换所：签、来吉卡换宠（12-17，tools/server_build/official_gifts.py 生成）
 ###########################################################
 
-NomalMainMsg:通用卡零转可换，一转加马年、二转加机豹、三转加羊年。二等签一转、一等签四转起，五转可换狗年兽。
+NomalMainMsg:通用卡每转加新宠，七成抽本转。同类卡连重四次保底补缺。二等签一转、一等签四转起，五转可换狗年兽。
 '''
 
 EXCHANGE_ONE = '''
@@ -283,7 +348,7 @@ EventNo:-1
 TYPE:ACCEPT
 EVENT:LV>0&ITEM={item}{gate}
 AcceptMsg:\\n\\n　　要用「{name}」换一只宠物吗？
-ThanksMsg:\\n\\n　　换好了，好好照顾它。
+ThanksMsg:\\n\\n　　请留一个空宠位，兑换结果见聊天栏。
 PetFullMsg:\\n宠物太多了带不下，\\n空出一个位子再来吧。
 DelItem:{item}*1
 {draw}GetPet:{pets}
@@ -303,7 +368,7 @@ EXCHANGE_NONE = '''
 EventNo:-1
 TYPE:MESSAGE
 EVENT:LV>0
-NomalWindowMsg:\\n\\n　　通用卡零转可换，一转加马年、二转加机豹、三转加羊年。二等签一转、一等签四转起，五转可换狗年兽。\\n环岛终点或银行换签。同等签连续重复两次，下次必出未集齐的宠。野外怪偶尔掉通用卡。
+NomalWindowMsg:\\n\\n　　通用卡每转加新宠，七成抽本转。同类卡连重四次保底补缺。二等签一转、一等签四转起，五转可换狗年兽。\\n环岛终点或银行换签。同等签连续重复两次，下次必出未集齐的宠。野外怪偶尔掉通用卡。
 EventEnd
 '''
 
@@ -376,8 +441,15 @@ def add_npcs(data: Path, rid, info):
         for level in sorted({unlock(t) for t, _ in pairs}, reverse=True):
             available = [(t, w) for t, w in pairs if unlock(t) <= level]
             gate = f'&TRANS>{level - 1}' if level else ''
+            if tier:
+                draw = f'CircuitDraw:{tier}\n'
+            else:
+                # 本转候选排在末尾；旧系列已过最后一转时全池等概率。
+                available.sort(key=lambda pair: unlock(pair[0]))
+                older = sum(w for t, w in available if unlock(t) < level)
+                draw = f'CardDraw:{item - CARD["初代"]},{level},{older}\n'
             blocks.append(EXCHANGE_ONE.format(item=item, name=name, gate=gate, pets=pets(available),
-                                              draw=f'CircuitDraw:{tier}\n' if tier else ''))
+                                              draw=draw))
         return ''.join(blocks)
 
     exch = EXCHANGE_HEAD
@@ -385,7 +457,7 @@ def add_npcs(data: Path, rid, info):
         exch += exchange(iid, name, ps, tier)
     for s, ts in CARDS:
         exch += exchange(CARD[s], f'来吉卡（{s}）', [(t, 1) for t in ts])
-    exch += exchange(UNIVERSAL_CARD, '来吉卡（通用）', [(t, 1) for _, ts in CARDS for t in ts])
+    exch += exchange(UNIVERSAL_CARD, '来吉卡（通用）', [(t, 1) for _, ts in CARDS for t in ts] + [(t, 1) for t in CARD_TURNS])
     exch += EXCHANGE_BLANK.format(item=LOT0)
     exch += EXCHANGE_NONE
     files = {
@@ -425,6 +497,8 @@ def names_json(data: Path) -> str:
     for s, ts in CARDS:
         for t in ts:
             out.setdefault(t, []).append({'kind': 'card', 'series': s, 'trans': unlock(t)})
+    for t, level in CARD_TURNS.items():
+        out[t] = [{'kind': 'card', 'trans': level, 'axe': t in (145, 146)}]
     for _, name, tier, ps in ticket_pools():
         for t, _ in ps:
             if t not in DEX_ONLY:
@@ -432,7 +506,7 @@ def names_json(data: Path) -> str:
     for k, (t, n, trans, lv) in enumerate(TRIALS):
         kind = 'beast' if t in BEASTS else 'bull' if trans == 3 else 'dex'
         out.setdefault(t, []).append({'kind': kind, 'trans': trans, 'reward': reward_ids()[t]})
-    return json.dumps({'exchanger': list(EXCHANGER), 'points': POINTS, 'prices': PRICES, 'trialFl': TRIAL_FL, 'messenger': list(TRIAL_SPOTS[0]),
+    return json.dumps({'dexNew': {t: rid[t] for t in DEX_NEW}, 'exchanger': list(EXCHANGER), 'points': POINTS, 'prices': PRICES, 'trialFl': TRIAL_FL, 'messenger': list(TRIAL_SPOTS[0]),
                        'temps': {str(k): v for k, v in out.items()}, 'n': len(rid)}, ensure_ascii=False)
 
 
@@ -447,6 +521,7 @@ def main(data) -> None:
     a = add_items(data, rid)
     b = add_enemies(data, rid, info)
     c = add_drops(data)
+    trim_forest(data, info)
     add_tickets(data)
     add_habitats(data)
     e = add_npcs(data, rid, info)

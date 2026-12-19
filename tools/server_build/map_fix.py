@@ -47,8 +47,8 @@ def rules(list_path: Path = LIST):
     return official, ranges
 
 
-def fix(raw: bytes, rel: str, official: dict, ranges: list):
-    """按规则改一张图；没改返回 None。返回 (新内容, 说明)"""
+def _layers(raw: bytes, rel: str, official: dict, ranges: list):
+    """只解析一次。素材服务直接取图层，离线清理工具需要写回时才重新打包。"""
     m = parse(raw)
     if not m:
         return None
@@ -63,14 +63,23 @@ def fix(raw: bytes, rel: str, official: dict, ranges: list):
             tiles, objs = o[3], o[4]
             notes.append("换成 8.0 的地表和物件")
     k = 0
+    remove = {v for a, b in ranges for v in range(max(0, a), min(65535, b) + 1)}
     for i, v in enumerate(objs):
-        if any(a <= v <= b for a, b in ranges):
+        if v in remove:
             objs[i] = 0
             k += 1
     if k:
         notes.append(f"拿掉 {k} 个石头字")
-    new = build(raw, tiles, objs)
-    return (new, "，".join(notes)) if notes else None
+    return (w, h, tiles, objs), notes
+
+
+def fix(raw: bytes, rel: str, official: dict, ranges: list):
+    """按规则改一张图；没改返回 None。返回 (新内容, 说明)"""
+    result = _layers(raw, rel, official, ranges)
+    if not result or not result[1]:
+        return None
+    (_, _, tiles, objs), notes = result
+    return build(raw, tiles, objs), "，".join(notes)
 
 
 _INDEX = {}
@@ -98,7 +107,9 @@ def map_files(map_dir: Path):
 def floor_files(server_data: Path) -> dict:
     """{地图号: 文件}，和运行数据里服务端用的那份一样：清单 file 行挪走的私服地图不算，同号的用后读到的"""
     key = str(server_data)
-    if key not in _INDEX:
+    stamp = LIST.stat()
+    version = stamp.st_mtime_ns, stamp.st_ctime_ns, stamp.st_size
+    if key not in _INDEX or _INDEX[key][0] != version:
         removed = []
         for line in LIST.read_text(encoding="utf-8").splitlines():
             p = line.split("#", 1)[0].split()
@@ -116,8 +127,8 @@ def floor_files(server_data: Path) -> dict:
                 continue
             if head[:6] == b"LS2MAP":
                 idx[struct.unpack_from(">H", head, 6)[0]] = f
-        _INDEX[key] = idx
-    return _INDEX[key]
+        _INDEX[key] = version, idx
+    return _INDEX[key][1]
 
 
 def display(server_data: Path, floor: int):
@@ -128,6 +139,5 @@ def display(server_data: Path, floor: int):
         return None
     raw = f.read_bytes()
     official, ranges = rules()
-    r = fix(raw, f.relative_to(server_data).as_posix(), official, ranges)
-    m = parse(r[0] if r else raw)
-    return (m[1], m[2], m[3], m[4]) if m else None
+    result = _layers(raw, f.relative_to(server_data).as_posix(), official, ranges)
+    return result[0] if result else None

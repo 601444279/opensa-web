@@ -1,0 +1,23 @@
+--- a/server/gmsv/battle/battle_command.c
++++ b/server/gmsv/battle/battle_command.c
+@@ -578,7 +578,8 @@
+ }
+ 
+ BOOL BATTLE_MakeCharaString(int battleindex, char *pszCommand, int size) {
+-  int i, j, iOffset, char_index, flg;
++  int i, j, iOffset, char_index;
++  unsigned int flg;
+   BATTLE_ENTRY *pEntry;
+   char szBuffer[4096] = "", *pszTop, *pszLast;
+   char szEscapeName[128], szEscapeTitle[128];
+@@ -606,6 +607,10 @@
+           CHAR_BATTLEFLG_ULTIMATE)
+         continue;
+       flg = 0;
++      // BC bit 31: same capture restriction as BATTLE_CaptureCheck.
++      if (CHAR_getInt(char_index, CHAR_WHICHTYPE) == CHAR_TYPEENEMY &&
++          CHAR_getWorkInt(char_index, CHAR_WORK_PETFLG) == 0)
++        flg |= 1u << 31;
+       if (CHAR_getWorkInt(char_index, CHAR_WORKBATTLEMODE) ==
+           BATTLE_CHARMODE_INIT)
+         flg |= BC_FLG_NEW;

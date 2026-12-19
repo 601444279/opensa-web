@@ -156,12 +156,13 @@ export function attackMagic(o: { myNo: number; units: Iterable<SupUnit>; mp: num
   if (o.noSplash) atk = atk.filter((m) => m.target === MT.SINGLE);
   if (!atk.length) return null;
   const enemyLo = o.myNo < 10 ? 10 : 0;
-  const enemies = [...o.units].filter((u) => u.no >= enemyLo && u.no < enemyLo + 10 && u.hp > 0 && !(u.flags & F.DEAD)).length;
+  const units = [...o.units];
+  const enemies = units.filter((u) => u.no >= enemyLo && u.no < enemyLo + 10 && u.hp > 0 && !(u.flags & F.DEAD)).length;
   const rank = (m: Magic) => (enemies >= 3 ? (m.target === MT.ALL_ROWS ? 3 : m.target === MT.ONE_ROW ? 2 : 1) : (m.target === MT.SINGLE ? 3 : 1)) * 10000 + m.mp;
   const m = atk.sort((a, b) => rank(b) - rank(a))[0];
   const enemy = o.pickEnemy();
   if (enemy < 0) return null;
-  const eu = [...o.units].find((u) => u.no === enemy);
+  const eu = units.find((u) => u.no === enemy);
   if (m.target === MT.SINGLE && eu && eu.maxHp > 0 && eu.hp < eu.maxHp * 0.2) return null;   // 普攻就能收掉，不浪费气
   const t = m.target === MT.SINGLE ? enemy
     : m.target === MT.ONE_ROW ? (enemy < 5 ? 25 : enemy < 10 ? 26 : enemy < 15 ? 23 : 24)

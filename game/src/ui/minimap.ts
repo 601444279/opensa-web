@@ -7,6 +7,8 @@
 // 画法和游戏画面一样是斜 45° 的菱形格子：x 往右上、y 往右下（原版 map.cpp camMapToGamen，原版地图窗 directdraw.cpp DrawAutoMapping 也是这个朝向），
 // 这样人物在画面上往哪走，小地图上的点就往哪走。（12-09 前画成了 x 往右下、y 往左下，整张转了 90°）
 import TILE_COLORS_RAW from '../data/tile_colors.json' with { type: 'json' };
+import { plazas } from './plazas.ts';
+import { crowd } from './crowd.ts';
 import type { World } from '../world/world.ts';
 import { claimSlot, imgButton, meta } from './skin.ts';
 
@@ -24,7 +26,7 @@ interface Landmark {
 }
 /** 露天 NPC 地标：[地图, 名字, x, y] */
 const NPC_MARKS: [number, string, number, number][] = [
-  [1000, '神社交换所', 62, 92], [1000, '特殊宠物研究员', 41, 84],
+  [1000, '神社交换所', 62, 92],
   [32021, '精灵王的使者', 35, 13],
 ];
 interface HitTarget {
@@ -78,21 +80,17 @@ function classifyLandmark(name: string, toFloor: number): LandmarkKind {
 const KIND_ORDER: Record<LandmarkKind, number> = { village: 0, cave: 1, other: 2 };
 
 /** 按地表与物件图号算出单个格子的柔和手绘 RGB（与 tools/map_tile_colors.py 保持一致） */
-function cellRgb(tileNo: number, objNo: number, open: boolean): [number, number, number] {
-  const tc = tileNo ? TILE_COLORS[String(tileNo)] : undefined;
-  const oc = objNo ? TILE_COLORS[String(objNo)] : undefined;
+function cellRgb(tileNo: number, objNo: number, open: boolean): number {
+  const tc = tileNo ? TILE_COLORS[tileNo] : undefined;
+  const oc = objNo ? TILE_COLORS[objNo] : undefined;
   if (tc !== undefined && oc !== undefined) {
     const tr = (tc >> 16) & 255, tg = (tc >> 8) & 255, tb = tc & 255;
     const or_ = (oc >> 16) & 255, og = (oc >> 8) & 255, ob = oc & 255;
-    return [
-      Math.round((tr * 0.35 + or_ * 0.65) * 0.86),
-      Math.round((tg * 0.35 + og * 0.65) * 0.86),
-      Math.round((tb * 0.35 + ob * 0.65) * 0.86),
-    ];
+    return (Math.round((tr * 0.35 + or_ * 0.65) * 0.86) << 16)
+      | (Math.round((tg * 0.35 + og * 0.65) * 0.86) << 8)
+      | Math.round((tb * 0.35 + ob * 0.65) * 0.86);
   }
-  if (tc !== undefined) return [(tc >> 16) & 255, (tc >> 8) & 255, tc & 255];
-  if (oc !== undefined) return [(oc >> 16) & 255, (oc >> 8) & 255, oc & 255];
-  return open ? [197, 178, 137] : [45, 40, 34];
+  return tc ?? oc ?? (open ? 0xc5b289 : 0x2d2822);
 }
 
 export class MiniMap {
@@ -126,6 +124,7 @@ export class MiniMap {
 
   // 当前地图的入口地标缓存与命中区
   private lmFloor = -1;
+  private lmCrowd = false;
   private lmWarpsRef: number[][] | null = null;
   private landmarks: Landmark[] = [];
   private hitTargets: HitTarget[] = [];
@@ -424,7 +423,8 @@ export class MiniMap {
       if (x < 0 || y < 0 || x >= i.w || y >= i.h) continue;
       const idx = y * i.w + x;
       const open = !i.block.length || i.block[idx] === 0;
-      const [r, gr, b] = cellRgb(i.tiles[idx] ?? 0, i.objs[idx] ?? 0, open);
+      const rgb = cellRgb(i.tiles[idx] ?? 0, i.objs[idx] ?? 0, open);
+      const r = rgb >> 16, gr = (rgb >> 8) & 255, b = rgb & 255;
       tile(18 + 2 * xx + 2 * yy, 118 - xx + yy, open ? `rgb(${r},${gr},${b})` : `rgba(${r},${gr},${b},.82)`);
     }
     for (const [x, y] of i.warps) {
@@ -471,9 +471,9 @@ export class MiniMap {
     const total = i.w * i.h;
     for (let k = 0; k < total; k++) {
       const open = !i.block.length || i.block[k] === 0;
-      const [r, gr, b] = cellRgb(i.tiles[k] ?? 0, i.objs[k] ?? 0, open);
+      const rgb = cellRgb(i.tiles[k] ?? 0, i.objs[k] ?? 0, open);
       const p = k * 4;
-      data[p] = r; data[p + 1] = gr; data[p + 2] = b; data[p + 3] = 255;
+      data[p] = rgb >> 16; data[p + 1] = (rgb >> 8) & 255; data[p + 2] = rgb & 255; data[p + 3] = 255;
     }
     g.putImageData(img, 0, 0);
 
@@ -503,7 +503,7 @@ export class MiniMap {
   private getLandmarks(floor: number): Landmark[] {
     const fl = this.world.floorsData();
     if (!fl) return [];
-    if (this.lmFloor === floor && this.lmWarpsRef === fl.warps) return this.landmarks;
+    if (this.lmCrowd === crowd.on && this.lmFloor === floor && this.lmWarpsRef === fl.warps) return this.landmarks;
 
     const groups = new Map<string, { rawName: string; toFloor: number; pts: [number, number, number, number][] }[]>();
     const MERGE_DIST = 26;
@@ -554,6 +554,12 @@ export class MiniMap {
       if (f === floor) out.push({ name, rawName: name, kind: 'other', x, y, toFloor: floor, toX: x, toY: y });
     }
     out.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.name.localeCompare(b.name, 'zh'));
+    this.lmCrowd = crowd.on;
+    const plaza = plazas[floor];
+    if (this.lmCrowd && plaza) {
+      const [x, y] = plaza;
+      out.unshift({ name: '集市', rawName: '集市摆摊', kind: 'other', x, y, toFloor: floor, toX: x, toY: y });
+    }
     this.lmFloor = floor;
     this.lmWarpsRef = fl.warps;
     this.landmarks = out;
@@ -798,7 +804,7 @@ export class MiniMap {
       // - 悬停必画
       // - 村子/庄园/大地图出口始终优先画（同一村子两个门在缩小时若挨得太近，只画一个标签避免重复）
       // - 大地图缩小全貌时：洞窟在不重叠时画，小房屋等（other）放大到 1.45 倍以上再画字
-      let wantLabel = hovered || isVillage || !isHugeMap;
+      let wantLabel = hovered || isVillage || lm.name === '集市' || !isHugeMap;
       if (!wantLabel && isCave && this.zoom >= 0.95) wantLabel = true;
       if (!wantLabel && lm.kind === 'other' && this.zoom >= 1.45) wantLabel = true;
 
@@ -866,7 +872,7 @@ export class MiniMap {
   draw() {
     const i = this.world.miniInfo();
     if (!i || !i.self) return;
-    this.wrap.hidden = false;
+    if (this.wrap.hidden) this.wrap.hidden = false;
     this.ensureTerrain(i);
     const g = this.mini.getContext('2d')!;
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -877,7 +883,8 @@ export class MiniMap {
     const [cx, cy] = MiniMap.iso(i.self.x + 0.5, i.self.y + 0.5, s, 0, 0);
     this.drawLayer(g, i, s, this.mini.width / 2 - cx, this.mini.height / 2 - cy, 2, true);
     const nav = i.nav ? `　→ ${i.nav.label}` : i.goalDoors ? `　目标在${this.world.floorName(i.goal!.floor)}，先去${this.world.floorName(i.goalDoors.next)}` : '';
-    this.title.textContent = `${this.world.floorName(i.floor)} ${i.self.x},${i.self.y}${nav}`;
+    const title = `${this.world.floorName(i.floor)} ${i.self.x},${i.self.y}${nav}`;
+    if (this.title.textContent !== title) this.title.textContent = title;
     if (!this.big.hidden) this.drawBig();
   }
 

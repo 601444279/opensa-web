@@ -1,0 +1,53 @@
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -10942,9 +10942,6 @@
+ 
+ int check_TimeTicketMap(int floor) {
+-  if (floor == 7025) {
+-    return TRUE;
+-  } else {
+-    return FALSE;
+-  }
++  /* 7025 is a permanent zoo quest reward. */
++  return FALSE;
+ }
+ 
+--- a/server/gmsv/npc/npc_transmigration.c
++++ b/server/gmsv/npc/npc_transmigration.c
+@@ -1257,11 +1257,11 @@
+ #ifdef _PET_TRANS
+ #ifdef _PROSK99
+-  int endevflg[] = {128, 129, 130, 132, 170, 202, 203, 204, 205, 69,  70,  71,  72,  109, 118, 122,
++  int endevflg[] = {128, 129, 130, 132, 170, 202, 203, 204, 205, 206, 69,  70,  71,  72,  109, 118, 122,
+                     131, 127, 158, 159, 181, -1}; // 181:白狼奖品
+ #else
+ #ifdef _CLR_PETTRANS_
+-  int endevflg[] = {128, 129, 130, 132, 170, 202, 203, 204, 205, 71, 72, 109, 118, 122, 131, 127, 158, 159, -1};
+-#else
+-  int endevflg[] = {128, 129, 130, 132, 170, 202, 203, 204, 205, 69, 70, 71, 72, 109, 118, 122, 131, 127, 158, 159, -1};
++  int endevflg[] = {128, 129, 130, 132, 170, 202, 203, 204, 205, 206, 71, 72, 109, 118, 122, 131, 127, 158, 159, -1};
++#else
++  int endevflg[] = {128, 129, 130, 132, 170, 202, 203, 204, 205, 206, 69, 70, 71, 72, 109, 118, 122, 131, 127, 158, 159, -1};
+ #endif
+ #endif
+--- a/server/gmsv/npc/npcutil.c
++++ b/server/gmsv/npc/npcutil.c
+@@ -1306,4 +1306,9 @@
+ 
+ BOOL NPC_EventCheckFlg(int talker, int shiftbit) {
++  /* Zoo entrance: read-only alias for event 82 and its permanent habitat bit.
++     Do not mark 82 complete again after rebirth: the quest can be replayed. */
++  if (shiftbit == 207)
++    return NPC_EventCheckFlg(talker, 82) ||
++           (CHAR_getInt(talker, CHAR_QUEST_HABITATS) & (1 << 11)) != 0;
+   int point = 0;
+   int array;
+--- a/server/gmsv/char/enemy.c
++++ b/server/gmsv/char/enemy.c
+@@ -1974,5 +1974,5 @@
+ 
+ int PETFUSION_growthCap(int owner) {
+-  static const int limits[] = {106, 117, 119, 125, 130, 138, 145};
++  static const int limits[] = {106, 117, 121, 125, 130, 138, 145};
+   int trans = CHAR_getInt(owner, CHAR_TRANSMIGRATION);
+   return limits[trans < 0 ? 0 : trans > 6 ? 6 : trans];

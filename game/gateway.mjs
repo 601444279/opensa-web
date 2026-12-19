@@ -6,6 +6,7 @@
 // 用法：node gateway.mjs
 // 环境变量：SA_GATEWAY_PORT(默认 5175) SA_HOST SA_PORT(默认 127.0.0.1:19065) SA_GMSV_DIR(默认 ../upstream/_run/gmsv)
 import fs from 'node:fs';
+import builds from './src/companion/builds.json' with { type: 'json' };
 import http from 'node:http';
 import path from 'node:path';
 import net from 'node:net';
@@ -160,10 +161,14 @@ const server = http.createServer(async (req, res) => {
       // 按等级分配合理的基础属性（初始 20 点 + 每升 1 级 3 点，服务端能力值按 *100 存，chatmagic.c:141,181,222,262）
       const lv = Math.max(1, Math.min(140, Math.floor(Number(body.level) || 1)));
       const total = 20 + (lv - 1) * 3;
-      const vital = Math.round(total * 0.4) * 100;
-      const str = Math.round(total * 0.3) * 100;
-      const tgh = Math.round(total * 0.15) * 100;
-      const dex = Math.max(2, total - Math.round(total * 0.4) - Math.round(total * 0.3) - Math.round(total * 0.15)) * 100;
+      const order = builds[body.personality];
+      if (!Array.isArray(order)) {
+        replyJson(res, 400, { ok: false, reason: 'invalid_personality' });
+        return;
+      }
+      const stats = [0, 0, 0, 0];
+      for (let i = 0; i < total; i++) stats[order[i % order.length]] += 100;
+      const [vital, str, tgh, dex] = stats;
       const cmds = [
         `vital ${vital} ${target}`,
         `str ${str} ${target}`,

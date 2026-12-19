@@ -21,6 +21,9 @@ export interface EncounterEntry {
   lvMax: number;
 }
 
+// 盖洛比的任务怪 2223 可捕捉，但模板 8 不计入图鉴。带富商的货物才会出现。
+const cargoPet = { name: '巨大玛恩摩', gfx: 100355, lvMin: 60, lvMax: 60 };
+
 export interface PokedexZone {
   fl: number;
   x: number;
@@ -34,6 +37,16 @@ export interface PokedexZone {
 /** 野外以外的获得方式（tools/encounter_table.mjs 第 5 节：NPC 事件给、NPC 战斗里能抓、带道具才遇得到；12-17 老板要写清楚） */
 export interface PokedexHow {
   kind: 'npc' | 'item';
+  source?: string;
+  trans?: number;
+  tier?: number;
+  axe?: boolean;
+  price?: number;
+  byVillage?: number[];
+  entrance?: boolean;
+  questId?: string;
+  questBit?: number;
+  questTrans?: number;
   text: string;
   fl: number;
   x: number;
@@ -58,7 +71,7 @@ export interface PokedexPet {
   rank: number;
   zones: PokedexZone[];
   how?: PokedexHow[];
-  /** 老板个人设置的特殊宠（个人设置.json 开着才有）：1 前期野外少见 / 2 一转后带探险证 / 3 三转后带探险证 / 4 五转后试炼 */
+  /** 单机特殊宠，分类见 SPECIAL_KIND_NAMES。 */
   special?: number;
   minTrans?: number;
   reward?: { percent: number; trans: number; enemy: number };
@@ -74,8 +87,8 @@ const ENCOUNTERS: Record<string, EncounterEntry[]> = DATA.floors ?? (ENCOUNTER_D
 export const POKEDEX_PETS: PokedexPet[] = DATA.pets ?? [];
 
 /** 特殊宠是哪一类（0 = 普通宠）。图鉴「特殊宠」页签和自动捉宠放生判断共用这一套（12-17 老板：新定义图鉴也要跟着）。
- *  1~4 老板个人设置的（前期少见 / 一转探险证 / 三转探险证 / 五转探险证）；5 只在要带道具、任务中途、一次性入口的地图出现；6 野外遇不到（圣兽、活动、兑换、孵蛋等） */
-export const SPECIAL_KIND_NAMES = ['', '前期野外少见', '一转后带探险证', '三转后带探险证', '五转起凭证或图鉴', '只在特殊地图出现', '野外遇不到', '二转后带探险证', '四转后带探险证', '六转起凭证或图鉴'];
+ */
+export const SPECIAL_KIND_NAMES = ['', '前期野外少见', '任务捕捉', '环岛积分抽签', '', '只在特殊地图出现', '野外遇不到'];
 export function specialKind(p: PokedexPet): number {
   if (p.special) return p.special;
   if (!p.zones.length) return 6;
@@ -177,6 +190,8 @@ export const autoCatch = {
   forgetTry(name: string, gfx: number) { dexTries.delete(targetKey(name, gfx)); },
   /** 战斗里这只怪要不要抓：勾了的按「任务 / 培养」；没勾的，点亮图鉴开着且图鉴没有就抓 */
   wants(name: string, gfx: number, level: number) {
+    if (name === cargoPet.name && gfx === cargoPet.gfx && level === cargoPet.lvMin)
+      return this.hasTarget(name, gfx) && !this.isTrain(name, gfx);
     // 12-17 老板：树（「木」，掉任务道具的怪）一直在抓、一直失败。图鉴只收玩家能当宠物的（服务端标了能抓），图鉴里没有的就不抓
     // 12-17 又一次：「迷路格鲁西斯」（任务怪，模板 551 不能抓）和格鲁西斯同一个造型，原来按造型认就一直去抓。只按名字认
     const pet = POKEDEX_PETS.find((p) => p.name === name && p.gfx === gfx) ?? POKEDEX_PETS.find((p) => p.name === name);
@@ -211,7 +226,8 @@ export const autoCatch = {
   },
   /** 某张地图会遇到的可捕捉宠物（来自 tools/encounter_table.mjs 生成的 encounter.json） */
   encountersOf(floor: number): EncounterEntry[] {
-    return ENCOUNTERS[String(floor)] ?? [];
+    const list = ENCOUNTERS[String(floor)] ?? [];
+    return floor === 300 ? [cargoPet, ...list] : list;
   },
   onChange(f: () => void) { listeners.push(f); },
 };
