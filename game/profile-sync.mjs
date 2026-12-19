@@ -11,7 +11,11 @@ export function profileSync(dir = fileURLToPath(new URL('../upstream/_run/saac/d
     if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json') return reply(403);
     const phone = req.headers['x-sa-phone'] === '1';
     const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
-    if (!local || (!phone && req.headers.origin !== 'http://127.0.0.1:5180')) return reply(403);
+    // Windows 的 5180 仅发布到宿主回环地址，容器内看到的是 Docker 网桥网关。
+    const desktop = process.env.SA_DESKTOP_GATEWAY;
+    const forwarded = desktop && req.socket.remoteAddress === desktop && !phone
+      && req.headers.host === '127.0.0.1:5180';
+    if ((!local && !forwarded) || (!phone && req.headers.origin !== 'http://127.0.0.1:5180')) return reply(403);
     try {
       let body = '';
       for await (const part of req) {

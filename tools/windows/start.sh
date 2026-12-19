@@ -9,10 +9,10 @@ if [ ! -f .base-80 ]; then
   touch .base-80
 fi
 cp -R /opt/app/. .
-cp -R /bundle/Update804/app/. .
-cp -R /bundle/Update804/deps/@noble /opt/node_modules/
+cp -R /bundle/Update805/app/. .
+cp -R /bundle/Update805/deps/@noble /opt/node_modules/
 mkdir -p /play/bin804
-cp /bundle/Update804/linux/{saac,gmsv} /play/bin804/
+cp /bundle/Update805/linux/{saac,gmsv} /play/bin804/
 chmod +x /play/bin804/{saac,gmsv}
 export SA_BIN_DIR=/play/bin804
 if [ -f /bundle/hd-8.0.3-1.zip ] && [ ! -d data/hd-8.0.3 ]; then
@@ -40,6 +40,8 @@ grep -q 'Connect SAAC SUCCEED' upstream/_run/gmsv/log/stdout.log || exit 1
 cd game
 python3 asset_server.py &
 node gateway.mjs &
+# 只接受来自当前默认网关、且浏览器来源为游戏本机地址的同步请求。
+export SA_DESKTOP_GATEWAY="$(python3 -c 'import socket; print(next((socket.inet_ntoa(bytes.fromhex(row[2])[::-1]) for row in map(str.split,open("/proc/net/route")) if len(row)>2 and row[1]=="00000000"),""))')"
 node node_modules/vite/bin/vite.js --port 5180 --host 0.0.0.0 --strictPort &
 cd ..
 wait -n

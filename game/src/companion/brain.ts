@@ -89,6 +89,10 @@ export class CompanionBrain {
     } else if (tag === 'BU') {
       this.leaveBattle();
     } else {
+      // 逃跑可能夹在一串演出中。自己成功离场后服务端等 EO，不一定另发 BU。
+      for (const match of line.matchAll(/(?:^|[|])BE[|]e([0-9A-Fa-f]+)[|]f1(?=[|]|$)/g)) {
+        if (hex(match[1]) === this.myNo) { this.leaveBattle(); return; }
+      }
       this.caughtThisBattle ||= caughtTarget(line, this.units, this.myNo);
     }
   }

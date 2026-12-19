@@ -12,7 +12,7 @@ async function request(data: object) {
   const r = await fetch('/profile-sync', {method:'POST', headers:{'Content-Type':'application/json'},
     body:JSON.stringify(data), keepalive: "box" in data, signal:AbortSignal.timeout(6000)});
   if (r.status === 403) throw new Error('无法验证角色同步资料。若改过密码，请保留原设备的游戏数据。');
-  if (!r.ok) throw new Error(r.status === 404 ? '请先在 Mac 登录一次这个角色，再从手机进入。' : '队伍同步失败，请检查 Mac 上的游戏服务。');
+  if (!r.ok) throw new Error(r.status === 404 ? '请先在 Mac 登录一次这个角色，再从手机进入。' : '队伍同步失败，请检查本机游戏服务。');
   return r.json();
 }
 
@@ -97,6 +97,8 @@ export async function linkProfile(owner: string, character: string, password: st
   let pending = false, again = false;
   async function flush() {
     if (pending) { again = true; return; }
+    // 运行中清除站点数据后，不能把空队伍、空图鉴写回本机存档。
+    if (!localStorage.getItem(skey('sa.dexMigrated'))) throw new Error('网站数据已清除，请重新登录。');
     const json = JSON.stringify(read());
     if (json === last) return;
     const {team, ...progress} = JSON.parse(json);
@@ -116,6 +118,8 @@ export function watchProfile(warn: () => void) {
   if (!active) return;
   let warned = false;
   const save = () => active?.flush().catch(() => { if (!warned) warn(); warned = true; });
+  // 当次登录创建伙伴后立即保存，不等第一次定时同步。
+  queueMicrotask(save);
   const timer = window.setInterval(save, 2500);
   document.addEventListener('visibilitychange', save);
   window.addEventListener('pagehide', save);
