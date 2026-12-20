@@ -1,0 +1,120 @@
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -3699,7 +3699,7 @@
+   return iRet;
+ }
+ 
+-static BOOL BATTLE_CaptureCheck(int attackindex, int defindex, float *pPer) {
++static BOOL BATTLE_CaptureScore(int attackindex, int defindex, float *pPer, BOOL preview) {
+   float Df_MaxHp = 0, Df_HpPer = 0, At_Charm = 0, At_Level = 0, At_Dex = 0,
+         At_Luck = 0, Df_Level = 0, Df_Dex = 0, Df_Ge = 30;
+   float WorkGet;
+@@ -3761,6 +3761,7 @@
+     minTrans = 6; break;
+   }
+   if (CHAR_getInt(attackindex, CHAR_TRANSMIGRATION) < minTrans) {
++    if (preview) return FALSE;
+     char msg[96];
+     snprintf(msg, sizeof(msg), "这只宠物需要人物%d转后才能捕捉。", minTrans);
+     CHAR_talkToCli(attackindex, -1, msg, CHAR_COLORWHITE);
+@@ -3806,8 +3807,12 @@
+     WorkGet = 99;
+ 
+   *pPer = WorkGet;
+-
+-  if (RAND(1, 100) < WorkGet) {
++  return TRUE;
++}
++
++static BOOL BATTLE_CaptureCheck(int attackindex, int defindex, float *pPer) {
++  if (!BATTLE_CaptureScore(attackindex, defindex, pPer, FALSE)) return FALSE;
++  if (RAND(1, 100) < *pPer) {
+     return TRUE;
+   } else {
+     return FALSE;
+@@ -3909,7 +3914,7 @@
+ #ifdef _NEW_ITEM_
+ extern int CheckCharMaxItem(int charindex);
+ #endif
+-BOOL BATTLE_CaptureItemCheck(int attackindex, int defindex) {
++static BOOL BATTLE_CaptureItemCheck(int attackindex, int defindex, BOOL preview) {
+ #ifdef _CAPTURE_FREES
+   int i;
+ #endif
+@@ -3930,7 +3935,7 @@
+       if (ITEM_getInt(item_index, ITEM_ID) != NeedEnemy[ti].ItemId[i])
+         continue;
+ #ifdef _NEED_ITEM_ENEMY
+-      if (getDelNeedItem() != 0) {
++      if (!preview && getDelNeedItem() != 0) {
+         CHAR_DelItem(attackindex, j);
+       }
+ #endif
+@@ -3952,6 +3957,17 @@
+   }
+   return FALSE;
+ #endif
++}
++
++// BC preview only. Count integer rolls strictly below the original score.
++// -1 means a prerequisite failed, even lowering HP cannot help.
++int BATTLE_CaptureChance(int actor, int enemy) {
++  float score;
++  if (!BATTLE_CaptureScore(actor, enemy, &score, TRUE) ||
++      !BATTLE_CaptureItemCheck(actor, enemy, TRUE)) return -1;
++  if (score <= 1) return 0;
++  int whole = (int)score;
++  return whole - (score == whole);
+ }
+ 
+ #ifdef _CAPTURE_FREES
+@@ -4031,7 +4047,7 @@
+ 
+   szBuffer[0] = 0;
+ 
+-  if (BATTLE_CaptureItemCheck(attackindex, defindex) == FALSE) {
++  if (BATTLE_CaptureItemCheck(attackindex, defindex, FALSE) == FALSE) {
+     flg = 0;
+   } else if (BATTLE_CaptureCheck(attackindex, defindex, &per) == FALSE) {
+     flg = 0;
+--- a/server/gmsv/include/battle_event.h
++++ b/server/gmsv/include/battle_event.h
+@@ -1,5 +1,7 @@
+ #ifndef __BATTLE_EVENT_H__
+ #define __BATTLE_EVENT_H__
++
++int BATTLE_CaptureChance(int actor, int enemy);
+ 
+ #define BCC_HIT 'H'
+ #define BCC_FIRE 'F'
+--- a/server/gmsv/battle/battle_command.c
++++ b/server/gmsv/battle/battle_command.c
+@@ -787,6 +787,28 @@
+         return FALSE;
+     }
+   }
++  // Optional trailer after an empty unit. Keep all 13 existing BC fields intact.
++  // Each enemy has five two-digit chances (99 = unavailable, max roll chance 98).
++  int len = 0;
++  for (int n = 0; n < SIDE_OFFSET; ++n) {
++    BATTLE_ENTRY *enemy = &BattleArray[battleindex].Side[1].Entry[n];
++    int ci = enemy->char_index;
++    if (!CHAR_CHECKINDEX(ci) || CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEENEMY ||
++        !CHAR_getWorkInt(ci, CHAR_WORK_PETFLG) || CHAR_getInt(ci, CHAR_HP) <= 0) continue;
++    if (!len) len = sprintf(szBuffer, "|C");
++    len += sprintf(szBuffer + len, "%02d", enemy->bid);
++    for (int k = 0; k < SIDE_OFFSET / 2; ++k) {
++      int actor = BattleArray[battleindex].Side[0].Entry[k].char_index;
++      int rate = -1;
++      if (CHAR_CHECKINDEX(actor) && CHAR_getInt(actor, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER)
++        rate = BATTLE_CaptureChance(actor, ci);
++      len += sprintf(szBuffer + len, "%02d", rate < 0 ? 99 : rate);
++    }
++  }
++  if (len && pszLast - pszTop > len + 1) {
++    strcpy(szBuffer + len, "|");
++    STRCPY_TAIL(pszTop, pszLast, szBuffer);
++  }
+   return TRUE;
+ }
+ 

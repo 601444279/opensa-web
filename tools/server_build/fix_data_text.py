@@ -311,7 +311,148 @@ def fix_mine_access(data_dir):
     return changed
 
 
+# 白狼、暗灵、追猎三份资格各自永久保留，同时只接一种试炼。
+def fix_wolf_stations(root):
+    # 每站只收上一站的信物。固定位置使保存后续跑、不同队伍互不影响。
+    create = root / 'war.create'
+    if not create.exists():
+        return
+    text = create.read_bytes().decode('gbk')
+    pattern = r'\{[^{}]*file:sa70/class/wquest3(?:_[1-5])?\s*\}'
+    match = re.search(pattern, text)
+    if not match:
+        return
+    points = [(37, 21), (28, 9), (29, 29), (25, 19), (15, 20)]
+    blocks = []
+    for i, (x, y) in enumerate(points):
+        block = re.sub(r'borncenter=.*', f'borncenter={x},{y}', match[0])
+        blocks.append(re.sub(r'wquest3(?:_[1-5])?', f'wquest3_{i+1}', block))
+        condition = 'LV>0&ENDEV=4&NOWEV=145&ITEM=2100&ITEM=2101&ITEM!=2102'
+        if i == 0:
+            condition += '&reITEM>0' + ''.join(f'&ITEM!={n}' for n in range(2090, 2094))
+        else:
+            condition += f'&ITEM={2089+i}'
+        give = 2090+i if i < 4 else 2102
+        take = f'DelItem:{2089+i}\n' if i else ''
+        warp = '0,0,0' if i < 4 else '8219,120,85'
+        next_step = '下一站（%d，%d）。' % points[i+1] if i < 4 else '拿到白狼信物叁后，送你去熔炉区。'
+        msg = f'第 {i+1}/5 站。点「是」领取{"信物一" if not i else "下一件信物"}，收到才计数。{next_step}'
+        script = f"""NEWWARPMAN
+
+NOFREE
+FREE:LV>0
+WARP:0,0,0
+NomalMsg:这是第 {i+1} 站。请按任务追踪的坐标前往，带齐前两关和上一站的信物，背包留一格。
+PartyMsg:请队长领取。
+OVER
+
+TALKEVENT1
+FREE:{condition}
+{take}AddItem:{give}*1
+WARP:{warp}
+FreeMsg:{msg}
+OVER
+"""
+        (root / f'wquest3_{i+1}').write_bytes(script.encode('gbk'))
+    text = re.sub(pattern + r'(?:\s*' + pattern + r')*', '\n'.join(blocks), text, count=1)
+    create.write_bytes(text.encode('gbk'))
+
+
+def fix_guild_trials(data_dir):
+    fix_wolf_stations(Path(data_dir) / "npc/sa70/class")
+    root = Path(data_dir) / 'npc/sa70/class'
+    # 试炼者按顺序匹配，已有职业的队长也能凭当前试炼的信物续关。
+    # 确认窗口按位置反查 TALKEVENT 编号，移动兜底对话时必须一起重排。
+    for name in ('mquest2', 'mquest3', 'aquest1', 'aquest2', 'aquest3', 'wquest2', 'wquest4'):
+        path = root / name
+        if not path.exists():
+            continue
+        raw = path.read_bytes()
+        header, *blocks = re.split(rb'(?m)^TALKEVENT\d+\r?\n', raw)
+        ordered = sorted(blocks, key=lambda b: b.splitlines()[:1] == [b'FREE:LV>0&CLASS>0'])
+        if ordered != blocks:
+            nl = b'\r\n' if b'\r\n' in raw else b'\n'
+            path.write_bytes(header + b''.join(
+                b'TALKEVENT%d' % i + nl + block.rstrip(b'\r\n') + nl * 2
+                for i, block in enumerate(ordered, 1)))
+    # 独立的就职赠宠，不改野外森林乌力和其他来源的等级。
+    enemies = Path(data_dir) / 'enemy1.txt'
+    if enemies.exists():
+        raw = enemies.read_bytes()
+        rows = {p[3]: p for line in raw.splitlines() if len(p := line.split(b',')) >= 7}
+        for src, gift in [(b'2393', b'16902'), (b'2353', b'16903')]:
+            pet = rows[src].copy()
+            pet[3] = gift
+            pet[5:7] = [b'20', b'20']
+            if gift not in rows:
+                raw = raw.rstrip(b'\r\n') + b'\n' + b','.join(pet) + b'\n'
+            elif rows[gift][4:7] != pet[4:7]:
+                raise ValueError(f'就职赠宠编号冲突 {gift}')
+        if raw != enemies.read_bytes():
+            enemies.write_bytes(raw)
+        for name, old, new in [
+            ('war.arg', 'AddPet:2393', 'AddPet:16902'),
+            ('war.arg', '通过试炼并把它训练到二十级才算通过喔', '这只拉奇鲁哥已经二十级，试炼后请带回来'),
+            ('war.arg', '等完成试炼后把它养大再带过来就职', '等完成试炼后再带过来就职'),
+            ('aquest2', 'WARP:0,0,0\nFreeMsg:追猎者最强的技能之一就是驯伏宠物，让我来看看你有没有这个天份吧，只要抓一只一级的乌力给我，我就让你过关，要在这里抓的才能算数喔。',
+             'WARP:0,0,0\nAddPet:16903\nFreeMsg:送你一只20级森林乌力。带着它和猎人信物一再跟我说话就能过关。'),
+            ('aquest2', '这么快就抓到了？好吧…这个东西给你，过关…。', '收下森林乌力了，给你猎人信物二。'),
+        ]:
+            path = root / name
+            if path.exists():
+                before = path.read_bytes()
+                after = before.replace(old.encode('gbk').replace(b'\n', b'\r\n' if b'\r\n' in before else b'\n'), new.encode('gbk'))
+                if after != before:
+                    path.write_bytes(after)
+    # 熔炉固定给任务匕首。显式写数量，否则交换 NPC 会收走全部同名材料。
+    forge = root / 'wquest5'
+    if forge.exists():
+        raw = forge.read_bytes()
+        out = raw.replace(b'GetRandItem:2087,2088,2089,2099', b'GetItem:2099')
+        out = out.replace(b'DelItem:2087,2088,2089', b'DelItem:2087*1,2088*1,2089*1')
+        out = out.replace('随机得到匕首'.encode('gbk'), '必得匕首'.encode('gbk'))
+        out = out.replace('希望能成功。'.encode('gbk'), '三样材料各用一份。'.encode('gbk'))
+        out = out.replace('ThanksMsg1:这…'.encode('gbk'), 'ThanksMsg1:匕首打好了！找旁边的勇士试炼者去最后一关吧。'.encode('gbk'))
+        if out != raw:
+            forge.write_bytes(out)
+    # 白狼试炼各关不相通，掉线后留在原关，否则带着试炼宠会被挡在公会。
+    noexit = Path(data_dir) / 'map/map_noexit.txt'
+    if noexit.exists():
+        raw = noexit.read_bytes()
+        out = b''.join(line for line in raw.splitlines(True) if line.split()[:1] != [b'8219'])
+        if out != raw:
+            noexit.write_bytes(out)
+    for name, event in [('war', 145), ('mag', 146), ('arch', 147)]:
+        path = root / (name + '.arg')
+        if not path.exists():
+            continue
+        original = path.read_bytes()
+        if b'#team-guild' in original:
+            continue
+        text = original.decode('gbk').replace('\r\n', '\n')
+        header, *blocks = re.split(r'(?m)^TALKEVENT\d+\n', text)
+        kept = []
+        for block in blocks:
+            rule = block.split('\n', 1)[0]
+            if any(f'ENDEV={other}' in rule for other in (145, 146, 147) if other != event):
+                continue
+            if f'ENDEV={event}' in rule:
+                who = {145:'吉可因', 146:'希尔', 147:'可叶'}[event]
+                block = re.sub(r'(?m)^FreeMsg:.*', f'FreeMsg:全队已通过试炼。找{who}为自己或伙伴办理就职。', block)
+            kept.append(block.replace('&CLASS=0\n', '\n'))
+        text = header + ''.join(f'TALKEVENT{i}\n{b}' for i, b in enumerate(kept, 1))
+        path.write_bytes((text + '\n#team-guild\n').encode('gbk'))
+    # 马尔可以取消进行中的试炼，但不能清除已解锁的公会。
+    path = root / 'clean'
+    if path.exists():
+        raw = path.read_bytes()
+        out = re.sub(rb'(?ms)^EventNo:-1\r?\nTYPE:CLEAN\r?\nEVENT:ENDEV=14[567]&CLASS=0\r?\n.*?^EventEnd\r?\n', b'', raw)
+        if raw != out:
+            path.write_bytes(out)
+
+
 def main(data_dir: str) -> None:
+    fix_guild_trials(data_dir)
     changed = 0
     by_file: dict[str, list] = {}
     for rel, key, new in FIXES:
@@ -354,6 +495,8 @@ def main(data_dir: str) -> None:
     changed += fix_whole_files(data_dir)
     changed += fix_rion(data_dir)
     changed += fix_errands(data_dir)
+    changed += fix_samugiru_jade(data_dir)
+    changed += fix_stone_pets(data_dir)
     changed += fix_meat_shops(data_dir)
     changed += fix_pet_trans(data_dir)
     changed += fix_pet_trans2(data_dir)
@@ -718,6 +861,80 @@ def fix_rion(data_dir):
     if n:
         open(path, 'wb').write(b'EventEnd'.join(blocks))
     return n
+
+def fix_stone_pets(data_dir):
+    """四圣石专属赠宠直接达标。队长照常收宠，材料由部队提供。"""
+    root = Path(data_dir) / 'npc/poru'
+    enemies = Path(data_dir) / 'enemy1.txt'
+    if not root.is_dir() or not enemies.exists():
+        return 0
+    changed = 0
+    for event, team, giver, hint, enemy, template, level, pet, material, npc in [
+        (55, 'team01', 'mary04', 'mary14', 1483, 720, 30, '鲁乌', 2474, '小队长'),
+        (56, 'team02', 'mary06', 'mary16', 1481, 719, 30, '迪欧', 2478, '小队长'),
+        (57, 'team03', 'mary05', 'mary15', 1482, 721, 33, '加美', 2432, '训练师'),
+    ]:
+        # 只匹配这三个 GetPet 专用编号及其原模板，保留野外同名宠物。
+        raw = enemies.read_bytes()
+        key = f',{enemy},{template},1,1,'.encode()
+        updated = raw.replace(key, f',{enemy},{template},{level},{level},'.encode())
+        if updated != raw:
+            enemies.write_bytes(updated)
+            changed += 1
+        for name in (team, giver, hint):
+            path = root / name
+            if not path.exists():
+                continue
+            raw = path.read_bytes()
+            text = raw.decode('gbk')
+            if name == hint:
+                # 萨姆吉尔原提示还检查了旧版的宠物和材料编号。
+                text = re.sub(rf'(?m)^EVENT:NOWEV=64&NOWEV={event}&PET=.*$',
+                              f'EVENT:NOWEV=64&NOWEV={event}&PET={level}-{template}', text)
+                text = re.sub(rf'(?m)^EVENT:NOWEV=64&NOWEV={event}&ITEM!=.*\nNomalWindowMsg:.*$',
+                              f'EVENT:NOWEV=64&NOWEV={event}&PET<{level}-{template}\nNomalWindowMsg:材料已经备好了，带上达标的{pet}找队长吧！', text)
+            else:
+                text = text.replace(f'&ITEM={material}', '')
+                text = re.sub(rf'(?m)^DelItem:{material}\r?\n', '', text)
+                if name == team:
+                    text = re.sub(r'(?m)^ThanksMsg:.*(?:鉴定书|采伐许可证|仙人钓竿).*$',
+                                  f'ThanksMsg:去找{npc}领一只{level}级的{pet}，带回来交给我。材料已经备好了！', text)
+                    text = re.sub(r'(?m)^AcceptMsg:.*采伐许可证.*$', 'AcceptMsg:迪欧已经准备好了，交给我吧！', text)
+                else:
+                    text = re.sub(r'(?m)^ThanksMsg:.*$', f'ThanksMsg:这是{level}级的{pet}，直接带去交给队长吧！', text)
+                    text = re.sub(r'(?m)^NomalWindowMsg:.*(?:鉴定书|采伐许可证|仙人钓竿).*$',
+                                  f'NomalWindowMsg:材料已备好，带{level}级的{pet}去找队长吧！', text)
+            if text.encode('gbk') != raw:
+                path.write_bytes(text.encode('gbk'))
+                changed += 1
+    return changed
+
+
+def fix_samugiru_jade(data_dir):
+    """救孙女期间默认备齐补品，沿用原来的五次确认和勾玉顺序。"""
+    path = Path(data_dir) / 'npc/poru/samugiru'
+    if not path.exists():
+        return 0
+    original = path.read_bytes()
+    blocks = original.decode('gbk').split('EventEnd')
+    for i, gift in enumerate((1501, 1512, 12667, 12507, 12849)):
+        jade = 18538 + i
+        block = blocks[i + 1]  # 第一段是已经领齐时的对话
+        if f'DelItem:{gift}*1' not in block or f'GetItem:{jade}' not in block:
+            continue
+        previous = f'&ITEM={jade - 1}' if i else ''
+        part = '一二三四五'[i]
+        block = re.sub(r'^EVENT:.*$', f'EVENT:NOWEV=63{previous}&ITEM!={jade}', block, flags=re.M)
+        block = re.sub(r'^(AcceptMsg|NoStopMsg):.*$', rf'\1:补品已备好，要领取第{part}块勾玉吗？', block, flags=re.M)
+        tip = '再和我说话就能领下一块。' if i < 4 else '五块都收好了，再去找龙王吧！'
+        block = re.sub(r'^ThanksMsg:.*$', f'ThanksMsg:谢谢你的帮助！这是第{part}块勾玉。{tip}', block, flags=re.M)
+        blocks[i + 1] = block.replace(f'DelItem:{gift}*1', '')
+    updated = 'EventEnd'.join(blocks).encode('gbk')
+    if updated == original:
+        return 0
+    path.write_bytes(updated)
+    return 1
+
 
 def fix_errands(data_dir):
     """12-15 老板：纯重复跑腿的任务缩短（照里奥捉迷藏 3 次领奖）。

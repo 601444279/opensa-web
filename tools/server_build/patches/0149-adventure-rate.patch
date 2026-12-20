@@ -1,0 +1,146 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -862,5 +862,5 @@
+   CHAR_QUEST_HABITATS,
+   CHAR_WATER_FILL,
+-  CHAR_CARD_LOW, CHAR_CARD_HIGH, CHAR_CARD_STATE, CHAR_DEX_AWARDS, CHAR_CIRCUIT_DAILY,
++  CHAR_CARD_LOW, CHAR_CARD_HIGH, CHAR_CARD_STATE, CHAR_DEX_AWARDS, CHAR_CIRCUIT_DAILY, CHAR_SP_EXP_RATE,
+   CHAR_MARKET_BATCH, CHAR_MARKET_FIRST, CHAR_MARKET_LAST = CHAR_MARKET_FIRST + 23,
+   CHAR_DATAINTNUM,
+@@ -2312,4 +2312,6 @@
+ extern int CheckCharMaxItemChar(Char *ch);
+ int CHAR_circuitToday(int player);
++int CHAR_adventureRate(int ci);
++void CHAR_logPace(int ci, const char *event, int id, int base, int gain);
+ int circuitBit(int pet);
+ int cardIndex(int pet);
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -1067,5 +1067,5 @@
+     "questhabitats",
+     "waterfill",
+-    "cardlow", "cardhigh", "cardstate", "dexawards", "circuitday",
++    "cardlow", "cardhigh", "cardstate", "dexawards", "circuitday", "xprate",
+     "mkbatch", "mk0", "mk1", "mk2", "mk3", "mk4", "mk5", "mk6", "mk7", "mk8", "mk9", "mk10", "mk11", "mk12", "mk13", "mk14", "mk15", "mk16", "mk17", "mk18", "mk19", "mk20", "mk21", "mk22", "mk23",
+ };
+--- a/server/gmsv/char/char_data.c
++++ b/server/gmsv/char/char_data.c
+@@ -1149,4 +1149,29 @@
+ 
+ // 2026.09.01 获得下一级所需的经验值
++int CHAR_adventureRate(int ci) {
++  if (CHAR_getInt(ci, CHAR_WHICHTYPE) == CHAR_TYPEPET)
++    ci = CHAR_getWorkInt(ci, CHAR_WORKPLAYERINDEX);
++  if (CHAR_CHECKINDEX(ci) && CHAR_getWorkInt(ci, CHAR_WORKPARTYMODE) == CHAR_PARTY_CLIENT)
++    ci = CHAR_getWorkInt(ci, CHAR_WORKPARTYINDEX1);
++  if (!CHAR_CHECKINDEX(ci)) return getSpExpRate();
++  int rate = CHAR_getInt(ci, CHAR_SP_EXP_RATE);
++  return rate >= 1 && rate <= 20 ? rate * 100 : getSpExpRate();
++}
++
++void CHAR_logPace(int ci, const char *event, int id, int base, int gain) {
++  if (CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEPLAYER ||
++      CHAR_getInt(ci, CHAR_TRANSMIGRATION) < 1 ||
++      CHAR_getWorkInt(ci, CHAR_WORKPARTYMODE) == CHAR_PARTY_CLIENT) return;
++  FILE *fp = fopen("log/leveling.csv", "a");
++  if (!fp) { perror("leveling.csv"); return; }
++  int level = CHAR_getInt(ci, CHAR_LV);
++  fprintf(fp, "%ld,%d,%d,%d,%d,%d,%d,%d,%s,%d,%d,%d\n",
++          (long)time(NULL), CHAR_getInt(ci, CHAR_SAVEINDEXNUMBER),
++          CHAR_getInt(ci, CHAR_TRANSMIGRATION), CHAR_getInt(ci, CHAR_FLOOR),
++          level, CHAR_getInt(ci, CHAR_EXP), CHAR_GetLevelExp(ci, level + 1),
++          CHAR_adventureRate(ci), event, id, base, gain);
++  fclose(fp);
++}
++
+ int CHAR_GetLevelExp(int char_index, int level) {
+ #ifdef _NEWOPEN_MAXEXP
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -962,5 +962,5 @@
+       CHAR_setInt(angel, CHAR_NOWEVENT8, 0x55AA);
+       selectAngel(angel, index, -1, TRUE);
+-      if (CHAR_getInt(angel, CHAR_NOWEVENT8) == 0x55AA) { CHAR_setInt(angel, CHAR_NOWEVENT8, old8); CHAR_talkToCli(index, -1, "@AG no mission", CHAR_COLORWHITE); return; } }
++      if (CHAR_getInt(angel, CHAR_NOWEVENT8) == 0x55AA) { CHAR_setInt(angel, CHAR_NOWEVENT8, old8); CHAR_talkToCli(index, -1, "@AG no mission", CHAR_COLORWHITE); return; } }
+     snprintf(abuf, sizeof(abuf), "@AG ok %s", CHAR_getChar(angel, CHAR_NAME));
+     CHAR_talkToCli(index, -1, abuf, CHAR_COLORWHITE);
+@@ -1017,6 +1017,20 @@
+     return;
+   }
++  if (strncmp(messageeraseescape, "@xprate ", 8) == 0) {
++    char reply[64], *end, *arg = messageeraseescape + 8;
++    long rate = strtol(arg, &end, 10);
++    int ok = end != arg && !*end && rate >= 0 && rate <= 20 &&
++             CHAR_getWorkInt(index, CHAR_WORKBATTLEMODE) == BATTLE_CHARMODE_NONE &&
++             CHAR_getWorkInt(index, CHAR_WORKPARTYMODE) != CHAR_PARTY_CLIENT;
++    if (ok) {
++      CHAR_setInt(index, CHAR_SP_EXP_RATE, (int)rate);
++      CHAR_logPace(index, "rate", (int)rate, 0, 0);
++    }
++    snprintf(reply, sizeof(reply), "@XR %d %d", CHAR_adventureRate(index), ok);
++    CHAR_talkToCli(index, -1, reply, CHAR_COLORWHITE);
++    return;
++  }
+   if (strcmp(messageeraseescape, "@quest") == 0) {
+-    char qbuf[256];
++    char qbuf[384];
+     int qi, qlen = snprintf(qbuf, sizeof(qbuf), "@QS e=");
+     for (qi = 0; qi < 8; qi++)
+@@ -1038,5 +1052,5 @@
+     }
+     cardHasAxe(index);
+-    snprintf(qbuf + qlen, sizeof(qbuf) - qlen, " h=%x a=%x c=%x,%x,%x,%x d=%x r=%x",
++    snprintf(qbuf + qlen, sizeof(qbuf) - qlen, " h=%x a=%x c=%x,%x,%x,%x d=%x r=%x x=%d",
+              (unsigned)habitats, (unsigned)CHAR_getInt(index, CHAR_CARD_STATE), (unsigned)seen,
+              (unsigned)CHAR_getInt(index, CHAR_CIRCUIT_PITY),
+@@ -1044,5 +1058,5 @@
+              (unsigned)CHAR_getInt(index, CHAR_SAVEPOINT) & 15,
+              (unsigned)CHAR_getInt(index, CHAR_DEX_AWARDS),
+-             (unsigned)CHAR_circuitToday(index) & 7);
++             (unsigned)CHAR_circuitToday(index) & 7, CHAR_adventureRate(index));
+     CHAR_talkToCli(index, -1, qbuf, CHAR_COLORWHITE);
+     return;
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -3724,5 +3724,5 @@
+     // Rounding each kill first made 1 base XP give zero even at 20x.
+     int mounted = min(baseExp, CHAR_getWorkInt(char_index, CHAR_WORKRIDEEXP));
+-    baseExp = (int)((5LL * baseExp - 2LL * mounted) * getSpExpRate() / 500);
++    baseExp = (int)((5LL * baseExp - 2LL * mounted) * CHAR_adventureRate(char_index) / 500);
+   }
+   totalAddExp += baseExp; /* 基础经验作为加成基数 */
+@@ -4166,4 +4166,5 @@
+   /* Quest 125 gives a level 20 pet and takes it back at level 50.
+      Use base XP before player bonuses, then normal pet levelling. */
++  int paceBase = CHAR_getWorkInt(char_index, CHAR_WORKGETEXP);
+   int trainingExp = CHAR_getInt(char_index, CHAR_TRANSMIGRATION) == 0
+                         ? CHAR_getWorkInt(char_index, CHAR_WORKGETEXP) : 0;
+@@ -4185,4 +4186,6 @@
+   }
+   UpLevel = CHAR_LevelUpCheck(char_index, -1);
++  CHAR_logPace(char_index, "battle", BattleArray[battle_index].enemyPolicy, paceBase,
++               CHAR_getFlg(char_index, CHAR_ISDIE) ? 0 : CHAR_getWorkInt(char_index, CHAR_WORKGETEXP));
+   if (UpLevel > 0) {
+     aRsList[rsCnt].levelup = 1;
+--- a/server/gmsv/npc/npc_transmigration.c
++++ b/server/gmsv/npc/npc_transmigration.c
+@@ -965,4 +965,5 @@
+   CHAR_setInt(toindex, CHAR_LV, 1);
+   CHAR_setMaxExp(toindex, 0);
++  CHAR_logPace(toindex, "rebirth", 0, 0, 0);
+ 
+ #ifdef _TRANS_6
+--- a/server/gmsv/npc/npcutil.c
++++ b/server/gmsv/npc/npcutil.c
+@@ -1288,4 +1288,5 @@
+   if (!(point & (1 << shift))) {
+     // CoolFish: Family Adv 2001/8/4
++    CHAR_logPace(talker, "end", shiftbit, 0, 0);
+     AddFMAdv(talker, shiftbit);
+ #ifdef _TEACHER_SYSTEM
+@@ -1369,4 +1370,5 @@
+ 
+   point = CHAR_getInt(talker, CHAR_NOWEVENT + array);
++  if (!((unsigned)point & (1u << shift))) CHAR_logPace(talker, "start", shiftbit, 0, 0);
+   point = point | (1 << shift);
+   point = CHAR_setInt(talker, CHAR_NOWEVENT + array, point);

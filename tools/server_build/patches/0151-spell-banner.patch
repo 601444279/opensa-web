@@ -1,0 +1,25 @@
+--- a/server/gmsv/magic/magic.c
++++ b/server/gmsv/magic/magic.c
+@@ -135,5 +135,22 @@
+   }
+   if (func) {
++    char *start = pszBattleTop;
+     ret = func(from_char_index, to_char_index, marray, mp);
++    /* Only annotate the BJ actually emitted by this cast. Leave item effects
++       and failed casts alone. Numeric movie readers skip the optional name. */
++    if (start && pszBattleTop > start) {
++      char *cast = strstr(start, "BJ|a");
++      char *mpField = cast ? strstr(cast, "|m") : NULL;
++      const char *name = MAGIC_getChar(marray, MAGIC_NAME);
++      if (mpField && name && *name && !strchr(name, '|')) {
++        size_t len = strlen(name) + 3;
++        if (len + 1 < (size_t)(pszBattleLast - pszBattleTop)) {
++          memmove(mpField + len, mpField, (size_t)(pszBattleTop - mpField) + 1);
++          memcpy(mpField, "|n:", 3);
++          memcpy(mpField + 3, name, len - 3);
++          pszBattleTop += len;
++        }
++      }
++    }
+   } else {
+     ret = FALSE;

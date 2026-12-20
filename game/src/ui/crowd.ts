@@ -69,7 +69,7 @@ const CHATS: [string, string][] = [
 let market: VillageMarket;
 let activeStalls: number[] = [];
 
-type State = 'wander' | 'idle' | 'afk' | 'sit' | 'emote' | 'stall' | 'chat';
+type State = 'wander' | 'idle' | 'afk' | 'sit' | 'emote' | 'stall' | 'shopper' | 'chat';
 interface Person {
   id: string; name: string; gfx: number; stall?: number;
   ridePet?: number;              // 骑着的宠物造型（说话用）
@@ -80,6 +80,7 @@ interface Person {
   anchor: { x: number; y: number };
   target: { x: number; y: number } | null;
   prev: { x: number; y: number } | null;   // 上一步站的格（后面的人、宠物踩这里）
+  browsing?: Person;            // 正在走向或停下看货的摊主
   partner?: Person;              // 聊天对象
   greetAt: number; sayAt: number;
 }
@@ -130,18 +131,19 @@ function freeNear(p: { x: number; y: number }): { x: number; y: number } | null 
   return null;
 }
 
-function newPerson(at: { x: number; y: number }, lead: Person | null, stall?: number): Person | null {
+function newPerson(at: { x: number; y: number }, lead: Person | null, role?: number | 'shopper'): Person | null {
+  const stall = typeof role === 'number' ? role : undefined;
   const w = world!;
   const base = pick(LOOKS);
   const rides = RIDE_BY_CHAR.get(base);
   let gfx = base, ridePet: number | undefined;
-  if (stall == null && rides && chance(0.25)) { const r = pick(rides); gfx = r[0]; ridePet = r[1]; }
+  if (role == null && rides && chance(0.25)) { const r = pick(rides); gfx = r[0]; ridePet = r[1]; }
   const id = `crowd${++seq}`;
   const name = randomName(names);
   if (!w.fakeAdd(id, { x: at.x, y: at.y, dir: stall == null ? rnd(8) : 4, gfx, name, sign: stall != null ? market.sign(stall) : undefined })) return null;
-  const p: Person = { id, name, gfx, ridePet, lead, team: [], stall, state: stall != null ? 'stall' : 'idle', until: 0, anchor: { ...at }, target: null, prev: null, greetAt: 0, sayAt: performance.now() + 3000 + rnd(15000) };
+  const p: Person = { id, name, gfx, ridePet, lead, team: [], stall, state: role === 'shopper' ? 'shopper' : stall != null ? 'stall' : 'idle', until: 0, anchor: { ...at }, target: null, prev: null, greetAt: 0, sayAt: performance.now() + 3000 + rnd(15000) };
   // 一部分人遛一只宠物（骑着的也可以再带一只）
-  if (stall == null && PET_LIST.length && chance(ridePet ? 0.15 : 0.4)) {
+  if (role == null && PET_LIST.length && chance(ridePet ? 0.15 : 0.4)) {
     const c = freeNear(at);
     const pg = pick(PET_LIST);
     if (c && w.fakeAdd(`${id}p`, { x: c.x, y: c.y, dir: rnd(8), gfx: pg, name: '' })) p.pet = { id: `${id}p`, gfx: pg, prev: null };
@@ -203,7 +205,7 @@ function setState(p: Person, now: number) {
   if (st === 'afk' && chance(0.6)) w.fakeEmotion(p.id, SLEEP_SPR);
   if (st === 'chat') {
     // 找旁边一个闲着的单人聊天，两人面对面
-    const q = people.find((o) => o !== p && !o.lead && !o.team.length && !o.partner && o.state !== 'stall' && dist(w.fakePos(o.id) ?? { x: -99, y: -99 }, pos) <= 3);
+    const q = people.find((o) => o !== p && !o.lead && !o.team.length && !o.partner && o.state !== 'stall' && o.state !== 'shopper' && dist(w.fakePos(o.id) ?? { x: -99, y: -99 }, pos) <= 3);
     if (!q) { p.state = 'idle'; return; }
     const qp = w.fakePos(q.id)!;
     p.partner = q; q.partner = p; q.state = 'chat'; q.until = p.until; q.target = null;
@@ -237,6 +239,44 @@ function follow(id: string, leadId: string, leadPrev: { x: number; y: number } |
   stepToward(id, leadPrev && dist(leadPrev, me) <= gap ? leadPrev : ld);
 }
 
+// 顾客只走路、转身，和真实购买分开。target 有值时在走，清空后驻足到 until。
+function browse(p: Person, pos: { x: number; y: number; moving: boolean }, now: number) {
+  if (pos.moving) return;
+  const w = world!;
+  if (p.target && dist(pos, p.target) === 0) {
+    p.target = null;
+    if (p.browsing) {
+      const d = dirTo(pos, p.browsing.anchor);
+      if (d >= 0) w.fakeFace(p.id, d);
+    }
+    p.until = now + (p.browsing ? 2500 + rnd(4500) : 600 + rnd(1500));
+    return;
+  }
+  if (now < p.until) {
+    if (p.target && chance(0.7) && !stepToward(p.id, p.target)) p.until = now;
+    return;
+  }
+  const last = p.browsing;
+  p.browsing = undefined;
+  p.target = null;
+  const stalls = people.filter(s => s.stall != null && s !== last && !people.some(q => q.browsing === s));
+  if (stalls.length && (!last || chance(0.7))) {
+    const seller = pick(stalls);
+    // 站在货毯斜前方，留出正中的地图落点。
+    const side = chance(0.5) ? 1 : -1;
+    for (const offset of [side, -side]) {
+      const x = seller.anchor.x - 1 + offset, y = seller.anchor.y + 1 + offset;
+      if (!w.fakeFree(x, y) || people.some(q => q.target?.x === x && q.target.y === y)) continue;
+      p.browsing = seller;
+      p.target = { x, y };
+      break;
+    }
+  }
+  // 偶尔离开展台走一圈，遇到堵路也会换目标。
+  if (!p.target && w.fakeFree(p.anchor.x, p.anchor.y)) p.target = p.anchor;
+  p.until = now + (p.target ? 9000 : 1200);
+}
+
 function tick() {
   const w = world;
   if (!w) return;
@@ -260,7 +300,7 @@ function tick() {
   for (const p of people) if (p.lead && !people.includes(p.lead)) p.lead = null;
   market.update();
   if (activeStalls !== market.stalls) {
-    for (const p of [...people]) if (p.stall != null) removePerson(p);
+    for (const p of [...people]) if (p.stall != null || p.state === 'shopper') removePerson(p);
     activeStalls = market.stalls;
   }
   const plaza = plazas[floor];
@@ -271,6 +311,20 @@ function tick() {
       const x = plaza[0] + dx, y = plaza[1] + dy;
       // 进村时该格有人，等腾空再摆，不把摊位挪到玩家身边。
       if (w.fakeFree(x, y)) newPerson({ x, y }, null, i);
+    }
+    const center = { ...v, x: plaza[0], y: plaza[1] };
+    const sellers = people.filter(p => p.stall != null).length;
+    if (dist(center, v) <= 12 && people.filter(p => p.state === 'shopper').length < Math.min(3, sellers)) {
+      // 从集市沿可走的直线向外找，避免隔墙生成、走不到摊位。
+      const start = rnd(4);
+      for (let i = 0; i < 4; i++) {
+        const [dx, dy] = DIRS[((start + i) % 4) * 2];
+        let r = 1;
+        while (r <= 6 && w.fakeFree(center.x + r * dx, center.y + r * dy)) r++;
+        if (r <= 3) continue;
+        newPerson({ x: center.x + (r - 1) * dx, y: center.y + (r - 1) * dy }, null, 'shopper');
+        break;
+      }
     }
   }
   // 补人：刚进图直接摆在画面里，之后从画面边上走进来
@@ -284,6 +338,7 @@ function tick() {
   for (const p of people) {
     const pos = w.fakePos(p.id);
     if (!pos) continue;
+    if (p.state === 'shopper') { browse(p, pos, now); continue; }
     // 宠物跟着主人
     if (p.pet) follow(p.pet.id, p.id, p.prev);
     if (p.lead) {   // 队员：跟着前一个人

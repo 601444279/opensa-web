@@ -183,9 +183,17 @@ const battleLog: string[] = [];
 (window as unknown as { __battleLog: string[] }).__battleLog = battleLog;
 
 /** 连上、登录账号，把会话的事件接到画面上。返回账号下的角色 */
+let expRate: number | null = null;
 let session: Session;
 async function connect(user: string, pass: string): Promise<CharSlot[]> {
+  expRate = null;
   session = new Session({
+    onExpRate: (percent, accepted) => {
+      const changed = expRate !== percent / 100;
+      expRate = percent / 100;
+      if (changed && sysWin?.isOpen) sysWin.render();
+      if (accepted !== undefined) showBottomLine(accepted ? `全队战斗经验已设为 ${expRate} 倍` : '请在战斗外由队长设置经验倍率');
+    },
     onSe: (no) => sound.playNo(no),
     onSelf: (p) => { void world.setSelf(p); eachCm((m) => m.onOwnerSelf()); },
     onObjects: (o) => world.setObjects(o),
@@ -362,7 +370,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       // 12-16 老板说看不到伙伴气条：原来只比 status 里的名字，改成也认伙伴存档的角色名 / 显示名、登录用的名字
       if (!cp || !(cp.name === u.name || m.isCompanionPlayer(u.name) || m.session?.selfName === u.name)) continue;
       const max = cp.maxMp || 100;   // 气上限没收到时按 100（这版人物气上限都是 100）
-      return { mp: cp.mp ?? 0, maxMp: max };
+      return { mp: m.battleMp ?? cp.mp ?? 0, maxMp: max };
     }
     return null;
   };
@@ -472,6 +480,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   sound.onChange = () => { if (sysWin?.isOpen) sysWin.render(); };
   // 常驻界面（M6-1）：左上、右上按钮石板，底部菜单；新窗口：系统设定、名片/邮件、相簿
   sysWin = new SystemWindow(document.body, {
+    expRate: { get: () => expRate, set: rate => session.talk(`@xprate ${rate}`) },
     hd: toggleHd, hdLabel: () => (world.hd ? '高清' : '原图'),
     sound: {
       get: () => ({ bgm: sound.settings.bgm, se: sound.settings.se, stereo: sound.settings.stereo, pitch: sound.pitch }),
@@ -484,7 +493,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     recordPoint: () => session.charLogout(1),
     aiSetting: () => aiWin.open(),
   });
-  // 一键补血（12-11 老板：平时先用精灵，再吃肉；ui/quick_heal.ts），B 键同（H 已是切画质）
+  // 一键补血（道具优先，精灵缺气时按需回气，见 ui/quick_heal.ts），B 键同（H 已是切画质）
   // 12-15/12-16 老板：一键补血全队一起补——全队的精灵和肉放一起用，谁血少先补谁（ui/quick_heal.ts，服务端补丁 0097）
   doHeal = (opt) => {
     const healers: Healer[] = [];
@@ -534,7 +543,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   prof.onReply = (w, sel, data) => session.windowReply(w, sel, data);
   prof.onSe = (no) => sound.playNo(no);
   prof.onOpenChange = (open) => markOpen('profession', open);
-  panels.onProfession = () => prof.toggle();
+  panels.onProfession = (status) => prof.toggle(status);
   battle.prof = prof;
   (window as unknown as { __prof: ProfessionUI }).__prof = prof;
   pokedexWin?.box.remove();
@@ -683,6 +692,8 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   };
   partyUI.onJoin = () => session.party(1);
   skillShop = new PetSkillShopUI(document.body, session.status);
+  skillShop.members = () => panels?.members() ?? [];
+  skillShop.statusOf = id => panels?.statusOf(id) ?? null;
   skillShop.onReply = (w, sel, data) => session.windowReply(w, sel, data);
   skillShop.onOpenChange = (open) => { markOpen('skillShop', open); winSe(open); world.frozen = open; if (open) idle.onWindow('开了商店'); };
   tradeUI = new TradeUI(document.body, session.status);
@@ -811,7 +822,7 @@ async function enterGame(charName: string, face = 0) {
       onDoctorTip: (t, speaker, mgr) => companionUI?.showDoctorTip(t, speaker, mgr),
       onCompanionBattleResult: (gains) => battle.addCompanionResult(gains),
       onChange: () => panels?.renderMembers(),
-      onCompStatus: (k) => { panels?.render(k, cm.id); if (k === 'I' || k === 'N') questUI?.refresh(); if (k === 'K' && cm.session) pokedexWin?.recordPets(cm.session.status.pets); },   // 伙伴的宠物也记进图鉴
+      onCompStatus: (k) => { skillShop?.onStatus(k, cm.id); panels?.render(k, cm.id); if (k === 'I' || k === 'N') questUI?.refresh(); if (k === 'K' && cm.session) pokedexWin?.recordPets(cm.session.status.pets); },   // 伙伴的宠物也记进图鉴
       onTip: (msg) => showBottomLine(msg),
     }, idx);
     return cm;
@@ -837,6 +848,7 @@ const disconnectBox = $('disconnect');
  *  field.cpp disconnectServer）：背景音乐淡出，画面往下掉走（越掉越快），正中一个无标题小窗
  *  “与服务器切断连线 / 回到开头画面 / 确定”，点“确定”回到输账号密码的画面。原版没有自动重连。 */
 function onDisconnect() {
+  idle.stop('');
   market.close();
   if (!inGame) {
     if (!form.hidden) return;   // 登录表单上的错误由 doLogin 自己说

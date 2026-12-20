@@ -27,15 +27,23 @@ html.skin body #quests, #quests {
 #quests .qfoot { bottom: 1.5%; height: 6.2%; }
 #quests .qlist {
   position: absolute; inset: 6.2% 3.7% 10% 4.2%; overflow-y: auto; overscroll-behavior: contain;
-  scrollbar-width: thin; scrollbar-color: #a08057 transparent; padding: 0 .5em;
+  background: #36291f; scrollbar-width: thin; scrollbar-color: #a08057 transparent; padding: 0 .5em;
 }
-#quests .qsec, #quests .qsec.qregion {
+#quests .qsec {
   display: flex; align-items: center; gap: .55em; padding: .33em .2em; margin: .3em 0 0;
   border: 0; font: 700 1.05em/1.3 var(--plate-font); color: #48260f;
   background: url(/api/ui/game/blank_plank.png) center / 100% 100% no-repeat;
   -webkit-text-stroke: .15em #f9e6bd; paint-order: stroke fill; text-shadow: none; padding-inline: .9em;
 }
-#quests .qsec .qhere { margin-left: auto; padding: 0; color: #4a2816; background: none; font-size: .9em; }
+#quests .qsec.qsection { margin: .72em 0 .18em; padding: .4em .95em; font: 900 1.12em/1.28 var(--plate-font); }
+#quests .qsec.qregion {
+  margin: .42em 0 .1em; padding: .24em .5em; background: none; border-bottom: 1px solid #896b48;
+  font: 700 .96em/1.3 var(--plate-font); color: #f3ddb0; -webkit-text-stroke: 0;
+}
+#quests .qsec.qregion .qhere { margin-left: auto; flex: none; color: var(--gold); font-size: .9em; }
+#quests .qcard.locked .qtext { padding-left: .55em; border-left: 2px solid #af7751; color: #f2bc96; font-size: .94em; }
+#quests .qtitle .qname { white-space: normal; overflow-wrap: anywhere; }
+#quests .qtitle .qlv { white-space: nowrap; }
 #quests .qfold { cursor: pointer; }
 #quests .qcard, #quests .qcard.cur {
   padding: .45em .22em; margin: 0; background: none; border: none;
@@ -43,7 +51,7 @@ html.skin body #quests, #quests {
 #quests .qcard + .qcard { border-top: 1px solid #66503b; }
 #quests .qcard.dim { opacity: 1; color: #ddc8a6; }
 #quests .qcard.dim .qtitle { color: #fff3d7; }
-#quests .qtitle { font-size: 1.05em; gap: .55em; line-height: 1.4; }
+#quests .qtitle { font-size: 1.05em; gap: .15em .4em; flex-wrap: wrap; line-height: 1.4; }
 #quests .cur .qtitle { color: var(--gold); }
 #quests .qtitle .qkind, #quests .qtitle .qlv {
   flex: none; background: none; padding: 0; margin: 0; border: 0; color: #dac5a3; font-size: .88em;
@@ -60,26 +68,53 @@ html.skin body #quests, #quests {
 #quests .qact .qplace { color: #dac5a3; font-size: .92em; }
 #quests .qcard .qtip, #quests .note { color: #e1c69c; padding: .3em 0; font-size: .94em; background: none; opacity: 1; }
 
+/* 升级提示和任务窗共用木牌、石钮。九宫格石框随正文行数伸缩。 */
+#guide {
+  --plate-font: "Hannotate TC", "Hannotate SC", "Kaiti TC", serif;
+  --offset: calc(clamp(60px, 12vh, 120px) + env(safe-area-inset-bottom, 0px));
+  position: fixed; left: 50%; bottom: var(--offset); transform: translateX(-50%); z-index: 40;
+  box-sizing: border-box; width: min(31em, 100vw - 20px); max-height: calc(100dvh - var(--offset) - 2em);
+  border: 1.1em solid transparent; border-image: url(/api/ui/game/frame_stone.png) 48 fill / 1.1em stretch;
+  background: #392b20 padding-box;
+  padding: 0 .65em .15em; filter: drop-shadow(0 4px 5px #160c0880);
+  font-size: clamp(15px, calc(var(--u) * 9), 20px); color: var(--txt);
+}
+#guide:not([hidden]) { display: flex; flex-direction: column; gap: .65em; }
+#guide .gtag {
+  flex: none; align-self: center; margin-top: -1.42em; padding: .38em 1.35em;
+  background: url(/api/ui/game/blank_plank.png) center / 100% 100% no-repeat;
+  font: 900 1.18em/1.1 var(--plate-font); color: #4a2816;
+  -webkit-text-stroke: .18em #faeccd; paint-order: stroke fill;
+}
+#guide .gtext {
+  overflow-y: auto; overscroll-behavior: contain; line-height: 1.6; text-shadow: 1px 1px 1px #160c08;
+}
+#guide .gbtns { display: flex; justify-content: center; gap: 1em; }
+@media (max-height: 520px) {
+  #guide { --offset: calc(min(58px, 18vh) + env(safe-area-inset-bottom, 0px)); }
+}
+
 /* 26042 关闭钮两端作窄石条，避开中间原字。 */
-html.skin #quests button.noskin {
+html.skin :is(#quests, #guide) button.noskin {
   position: relative; isolation: isolate; margin: 0; padding: 0; border: 0; background: none;
   width: 4.4em; height: 1.65em; color: #4a2816; opacity: 1; cursor: pointer;
   font: 900 max(14px, calc(var(--u) * 10.2))/1 var(--plate-font); text-decoration: none;
   text-shadow: 0 1px #fff5d8; -webkit-text-stroke: .035em; flex: none;
 }
-html.skin #quests button.noskin:not(.qclose)::before, html.skin #quests button.noskin:not(.qclose)::after {
+html.skin :is(#quests, #guide) button.noskin:not(.qclose)::before, html.skin :is(#quests, #guide) button.noskin:not(.qclose)::after {
   content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; width: 50%;
   background: url(/api/ui/26042.png) left center / 400% 100% no-repeat;
 }
-html.skin #quests button.noskin:not(.qclose)::before { left: 0; }
-html.skin #quests button.noskin:not(.qclose)::after { right: 0; background-position: right center; }
+html.skin :is(#quests, #guide) button.noskin:not(.qclose)::before { left: 0; }
+html.skin :is(#quests, #guide) button.noskin:not(.qclose)::after { right: 0; background-position: right center; }
 html.skin #quests button.qtrackbtn.on, html.skin #quests .qtrackline button { width: 6.3em; }
 html.skin #quests button.qclose {
   width: calc(var(--u) * 80); height: calc(var(--u) * 16);
   background: url(/api/ui/26042.png) center / contain no-repeat; color: transparent; text-shadow: none;
 }
-html.skin #quests button.noskin:hover { filter: brightness(1.13); }
-html.skin #quests button.noskin:active { filter: brightness(.85); }
+html.skin :is(#quests, #guide) button.noskin:hover { filter: brightness(1.13); }
+html.skin :is(#quests, #guide) button.noskin:active { filter: brightness(.85); }
+html.skin #guide button.noskin { width: 5.5em; height: max(34px, 1.9em); font-size: 1.06em; }
 #qtrack .qwhere button.sk-lbl { max-width: calc(50% - 4px); height: auto !important; aspect-ratio: 44 / 20; }
 @media (max-width: 535px) {
   #quests .qact { flex-wrap: wrap; justify-content: flex-end; }

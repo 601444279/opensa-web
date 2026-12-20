@@ -1,0 +1,84 @@
+--- a/server/gmsv/include/battle_magic.h
++++ b/server/gmsv/include/battle_magic.h
+@@ -1,4 +1,6 @@
+ #ifndef __BATTLE_MAGIC_H__
+ #define __BATTLE_MAGIC_H__
++
++int BATTLE_NeedsHeal(int battleindex, int no);
+ 
+ #define MAGIC_EFFECT_USER	100600
+--- a/server/gmsv/battle/battle_magic.c
++++ b/server/gmsv/battle/battle_magic.c
+@@ -222,4 +222,18 @@
+ #endif
+ 
++/* A normal heal must never replace a fallen target with a random ally. */
++int BATTLE_NeedsHeal(int battleindex, int no) {
++  if (no < 0 || no >= 2 * SIDE_OFFSET || !BATTLE_TargetCheck(battleindex, no))
++    return FALSE;
++  int ci = BATTLE_No2Index(battleindex, no);
++#ifdef _TYPE_TOXICATION
++  if (!CHAR_CanCureFlg(ci, "HP")) return FALSE;
++#endif
++  if (CHAR_getInt(ci, CHAR_HP) < CHAR_getWorkInt(ci, CHAR_WORKMAXHP)) return TRUE;
++  int pet = BATTLE_getRidePet(ci);
++  return CHAR_CHECKINDEX(pet) && CHAR_getInt(pet, CHAR_HP) > 0 &&
++         CHAR_getInt(pet, CHAR_HP) < CHAR_getWorkInt(pet, CHAR_WORKMAXHP);
++}
++
+ void BATTLE_MultiRecovery(int battleindex, int attackNo, int toNo, int kind,
+                           int power, int per, int UseEffect, int RecevEffect) {
+@@ -228,5 +242,14 @@
+   char szCommand[256];
+   int ridepet, petUpPoint = 0;
+-  BATTLE_MultiList(battleindex, toNo, ToList);
++  int heal = kind == BD_KIND_HP && UseEffect == MAGIC_EFFECT_USER;
++  if (heal && toNo < 2 * SIDE_OFFSET && !BATTLE_NeedsHeal(battleindex, toNo)) return;
++  if (BATTLE_MultiList(battleindex, toNo, ToList) < 0) return;
++  if (heal) {
++    int count = 0;
++    for (i = 0; ToList[i] != -1; ++i)
++      if (BATTLE_NeedsHeal(battleindex, ToList[i])) ToList[count++] = ToList[i];
++    if (!count) return;
++    ToList[count] = -1;
++  }
+   BATTLE_MagicEffect(battleindex, attackNo, ToList, UseEffect, RecevEffect);
+   for (i = 0; ToList[i] != -1; i++) {
+@@ -235,4 +258,6 @@
+       continue;
+     ridepet = BATTLE_getRidePet(toindex);
++    int beforeHP = heal ? CHAR_getInt(toindex, CHAR_HP) : 0;
++    int beforeRide = heal && ridepet != -1 ? CHAR_getInt(ridepet, CHAR_HP) : 0;
+     switch (kind) {
+ #ifdef _ITEM_UNBECOMEPIG
+@@ -446,4 +471,9 @@
+     {
+       int Sign, Damage, petDamage;
++      if (heal) {
++        UpPoint = CHAR_getInt(toindex, CHAR_HP) - beforeHP;
++        petUpPoint = ridepet == -1 ? 0 : CHAR_getInt(ridepet, CHAR_HP) - beforeRide;
++        if (!UpPoint && !petUpPoint) continue;
++      }
+       Sign = (UpPoint >= 0) ? (1) : (0);
+       Damage = ABS(UpPoint);
+--- a/server/gmsv/magic/magic.c
++++ b/server/gmsv/magic/magic.c
+@@ -138,4 +138,18 @@
+   }
+   if (func) {
++    /* Recheck at execution, before paying MP. A faster action may have
++       killed the caster or finished healing the intended recipient. */
++    if (CHAR_getFlg(from_char_index, CHAR_ISDIE) || CHAR_getInt(from_char_index, CHAR_HP) <= 0)
++      return FALSE;
++    if (func == MAGIC_Recovery || func == MAGIC_OtherRecovery) {
++      int bi = CHAR_getWorkInt(from_char_index, CHAR_WORKBATTLEINDEX);
++      if (!BATTLE_CHECKINDEX(bi)) return FALSE;
++      if (to_char_index == TARGET_SIDE_0 || to_char_index == TARGET_SIDE_1) {
++        int first = to_char_index == TARGET_SIDE_0 ? 0 : SIDE_OFFSET;
++        int no = first;
++        while (no < first + SIDE_OFFSET && !BATTLE_NeedsHeal(bi, no)) ++no;
++        if (no == first + SIDE_OFFSET) return FALSE;
++      } else if (!BATTLE_NeedsHeal(bi, to_char_index)) return FALSE;
++    }
+     char *start = pszBattleTop;
+     ret = func(from_char_index, to_char_index, marray, mp);

@@ -1,4 +1,5 @@
 import { profileSync } from './profile-sync.mjs';
+import { spawn } from 'node:child_process';
 import { Agent } from 'node:http';
 import { defineConfig } from 'vite';
 
@@ -7,10 +8,33 @@ import { defineConfig } from 'vite';
 // 共用一个缓存会互相重建、把对方页面里的 pixi 加载成两份（报 Extension type environment already has a handler）
 const port = process.env.SA_WEB_PORT ?? '5180';
 export default defineConfig({
-  plugins: port === '5180' ? [{
+  plugins: [{
+    name: 'idle-display',
+    configureServer(server) {
+      if (process.platform !== 'darwin') return;
+      server.middlewares.use('/idle-display', (req, res) => {
+        // 只有本机游戏页面可保持这台 Mac 的屏幕常亮。
+        if (req.method !== 'GET' || req.headers.accept !== 'text/event-stream' ||
+            req.headers['sec-fetch-site'] !== 'same-origin' ||
+            !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) {
+          res.writeHead(403).end();
+          return;
+        }
+        // 每个挂机页面只持有自己的临时锁，页面或服务退出就释放。
+        const lock = spawn('/usr/bin/caffeinate', ['-d', '-w', String(process.pid)], { stdio: 'ignore' });
+        res.once('close', () => lock.kill());
+        lock.once('error', () => res.writeHead(204).end());
+        lock.once('spawn', () => {
+          res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+          res.write(': awake\n\n');
+        });
+        lock.once('exit', () => res.end());
+      });
+    },
+  }, port === '5180' && {
     name: 'role-profile',
     configureServer(server) { server.middlewares.use('/profile-sync', profileSync()); },
-  }] : [],
+  }],
   build: { target: 'es2022' },  // 与 tsconfig 一致，保留启动时加载界面和地图的顶层 await
   cacheDir: port === '5180' ? undefined : `node_modules/.vite-${port}`,
   server: {

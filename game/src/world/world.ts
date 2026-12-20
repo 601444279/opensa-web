@@ -1550,11 +1550,23 @@ export class World {
     this.floorsLoading ??= fetch('/api/floors.json').then((r) => r.json()).then((d) => {
       // 素材服务给的守卫边第 7 项是暗号（字符串），拆出来，边里改记 1，别处照旧当数字表用。
       // 其余边第 7 项是走法（0 踩上去、2 点人自动答是、3 点人自己答），第 8 项 1 是有关卡（game/nav_warps.py）
+      // 单机加美航空（0099、0100）：四条旧航线共用奇努伊柜台，落点和停机点不同。
+      const flights = new Map([[2000, [105, 93]], [5543, [20, 24]], [4000, [92, 58]], [5100, [39, 38]]]);
       d.warps = (d.warps as (number | string)[][]).map((e) => {
+        if (e[6] === 3 && (e[0] === 6000 || e[3] === 6000)) {
+          const fromHub = e[0] === 6000;
+          const landing = flights.get(Number(fromHub ? e[3] : e[0]));
+          if (landing) return fromHub
+            ? [6000, 44, 81, e[3], ...landing, ...e.slice(6)]
+            : [...e.slice(0, 3), 6000, 42, 84, ...e.slice(6)];
+        }
         if (typeof e[6] !== 'string') return e;
         this.navSays.set(`${e[0]},${e[1]},${e[2]}`, e[6]);
         return [...e.slice(0, 6), 1, 0];
       });
+      // 300/sb_hpa.arg：深红九楼打赢火的守护兽后传到同层门内。旧传送表只收跨层守卫。
+      if (d.names[30016] && !d.warps.some((e: number[]) => e[0] === 30016 && e[1] === 26 && e[2] === 66))
+        d.warps.push([30016, 26, 66, 30016, 26, 63, 3, 1]);
       this.floors = d;
     }).catch(() => { this.floorsLoading = null; });
     return this.floorsLoading;
@@ -1578,6 +1590,25 @@ export class World {
     }
     return this.byFloor.get(floor) ?? [];
   }
+  // 东吉鲁山岭几个出口都回吉鲁岛，但只有 30105 的落点 (452,223) 能步行到达那村。
+  // 从山里重新带路时还没有岛上的分区记录，地图指示和自动走路都先经这个出口。
+  private danaPass(from: number, to: number) {
+    if (![5100, 5101, 5103, 5105, 5106, 5107].includes(to)) return null;
+    if (from === 30101) return 30103;
+    return from === 30103 ? 30105 : null;
+  }
+  // 去伊拉：福村步行出口和两个航班都到 300，只有北吉鲁航班直接到北山入口那一片。
+  // 巴那姆一楼的四个楼梯通往同一张图的不同区域，只有 (45,30) 接着通往地下二楼。
+  private fireExit(from: number, to: number) {
+    if (to !== 30016) return;
+    return this.warpsFrom(from).find(e => {
+      if (from === 5000) return e[3] === 300 && e[4] === 166 && e[5] === 94;
+      if (from === 30401 || from === 30402) return e[3] === from + 1;
+      if (from === 30505) return e[3] === 30506 && e[4] === 42 && e[5] === 32;
+      if (from === 30506) return e[3] === 30507;
+      return false;
+    });
+  }
   private doors: { from: number; to: number; value: { next: number; tiles: [number, number][] } | null } | null = null;
   /** 目标不在这张图：下一张该去哪张图、这张图上通往它的门 */
   private goalDoors(): { next: number; tiles: [number, number][] } | null {
@@ -1585,7 +1616,7 @@ export class World {
     if (!g || !m || g.floor === m.floor || !this.floors) return null;
     const from = m.floor, to = g.floor;
     if (this.doors?.from === from && this.doors.to === to) return this.doors.value;
-    const next = this.nextFloor(from, to);
+    const next = this.nextFloor(from, this.danaPass(from, to) ?? to);
     const tiles: [number, number][] = [];
     if (next != null) for (const e of this.warpsFrom(from)) if (e[3] === next) tiles.push([e[1], e[2]]);
     this.doors = { from, to, value: next == null ? null : { next, tiles } };
@@ -1654,7 +1685,14 @@ export class World {
   private navTalk(step: number[]) {
     const m = this.map!, me = this.self!, gx = step[1], gy = step[2], key = `${step[0]},${gx},${gy}`, to = this.floorName(step[3]);
     let a: Actor | null = null;
-    for (let r = 0; r <= 2 && !a; r++) for (let dy = -r; dy <= r && !a; dy++) for (let dx = -r; dx <= r && !a; dx++) a = this.npcActorAt(gx + dx, gy + dy);
+    const giiru = step[0] === 5000 && step[3] === 300 && step[6] === 3
+      ? (step[4] === 166 ? '北吉鲁区' : '西吉鲁区') : null;
+    const flight = step[6] === 3 && (step[0] === 6000 || step[3] === 6000);
+    if (flight) {
+      for (const actor of this.actors.values()) {
+        if (actor.root.visible && actor.data.kind !== 1 && actor.data.kind !== 3 && actor.data.name === '加美航空') { a = actor; break; }
+      }
+    } else for (let r = 0; r <= 2 && !a; r++) for (let dy = -r; dy <= r && !a; dy++) for (let dx = -r; dx <= r && !a; dx++) a = this.npcActorAt(gx + dx, gy + dy);
     const now = performance.now(), t = this.navTalked.get(key) ?? { n: 0, at: 0 };
     if (!a) {
       // 人不在（飞机、船飞走了）：走到它停的地方等它回来
@@ -1681,7 +1719,8 @@ export class World {
     }
     this.navTalked.set(key, { n: t.n + 1, at: now });
     if (step[6] === 2) this.navYesUntil = now + 20000;
-    this.talkTo(a);
+    if (!this.talkTo(a)) { this.nav = null; this.onNav(`走不到${a.data.name}旁边`, true); return; }
+    if (flight || giiru) { this.onNav(`加美航空：请选择「${giiru ?? to}」，落地后继续带路。`, false); return; }
     this.onNav(step[6] === 2 ? `带路：找 ${a.data.name} 去 ${to}` : `带路：找 ${a.data.name} 去 ${to}（要付钱、打一架或要任务条件，你自己选；过去后接着带路）`, false);
   }
   /** 带路时对守卫说话（外面接到聊天发送） */
@@ -1856,14 +1895,25 @@ export class World {
     // 先找不用过关卡的路（要任务、道具、打赢守卫的传送最后才考虑）
     // 吉鲁岛被山分成多块。交任务时它只是途经地图，也要先查清各洞口落地后能走到哪些出口，
     // 否则会从北吉鲁山岭原路折返，误以为换个洞口就能直接走到福尔德村。
-    if (m.floor === 300 && n.floor !== m.floor && this.navVisits.get(m.floor) === 1) {
+    // 吉鲁岛地下 3 楼和相邻通道也分成两块，不能把南北两边的楼梯当成相通。
+    if ([300, 30305, 30306].includes(m.floor) && n.floor !== m.floor && this.navVisits.get(m.floor) === 1) {
       for (const e of this.floors?.warps ?? []) {
         if (e[3] !== m.floor || this.navRegions.get(m.floor)?.some(c => c.has(`${e[4]},${e[5]}`))) continue;
         this.floodRegion({ gx: e[4], gy: e[5] });
       }
     }
     region ??= this.floodRegion();
-    const step = this.routeStep(n.floor, region) ?? this.routeStep(n.floor, region, false)
+    // 采石后从南口经福尔德村回海底通路，避免走北吉鲁、达那再转两班飞机。
+    const returnSouth = n.floor === 21214 && (m.floor === 30305 || m.floor === 30306)
+      ? this.routeStep(30304, region) : null;
+    const pass = this.danaPass(m.floor, n.floor);
+    const fire = this.fireExit(m.floor, n.floor);
+    // 泰坦驻地的传送格在守卫身后。先走可达的通行证入口，避免绕去岛西的同图传送点。
+    const titan = m.floor === 500 && n.floor === 5532
+      ? this.warpsFrom(500).find(e => e[3] === 5532 && e[6] === 3 && region.has(`${e[1]},${e[2]}`)) : null;
+    const step = titan ?? (fire && region.has(`${fire[1]},${fire[2]}`) ? fire : null)
+      ?? returnSouth ?? (pass && this.routeStep(pass, region))
+      ?? this.routeStep(n.floor, region) ?? this.routeStep(n.floor, region, false)
       ?? this.routeStep(n.floor, region, true, true) ?? this.routeStep(n.floor, region, false, true);
     if (!step) {
       this.nav = null;
@@ -1871,6 +1921,9 @@ export class World {
       return;
     }
     const next = step[3];
+    // 去伊拉途中多次进同一张图，标出实际选中的出口，避免把步行村口也标成航班。
+    if (n.floor === 30016 && m.floor !== n.floor)
+      this.doors = { from: m.floor, to: n.floor, value: { next, tiles: [[step[1], step[2]]] } };
     if (step[6] === 1) { this.navSay(step); return; }   // 守卫：走到旁边说暗号
     if (step[6] === 2 || step[6] === 3) { this.navTalk(step); return; }   // 传送员、飞机、守门的：走过去跟他说话
     const exits = new Set<number>();

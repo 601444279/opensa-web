@@ -16,7 +16,7 @@
 // 家族徽章（_FAMILYBADGE_）是私服的，不做。气势（_NEW_MANOR_LAW）服务端已开（补丁 0074），照原版 8.0 画。
 import type { ServerWindow } from '../net/session.ts';
 import { BTN } from '../net/session.ts';
-import type { StatusStore } from '../net/status.ts';
+import { GOLD_MAX, type StatusStore } from '../net/status.ts';
 import { escapeStr, toGbk, unescapeStr } from '../net/saproto.ts';
 import { imgButton, meta, showBottomLine, uiUrl } from './skin.ts';
 import { kit, FONT_PAL } from './panels.ts';
@@ -32,8 +32,6 @@ const BTN_TEXT: [number, string][] = [[BTN.OK, '确定'], [BTN.CANCEL, '取消']
 const MAX_BANKGOLD = 10_000_000;     // 原版客户端 pc.h MAX_BANKGOLD（个人帐户存款上限）
 const MAX_FMBANKGOLD = 100_000_000;  // MAX_FMBANKGOLD（家族帐户）
 const MAX_PERSONAL_BANKGOLD = 50_000_000;   // MAX_PERSONAL_BANKGOLD（游乐场银行）
-/** 身上现金上限：服务端 char_base.c CHAR_getMaxHaveGold（_FIX_MAX_GOLD，按转生次数） */
-const maxGold = (trn: number) => [1_000_000, 2_000_000, 5_000_000, 10_000_000, 50_000_000][trn] ?? 100_000_000;
 
 export const gbkLen = (s: string) => toGbk(s).length;
 function cutGbk(s: string, max: number): string {
@@ -710,14 +708,13 @@ export class FamilyUI {
   private renderBank() {
     const w = this.open('bank', 272, 150, 'c', 26240);
     const b = this.bank;
-    const trn = (this.s.player as { transmigration?: number }).transmigration ?? 0;
     const cash = w.txt('', 120, 38, WHITE, 100), dep = w.txt('', 120, 84, WHITE, 100);
     cash.style.textAlign = 'right'; dep.style.textAlign = 'right';
     const draw = () => { cash.textContent = String(b.gold); dep.textContent = String(b.save); };
     draw();
     // 上：存款 → 现金
     this.holdBtn(w, 26188, 26189, 140, 70, '取款', '从存款里取出来（按住越来越快）。', (n) => {
-      const m = Math.min(n, b.save, maxGold(trn) - b.gold);
+      const m = Math.min(n, b.save, GOLD_MAX - b.gold);
       if (m <= 0) return false;
       b.save -= m; b.gold += m; draw(); return true;
     });
@@ -744,7 +741,6 @@ export class FamilyUI {
     const w = this.open('fmbank', 320, 192, 'c', 'stone');
     const b = this.fmBank;
     const lead = this.s.family.job === FM_JOB.LEADER || this.s.family.job === FM_JOB.ELDER;
-    const trn = (this.s.player as { transmigration?: number }).transmigration ?? 0;
     w.txt(`${this.s.family.name}  家族的帐户`, 80, 30, WHITE, 220);
     w.txt('存  款：', 60, 70); w.txt('现  金：', 60, 120);
     const dep = w.txt('', 150, 70, WHITE, 100), cash = w.txt('', 150, 120, WHITE, 100);
@@ -757,7 +753,7 @@ export class FamilyUI {
       b.gold -= m; b.save += m; draw(); return true;
     });
     if (lead) this.holdBtn(w, 26190, 26191, 190, 105, '取出', '从家族帐户取出来（族长、长老才能取）。', (n) => {
-      const m = Math.min(n, b.save, maxGold(trn) - b.gold);
+      const m = Math.min(n, b.save, GOLD_MAX - b.gold);
       if (m <= 0) return false;
       b.save -= m; b.gold += m; draw(); return true;
     });
@@ -774,7 +770,6 @@ export class FamilyUI {
   private showGambleBank(sw: ServerWindow) {
     const save0 = Math.max(0, Math.min(MAX_PERSONAL_BANKGOLD, parseInt(sw.text, 10) || 0));
     const gold0 = this.s.player.gold ?? 0;
-    const trn = (this.s.player as { transmigration?: number }).transmigration ?? 0;
     let d = 0;   // 原版 Gold：正数是要存进去的
     const w = this.open('gbank', 270, 160, 'c', 26287);
     const cash = w.txt('', 180, 42, WHITE, 48), dep = w.txt('', 180, 90, WHITE, 48);
@@ -782,7 +777,7 @@ export class FamilyUI {
     const draw = () => { cash.textContent = String(gold0 - d); dep.textContent = String(save0 + d); };
     draw();
     this.holdBtn(w, 26188, 26189, 140, 74, '取款', '从存款里取出来（按住越来越快）。', (n) => {
-      const m = Math.min(n, save0 + d, maxGold(trn) - (gold0 - d));
+      const m = Math.min(n, save0 + d, GOLD_MAX - (gold0 - d));
       if (m <= 0) return false;
       d -= m; draw(); return true;
     });

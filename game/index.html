@@ -132,7 +132,7 @@
     /* 战斗演出（battle_movie.ts）：飘字层压在单位上面；伤害数字照原版调色板（6 红 14 绿…），原版字体约 12px 带黑影 */
     #battle .beff { position: absolute; inset: 0; pointer-events: none; z-index: 900; }
     #battle .beff > * { position: absolute; }
-    /* 自动战斗：右下 (540,460) 白字“玩家模式/ＡＩ模式”（原版 ime.cpp）；演出时 (636 往左, 440) 黄字写这回合 AI 做了什么（原版 AI_Choosen） */
+    /* 自动战斗：右下 (540,460) 白字“玩家模式/ＡＩ模式”（原版 ime.cpp） */
     /* 原版 ime.cpp：(540,460) 白字，地图、战斗里都画（8.0 是 640×480）；我们的画面 720 宽、底部菜单居中在 360（原版 320），所以 x 也往右挪 40 = 580。
        原版底部菜单的按钮平时收在画面下面，鼠标移到最底下才升上来；我们的一直露着，会压住“相簿/系统”，所以在地图上（底部菜单露着、没在战斗）把这行字抬到菜单上面。 */
     body:has(#hudLayer:not([hidden])):not(:has(#battle:not([hidden]))) #aiMode { top: calc(50% + var(--u, 1px) * 202); }
@@ -154,7 +154,6 @@
     #battle .kanji > div { height: calc(var(--u, 1px) * 18); }   /* 空行也占一行 */
     html.skin body #battle .kanji { padding: calc(var(--u, 1px) * 1) 0 0 calc(var(--u, 1px) * 12); }   /* 石框边 12：字还落在原版的 x+24、y+13 */
     html:not(.skin) #battle .kanji { background: rgba(40, 26, 14, .88); border: calc(var(--u, 1px) * 2) solid #c9a56a; }
-    #battle .ailabel { position: absolute; left: calc(50% + var(--u, 1px) * 276); top: calc(50% + var(--u, 1px) * 200); transform: translateX(-100%); color: #ffea39; font: calc(var(--u, 1px) * 12) / 1 sans-serif; text-shadow: 1px 1px 0 #000; pointer-events: none; z-index: 950; white-space: nowrap; }
     #battle .beff .bnum { transform: translateX(-50%); font: bold calc(var(--u, 1px) * 13) / 1 'Arial', sans-serif; white-space: nowrap; text-shadow: 1px 1px 0 #000, -1px 0 0 #000, 0 -1px 0 #000; }
     #battle .beff .bnum .sub { position: absolute; left: 50%; transform: translateX(-50%); top: calc(var(--u, 1px) * 60); }
     /* 原版 FontPal（version.h 开了 _SA_VERSION_25）：伤害 6 红、回复 5 绿、加气 4 黄、扣气 3 蓝 */ #battle .beff .bnum.c6 { color: #b53817; } #battle .beff .bnum.c14 { color: #a0f43a; } #battle .beff .bnum.c15 { color: #ffea39; } #battle .beff .bnum.c16 { color: #4848fa; }
@@ -325,12 +324,6 @@
     #quests .qkind.doing { background: rgba(120,190,110,.25); color: #a8e09a; }
     #quests .qkind.todo { background: rgba(201,178,122,.18); color: #d9c48e; }
     #qtrack.rec .qthead { color: #8fe08a; }
-    #guide { position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%); z-index: 40; width: min(460px, calc(100vw - 32px)); padding: 10px 14px; background: rgba(20,15,8,.94); border: 2px solid #c79a4a; border-radius: 10px; color: #f1e4c2; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
-    #guide[hidden] { display: none; }
-    #guide .gtag { font-size: 11px; color: #e3c25a; margin-bottom: 4px; }
-    #guide .gtext { font-size: 15px; line-height: 1.6; }
-    #guide .gbtns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-    #guide .gbtns button { font-size: 13px; padding: 3px 12px; }
     @keyframes qtnew { 0%, 30% { box-shadow: 0 0 0 2px #ffd84a; background: rgba(90,70,20,.9); } 100% { box-shadow: none; } }
   </style>
 </head>

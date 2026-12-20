@@ -1,0 +1,27 @@
+--- a/server/gmsv/npc/npc_npcenemy.c
++++ b/server/gmsv/npc/npc_npcenemy.c
+@@ -587,6 +587,24 @@
+       print("NPCENEMY:err\n");
+     }
+   } else {
++#ifdef _NEW_WARPMAN
++    /* Guild trial tokens belong to the leader. Followers must not run the
++       missing-token fallback after the leader has returned to the guild. */
++    int floor = CHAR_getInt(meindex, CHAR_FLOOR);
++    if ((floor == 8221 && strstr(argstr, "enemyno:2372")) ||
++        (floor == 8219 && strstr(argstr, "enemyno:2392"))) {
++      for (i = 0; i < CHAR_PARTYMAX; i++) {
++        int leader = BattleArray[battleindex].Side[0].Entry[i].char_index;
++        if (!CHAR_CHECKINDEX(leader) ||
++            CHAR_getWorkInt(leader, CHAR_WORKPARTYMODE) != CHAR_PARTY_LEADER)
++          continue;
++        BOOL party = TRUE;
++        if (NPC_NPCEnemy_CheckFree(meindex, leader, &party))
++          NPC_WarpAllMsg(meindex, leader);
++        return TRUE;
++      }
++    }
++#endif
+     for (i = 0; i < 5; i++) {
+       toindex = BattleArray[battleindex].Side[0].Entry[i].char_index;
+       if (CHAR_CHECKINDEX(toindex)) {

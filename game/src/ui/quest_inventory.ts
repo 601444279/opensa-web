@@ -1,11 +1,11 @@
 import ACCESS from '../data/quest_access.json' with { type: 'json' };
 import type { Item } from '../net/status.ts';
-import { itemCount, type Needs } from './quest_items_auto.ts';
+import { matchesQuestItem, itemCount, type Needs } from './quest_items_auto.ts';
 
 type Inventory = { has(name: string): boolean; count(name: string): number; memo(name: string): string[] };
 export function teamInventory(items: (Item | null)[]): Inventory {
   return {
-    has: name => items.some(i => i?.name === name),
+    has: name => items.some(i => matchesQuestItem(i, name)),
     count: name => itemCount(items, name),
     memo: name => items.flatMap(i => i?.name === name ? [i.memo] : []),
   };

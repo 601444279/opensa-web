@@ -7,22 +7,22 @@ import { itemNeed, shellNeed } from './quest_item_need.ts';
 // 任务内容照 第一个岛事件攻略.md、第二个岛事件攻略.md（标题带【加鲁卡】）手工整理；地图名由素材服务给（world.floorName）。
 import { claimSlot } from './skin.ts';
 import { EQUIP_SLOTS, type StatusStore } from '../net/status.ts';
-// 建议等级：tools/quest_levels.mjs 算路上遇敌区；下方 LV_FIX 补必打 NPC 战和脚本算不到的关卡。
+// 建议等级：tools/quest_levels.mjs 算路上遇敌区；固定战只在任务说明里展示。
 import { questReward } from './quest_rewards.ts';
 import QUEST_LV from '../data/quest_levels.json' with { type: 'json' };
 import FLOOR_REGION from '../data/floor_region.json' with { type: 'json' };
 import FLOOR_ISLAND from '../data/floor_island.json' with { type: 'json' };
 import { LATE_ISLAND_QUESTS } from './quest_late_island.ts';
-import { LATE_REGION_QUESTS } from './quest_late_region.ts';
+import { documentTarget, LATE_REGION_QUESTS } from './quest_late_region.ts';
 import { LATE_TRANS6_QUESTS } from './quest_late_trans6.ts';
-import { LATE_TRANS_QUESTS, lateGuides } from './quest_late_trans.ts';
+import { JOB_GUILDS, LATE_TRANS_QUESTS, lateGuides } from './quest_late_trans.ts';
 import { MISSING_QUESTS } from './quest_missing.ts';
 
 interface Where { floor: number; x: number; y: number; who: string }
 interface Step { text: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 interface QState { kind: Kind; step?: Step; reward?: string }
-interface Ctx { equipped: (name: string) => boolean; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string; /** 人物转数 0~6 */ trans?: number; /** 职业 1 白狼勇士 2 暗灵法师 3 追猎者，0 没就职 */ prof?: number }
+interface Ctx { documentSpot?: Where; habitats?: number; equipped: (name: string) => boolean; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string; /** 人物转数 0~6 */ trans?: number; /** 职业 1 白狼勇士 2 暗灵法师 3 追猎者，0 没就职 */ prof?: number }
 interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 
 const floorRegions = FLOOR_REGION as Record<string, string>;
@@ -144,7 +144,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'e16', title: '恐龙博士的贝鲁卡（16 号）', level: 16,
     state: (c) => c.end(16) ? { kind: 'done', reward: '宠物布克布克' }
-      : !c.end(15) ? { kind: 'locked', step: { text: '先做完 15 号' } }
+      : !c.end(15) ? { kind: 'locked', step: { text: '先完成恐龙博士的鲁尼帖斯（15 号）' } }
         : c.companion && !c.companion.joined ? { kind: 'doing', step: { text: `去萨姆吉尔村广场找${c.companion.name}`, where: at(c.companion.floor, c.companion.x, c.companion.y, c.companion.name), tip: '和他说话邀请入队，一起去抓 30 级贝鲁卡' } }
           : c.now(16) ? { kind: 'doing', step: { text: '交一只 30 级贝鲁卡', where: at(11006, 11, 11, '恐龙博士哈鲁'), tip: '贝鲁卡在加鲁卡南边野外' } }
             : { kind: 'todo', step: { text: '再找博士接委托', where: at(11006, 11, 11, '恐龙博士哈鲁') } },
@@ -326,13 +326,13 @@ QUESTS.push(
   {
     id: 'gpara', title: G + '麻痹解药（能反复做）', level: 20,
     state: (c) => {
-      if (c.has('麻痹解药')) return { kind: 'doing', step: { text: '解药交给小孩的父亲', where: at(3305, 15, 14, '小孩的父亲') } };
+      if (c.has('麻痹解药')) return { kind: 'doing', step: { text: c.now(177) ? '水晶洞窟正在找麻痹解药，先留给矿工沃夫伊' : '解药交给小孩的父亲', where: c.now(177) ? at(5100, 25, 31, '矿工沃夫伊') : at(3305, 15, 14, '小孩的父亲') } };
       const bones = c.count('逃走呼拔拔的骨');
       // 12-15 老板：10 根改 3 根（fix_errands）
       if (bones >= 3) return { kind: 'doing', step: { text: '找药剂师做解药', where: at(3305, 12, 14, '乌鲁力的药剂师') } };
       if (c.has('克萨拉奇的竖琴')) return { kind: 'doing', step: { text: `打逃走呼拔拔攒骨（${bones}/3）`, where: at(200, 650, 670, '多多和乌鲁力之间的悬崖') } };
       if (c.has('阿萨Lv3鸣子')) return { kind: 'done', reward: '阿萨Lv3鸣子（魅 +3、大地精灵 Lv3）' };
-      return { kind: 'todo', step: { text: '对吉萨拉奇说“果实鸡尾酒”', where: at(3200, 85, 53, '吉萨拉奇') } };
+      return { kind: 'todo', step: { text: '对吉萨拉奇说“果实鸡尾酒”', tip: '宠物二转的水晶洞窟任务也需要这瓶解药。', where: at(3200, 85, 53, '吉萨拉奇') } };
     },
   },
   {
@@ -342,7 +342,7 @@ QUESTS.push(
       if (c.has('加特利奴喜爱的食物')) {
         const p = c.pets.find((q) => q.name.includes('特利奴'));
         if (p) return { kind: 'doing', step: { text: '卡特利奴交给马伦', where: maren, tip: p.shown === p.name ? '别改名，改了只给毒蘑菇' : '改过名只给毒蘑菇，改回原名' } };
-        return { kind: 'doing', step: { text: '带着食物去花田抓卡特利奴', where: at(200, 290, 920, '奇喀喀北边的花田') } };
+        return { kind: 'doing', step: { text: '带着食物去花田抓卡特利奴', where: at(200, 276, 922, '奇喀喀北边的花田') } };
       }
       if (c.has('马伦的葡萄') || c.has('马伦的毒蘑菇')) return { kind: 'done', reward: '马伦的葡萄 / 毒蘑菇（战斗中用）' };
       return { kind: 'todo', step: { text: '马伦的加特力奴跑了', where: maren } };
@@ -413,48 +413,50 @@ function recommend(rows: Row[], c: Ctx): Rec {
   const here = (r: Row) => !!r.s.step?.where && onIsland2(r.s.step.where.floor) === isl;
   const near = (r: Row) => (r.s.step?.where?.floor === c.floor ? 0 : 1);
   const local = (r: Row) => !!r.s.step?.where && regionOf(r.s.step.where.floor) === regionOf(c.floor);
-  const doing = rows.filter((r) => r.s.kind === 'doing' && r.s.step?.where && !SIDE.has(r.q.id) && c.level >= suggestLv(r.q)).sort((a, b) => Number(here(b)) - Number(here(a)) || near(a) - near(b));
+  // 70 级后跨地区衔接任务。已手动追踪的任务由 current() 优先处理。
+  if (c.level >= 70) {
+    const ready = rows.filter(r => (r.s.kind === 'doing' || r.s.kind === 'todo')
+      && r.s.step?.where && !SIDE.has(r.q.id) && suggestLv(r.q) <= c.level + 3);
+    const priority = (r: Row) => [
+      Number(suggestLv(r.q) < c.level - 10), Number(r.s.kind !== 'doing'),
+      suggestLv(r.q), Number(!local(r)), near(r),
+    ];
+    const pick = ready.sort((a, b) => {
+      const x = priority(a), y = priority(b);
+      for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i];
+      return 0;
+    })[0];
+    if (pick) return { title: pick.q.title, step: pick.s.step!, qid: pick.q.id };
+  }
+  const doing = rows.filter((r) => r.s.kind === 'doing' && r.s.step?.where && !SIDE.has(r.q.id)).sort((a, b) => Number(here(b)) - Number(here(a)) || near(a) - near(b));
   if (doing.length) return { title: doing[0].q.title, step: doing[0].s.step!, qid: doing[0].q.id };
   // 比自己低 15 级以上的小任务往后放；同一档先当前地区，再按推荐等级从低到高。
-  const stale = (r: Row) => Number(c.level - r.q.level > 15);
-  const todo = rows.filter((r) => r.s.kind === 'todo' && c.level >= suggestLv(r.q) && here(r) && !SIDE.has(r.q.id)).sort((a, b) => stale(a) - stale(b) || Number(local(b)) - Number(local(a)) || suggestLv(a.q) - suggestLv(b.q) || near(a) - near(b));
+  const stale = (r: Row) => Number(c.level - suggestLv(r.q) > 15);
+  const todo = rows.filter((r) => r.s.kind === 'todo' && here(r) && !SIDE.has(r.q.id)).sort((a, b) => stale(a) - stale(b) || Number(local(b)) - Number(local(a)) || suggestLv(a.q) - suggestLv(b.q) || near(a) - near(b));
   if (todo.length) return { title: todo[0].q.title, step: todo[0].s.step!, qid: todo[0].q.id };
-  const g = guides(c)[0];
-  // 等级不够走任务的路：说清楚练到几级、为了哪个任务
-  const wait = rows.filter((r) => (r.s.kind === 'doing' || (r.s.kind === 'todo' && c.level >= r.q.level)) && here(r) && !SIDE.has(r.q.id) && c.level < suggestLv(r.q))
-    .sort((a, b) => suggestLv(a.q) - suggestLv(b.q))[0];
-  if (wait) return { title: '先练级', step: { ...g, text: `先在${g.place ?? '这里'}练到 ${suggestLv(wait.q)} 级`, tip: undefined } };
-  return { title: '练级', step: g };
+  return { title: '练级', step: guides(c)[0] };
 }
 
-interface QLv { need: number; suggest: number; lo: number; hi: number; via: string[] }
-const LV = QUEST_LV as Record<string, QLv>;
-/** 建议等级含路上遇敌和必打战斗。LV_FIX 是完整推荐值，不能低于原来的路线建议。
- * 12-17 老板定：推荐等级就是必打战斗里怪的最高等级，不加不凑整（我们 5 个人 + 5 只骑宠 + 5 只宠）；成长高、只数多写在步骤提示里。
- * 140 是人物满级，超过的按 140，真实等级写在提示里。数据出处均相对服务端 data/。
- */
-const LV_FIX: Record<string, number> = {
-  m53: 110, // 到 16 楼必过 10 楼守护兽：洛克斯 110 级 + 四只 100 级；npc/300/sb_skr.arg → enemy1.txt 1399～1403
-  m133: 140, // 沙瓦克 130 级、贝克 150 级，均单只；npc/sa60/hidao2/hidao21pk.arg、hidao2pk.arg → enemy1.txt 2179/2176
-  sot: 35, // 环岛地城关卡，路线脚本只算到报名处
+const LV = QUEST_LV as Record<string, { avg: number }>;
+const bossLevels: Record<string, number> = {
+  t175: 140, t176: 200, lr185: 300, lrBird: 300, lr191: 300, lm107: 200,
+  m53: 112, // 到 16 楼必过 10 楼守护兽：洛克斯 112 级 + 四只 105 级；npc/300/sb_skr.arg → enemy1.txt 1399～1403
+  m133: 150, // 沙瓦克 130 级、贝克 150 级，均单只；npc/sa60/hidao2/hidao21pk.arg、hidao2pk.arg → enemy1.txt 2179/2176
   e13: 40, // 盗贼三兄弟，最高 40 级、成长 5、每场 2 只；npc/100/sb_nusu1~3.arg
   e9: 61, // 梦德前的悟、唐，最高 61 级、成长 5、4 只；npc/100/sb_go.arg、sb_dan.arg
   g17: 47, // 三颗龙玉的必打龙（带笛子才遇到），最高 47 级；group1.txt 404~406 → enemy1.txt 559/560/562
   g20: 46, // 山贼三人决斗，最高 46 级、成长 5、3 只；npc/200/sb_jan1~3.arg
   gjba: 42, // JBA 审查员，最高 42 级、成长 5、2 只；npc/100/sb_jba.arg
-  tearth: 73, // 大地守护兽，73 级、成长 5、10 只；npc/200/sb_dtp.arg、sb_dbt.arg
-  tfire: 75, // 火守护兽，最高 75 级、成长 5、10 只；npc/300/sb_hba7.arg、sb_hba9.arg、sb_hpa.arg
-  twind: 75, // 风守护兽，最高 75 级、成长 5、10 只；npc/100/sb_kbu.arg、sb_kgi.arg
-  twater: 75, // 水守护兽，最高 75 级、成长 5、10 只；npc/200/sb_mzl.arg、sb_mzn.arg
-  ttrans: 140, // 漆黑门卫最高 120 级×10；六转还要魔界之门 200 级、成长 8；npc/300/sb_skt.arg、sa75/ler/lerpk5.arg
+  tearth: 82, // 大地守护兽，82 级、成长 5、10 只；npc/200/sb_dtp.arg、sb_dbt.arg
+  tfire: 86, // 火守护兽，最高 86 级、成长 5、10 只；npc/300/sb_hba7.arg、sb_hba9.arg、sb_hpa.arg
+  twind: 92, // 风守护兽，最高 92 级、成长 5、10 只；npc/100/sb_kbu.arg、sb_kgi.arg
+  twater: 96, // 水守护兽，最高 96 级、成长 5、10 只；npc/200/sb_mzl.arg、sb_mzn.arg
+  ttrans: 124, // 漆黑门卫最高 124 级×10；六转还要魔界之门 200 级、成长 8；npc/300/sb_skt.arg、sa75/ler/lerpk5.arg
   tmaley: 90, // 黑蛙王 90 级 + 黑蛙 50 级×9、成长 8；npc/king/event69_5.arg
-  tpet: 120, // 去精灵王必过帖拉所伊朵，120 级、成长 5、10 只；npc/300/sb_skr.arg、sb_skt.arg
-  tpet2: 120, // 黑暗精灵王/柯黑穆肯，120 级、成长 9、9 只；npc/king/event69_13.arg、event69_15~23.arg
-  tjob: 100, // 暗灵试炼卡恩米兹，100 级、成长 4.5、1 只；npc/sa70/class/mquest4（白狼 wquest6 为 80 级）
-  ljpot: 75, // 深红三道火守护兽，最高 75 级、成长 5、10 只；npc/300/sb_hba7.arg、sb_hba9.arg、sb_hpa.arg
+  tpet: 124, // 去精灵王必过帖拉所伊朵，124 级、成长 5、10 只；npc/300/sb_skr.arg、sb_skt.arg
+  tpet2: 124, // 黑暗精灵王/柯黑穆肯，120 级、成长 9、9 只；npc/king/event69_13.arg、event69_15~23.arg
+  ljpot: 86, // 深红三道火守护兽，最高 86 级、成长 5、10 只；npc/300/sb_hba7.arg、sb_hba9.arg、sb_hpa.arg
   ls32: 56, // 梦幻洞窟独眼守卫，最高 56 级、成长 5、10 只；npc/400/sb_muge1.arg、sb_muge2.arg
-  l39: 73, // 去重定义：同 tearth，大地守护兽；npc/200/sb_dbt.arg
-  l41: 75, // 去重定义：同 twind，风守护兽；npc/100/sb_kgi.arg
   lj27: 61, // 矿工巴卡斯，最高 61 级、成长 5、1 只；npc/300/sb_bac.arg
   lj28: 68, // 五兄弟任选其一，最高 68 级、成长 5、1 只；npc/300/sb_5b1~5.arg
   lj165: 120, // 三墀大蛇，120 级、成长 5、3 只；npc/sa70/snake/snake
@@ -473,12 +475,21 @@ const LV_FIX: Record<string, number> = {
   lf115: 100, // 布鲁斯壮/局长，100 级、成长最高 8、5/10 只；npc/eden3/lumberjack/bluestrong.arg、koberoll.arg
   lf171: 120, // 牢狱卫士，最高 120 级、成长 8、5 只；npc/eden3/earth/earth60080_20_5、earth60081_20_5
 };
-const suggestLv = (q: QuestDef) => Math.min(140, Math.max(q.level, LV_FIX[q.id] ?? 0, LV[q.id]?.suggest ?? 0));   // 路上的怪、必打的战斗取高的，满级 140 封顶
-/** “建议 10 级以上，路上的怪 1~10 级” */
-function lvText(q: QuestDef) { return `${suggestLv(q)} 级`; }
+// 未采到普通遇敌时保留任务原有参考等级，不把它标成沿途平均。
+export const suggestLv = (q: QuestDef) => LV[q.id]?.avg || q.level;
+
+function jobBoss(event: number) {
+  return event === 145 ? 80 : event === 146 ? 100 : 0;
+}
 
 const KIND_NAME: Record<Kind, string> = { doing: '进行中', todo: '可以接', done: '做完了', locked: '还不能接' };
 const TRACK_KEY = 'sa.quest.track';
+
+// 仅补充 state 未判断的人物接取门槛。level 和路线怪物等级只用于建议与排序。
+const minLevel: Record<string, number> = {
+  e15: 10, e13: 16, e16: 16, e4: 30, e9: 30, g18: 15,
+  twind: 70, twater: 65, tjob: 80, lf110: 91, lf111: 101, lf112: 90, lf113: 90, lf116: 90, lf171: 91,
+};
 
 interface Row { q: QuestDef; s: QState }
 
@@ -499,11 +510,12 @@ export class QuestPanel {
   private get tracked(): string | null {
     const who = this.status.player.name ?? '';
     if (who !== this.trackedFor) { this.trackedFor = who; try { this.trackedId = localStorage.getItem(`${TRACK_KEY}.${who}`); } catch { this.trackedId = null; } }
-    return this.trackedId;
+    return this.trackedId?.startsWith('tjob:') ? 'tjob' : this.trackedId;
   }
   private lastKey = '';
   private trackerView = '';
   private showDone = false;
+  private showLocked = false;
   private history = new QuestHistory();
   reloadProfile() {
     this.trackedFor = '';
@@ -595,19 +607,28 @@ export class QuestPanel {
   }
   private refreshTimer = 0;
 
+  private documentSearch?: { player: string; second: boolean; spot: Where };
   private ctx(): Ctx {
     const bit = (arr: number[], n: number) => ((arr[n >> 5] ?? 0) >>> (n & 31) & 1) === 1;
     const items = teamInventory([...this.status.items, ...this.partyItems()]);
+    const player = this.status.player.name ?? '', floor = this.currentFloor(), pos = this.currentPos();
+    if (!bit(this.now, 65) || bit(this.end, 65)) this.documentSearch = undefined;
+    else if (floor === 500) {
+      const second = items.has('给米兰达队长的公文'), last = this.documentSearch;
+      const prev = last?.player === player && last.second === second ? last.spot : undefined;
+      this.documentSearch = { player, second, spot: documentTarget(prev, second, pos, name => this.seen(name)) };
+    }
     return {
+      documentSpot: this.documentSearch?.player === player ? this.documentSearch.spot : undefined,
       end: (n) => bit(this.end, n), now: (n) => bit(this.now, n),
       equipped: name => this.status.items.slice(0, EQUIP_SLOTS).some(i => i?.name === name),
       ...items,
-      pets: this.status.pets.filter(Boolean).map((p) => ({ name: p!.name, shown: p!.freeName || p!.name, level: p!.level, trans: p!.transmigration ?? 0 })),
-      level: this.status.player.level ?? 1, floor: this.currentFloor(), ...this.currentPos(), seen: (who) => this.seen(who),
+      pets: this.status.pets.filter(Boolean).map((p) => ({ name: p!.name, shown: p!.freeName || p!.name, petId: p!.petId, level: p!.level, trans: p!.transmigration ?? 0 })),
+      level: this.status.player.level ?? 1, floor, ...pos, seen: (who) => this.seen(who),
       hp: this.status.player.hp ?? 0, maxHp: this.status.player.maxHp ?? 0,
-      learnride: this.status.player.learnride ?? 0, gold: this.status.player.gold ?? 0, name: this.status.player.name ?? '',
+      learnride: this.status.player.learnride ?? 0, gold: this.status.player.gold ?? 0, name: player,
       companion: this.companionInfo(), compHas: (name) => this.companionHolding(name),
-      trans: this.status.player.transmigration ?? 0, prof: this.status.prof?.cls ?? 0,
+      habitats: this.habitats, trans: this.status.player.transmigration ?? 0, prof: this.status.prof?.cls ?? 0,
     };
   }
   /** 追踪、列表前往、直接点击 NPC 以及特殊遇敌都使用同一套任务条件。 */
@@ -622,6 +643,8 @@ export class QuestPanel {
       return w?.floor === floor && w.x === x && w.y === y;
     }).map(({ q, s }) => {
       const items = observeItems(c, view => q.state(view));
+      // 龙王不收勾玉。只有交给孙女兑换时才需要从队友背包取齐。
+      if (q.id === 'lb63' || (q.id === 'lbJade' && !c.end(63))) items.delete('萨姆吉尔的勾玉');
       if (q.id === 'rion') return items; // 里奥会将娃娃消失写成已领奖，不能模拟移除。
       // 跨任务 NPC 会顺带检查其他任务的物品。去掉它后步骤仍相同，就不从伙伴那里拿。
       for (const name of items.keys()) {
@@ -634,12 +657,21 @@ export class QuestPanel {
     return neededAt(c, floor, x, y, steps, encounterOnly);
   }
   /** 给自动化检查用：每个任务现在的状态 */
-  debugStates() { const c = this.ctx(); return this.rows(c).map(({ q, s }) => ({ id: q.id, ...s, lv: q.level })); }
+  debugStates() { const c = this.ctx(); return this.rows(c).map(({ q, s }) => ({ id: q.id, ...s, lv: suggestLv(q) })); }
   debugTracked() { const c = this.ctx(); return this.current(this.rows(c), c); }
   /** 追踪条现在显示什么：玩家点了追踪的任务（还能做），没有就是“现在可以干嘛”的推荐 */
   private current(rows: Row[], c: Ctx): Rec {
     const mine = rows.find((r) => r.q.id === this.tracked);
-    if (mine && this.canDo(mine, c) && mine.s.step) return { title: mine.q.title, step: mine.s.step, qid: mine.q.id };
+    if (mine?.q.id === 'tjob' && mine.s.kind === 'todo') {
+      const guild = JOB_GUILDS.find(g => this.trackedId === 'tjob:' + g.where.floor);
+      if (guild) {
+        const open = c.end(guild.event);
+        const where = open ? guild.mentor : guild.where;
+        return { title: '就职 · ' + guild.name, qid: mine.q.id,
+          step: { text: open ? '找' + where.who + '办理全队就职' : '找' + where.who + '接' + guild.name + '试炼', where } };
+      }
+    }
+    if (mine && (mine.s.kind === 'doing' || mine.s.kind === 'todo') && mine.s.step) return { title: mine.q.title, step: mine.s.step, qid: mine.q.id };
     return recommend(rows, c);
   }
 
@@ -653,6 +685,11 @@ export class QuestPanel {
     return QUESTS.map((q): Row => {
       if (this.daily & (circuits.get(q.id) ?? 0)) return { q, s: { kind: 'done', reward: '今日已完成' } };
       const s = q.state(c);
+      const min = minLevel[q.id];
+      if (min && c.level < min && (s.kind === 'todo' || s.kind === 'locked')) {
+        const other = s.kind === 'locked' && s.step ? '，' + s.step.text : '';
+        return { q, s: { kind: 'locked', step: { text: `需 ${min} 级${other}` } } };
+      }
       if (!onceOnly(q)) return { q, s };
       if (s.kind === 'done' && s.reward) history.set(q.id, s.reward);
       // 眼泪用掉后，旧服靠本机领奖记录，新服也能从华雷斯的永久解锁确认交付。
@@ -668,9 +705,8 @@ export class QuestPanel {
       const holder = q.id === 'gjba' && !c.has('JBA认定证') && c.compHas('JBA认定证');
       return { q, s: { kind: 'done', reward: holder ? 'JBA认定证在' + holder + '身上，去本部走捷径请先取回' : reward } };
     })
-      .sort((a, b) => rep(a.q) - rep(b.q) || (onG ? isG(b.q) - isG(a.q) : 0) || a.q.level - b.q.level);
+      .sort((a, b) => rep(a.q) - rep(b.q) || (onG ? isG(b.q) - isG(a.q) : 0) || suggestLv(a.q) - suggestLv(b.q));
   }
-  private canDo(r: Row, c: Ctx) { return r.s.kind === 'doing' || (r.s.kind === 'todo' && c.level >= r.q.level); }
   private track(id: string | null) {
     void this.tracked;   // 先按当前角色读一次
     this.trackedId = id;
@@ -694,7 +730,8 @@ export class QuestPanel {
     this.onGoal(w ? { floor: w.floor, x: w.x, y: w.y, label: w.who } : null);
     const mine = !!r.qid && r.qid === this.tracked;
     // 状态包和定时检查常得到同一步。保留现有按钮和焦点，目标坐标、提示或追踪状态改变才重画。
-    const view = JSON.stringify([key, r.title, mine, w, w?.floor === c.floor]);
+    const hint = this.navText.startsWith('加美航空：') ? this.navText : step.text;
+    const view = JSON.stringify([key, r.title, mine, w, w?.floor === c.floor, hint]);
     if (this.trackerView === view && !this.bar.hidden) return;
     this.trackerView = view;
     this.bar.replaceChildren();
@@ -704,7 +741,7 @@ export class QuestPanel {
     head.append(el('span', 'qtname', shortTitle(r.title)));
     head.title = '点一下打开任务面板（Q）';
     head.onclick = () => this.toggle();
-    this.bar.append(head, el('div', 'qttext', step.text));
+    this.bar.append(head, el('div', 'qttext', hint));
     // 12-11 老板：追踪条只要 标题 + 一句话 + 前往（带路进展那行也不要了）；12-18 老板：前往旁边加「任务」，常切任务不用找 Q
     const row = w ? this.whereRow(w, true, r.qid) : el('div', 'qwhere');
     const all = el('button', '', '任务');
@@ -741,79 +778,90 @@ export class QuestPanel {
   private renderBody(list: HTMLDivElement) {
     const c = this.ctx();
     this.updateTracker();
-    if (!this.got) list.append(el('div', 'note', '正在读取任务进度…'));
+    if (!this.got) { list.append(el('div', 'note', '正在读取任务进度…')); return; }
     const sec = (title: string) => { const h = el('div', 'qsec', title); list.append(h); return h; };
     const rows = this.rows(c), rec = this.current(rows, c);
     const cur = rows.find(r => r.q.id === rec.qid) ?? null;
-    // 12-18 老板嫌密：追踪中的任务列表里那张卡已经高亮，顶上只留一行；没追踪时才放推荐卡
-    if (this.tracked && rec.qid === this.tracked) {
+    // 推荐和追踪只做定位。每张任务卡只在所属分组里计数一次。
+    if (cur) {
       const bar = el('div', 'qtrackline');
-      bar.append(el('span', '', '正在追踪　' + shortTitle(rec.title)));
+      bar.append(el('span', '', (this.tracked === cur.q.id ? '正在追踪　' : '推荐任务　') + shortTitle(rec.title)));
       const b = el('button', 'qtrackbtn noskin', '定位任務');
       b.onclick = () => this.box.querySelector('.qcard.cur')?.scrollIntoView({ block: 'center' });
       bar.append(b);
       list.append(bar);
     } else {
-      sec('推荐任务');
-      // 有任务编号的推荐保留追踪入口，在下方地区列表中只列其余任务。
-      const d = this.stepCard(cur, rec.step, cur?.s.kind, cur, true);
-      d.classList.add('cur');
-      if (cur) rows.splice(rows.indexOf(cur), 1);
-      else d.prepend(el('div', 'qtitle', shortTitle(rec.title)));
-      list.append(d);
+      sec(rec.title);
+      list.append(this.stepCard(null, rec.step, undefined, null, true));
     }
-    // 12-16 老板：「练级和去向」整块不要了（推荐里需要时还会用 guides 挑一条）
-    const doing = rows.filter((r) => r.s.kind === 'doing');
-    // 12-11 老板：10 级了恐龙博士（能接 10、建议 15）还看不到。够接的等级、离建议等级差 5 级以内就列出来（标签写建议等级）
-    const ok = rows.filter((r) => r.s.kind === 'todo' && c.level >= r.q.level && c.level >= suggestLv(r.q) - 5);
+    const heading = (name: string, n: number) => {
+      const h = sec(`${name}（${n}）`);
+      h.classList.add('qsection');
+      return h;
+    };
+    const doing = rows.filter(r => r.s.kind === 'doing');
+    const ok = rows.filter(r => r.s.kind === 'todo');
+    // 补领按钮不算独立任务。缺脚本或超出等级上限的旧线索单独注明。
+    const locked = rows.filter(r => r.s.kind === 'locked' && r.q.id !== 'm170claim');
     const done = rows.filter((r) => r.s.kind === 'done' && !circuits.has(r.q.id));
     // 12-17 老板：能反复做的（进行中的也算）整段放到「现在能接」后面，主线按推荐等级从低到高一个个做
-    const isRep = (r: Row) => r.q.id !== 'gwood' && SIDE.has(r.q.id);
+    const isRep = (r: Row) => r.q.id === 'tshards' || (r.q.id !== 'gwood' && SIDE.has(r.q.id));
     const byLv = (a: Row, b: Row) => suggestLv(a.q) - suggestLv(b.q);
     const doingMain = doing.filter((r) => !isRep(r)), okMain = ok.filter((r) => !isRep(r));
     const reps = [...doing.filter(isRep), ...ok.filter(isRep), ...rows.filter(r => circuits.has(r.q.id) && r.s.kind === 'done')];
-    // 12-18 老板：不再分「进行中」「现在能接」两块（同一个地方出现两次），按要去的地方合成一张表：
-    // 「岛 · 地方」一组，进行中和能接的混在一起、卡片上标出来；你在的地方排最上，同岛的紧跟着，再是别的岛；不用去哪的放最后「随时能做」。
     const placeAt = (f: number) => {
       const island = floorIslands[String(f)], region = floorRegions[String(f)] ?? this.floorName(f);
       return { island: island ?? region, label: !island ? region : region === island ? `${island} · 野外` : `${island} · ${region}` };
     };
     const placeOf = (r: Row) => { const f = r.s.step?.where?.floor; return f === undefined ? null : placeAt(f); };
-    const main = [...doingMain, ...okMain];
-    const groups = new Map<string, { island: string; rows: Row[] }>(), anytime: Row[] = [];
-    for (const r of main) {
-      const pl = placeOf(r);
-      if (!pl) { anytime.push(r); continue; }
-      if (!groups.has(pl.label)) groups.set(pl.label, { island: pl.island, rows: [] });
-      groups.get(pl.label)!.rows.push(r);
+    for (const [title, main] of [['进行中', doingMain], ['可以接', okMain]] as const) {
+      heading(title, main.length);
+      const groups = new Map<string, { island: string; rows: Row[] }>(), anytime: Row[] = [];
+      for (const r of main) {
+        const pl = placeOf(r);
+        if (!pl) { anytime.push(r); continue; }
+        if (!groups.has(pl.label)) groups.set(pl.label, { island: pl.island, rows: [] });
+        groups.get(pl.label)!.rows.push(r);
+      }
+      for (const g of groups.values()) g.rows.sort(byLv);
+      anytime.sort(byLv);
+      const here = placeAt(c.floor);
+      const islandLv = new Map<string, number>();
+      for (const g of groups.values()) islandLv.set(g.island, Math.min(islandLv.get(g.island) ?? 999, ...g.rows.map((r) => suggestLv(r.q))));
+      const rank = ([label, g]: [string, { island: string; rows: Row[] }]) =>
+        [label === here?.label ? 0 : g.island === here?.island ? 1 : 2, islandLv.get(g.island) ?? 999, g.island, Math.min(...g.rows.map((r) => suggestLv(r.q)))] as const;
+      const sorted = [...groups].sort((x, y) => {
+        const a = rank(x), b = rank(y);
+        return a[0] - b[0] || a[1] - b[1] || a[2].localeCompare(b[2]) || a[3] - b[3];
+      });
+      for (const [label, g] of sorted) {
+        const h = sec(label);
+        h.classList.add('qregion');
+        if (label === here?.label) { h.classList.add('here'); h.append(el('span', 'qhere', '你在这')); }
+        for (const r of g.rows) list.append(this.stepCard(r, r.s.step, r.s.kind, cur));
+      }
+      if (anytime.length) {
+        sec('随时能做').classList.add('qregion');
+        for (const r of anytime) list.append(this.stepCard(r, r.s.step, r.s.kind, cur));
+      }
     }
-    // 组里先进行中、再按推荐等级
-    const inGroup = (a: Row, b: Row) => Number(b.s.kind === 'doing') - Number(a.s.kind === 'doing') || byLv(a, b);
-    for (const g of groups.values()) g.rows.sort(inGroup);
-    anytime.sort(inGroup);
-    const here = placeAt(c.floor);
-    const islandLv = new Map<string, number>();
-    for (const g of groups.values()) islandLv.set(g.island, Math.min(islandLv.get(g.island) ?? 999, ...g.rows.map((r) => suggestLv(r.q))));
-    const rank = ([label, g]: [string, { island: string; rows: Row[] }]) =>
-      [label === here?.label ? 0 : g.island === here?.island ? 1 : 2, islandLv.get(g.island) ?? 999, g.island, Math.min(...g.rows.map((r) => suggestLv(r.q)))] as const;
-    const sorted = [...groups].sort((x, y) => {
-      const a = rank(x), b = rank(y);
-      return a[0] - b[0] || a[1] - b[1] || a[2].localeCompare(b[2]) || a[3] - b[3];
-    });
-    for (const [label, g] of sorted) {
-      const h = sec(label);
-      h.classList.add('qregion');
-      if (label === here?.label) { h.classList.add('here'); h.append(el('span', 'qhere', '你在这')); }
-      for (const r of g.rows) list.append(this.stepCard(r, r.s.step, r.s.kind === 'doing' ? 'doing' : 'todo', cur));
+    if (locked.length) {
+      const h = heading(this.showLocked ? '▾ 未解锁' : '▸ 未解锁', locked.length);
+      h.classList.add('qfold');
+      h.onclick = () => { this.showLocked = !this.showLocked; this.render(); };
+      if (this.showLocked) for (const r of locked.sort(byLv)) {
+        const card = el('div', 'qcard locked');
+        const title = el('div', 'qtitle', r.q.title);
+        this.appendLevels(title, r.q);
+        card.append(title, el('div', 'qtext', r.s.step!.text));
+        list.append(card);
+      }
     }
-    if (anytime.length) {
-      sec('随时能做').classList.add('qregion');
-      for (const r of anytime) list.append(this.stepCard(r, r.s.step, r.s.kind === 'doing' ? 'doing' : 'todo', cur));
-    }
+    heading('可重复', reps.length);
     for (const daily of [true, false]) {
       const group = reps.filter(r => circuits.has(r.q.id) === daily);
       if (!group.length) continue;
-      sec(daily ? '每日跑图（每岛一次）' : '可重复委托');
+      sec(daily ? '每日跑图（每岛一次）' : '可重复委托').classList.add('qregion');
       for (const r of group) {
         if (r.s.kind === 'done') {
           const card = el('div', 'qcard dim');
@@ -822,15 +870,14 @@ export class QuestPanel {
         } else list.append(this.stepCard(r, r.s.step, r.s.kind, cur));
       }
     }
-    // 12-11 老板：等级不够、还不能接的不显示，够级了自己出现在“现在能接”
     if (done.length) {
-      const h = sec(`${this.showDone ? '▾' : '▸'} 已完成（${done.length}）`);
+      const h = heading(this.showDone ? '▾ 已完成' : '▸ 已完成', done.length);
       h.classList.add('qfold');
       h.onclick = () => { this.showDone = !this.showDone; this.render(); };
       if (this.showDone) for (const r of done) {
         const d = el('div', 'qcard dim'), title = el('div', 'qtitle', shortTitle(r.q.title));
         if (r.s.reward === '') title.append(this.historyButton(r.q.id, true));
-        d.append(title, el('div', 'qtext', r.s.reward === '' ? '已手动标记做过' : '奖励：' + (r.s.reward ?? '')));
+        d.append(title, el('div', 'qtext', r.s.reward === '' ? '已手动标记做过' : r.s.reward ? '奖励：' + r.s.reward : '已完成'));
         this.appendReward(d, r.q.id);
         list.append(d);
       }
@@ -855,6 +902,18 @@ export class QuestPanel {
     return hint.detail;
   }
 
+  private appendLevels(title: HTMLElement, q: QuestDef) {
+    const lv = suggestLv(q);
+    const label = LV[q.id]?.avg ? '沿途平均' : '参考';
+    title.append(el('span', 'qlv' + ((this.status.player.level ?? 1) < lv ? ' warn' : ''), `${label} ${lv} 级`));
+    let boss = bossLevels[q.id];
+    if (q.id === 'tjob') {
+      const c = this.ctx();
+      boss = jobBoss(JOB_GUILDS.find(g => c.now(g.event) && !c.end(g.event))?.event ?? 0);
+    }
+    if (boss) title.append(el('span', 'qlv', `Boss 最高 ${boss} 级`));
+  }
+
   private tipOpen = new Set<string>();
   private stepCard(r: Row | null, step?: Step, kind?: Kind, cur?: Row | null, showTip = false) {
     const d = el('div', 'qcard');
@@ -863,14 +922,38 @@ export class QuestPanel {
       const t = el('div', 'qtitle');
       if (kind) t.append(el('span', 'qkind ' + kind, r.q.id === 'm170claim' ? '待领取' : kind === 'doing' ? '进行中' : '可接'));
       t.append(el('span', 'qname', shortTitle(r.q.title)));
-      if (r.q.id !== 'm170claim') t.append(el('span', 'qlv' + (kind === 'doing' && (this.status.player.level ?? 1) < suggestLv(r.q) ? ' warn' : ''), lvText(r.q)));
+      if (r.q.id !== 'm170claim') this.appendLevels(t, r.q);
       if (onceOnly(r.q)) t.append(this.historyButton(r.q.id, false));
       t.title = r.q.title;
       d.append(t);
-      if (on) d.classList.add('cur');
+      if (cur?.q.id === r.q.id) d.classList.add('cur');
     }
     if (step) {
       d.append(el('div', 'qtext', step.text));
+      if (r?.q.id === 'tjob' && kind === 'todo') {
+        const c = this.ctx();
+        for (const { name, event, mentor, where } of JOB_GUILDS) {
+          const open = c.end(event);
+          const w = open ? mentor : where;
+          const key = 'tjob:' + w.floor;
+          const active = on && this.trackedId === key;
+          const row = el('div', 'qact');
+          const track = el('button', 'qtrackbtn noskin' + (active ? ' on' : ''), active ? '取消追蹤' : '追蹤');
+          track.setAttribute('aria-pressed', String(active));
+          track.onclick = () => this.track(active ? null : key);
+          const go = el('button', 'noskin', '前往');
+          go.title = '前往' + name + '公会找' + w.who;
+          go.onclick = () => {
+            this.track(key);
+            this.onGuide(w.floor, w.x, w.y, w.who + '（' + name + '公会）', r.q.id);
+          };
+          const boss = jobBoss(event);
+          const trial = boss ? ` · Boss ${boss} 级 · ` : ' · 试炼 · ';
+          row.append(el('span', 'qplace', name + (open ? ' · 已解锁 · ' : trial) + w.who), track, go);
+          d.append(row);
+        }
+        return d;
+      }
       const reward = r ? this.appendReward(d, r.q.id) : '';
       const tip = [step.tip, reward].filter(Boolean).join('\n');
       const row = el('div', 'qact');

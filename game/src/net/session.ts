@@ -48,6 +48,7 @@ export interface SessionEvents {
   onSelf?: (pos: SelfPos) => void;            // 自己的位置（登录、切地图、被服务端纠正时）
   onObjects?: (objs: WorldObject[]) => void;  // 视野里出现或更新的对象
   /** 事件标记：end[i]/now[i] 是第 i 组 32 个事件（事件 n 在第 n>>5 组第 n&31 位），来自补丁 0019 */
+  onExpRate?: (percent: number, accepted?: boolean) => void;
   onQuestFlags?: (end: number[], now: number[], habitats?: number, circuit?: Circuit) => void;
   onAction?: (ev: ActionEvent) => void;       // 某个对象做了动作（走路、转身等）
   onRemove?: (ids: string[]) => void;         // 对象离开视野
@@ -269,7 +270,14 @@ export class Session {
     if (p.length >= 4 && /^[A-Z]{1,2}$/.test(p[1])) { channel = p[1]; text = p[2]; } else text = p[1] ?? '';
     if (channel === 'TK' || channel === 'TE') return;
     // 补丁 0019 的回复：事件标记（任务面板用），不进聊天框
+    if (index < 0 && text.startsWith('@XR ')) {
+      const ack = /^@XR (\d+) ([01])$/.exec(unescapeStr(text));
+      if (ack) this.events.onExpRate?.(Number(ack[1]), ack[2] === '1');
+      return;
+    }
     if (index < 0 && text.startsWith('@QS ')) {
+      const rate = unescapeStr(text).match(/ x=(\d+)/);
+      if (rate) this.events.onExpRate?.(Number(rate[1]));
       const word = (k: string) => (unescapeStr(text).match(new RegExp(` ${k}=([0-9a-f,]+)`))?.[1] ?? '').split(',').map((h) => parseInt(h, 16) >>> 0);
       const habitats = unescapeStr(text).match(/ h=([0-9a-f]+)/)?.[1];
       const c = word('c');

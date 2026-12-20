@@ -10,16 +10,15 @@ import { WIN } from '../net/session.ts';
 import { iconUrl, kit, FONT_PAL } from './panels.ts';
 import { meta, showBottomLine } from './skin.ts';
 import type { StatusStore } from '../net/status.ts';
-import { EQUIP_SLOTS } from '../net/status.ts';
-import { meatToSell } from './meat_keep.ts';
+import { EQUIP_SLOTS, GOLD_MAX } from '../net/status.ts';
+import { hasMedicineWater, meatToSell, isMeat } from './meat_keep.ts';
 
 interface Goods { name: string; level: number; price: number; gfx: number; info: string; key: number; count: number }
 /** 原版商店的几个小窗：数量（shopWindow3/10）、等级不够（4）、确认（5）、满了（6）、钱太多（8） */
 type Sub = 'list' | 'qty' | 'lvl' | 'confirm' | 'full' | 'rich' | 'meat';
 /** 一键卖肉（12-11 老板）：名字以“肉”结尾的都算（打怪掉的“XX的肉”、一口肉、乾燥肉等；套餐、串烧不算） */
-const isMeat = (name: string) => name.endsWith('肉');
+
 const PAGE = 8;            // 原版 MAX_SHOP_ITEM：一页 8 行
-const GOLD_MAX = 1000000;  // 服务端 CHAR_MAXGOLDHAVE
 
 export class ShopUI {
   private box: HTMLDivElement;
@@ -149,13 +148,15 @@ export class ShopUI {
     const who = this.buyers().length ? this.buyers().map((b) => b.status) : this.status ? [this.status] : [];
     return who.some((st) => meatToSell(st.items.flatMap((it, i) => it && i >= EQUIP_SLOTS ? [{ key: i, name: it.name, memo: it.memo, price: 0, count: it.pile || 1 }] : [])).length > 0);
   }
-  /** 卖的列表到了：按人分组排队卖（现在不留肉，全卖） */
+  /** 卖的列表到了：按人分组排队卖，给带治愈之水的角色保留配方 */
   private startAutoSell() {
     const byOwner = new Map<number, Goods[]>();
     for (const g of this.goods) { const o = g.key >= 100 ? Math.floor(g.key / 100) : 0; byOwner.set(o, [...(byOwner.get(o) ?? []), g]); }
     const q: Goods[] = [];
-    for (const list of byOwner.values()) {
-      for (const { s, n } of meatToSell(list.map((g) => ({ key: g.key, name: g.name, memo: g.info, price: g.price, count: g.count })))) {
+    for (const [owner, list] of byOwner) {
+      const st = this.buyers().find(b => b.idx === owner)?.status ?? (owner === 0 ? this.status : null);
+      const water = hasMedicineWater(st?.items ?? []);
+      for (const { s, n } of meatToSell(list.map((g) => ({ key: g.key, name: g.name, memo: g.info, price: g.price, count: g.count })), water)) {
         const g = list.find((x) => x.key === s.key)!;
         q.push({ ...g, count: n });
       }
@@ -275,7 +276,7 @@ export class ShopUI {
   }
   private maxCnt(): number {
     const g = this.sel; if (!g) return 1;
-    if (this.mode === 'sell') return Math.max(1, g.count);
+    if (this.mode === 'sell') return Math.max(1, Math.min(g.count, g.price > 0 ? Math.floor((GOLD_MAX - this.gold()) / g.price) : g.count));
     return Math.max(1, Math.min(this.freeSlots(), g.price > 0 ? Math.floor(this.gold() / g.price) : 99));
   }
   private commit() {

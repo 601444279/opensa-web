@@ -217,16 +217,23 @@ html.skin body #shop .price, html.skin body #petSkillShop .price { color: var(--
 html.skin body #trade { width: min(calc(var(--u) * 420), calc(100vw - 16px)); top: calc(var(--u) * 60); z-index: 15; }
 /* 系统设定（原版 menu.cpp）：一行一个文字选项，鼠标移上去出框；黄字是“目前的音量/节奏”，青字是“回上一页” */
 html.skin body #systemWin { display: flex; flex-direction: column; }
-html.skin body #systemWin[data-page="main"] { left: calc(var(--u) * 4); top: calc(var(--u) * 4); width: calc(var(--u) * 192); height: calc(var(--u) * 384); }   /* 原版 3×7；多了回记录点、原地登出两行（原版 7.0 起的登出）和我们的画质、战斗速度，放高到 8 格 */
-html.skin body #systemWin[data-page="bgm"], html.skin body #systemWin[data-page="se"] { left: 50%; top: 50%; transform: translate(-50%, -50%); width: calc(var(--u) * 256); height: calc(var(--u) * 384); }
+html.skin body #systemWin[data-page="main"] { left: calc(var(--u) * 4); top: calc(var(--u) * 4); width: min(max(168px, calc(var(--u) * 192)), calc(100vw - 8px)); height: auto; min-height: min(calc(var(--u) * 384), calc(100vh - var(--u) * 34)); }   /* 原版 3×7；加了经验倍率后窄屏按内容增高且不超视口 */
+html.skin body #systemWin[data-page="bgm"], html.skin body #systemWin[data-page="se"], html.skin body #systemWin[data-page="exp"] { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(max(240px, calc(var(--u) * 256)), calc(100vw - 16px)); height: calc(var(--u) * 384); }
 html.skin body #systemWin[data-page="se"] { height: calc(var(--u) * 288); }
+html.skin body #systemWin[data-page="exp"] { height: auto; min-height: min(calc(var(--u) * 288), calc(100vh - var(--u) * 34)); }
 /* 登出确认窗（原版 3×3 正中，标题“登出”，确定 / 不要） */
 html.skin body #systemWin[data-page="record"], html.skin body #systemWin[data-page="quit"] { left: 50%; top: 50%; transform: translate(-50%, -50%); width: calc(var(--u) * 192); height: calc(var(--u) * 144); }
-html.skin body #systemWin .sk-body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; padding: calc(var(--u) * 2) 0; }
+html.skin body #systemWin .sk-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; justify-content: safe space-evenly; gap: calc(var(--u) * 2); padding: calc(var(--u) * 2) 0; }
 html.skin body #systemWin .sk-opt { min-width: calc(var(--u) * 120); padding: calc(var(--u) * 3) calc(var(--u) * 8); font: inherit; color: var(--txt); background: none; border: 1px solid transparent; cursor: pointer; white-space: pre; }
-html.skin body #systemWin .sk-opt:hover { border-color: var(--txt); }
+html.skin body #systemWin .sk-opt:hover:not(:disabled) { border-color: var(--txt); }
+html.skin body #systemWin .sk-opt:disabled { opacity: .45; cursor: default; }
+html.skin body #systemWin .sk-opt.lit { color: var(--gold); }
 html.skin body #systemWin .sk-opt.aqua { color: #7ff; }
-html.skin body #systemWin .sk-optnote { color: #ff0; white-space: pre; padding: calc(var(--u) * 3) 0; }
+html.skin body #systemWin .sk-optrow { display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 4); width: calc(100% - var(--u) * 12); }
+html.skin body #systemWin .sk-optrow .sk-opt { min-width: 0; flex: 1 1 0; padding: calc(var(--u) * 3) calc(var(--u) * 4); text-align: center; font-variant-numeric: tabular-nums; }
+html.skin body #systemWin .sk-optnote { color: #ff0; white-space: pre; padding: calc(var(--u) * 3) 0; font-variant-numeric: tabular-nums; }
+html.skin body #systemWin .sk-optnote.sk-exp-pending { color: var(--txt); }
+html.skin body #systemWin .sk-optnote.sk-exp-dirty { color: var(--gold); font-weight: 700; }
 /* 左上“菜单”的开关窗（原版 field.cpp etcSwitch：MakeWindowDisp(16, 16, 3×5 格)，没有标题；
    第 i 行点击框 (x+18, y+30i+23) 157×22，字在 x+20、值在 x+105；关闭钮 26042 中心在窗内 (96, 200)。框边 12，里面的坐标都减 12） */
 html.skin body #etcSwitch { position: fixed; left: calc(var(--u) * 16); top: calc(var(--u) * 16); width: calc(var(--u) * 192); height: calc(var(--u) * 240); padding: 0; z-index: 13; }
@@ -421,6 +428,14 @@ html.skin body .panel.sk-full button.sk-page { position: absolute; padding: 0; b
 html.skin body .panel.sk-full button.sk-page.on { background: #e7cfa0; }
 html.skin body #pets.sk-full { --bg: url(/api/ui/26044.png); width: calc(var(--u) * 272); height: calc(var(--u) * 320); max-height: none; top: calc(var(--u) * 4); bottom: auto; }
 html.skin body #pets.sk-full[data-page="status"] { --bg: url(/api/ui/26045.png); height: calc(var(--u) * 332); }
+/* 99116 从 80 拉到和更改姓名一样的 96，只放大中间字面，保留石板边缘。 */
+#pets .sk-trans-pet { transform: scaleX(1.2); }
+#pets .sk-trans-pet::after {
+  content: ""; position: absolute; inset: 7% 15%;
+  background: var(--img) center / 190% 180% no-repeat;
+  mask-image: linear-gradient(to right, transparent, black 10% 90%, transparent);
+}
+#pets .sk-trans-pet.down { filter: brightness(.85); }
 html.skin body #pets.sk-full[data-page="skills"] { --bg: url(/api/ui/26130.png); height: calc(var(--u) * 348); }
 /* 宠物改名 / 自己写称号小窗（原版 menu.cpp CG_NAME_CHANGE_WND = 26049，272×85）：摆在状态窗/宠物窗右侧，不遮挡名字和成长条 */
 html.skin body #nameChange.sk-full { --bg: url(/api/ui/26049.png); --w: 272; --h: 85; width: calc(var(--u) * 272); height: calc(var(--u) * 85); left: calc(var(--u) * 280); top: calc(var(--u) * 52); right: auto; bottom: auto; z-index: 14; }
@@ -432,7 +447,34 @@ html.skin body #nameChange.sk-full input.sk-namein.bad { box-shadow: 0 0 0 calc(
 .sk-full .sv.link:hover { text-decoration: underline; }
 .sk-full .sk-spr, .sk-full .sk-pic { position: absolute; pointer-events: none; z-index: auto; }
 .sk-full .sk-attr { height: calc(var(--u) * 8); }
-.sk-full > .sk-side { position: absolute; left: calc(100% + var(--u) * 4); top: 0; width: calc(var(--u) * 240); }
+/* 加工和料理给队员木牌留一列，长背包只滚动材料区。 */
+html.skin body #pets > .sk-side {
+  position: absolute; top: 0; left: calc(100% + var(--u) * 4);
+  width: calc(var(--u) * 240); max-height: calc(100dvh - 12px);
+  display: flex; flex-direction: column; background: #392b20 padding-box;
+}
+@media (min-width: 589px) {
+  body:has(> .sk-members:not([hidden])) #pets > .sk-side { margin-left: calc(var(--u) * 60); }
+}
+#pets .merge {
+  display: grid; grid-template-columns: 1fr 1fr; min-height: 0;
+  font-size: max(12px, calc(var(--u) * 9)); gap: 4px;
+}
+#pets .merge .k, #pets .merge .mlist { grid-column: 1 / -1; }
+#pets .merge .mlist { overflow-y: auto; overscroll-behavior: contain; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#pets .merge .mitem { overflow-wrap: anywhere; }
+#pets .merge button { justify-self: center; }
+@media (max-width: 588px) {
+  html.skin body #pets > .sk-side {
+    left: 0; top: calc(100% + 4px); margin-left: 0; width: 100%;
+    max-height: calc(100dvh - var(--u) * 352 - 12px);
+  }
+}
+@media (max-width: 588px) and (max-height: 600px) {
+  html.skin body #pets > .sk-side { top: calc(var(--u) * 246); max-height: calc(var(--u) * 60); overflow-y: auto; }
+  html.skin body #pets > .sk-side:has(.merge) { top: 0; max-height: min(100%, 100dvh - 8px); }
+  #pets:has(.merge) > :not(.sk-side) { visibility: hidden; }
+}
 html.skin body .panel.sk-full button.sk-page { filter: brightness(.8); }
 html.skin body .panel.sk-full button.sk-page.on { filter: none; transform: none; box-shadow: 0 0 calc(var(--u) * 2) #ffe08a; }
 /* 道具窗开着时小地图让开（道具窗盖在它上面，只露出一条边） */
@@ -563,8 +605,9 @@ html.skin body .sk-full > .pg-strip { background-color: #3a2a18; background-clip
 .pg-strip .pg-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: calc(var(--u) * 2); }
 .pg-strip .pg-t { font-weight: 700; }
 .pg-strip .pg-grade { border: 1px solid; border-radius: calc(var(--u) * 3); padding: 0 calc(var(--u) * 6); font-weight: 700; cursor: help; }
-.pg-strip .pg-tab { display: grid; grid-template-columns: calc(var(--u) * 22) repeat(4, 1fr); text-align: right; column-gap: calc(var(--u) * 4); }
+.pg-strip .pg-tab { display: grid; grid-template-columns: max-content repeat(4, 1fr); text-align: right; column-gap: calc(var(--u) * 4); }
 .pg-strip .pg-h { opacity: .75; }
+.pg-strip .pg-scored > :nth-last-child(-n+5) { border-top: 1px solid #ffe08a55; font-weight: 700; }
 .pg-strip .pg-tab > .pg-h:nth-child(-n+5) { font-size: calc(var(--u) * 10); }
 .pg-strip .pg-v { font-weight: 700; color: #ffe08a; }
 .pg-strip .pg-note { opacity: .75; font-size: calc(var(--u) * 10); margin-top: calc(var(--u) * 2); }
@@ -624,9 +667,25 @@ html.skin body #navBar[hidden] { display: none; }
 html.skin body:has(#idleBar:not([hidden])) #navBar { top: calc(var(--u) * 48); }
 /* 回合提示：左上一小条 */
 html.skin body #battle .tip { left: calc(var(--u) * 8); top: calc(var(--u) * 6); color: var(--gold); font-weight: 700; }
-/* 横幅：上方正中一行，字大一点，旧的淡出 */
-html.skin body #battle .bbanner { position: absolute; left: 50%; top: calc(var(--u) * 30); transform: translateX(-50%); width: max-content; max-width: calc(var(--u) * 560); z-index: 940; pointer-events: none; display: grid; }
-html.skin body #battle .bbanner .bline { grid-area: 1 / 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: calc(var(--fs) * 1.2); padding: calc(var(--u) * 1) calc(var(--u) * 10); opacity: 1; transition: opacity .35s; justify-self: center; }
+/* 横幅：顶部居中统一石框信息条，内部按行排 .spell（最多两条）和 .event（一条），空时不占空间 */
+html.skin body #battle .bbanner {
+  position: absolute; left: 50%; top: calc(var(--u) * 30); transform: translateX(-50%);
+  width: max-content; max-width: min(calc(var(--u) * 440), calc(100vw - 16px));
+  z-index: 940; pointer-events: none;
+}
+html.skin body #battle .bbanner .bline {
+  display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 1);
+  padding: calc(var(--u) * 2) calc(var(--u) * 8); font-size: calc(var(--fs) * 1.2);
+  box-shadow: 0 calc(var(--u) * 2) calc(var(--u) * 6) rgba(0, 0, 0, .45);
+  text-align: center; transition: opacity .35s;
+}
+html.skin body #battle .bbanner .bline:empty { display: none; }
+html.skin body #battle .bbanner .bline .spell,
+html.skin body #battle .bbanner .bline .event { display: block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+html.skin body #battle .bbanner .bline .spell { color: var(--txt); }
+html.skin body #battle .bbanner .bline .spell .good { color: var(--gold); font-weight: 700; text-shadow: 1px 1px 0 #000, 0 0 3px rgba(168, 107, 0, .75); }
+html.skin body #battle .bbanner .bline .event { color: var(--txt); font-size: calc(var(--fs) * .96); }
+html.skin body #battle .bbanner .bline .spell:not(:empty) ~ .event:not(:empty) { margin-top: calc(var(--u) * 1); padding-top: calc(var(--u) * 1); border-top: 1px solid rgba(214, 184, 130, .25); }
 html.skin body #battle .bbanner .bline.out { opacity: 0; }
 html.skin body #battle .bbanner .bline:not(.out) { animation: blineIn .2s ease-out; }
 @keyframes blineIn { from { opacity: 0; } }
@@ -1008,6 +1067,35 @@ html.skin body .team-bags .sk-foot button { width: auto; font-size: inherit; }
   .trade-buttons { left: 5%; width: 91%; }
   .trade-buttons button { font-size: 4.6cqw; }
 }
+
+/* 饲育员的成员牌放在卷轴内，窄屏时让出右侧一列。 */
+html.skin body #petSkillShop > .sk-members {
+  position: absolute; left: auto; right: calc(var(--u) * 12); top: calc(var(--u) * 94);
+}
+html.skin body #petSkillShop > .sk-members ~ .list { right: calc(var(--u) * 75); }
+#petSkillShop > .sk-members { display: flex; gap: 3px; flex-wrap: wrap; }
+#petSkillShop > .sk-members span { display: block; }
+html.skin body #petSkillShop .good .memo { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  #petSkillShop .good { display: grid; grid-template-columns: 1fr auto auto; gap: 3px 6px; }
+  #petSkillShop .good .memo { grid-area: 2 / 1 / 3 / -1; }
+  #petSkillShop .good .gname, #petSkillShop .good .price { min-width: 0; }
+  #petSkillShop .good button { grid-column: 3; grid-row: 1; }
+}
+
+/* 26352 原职业窗底槽，亮色表示本人物已开启。 */
+.pf-win .pf-train.noskin {
+  margin: 0; padding: 0; border: 0; background: transparent; text-align: left;
+  font-family: inherit; font-weight: bold; font-size: calc(var(--u) * 13);
+  color: #c0ab8c; cursor: pointer; text-shadow: 1px 1px #251404;
+}
+.pf-win .pf-train[aria-pressed=true], .pf-win .pf-train:hover { color: #ffdd65; }
+.pf-win .pf-hit[role=checkbox]::after {
+  content: ''; position: absolute; top: 0; left: 0; background: #342319;
+  width: calc(var(--u) * 13); height: calc(var(--u) * 13); border: 1px solid #ecd192;
+  font: bold calc(var(--u) * 13)/1 sans-serif; color: #ffdf52;
+}
+.pf-win .pf-hit[aria-checked=true]::after { content: '✓'; border-color: #ffdf52; }
 
 /* 原版图为 1 倍，高清图为 4 倍。新增功能直接在原版底上显示文字。 */
 html.original-ui body #login #loginForm { background-color: #291f14; }

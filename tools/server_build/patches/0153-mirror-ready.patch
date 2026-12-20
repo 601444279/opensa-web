@@ -1,0 +1,13 @@
+--- a/server/gmsv/battle/battle_command.c
++++ b/server/gmsv/battle/battle_command.c
+@@ -623,6 +623,10 @@
+       if (CHAR_getInt(char_index, CHAR_WHICHTYPE) == CHAR_TYPEENEMY &&
+           CHAR_getWorkInt(char_index, CHAR_WORK_PETFLG) == 0)
+         flg |= 1u << 31;
++      // BC bit 19 (ICECRACK is never sent): allow auto-mirror only without charges.
++      if (CHAR_getInt(char_index, CHAR_WHICHTYPE) != CHAR_TYPEENEMY &&
++          CHAR_getWorkInt(char_index, CHAR_WORKDAMAGEREFLEC) <= 0)
++        flg |= 1u << 19;
+       if (CHAR_getWorkInt(char_index, CHAR_WORKBATTLEMODE) ==
+           BATTLE_CHARMODE_INIT)
+         flg |= BC_FLG_NEW;

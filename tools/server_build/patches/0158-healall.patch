@@ -1,0 +1,47 @@
+--- a/server/gmsv/npc/npc_windowhealer.c
++++ b/server/gmsv/npc/npc_windowhealer.c
+@@ -4,4 +4,5 @@
+ //
+ #include "char.h"
++#include "battle.h"
+ #include "char_base.h"
+ #include "gmsv_server.h"
+@@ -87,4 +87,22 @@
+     if (CHAR_CHECKINDEX(m)) NPC_WindowHealerAllHeal(m, mode);
+   }
++}
++
++/* GM healall: reuse the nurse's party updates without charging gold. */
++void CHAR_CHAT_DEBUG_healall(int c, char *message) {
++  int i;
++  if (CHAR_getWorkInt(c, CHAR_WORKPARTYMODE) == CHAR_PARTY_CLIENT) {
++    CHAR_talkToCli(c, -1, "请由队长使用全队恢复。", CHAR_COLORYELLOW);
++    return;
++  }
++  for (i = 0; i < WH_groupCount(c); ++i) {
++    int m = WH_groupMember(c, i);
++    if (CHAR_CHECKINDEX(m) && CHAR_getWorkInt(m, CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_NONE) {
++      CHAR_talkToCli(c, -1, "请在全队结束战斗后使用。", CHAR_COLORYELLOW);
++      return;
++    }
++  }
++  WH_groupHeal(c, 3);
++  CHAR_talkToCli(c, -1, "全队和随身宠物已恢复。", CHAR_COLORYELLOW);
+ }
+ 
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -24,4 +24,5 @@
+ #include "char_talk.h"
+ #include "net.h"
++void CHAR_CHAT_DEBUG_healall(int c, char *message);
+ void CHAR_CHAT_DEBUG_pettransparty(int char_index, char *message);   /* 0109 npc_transmigration.c */
+ 
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -74,4 +74,5 @@
+     {"settrans", CHAR_CHAT_DEBUG_setTrans, TRUE, 0, 2, "数值 (账号)"},
+     {"exp", CHAR_CHAT_DEBUG_exp, TRUE, 0, 2, "数值 (账号)"},
++    {"healall", CHAR_CHAT_DEBUG_healall, TRUE, 0, 2, ""},
+     {"hp", CHAR_CHAT_DEBUG_hp, TRUE, 0, 2, "数值 (账号)"},
+     {"mp", CHAR_CHAT_DEBUG_mp, TRUE, 0, 2, "数值 (账号)"},

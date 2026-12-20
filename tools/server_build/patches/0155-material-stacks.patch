@@ -1,0 +1,220 @@
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -1068,39 +1068,32 @@
+ }
+ 
+ // 记录当前配置文件中最大的ItemId.
+-// Only stack verified materials. The honor, dance and mining events
+-// take one unit at a time (DelItem:id*1).
++static int bagMaterial(int id, int type, int ingredient) {
++  switch (id) {
++  // Legacy drop materials without a crafting flag.
++  case 1697: case 1698: case 1703: case 1704: case 1705: case 1706:
++  case 1841: case 1842: case 2006: case 2007: case 2008:
++  case 2010: case 2011: case 2012: case 2192: case 2193: case 2194:
++  case 2195: case 2534: case 21107: case 21112: case 21113:
++    return 1;
++  // Quest props, tools, charged items and special effects.
++  case 1627: case 1628: case 1638: case 2367: case 2369:
++  case 2370: case 2371: case 2372: case 2400: case 2401:
++  case 2414: case 2415: case 2424: case 2432: case 2433: case 2434:
++  case 2446: case 2449: case 2450: case 2451: case 2452: case 2453:
++  case 2454: case 2455: case 2456: case 2463: case 2464: case 2484:
++  case 2528: case 2529: case 2530: case 2531: case 2569: case 2570:
++  case 2571: case 2572: case 2573: case 2574: case 2887:
++  case 19136: case 19137: case 19138: case 19139: case 19688:
++  case 20827: case 21025: case 21115: case 21116: case 21117:
++  case 21185: case 21189: case 21193: case 21197: case 21201:
++    return 0;
++  }
++  return (type == 16 || type == 20) && ingredient == 1;
++}
++
+ int ITEM_isBagMaterial(int id) {
+-  switch (id) {
+-  case 2006: case 2007: case 2008:
+-  case 2010: case 2011: case 2012:
+-  case 2534: case 3263:
+-  case 1697: case 1698: case 1703: case 1704: case 1705: case 1706:
+-  case 1841: case 1842: case 2192: case 2193: case 2194: case 2195:
+-  case 11800: case 11801: case 11802: case 11803: case 11804: case 11805:
+-  case 11806: case 11807: case 11808: case 11811: case 11812: case 11813:
+-  case 11814: case 11815: case 11816: case 11817: case 11818: case 11820:
+-  case 11821: case 11822: case 11823: case 11824: case 11825: case 11826:
+-  case 11827: case 11828: case 11831: case 11832: case 11833: case 11834:
+-  case 11835: case 11836: case 11837: case 11838: case 11840: case 11841:
+-  case 11842: case 11843: case 11844: case 11845: case 11846: case 11850:
+-  case 11851: case 11852: case 11853: case 11854: case 11855: case 11856:
+-  case 11857: case 11858: case 11859: case 11860: case 11861: case 11862:
+-  case 11863: case 11864: case 11865: case 11866: case 11867: case 11868:
+-  case 11870: case 11871: case 11872: case 11873: case 11874: case 11875:
+-  case 11876: case 11877: case 11878: case 11880: case 11882: case 11883:
+-  case 11884: case 11885: case 11886: case 11888: case 11890: case 11891:
+-  case 11892: case 11893: case 11894: case 11895: case 11896: case 11897:
+-  case 11898: case 11900: case 11901: case 11902: case 11904: case 11905:
+-  case 11906: case 11907: case 11908: case 11909: case 11910: case 11911:
+-  case 11912: case 11913: case 11914: case 11915: case 11916: case 11917:
+-  case 11918: case 11919: case 11920: case 11921: case 11922: case 11923:
+-  case 11924: case 11925: case 11926: case 11927: case 11928: case 11929:
+-  case 21107: case 21112: case 21113:
+-    return 1;
+-  default:
+-    return 0;
+-  }
++  return bagMaterial(id, ITEMTBL_getInt(id, ITEM_TYPE), ITEMTBL_getInt(id, ITEM_CANMERGEFROM));
+ }
+ 
+ int max_item_id = 0;
+@@ -1203,7 +1196,7 @@
+       item.data[ITEM_ATTACKNUM_MIN] = min(attacknum_min, attacknum_max);
+       item.data[ITEM_ATTACKNUM_MAX] = max(attacknum_min, attacknum_max);
+ 
+-      if (item.data[ITEM_TYPE] == 16 && ITEM_isBagMaterial(item_id))
++      if (bagMaterial(item_id, item.data[ITEM_TYPE], item.data[ITEM_CANMERGEFROM]))
+         item.data[ITEM_CANBEPILE] = 1;
+       memcpy(&ITEM_gTable[*line_num].item, &item, sizeof(ITEM_Item));
+       ITEM_gIndex[item_id].use = TRUE;
+--- a/server/gmsv/char/char_item.c
++++ b/server/gmsv/char/char_item.c
+@@ -617,6 +617,11 @@
+   return maxpile;
+ }
+ 
++static int sameMaterialQuality(int a, int b) {
++  return ITEM_getInt(a, ITEM_LEVEL) == ITEM_getInt(b, ITEM_LEVEL) &&
++         !strcmp(ITEM_getChar(a, ITEM_ARGUMENT), ITEM_getChar(b, ITEM_ARGUMENT));
++}
++
+ BOOL CHAR_PileItemFromItemBoxToItemBox(int char_index, int fromindex,
+                                        int toindex) {
+   int maxpile, fromid, toid;
+@@ -631,6 +636,7 @@
+   if (ITEM_CHECKINDEX(toid) && ITEM_CHECKINDEX(fromid) &&
+       (ITEM_getInt(toid, ITEM_ID) == ITEM_getInt(fromid, ITEM_ID)) &&
+       (ITEM_getInt(toid, ITEM_COST) == ITEM_getInt(fromid, ITEM_COST)) &&
++      (!ITEM_isBagMaterial(ITEM_getInt(toid, ITEM_ID)) || sameMaterialQuality(toid, fromid)) &&
+       (ITEM_getInt(toid, ITEM_CANBEPILE) == 1) &&
+       (ITEM_getInt(toid, ITEM_USEPILENUMS) < maxpile) &&
+       (ITEM_getInt(fromid, ITEM_USEPILENUMS) < maxpile)) {
+@@ -667,6 +673,7 @@
+     int dest = CHAR_getItemIndex(ch, i);
+     if (!ITEM_CHECKINDEX(dest) || dest == incoming || ITEM_getInt(dest, ITEM_ID) != id) continue;
+     if (ITEM_getInt(dest, ITEM_COST) != ITEM_getInt(incoming, ITEM_COST)) continue;
++    if (!sameMaterialQuality(dest, incoming)) continue;
+     int have = ITEM_getInt(dest, ITEM_USEPILENUMS);
+     if (have <= 0 || have > BAG_MATERIAL_MAX - n) continue;
+     ITEM_setInt(dest, ITEM_USEPILENUMS, have + n);
+--- a/server/gmsv/item/item_gen.c
++++ b/server/gmsv/item/item_gen.c
+@@ -1155,11 +1155,13 @@
+             item_indexs[cnt] = item_index;
+             haveitem_indexs[cnt] = haveitem_index;
+             // Nuke start 1026
++            int requested = 1;
+             for (j = 0; j < cnt; j++)
+-              if (itemflag[j] == item_index) {
+-                print("\nMerge Collision!!!");
+-                collision = 1;
+-              }
++              if (itemflag[j] == item_index) requested++;
++            if (requested > 1 &&
++                (!ITEM_isBagMaterial(ITEM_getInt(item_index, ITEM_ID)) ||
++                 requested > ITEM_getInt(item_index, ITEM_USEPILENUMS)))
++              collision = 1;
+             itemflag[cnt] = item_index;
+             // Nuke end
+             cnt++;
+@@ -1185,8 +1187,10 @@
+     }
+     ret = ITEM_mergeItem(char_index, items, cnt, 0, petid, randtable, petindex,
+                          alchemist);
+-    if (ret == -10)
++    if (ret == -10) {
+       CHAR_talkToCli(char_index, -1, "非法的合成方法", CHAR_COLORWHITE);
++      return FALSE;
++    }
+     CHAR_setInt(char_index, CHAR_MERGEITEMCOUNT,
+                 CHAR_getInt(char_index, CHAR_MERGEITEMCOUNT) + 1);
+     for (i = 0; i < cnt; i++) {
+--- a/server/gmsv/npc/npc_npcenemy.c
++++ b/server/gmsv/npc/npc_npcenemy.c
+@@ -763,8 +763,7 @@
+         int item_index = CHAR_getItemIndex(char_index, j);
+         if (ITEM_CHECKINDEX(item_index)) {
+           if (ITEM_getInt(item_index, ITEM_ID) == itemid) {
+-            CHAR_setItemIndex(char_index, j, -1);
+-            ITEM_endExistItemsOne(item_index);
++            CHAR_DelItemMess(char_index, j, 0);
+             delitemgroup[found] = j;
+             found++;
+             break;
+--- a/server/gmsv/npc/npc_exchangeman.c
++++ b/server/gmsv/npc/npc_exchangeman.c
+@@ -3598,6 +3598,10 @@
+   while (getStringFromIndexWithDelim(buf, ",", k, buff3, sizeof(buff3)) !=
+          FALSE) {
+     k++;
++    if (!strchr(buff3, '*') && ITEM_isBagMaterial(atoi(buff3))) {
++      if (!NPC_ActionDoPileDelItem(talker, atoi(buff3), 1)) return FALSE;
++      continue;
++    }
+     if (strstr(buff3, "*") != NULL) {
+       int itemno;
+       int kosuu;
+@@ -3610,7 +3614,7 @@
+       kosuu = atoi(buf2);
+ 
+ #ifdef _ITEM_PILENUMS
+-      if (breakflg != 1)
++      if (breakflg != 1 || ITEM_isBagMaterial(itemno))
+ 
+         NPC_ActionDoPileDelItem(talker, itemno, kosuu); // 有堆叠的处理
+ 
+--- a/server/gmsv/npc/npc_eventaction.c
++++ b/server/gmsv/npc/npc_eventaction.c
+@@ -2347,7 +2347,9 @@
+ 			neednum = atoi( buf2);
+ 			if( NPC_ActionDoPileDelItem( talker, itemid, neednum) == FALSE ) return FALSE;
+ 		}else{
+-			NPC_ActionDoPileClearItem( talker, itemid);
++			if (ITEM_isBagMaterial(itemid)) {
++				if (!NPC_ActionDoPileDelItem(talker, itemid, 1)) return FALSE;
++			} else NPC_ActionDoPileClearItem( talker, itemid);
+ 		}
+ 	}
+ 	return TRUE;
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -4364,7 +4364,9 @@
+             const char *nm = ITEM_getChar(item_index, ITEM_NAME);
+             int nl = nm ? (int)strlen(nm) : 0;
+             int isMeatIn = nl >= 2 && (unsigned char)nm[nl - 2] == 0xC8 && (unsigned char)nm[nl - 1] == 0xE2;
+-            for (m = -1; m < CHAR_PARTYMAX && !given && !isMeatIn; m++) {
++            // Free the smallest meat stack across the party first.
++            for (int limit = 1; limit <= BAG_MATERIAL_MAX && !given && !isMeatIn; ++limit)
++            for (m = -1; m < CHAR_PARTYMAX && !given; m++) {
+               int s2, mi, mlen;
+               const char *mn;
+               char meatName[128];
+@@ -4377,11 +4379,20 @@
+                 mi = CHAR_getItemIndex(other, s2);
+                 if (!ITEM_CHECKINDEX(mi))
+                   continue;
++                if (ITEM_getInt(mi, ITEM_USEPILENUMS) > limit) continue;
++                if (ITEM_getInt(mi, ITEM_ID) == 1940 || ITEM_getInt(mi, ITEM_ID) == 2231) {
++                  int water;
++                  for (water = CHAR_STARTITEMARRAY; water < CheckCharMaxItem(other); ++water) {
++                    int w = CHAR_getItemIndex(other, water);
++                    if (ITEM_CHECKINDEX(w) && ITEM_getInt(w, ITEM_ID) == 1817) break;
++                  }
++                  if (water < CheckCharMaxItem(other)) continue;
++                }
+                 mn = ITEM_getChar(mi, ITEM_NAME);
+                 mlen = mn ? (int)strlen(mn) : 0;
+                 if (mlen < 2 || (unsigned char)mn[mlen - 2] != 0xC8 || (unsigned char)mn[mlen - 1] != 0xE2)
+                   continue;
+-                snprintf(meatName, sizeof(meatName), "%s", ITEM_getAppropriateName(mi));
++                snprintf(meatName, sizeof(meatName), "%s×%d", ITEM_getAppropriateName(mi), ITEM_getInt(mi, ITEM_USEPILENUMS));
+                 CHAR_setItemIndex(other, s2, -1);
+                 ITEM_endExistItemsOne(mi);
+                 CHAR_sendItemDataOne(other, s2);

@@ -42,11 +42,13 @@ const STATUS_SPR_EX: Record<number, number> = {
 };
 /** 原版 set_bc：身上还没挂状态图时，照 BC 状态位挑一个（后面的盖前面的；BC_WATER 原版两行都判它，结果是 33 恐惧） */
 export function bcStatus(f: number): number {
+  // 补丁 0138 将 BC 第 31 位用于禁抓。怒仍由 BM 状态号 35 触发。
   let d = 0;
   if (f & (1 << 3)) d = 1; else if (f & (1 << 4)) d = 2; else if (f & (1 << 5)) d = 3;
   else if (f & (1 << 6)) d = 4; else if (f & (1 << 7)) d = 5; else if (f & (1 << 8)) d = 6;
-  const bits: [number, number][] = [[11, 7], [12, 8], [13, 9], [14, 10], [15, 11], [16, 12], [17, 13], [18, 14], [19, 15], [20, 16],
-    [21, 17], [22, 18], [23, 19], [24, 20], [25, 21], [26, 22], [27, 23], [28, 33], [31, 35]];
+  // 0153：第 19 位给自动战斗判断能否套镜子，服务端原本就不发送冰爆术。
+  const bits: [number, number][] = [[11, 7], [12, 8], [13, 9], [14, 10], [15, 11], [16, 12], [17, 13], [18, 14], [20, 16],
+    [21, 17], [22, 18], [23, 19], [24, 20], [25, 21], [26, 22], [27, 23], [28, 33]];
   for (const [bit, st] of bits) if (f & (1 << bit)) d = st;
   return d;
 }
@@ -412,8 +414,8 @@ export class Stage {
   private hooks: StageHooks;
   private sprs = new Map<number, SprJson | undefined>();
   private flies: Fly[] = [];
-  /** 这一串演了多少拍：超过 30 秒还没演完就当卡住了，直接收场（原版没有，防止整场战斗卡死） */
-  private lineTicks = 0;
+  // 每个动作单独计时，正常的长回合不会被截掉。
+  private actionTicks = 0;
   /** 战场编号（原版 BattleMapNo）：148~150 号回力镖接得远一点 */
   mapNo = -1;
   /** BK 文字框还要开几拍（原版 p_kanji 的 INT_WORK0） */
@@ -443,7 +445,7 @@ export class Stage {
   play(line: string): Promise<void> {
     this.cmd = new Cmd(line);
     this.m.busy = false;
-    this.lineTicks = 0;
+    this.actionTicks = 0;
     return new Promise((r) => { this.resolveLine = r; });
   }
 
@@ -492,12 +494,16 @@ export class Stage {
     const c = this.cmd;
     if (!c) return;
     const m = this.m;
-    if (++this.lineTicks > 1800) { console.warn('[battle] 演出卡住，跳过', c); this.finishLine(); return; }
+    if (++this.actionTicks > (this.m.who?.sync ? 600 : 1800)) {
+      this.abortMovie('动作超时');
+      return;
+    }
     if (m.busy) {
       if (m.wait > 0) { if (--m.wait === 0) m.done = m.cnt; }   // -1：等 BK 文字框关掉
       if (m.done < m.cnt) return;
       // 一条演完：还要等所有活着的单位回到站着（原版 master case 1 的检查）
       for (const a of this.actors.values()) if (a.life > 0 && a.vct !== 0 && !a.dead && !a.hidden) return;
+      this.actionTicks = 0;
       m.busy = false;
       if (m.who) m.who.isMaster = false;
       m.who = null;
@@ -732,6 +738,26 @@ export class Stage {
       break;
     }
     return true;
+  }
+
+  // 只清理本地动作。保留后续 BC、BA 和结算消息，由服务器校正血量和状态。
+  abortMovie(reason: unknown) {
+    console.warn('[battle] 跳过异常演出', reason, this.cmd?.i, this.m.who?.no, this.m.who?.vct);
+    this.m = { busy: false, done: 0, cnt: 0, wait: 0, who: null };
+    this.slow = this.proNext = 0;
+    this.flies = [];
+    this.effects = [];
+    for (const a of this.actors.values()) {
+      a.sync = a.syncLeft = a.hitStop = 0;
+      a.syncNext = a.syncFirst = a.target = null;
+      a.isMaster = a.counterFlg = a.reflected = a.combo = false;
+      a.status = null; a.boom = null;
+      a.reverse = null;
+      if (a.hidden) a.vct = 0;
+      else if (a.life > 0) a.revive();
+      else a.fall();
+    }
+    this.finishLine();
   }
 
   private finishLine() {

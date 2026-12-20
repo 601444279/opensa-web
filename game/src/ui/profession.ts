@@ -3,9 +3,11 @@
 //   game/battle_menu.cpp BattleButtonPPLSKILL（战斗选技能，底图 26389）。坐标都换成底图里的像素。
 // 协议：职业、职业等级、学习点数在 C 包第 18~20 段；技能表 S|S（每格 9 段）；平时用技能发 110（技能格号），服务端回 111（动画号）；
 //   战斗里发 B 指令 P|技能格|目标（十六进制）；技能店回 WN「序号(从1)|价格」。
+import { practiceTarget, type Training } from './profession_training.ts';
+import { trainingFor, saveTraining } from './training_store.ts';
 import type { ServerWindow } from '../net/session.ts';
 import type { ProSkill, StatusStore } from '../net/status.ts';
-import { showBottomLine, uiUrl } from './skin.ts';
+import { LW, showBottomLine, uiUrl } from './skin.ts';
 import { FONT_PAL } from './panels.ts';
 import { SaWin, el, gbkLen, WHITE, GRAY } from './family.ts';
 
@@ -56,7 +58,7 @@ function txt(box: HTMLElement, t: string, x: number, y: number, w: number, color
  * 一页技能格（职业技能窗和战斗选技能窗共用）：4×4，每格图标中心 (47+60j, 93+57i)，名字右对齐 8 字节在 (18+60j, 101+57i)；
  * 指着时下面写名字、熟练度、耗气和说明。battle=true 时：不画格子，平时技能盖叉，名字一律白字。
  */
-function skillGrid(box: HTMLElement, skills: ProSkill[], mp: number, battle: boolean, onPick: (k: ProSkill) => void) {
+function skillGrid(box: HTMLElement, skills: ProSkill[], mp: number, battle: boolean, onPick: (k: ProSkill) => void, plan?: Training) {
   const info = el('div', 'pf-info');
   box.append(info);
   const hover = (k: ProSkill | null) => {
@@ -65,7 +67,7 @@ function skillGrid(box: HTMLElement, skills: ProSkill[], mp: number, battle: boo
     const ok = (mp >= k.mp && k.mp !== 0) || (battle && k.id === 11);
     // 战斗窗原版写的是画面坐标，窗口左上在 (3,6)，这里减掉
     txt(info, k.name, 17, 306, 90, ok ? WHITE : GRAY);
-    txt(info, battle ? `  ${k.level}％` : `${k.level}％`, battle ? 82 : 102, battle ? 304 : 306, 60, ok ? WHITE : GRAY);
+    txt(info, `${k.level.toFixed(2)}%`, battle ? 94 : 102, battle ? 304 : 306, 60, ok ? WHITE : GRAY);
     txt(info, `(耗费MP:${k.mp})`, battle ? 167 : 162, 306, 110, ok ? WHITE : GRAY);
     wrapGbk(k.memo, 34).slice(0, 4).forEach((l, i) => txt(info, l, battle ? 15 : 17, (battle ? 334 : 336) + i * 24, 270));
   };
@@ -81,6 +83,10 @@ function skillGrid(box: HTMLElement, skills: ProSkill[], mp: number, battle: boo
     const hit = abs(el('button', 'pf-hit noskin'), cx - 22, cy - 22, 44, 44);
     hit.type = 'button';
     hit.setAttribute('aria-label', k.name);
+    if (plan?.enabled && practiceTarget(k) && k.level < 100) {
+      hit.setAttribute('role', 'checkbox');
+      hit.setAttribute('aria-checked', String(plan.ids.includes(k.id)));
+    }
     hit.onpointerenter = () => hover(k);
     hit.onpointerleave = () => hover(null);
     hit.onclick = (e) => { e.stopPropagation(); onPick(k); };
@@ -93,10 +99,10 @@ function skillGrid(box: HTMLElement, skills: ProSkill[], mp: number, battle: boo
   });
 }
 
-/** 一页的技能（原版 SortSkill：26 格按页别分开，遇到空格就停） */
+/** 一页的技能（原版 SortSkill：26 格按页别分开，跳过空格） */
 function pageSkills(all: (ProSkill | null)[], tab: number): ProSkill[] {
   const out: ProSkill[] = [];
-  for (const k of all) { if (!k) break; if (k.kind === TAB_KIND[tab]) out.push(k); }
+  for (const k of all) { if (!k) continue; if (k.kind === TAB_KIND[tab]) out.push(k); }
   return out;
 }
 /** 三个竖页签：点击区 x 268~298，y 9+79i ~ 87+79i；亮页签照原版图自己的偏移贴在同一个锚点 */
@@ -117,6 +123,7 @@ export class ProfessionUI {
   private s: StatusStore;
   private win: SaWin | null = null;
   private tab = 1;
+  private viewed: StatusStore;
   /** 平时用技能（110） */
   onUse: (slot: number) => void = () => {};
   onReply: (w: ServerWindow, select: number, data: string) => void = () => {};
@@ -125,7 +132,7 @@ export class ProfessionUI {
 
   constructor(host: HTMLElement, status: StatusStore) {
     this.host = host;
-    this.s = status;
+    this.viewed = this.s = status;
   }
   /** Esc（ui/esc.ts 调）：先关确认框，再关商店，再关技能窗 */
   escape() {
@@ -137,9 +144,12 @@ export class ProfessionUI {
 
   // ======================== 职业技能窗 ========================
   /** 人物状态窗右上角的职业图标点了：开关技能窗。没职业时原版不画图标，这里也不开 */
-  toggle() {
-    if (this.win) { this.close(); this.onSe(203); return; }
-    if (!this.s.prof.cls) return;
+  toggle(status = this.s) {
+    if (this.win && this.viewed === status) { this.close(); this.onSe(203); return; }
+    if (!status.prof.cls) return;
+    this.viewed = status;
+    const first = status.proSkills.find(k => k && practiceTarget(k)) ?? status.proSkills.find(Boolean);
+    this.tab = first ? Math.max(0, TAB_KIND.indexOf(first.kind)) : 1;
     this.onSe(202);
     this.render();
     this.onOpenChange(true);
@@ -155,28 +165,55 @@ export class ProfessionUI {
   private render() {
     this.win?.remove();
     // 窗口 MakeWindowDisp(354,0,300,456)，底图中心画在 (窗中心-10, 窗中心-5)，换算后底图左上 = 原版画面 (338,4)
-    const w = this.win = new SaWin(this.host, 'prof', 300, 447, [338, 4], 26352);
+    const w = this.win = new SaWin(this.host, 'prof', 300, 447, [Math.max(0, Math.min(338, LW - 302)), 4], 26352);
     w.box.classList.add('pf-win');
-    const p = this.s.prof;
+    const st = this.viewed, p = st.prof;
+    const plan = trainingFor(st);
+    const save = () => {
+      if (!saveTraining(st, plan)) { showBottomLine('无法保存练习设置'); return; }
+      this.onSe(217);
+      this.render();
+    };
+    const count = st.proSkills.filter(k => k && practiceTarget(k) && k.level < 100 && plan.ids.includes(k.id)).length;
+    const toggle = abs(el('button', 'pf-train noskin', (plan.enabled ? '☑' : '☐') + ' 练职业技能' + (plan.enabled ? ' · ' + count : '')), 12, 422, 139, 21);
+    toggle.setAttribute('aria-pressed', String(plan.enabled));
+    toggle.onclick = () => { plan.enabled = !plan.enabled; save(); };
+    w.box.append(toggle);
+    txt(w.box, (st.player.name ?? '') + '  Lv.' + p.level, 16, 51, 230, '#ffd681');
+    txt(w.box, plan.enabled ? (count ? '野战随机练勾选技能。被动自动练。' : '点技能勾选。未勾选时不放职业技。') : '开启练习后，可点选要练的战斗技能。', 14, 399, 250, '#ffe2a6');
     txt(w.box, PROF_NAME[p.cls] ?? '', 76, 31, 120, FONT_PAL[1]);
     txt(w.box, String(p.point), 246, 31, 40, FONT_PAL[1]);
     tabs(w.box, this.tab, 0, (i) => { this.tab = i; this.onSe(217); this.render(); });
-    skillGrid(w.box, pageSkills(this.s.proSkills, this.tab), this.s.player.mp ?? 0, false, (k) => {
+    skillGrid(w.box, pageSkills(st.proSkills, this.tab), st.player.mp ?? 0, false, (k) => {
+      if (plan.enabled) {
+        if (!k.use) { showBottomLine('此技能不能在战斗中练习。'); return; }
+        if (k.level >= 100) { showBottomLine('熟练度已满。'); return; }
+        if (!practiceTarget(k)) {
+          showBottomLine(k.id >= 26 && k.id <= 32 ? '装备对应武器命中野怪即可练习，会心额外判定。'
+            : k.mp === 0 && k.id !== 11 ? '被动技能满足条件时自动练习。' : '此技能需要手动选择时机或目标。');
+          return;
+        }
+        plan.ids = plan.ids.includes(k.id) ? plan.ids.filter(id => id !== k.id) : [...plan.ids, k.id];
+        save();
+        return;
+      }
+      if (st !== this.s) { showBottomLine('伙伴可开启练习，勾选要练的战斗技能。'); return; }
       // 原版：只有平时技能、气够而且耗气不是 0 才用得出去（三个通用技能点了没反应）
       if (k.use !== 0) { showBottomLine('这是战斗里用的技能。'); return; }
       if (!(k.mp !== 0 && (this.s.player.mp ?? 0) >= k.mp)) return;
       this.onUse(k.slot);
-    });
+    }, plan);
     w.btn(26042, null, 219, 433, '关闭', '关闭职业技能窗。', () => { this.onSe(203); this.close(); });
   }
 
   // ======================== 技能店（WN 42） ========================
-  private shop: { w: ServerWindow; npc: string; msg: string; list: { name: string; price: number; memo: string; icon: number }[]; page: number; win: SaWin } | null = null;
+  private shop: { learner?: string; balance?: number; points?: number; w: ServerWindow; npc: string; msg: string; list: { name: string; price: number; memo: string; icon: number }[]; page: number; win: SaWin } | null = null;
   private shopAsk: SaWin | null = null;
   handle(w: ServerWindow): boolean {
     if (w.type !== 42) return false;
     const p = w.text.split('|');
     if (p[0] !== '1') return true;
+    const meta = p.at(-4) === '@learner' ? p.splice(-4) : [];
     const list: { name: string; price: number; memo: string; icon: number }[] = [];
     for (let i = 3; i + 3 < p.length + 1; i += 4) { if (!p[i]) break; list.push({ name: p[i], price: +p[i + 1] || 0, memo: p[i + 2] ?? '', icon: +p[i + 3] || 0 }); }
     const page = this.shop?.w.objindex === w.objindex ? this.shop.page : 0;
@@ -185,7 +222,7 @@ export class ProfessionUI {
     const win = new SaWin(this.host, 'proshop', 432, 420, 'c', 26139);
     win.box.classList.add('pf-win');
     const first = !this.shop;
-    this.shop = { w, npc: p[1] ?? '', msg: (p[2] ?? '').replace(/\\n/g, '\n'), list, page, win };
+    this.shop = { w, learner: meta[1], balance: meta.length ? +meta[2] : undefined, points: +meta[3], npc: p[1] ?? '', msg: (p[2] ?? '').replace(/\\n/g, '\n'), list, page, win };
     this.renderShop();
     if (first) { this.onSe(202); this.onOpenChange(true); }
     return true;
@@ -203,9 +240,9 @@ export class ProfessionUI {
     const sh = this.shop!;
     const w = sh.win;
     w.clear();
-    const gold = this.s.player.gold ?? 0;
+    const gold = sh.balance ?? this.s.player.gold ?? 0;
     const pages = Math.max(1, Math.ceil(sh.list.length / 8));
-    const t = txt(w.box, sh.npc, 0, 18, 432, WHITE, 'center');
+    const t = txt(w.box, sh.learner ? `${sh.learner} · 学习点 ${sh.points}` : sh.npc, 0, 18, 432, WHITE, 'center');
     t.style.width = 'calc(var(--u) * 432)';
     sh.msg.split('\n').slice(0, 2).forEach((l, i) => txt(w.box, l, 18, 48 + i * 18, 400));
     txt(w.box, `金钱 ${String(gold).padStart(8)}Ｓ`, 244, 84, 170).classList.add('pre');
@@ -241,7 +278,7 @@ export class ProfessionUI {
     const a = this.shopAsk = new SaWin(this.host, 'proask', 512, 96, 'c', 'stone');
     a.clear();
     a.box.style.zIndex = '18';
-    const me = this.s.player.name ?? '';
+    const me = this.shop?.learner ?? this.s.player.name ?? '';
     txt(a.box, `让[${me}]将[${name}]`, 20, 20, 470);
     txt(a.box, '学起来吗？', 20, 40, 470);
     a.btn(26094, null, Math.round(512 / 3), 72, '是', '学这个技能。', () => {

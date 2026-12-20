@@ -86,40 +86,39 @@ export const LATE_ISLAND_QUESTS: QuestDef[] = [
     },
   },
   {
-    // 44 号（quiz/）：猜谜三兄弟的家。50~69 级在玛丽娜丝道场柜台 2020 买入场卷 B（等级×40 石币），70 级以上在卡鲁它那道场柜台 4020 买 C。
-    // 1 楼受理处换进 2 楼（B → 820，C → 840），每层打弟子拿参加券、答对猜谜往上走；12 楼（830 / 850）魁司(29,16) 给会员证（接 44），
-    // 伊那多(28,16) 收会员证给宠物金布伊（结 44）。兹奇(27,16) 用 2 楼拿到的道具交换卷换随机道具
+    // genout/quiz.create：A、B 栋均通往 810，C 栋通往 850。30、50、70 级分别买 A、B、C 卷。
     id: 'l44', title: '猜谜三兄弟的家（44 号）', level: 50,
     state: (c) => {
       const hi = c.level >= 70;
-      const top = hi ? 850 : 830;
+      const top = hi ? 850 : 810;
       if (c.end(44)) return { kind: 'done', reward: '宠物金布伊' };
       if (c.has('猜谜专家的会员证') && c.now(44)) return { kind: 'doing', step: { text: '会员证交给伊那多', where: at(top, 28, 16, '伊那多') } };
-      if (inFloors(c, 800, 850) && c.floor !== 811 && c.floor !== 831 && c.floor !== 851)
+      if (inFloors(c, 800, 810) || inFloors(c, 820, 829) || inFloors(c, 840, 850))
         return c.has('猜拳的参加券') || c.has('猜谜的参加票')
           ? { kind: 'doing', step: { text: '拿参加券找这层出题的人，过了就上楼；到 12 楼找魁司', where: at(top, 29, 16, '魁司'), tip: '猜拳券、猜谜票通用；答题点「是」就算全对；别找女生下楼，会收走券、要重新买入场卷' } }
           : { kind: 'doing', step: { text: '先在这层来回走，打弟子拿参加券', tip: '弟子打赢必掉券（猜拳券、猜谜票通用），十来步就会遇到一场；背包留空格' } };
-      if (c.level < 50) return { kind: 'locked', step: { text: '50 级以后再来（30~49 级只能买入场卷 A，进的是低级那栋）' } };
-      if (c.has(hi ? '入场卷 C' : '入场卷 B')) return { kind: 'doing', step: { text: '去 1 楼受理处交入场卷', where: hi ? at(851, 29, 20, '受理A') : at(811, 28, 20, '受理B') } };
-      return { kind: 'todo', step: { text: hi ? '去卡鲁它那道场柜台买入场卷 C' : '去玛丽娜丝道场柜台买入场卷 B', where: hi ? at(4020, 18, 11, '入场卷贩售人') : at(2020, 18, 11, '入场卷贩售人'), tip: `入场卷要 ${c.level * 40} 石币（等级×40）` } };
+      if (c.level < 30) return { kind: 'locked', step: { text: '30 级可到玛丽娜丝道场买入场卷 A' } };
+      const ticket = hi ? 'C' : c.level >= 50 ? 'B' : 'A';
+      if (c.has('入场卷 ' + ticket)) return { kind: 'doing', step: { text: '去 1 楼受理处交入场卷', where: hi ? at(851, 29, 20, '受理A') : at(811, ticket === 'A' ? 30 : 28, 20, '受理' + ticket) } };
+      return { kind: 'todo', step: { text: `去${hi ? '卡鲁它那' : '玛丽娜丝'}道场柜台买入场卷 ${ticket}`, where: at(hi ? 4020 : 2020, 18, 11, '入场卷贩售人'), tip: `入场卷要 ${c.level * 40} 石币（等级×40）` } };
     },
   },
   {
-    // 47 号（quiz/equiz_02、wpm_810/830/850_28_13、quz_812_28_14、equiz_04）：做完 44 号后，带刚好 77 级的金布伊找伊那多再拿会员证（接 47）
+    // 47 号（quiz/equiz_02、wpm_810/830/850_28_13、quz_812_28_14、equiz_04）：做完 44 号后，带至少 77 级的金布伊找伊那多再拿会员证（接 47）
     // → 12 楼男孩子(28,13) 放进猜谜大师认定场 812 → 猜谜大师(28,14) 答题给谜之箱子 → 大师的弟子 812(32,24) 给宠物左迪洛斯（结 47）
     id: 'l47', title: '猜谜大师认定（47 号）', level: 77,
     state: (c) => {
-      const top = c.level >= 70 ? 850 : 830;
+      const top = c.level >= 70 ? 850 : 810;
       if (c.end(47)) return { kind: 'done', reward: '宠物左迪洛斯' };
       if (!c.end(44)) return { kind: 'locked', step: { text: '先做猜谜三兄弟的家（44 号）' } };
       if (c.has('谜之箱子')) return { kind: 'doing', step: { text: '谜之箱子交给大师的弟子', where: at(812, 32, 24, '大师的弟子') } };
       // 伊那多给会员证那段是 MESSAGE 类型带 EventNo 47（equiz_02 第 3 段），npc_exchangeman.c 会顺手记上 47 号进行中；拿着会员证也当接了，保险
-      if (c.now(47) && c.floor !== 812 && !c.has('猜谜专家的会员证')) return itemNeed(c, '猜谜专家的会员证', c.pets.some(p => p.name === '金布伊' && p.level >= 77) ? at(top, 28, 16, '伊那多') : undefined, '带 77 级以上的金布伊找伊那多可再领会员证；先取回金布伊，超过 77 级就不能再领')!;
+      if (c.now(47) && c.floor !== 812 && !c.has('猜谜专家的会员证')) return itemNeed(c, '猜谜专家的会员证', c.pets.some(p => p.name === '金布伊' && p.level >= 77) ? at(top, 28, 16, '伊那多') : undefined, '带 77 级以上的金布伊找伊那多可再领会员证')!;
       if (c.now(47) || c.has('猜谜专家的会员证')) return c.floor === 812
         ? { kind: 'doing', step: { text: '跟猜谜大师答题拿谜之箱子', where: at(812, 28, 14, '猜谜大师') } }
         : { kind: 'doing', step: { text: '找 12 楼的男孩子进猜谜大师认定场', where: at(top, 28, 13, '男孩子'), tip: '要带着会员证；重新进三兄弟的家还得买入场卷' } };
       const kim = c.pets.find((p) => p.name === '金布伊');
-      if (!kim) return { kind: 'locked', step: { text: '带上 44 号给的金布伊' } };
+      if (!kim) return { kind: 'locked', step: { text: '带上 44 号给的金布伊，练到至少 77 级' } };
       if (kim.level < 77) return { kind: 'doing', step: { text: `把金布伊练到 77 级以上（现在 ${kim.level} 级）`, tip: '77 级以上就行' } };
       return { kind: 'todo', step: { text: '带 77 级以上的金布伊找伊那多', where: at(top, 28, 16, '伊那多'), tip: '从道场柜台买入场卷重新上 12 楼' } };
     },
@@ -279,15 +278,15 @@ export const LATE_ISLAND_QUESTS: QuestDef[] = [
     },
   },
   {
-    // sa70/true：迪克 1400(94,73)（做完成人仪式）给治愈之水；带着治愈之水、格尔顿的肉（吉鲁岛格尔顿掉）、奇宝的肉（萨伊那斯奇宝掉）
-    // 去奇努伊 6000(62,53) 打 80 级尊尼（true2.arg，打赢收这三样给特效药）→ 迪克换疯狂药草
+    // sa70/true：迪克 1400(94,73)（做完成人仪式）提供治愈之水、格尔顿的肉和奇宝的肉
+    // 去奇努伊 6000(62,53) 打 80 级尊尼（true2.arg，打赢收三种材料给特效药）→ 迪克换疯狂药草
     id: 'ltrue', title: '迪克的特效药（能反复做）', level: 80,
     state: (c) => {
       const dik = at(1400, 94, 73, '迪克');
       if (c.has('特效药')) return { kind: 'doing', step: { text: '特效药交给卡坦的迪克', where: dik } };
       if (c.has('治愈之水')) {
-        const need = ['格尔顿的肉', '奇宝的肉'].filter((n) => !c.has(n));
-        if (need.length) return { kind: 'doing', step: { text: `还差：${need.join('、')}`, tip: '格尔顿的肉在吉鲁岛打格尔顿掉，奇宝的肉在萨伊那斯打奇宝掉' } };
+        const need = ['格尔顿的肉', '奇宝的肉'].filter(n => !c.has(n));
+        if (need.length) return { kind: 'doing', step: { text: '找迪克补领' + need.join('、'), where: dik } };
         return { kind: 'doing', step: { text: '去奇努伊找尊尼打一场', where: at(6000, 62, 53, '尊尼'), tip: '尊尼 80 级；奇努伊要坐飞机过去，带路可能找不到' } };
       }
       if (c.has('疯狂药草')) return { kind: 'done', reward: '疯狂药草（让敌人混乱 10 回合左右）' };

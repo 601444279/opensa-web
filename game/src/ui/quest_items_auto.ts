@@ -1,6 +1,6 @@
 import { EQUIP_SLOTS, type Item } from '../net/status.ts';
 import { planClean, type BagHolder } from './bag_clean.ts';
-import { meatToSell } from './meat_keep.ts';
+import { hasMedicineWater, meatToSell, medicineMeat } from './meat_keep.ts';
 
 const bagEnd = (items: (Item | null)[]) => Math.max(items.length, EQUIP_SLOTS + 15);
 
@@ -18,13 +18,16 @@ export function pickDrop(owner: BagHolder, others: BagHolder[], protect: Readonl
     return { slot: junk.slot, desc: `${Math.max(1, it.pile || 1)} 个${it.name}` };
   }
   const slots = owner.items.flatMap((it, i) => it && i >= EQUIP_SLOTS && !protect.has(it.name) ? [{ key: i, name: it.name, memo: it.memo, price: 0, count: it.pile || 1 }] : []);
-  const meat = meatToSell(slots).find((m) => m.n >= Math.max(1, m.s.count));
+  const meat = meatToSell(slots, hasMedicineWater(owner.items)).find((m) => m.n >= Math.max(1, m.s.count));
   return meat ? { slot: meat.s.key, desc: `${meat.n} 块${meat.s.name}` } : null;
 }
 
 export type Needs = Map<string, number>;
+export function matchesQuestItem(it: Item | null, name: string) {
+  return it?.name === name && (name !== '格尔顿的肉' && name !== '奇宝的肉' || medicineMeat(name, it.memo));
+}
 export function itemCount(items: (Item | null)[], name: string) {
-  return items.reduce((n, it) => n + (it?.name === name ? Math.max(1, it.pile || 1) : 0), 0);
+  return items.reduce((n, it) => n + (it && matchesQuestItem(it, name) ? Math.max(1, it.pile || 1) : 0), 0);
 }
 
 export interface QuestBag extends BagHolder {
@@ -53,10 +56,14 @@ export async function retrieve(need: Needs, owner: BagHolder, mates: QuestBag[],
   for (const [name, amount] of need) {
     while (itemCount(owner.items, name) < amount) {
       if (!active()) return '队伍状态变化，请稍后再试';
-      const bag = mates.find(b => b.ready() && b.items.some(i => i?.name === name));
-      if (!bag) return `暂时无法取回${name}，请确认伙伴在队且空闲`;
-      const slot = bag.items.findIndex((it, i) => i >= EQUIP_SLOTS && it?.name === name);
-      const pos = slot >= 0 ? slot : bag.items.findIndex(it => it?.name === name);
+      const bagSlot = (b: QuestBag) => b.items.findIndex((it, i) => i >= EQUIP_SLOTS && matchesQuestItem(it, name));
+      const bag = mates.find(b => b.ready() && bagSlot(b) >= 0);
+      if (!bag) {
+        const wearer = mates.find(b => b.items.slice(0, EQUIP_SLOTS).some(it => it?.name === name));
+        if (wearer) return `${wearer.name}正装备着${name}，如需使用请手动取回`;
+        return `暂时无法取回${name}，请确认伙伴在队且空闲`;
+      }
+      const pos = bagSlot(bag);
       const item = bag.items[pos];
       if (!hasFreeSlot(owner.items)) {
         const d = pickDrop(owner, mates, protect);

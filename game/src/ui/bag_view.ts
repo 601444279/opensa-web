@@ -11,7 +11,7 @@ export function category(it: Item) {
   const t = it.type;
   if ((t >= 0 && t <= 15) || (t >= 17 && t <= 19) || (t >= 24 && t <= 27)) return 1;
   if (t === 20 || it.name === '耐久力回复药' || /回复耐久力|回复气力/.test(it.memo)) return 2;
-  if (t === 30 || materials.has(it.name) || it.name in JUNK || /皮毛|的牙$|的骨$/.test(it.name)) return 3;
+  if ((t === 16 && (it.flags & 2)) || t === 30 || materials.has(it.name) || it.name in JUNK || /皮毛|的牙$|的骨$/.test(it.name)) return 3;
   return 4;
 }
 

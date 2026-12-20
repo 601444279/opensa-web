@@ -3,11 +3,12 @@ import type { StatusStore, Item } from '../net/status.ts';
 import { partyTarget } from './quick_heal.ts';
 import { bagSlots as sortedSlots, category, groups } from './bag_view.ts';
 import { EQUIP_SLOTS } from '../net/status.ts';
+import { SpritePreview } from './charmake.ts';
 import { loadSpr } from '../sprites.ts';
 import { toGbk } from '../net/saproto.ts';
 import { claimSlot, uiUrl, meta, imgButton, showBottomLine } from './skin.ts';
 import { attrBars, paintAttr } from './bars.ts';
-import { loadPetBase, petGrowth, gradeTip } from './petgrowth.ts';
+import { loadPetBase, petGrowth, gradeTip, totalGrowth } from './petgrowth.ts';
 import { sfx } from '../sfx.ts';
 
 const EQUIP_NAMES = ['头', '身体', '手', '饰品1', '饰品2', '腰带', '盾', '鞋', '手套'];
@@ -102,6 +103,7 @@ export class Panels {
   private bar: HTMLDivElement;
   private inv: HTMLDivElement;
   private petBox: HTMLDivElement;
+  private petPreview?: { gfx: number; view: SpritePreview };
   /** 窗口正在看的那个人的状态；看自己时就是 selfStatus */
   private status: StatusStore;
   private selfStatus: StatusStore;
@@ -136,7 +138,7 @@ export class Panels {
   /** 自己写称号（发 FT，空串清空） */
   onSetTitle: (title: string) => void = () => {};
   /** 人物状态窗右上的职业图标点了（开关职业技能窗） */
-  onProfession: () => void = () => {};
+  onProfession: (status: StatusStore) => void = () => {};
   /** 状态栏上额外的按钮（声音、画质），文字每次重画时现取 */
   extraButtons: { label: () => string; click: () => void }[] = [];
   private charBox: HTMLDivElement;
@@ -185,6 +187,7 @@ export class Panels {
     if (box.hidden) {
       this.closePopup(); showBottomLine('');
       if (box === this.charBox && this.nameMode?.mode === 'title') this.closeName(true);
+      if (box === this.petBox) this.stopPetPreview();
       if (box === this.petBox && this.nameMode?.mode === 'pet') this.closeName(true);
     }
     this.onOpenChange(this.which(box), !box.hidden);
@@ -495,12 +498,12 @@ export class Panels {
     box.append(b);
   }
   /** 宠物状况页的「丢宠物」：丢在脚下（原版宠物窗把宠物拖出去丢），先问一句。12-16 老板：原来和「宠物技能」同一行压住了，挪到右上「更改姓名」那一行的右边（下面两行都没空位） */
-  /** 伙伴的宠物转生（12-17 老板）：看伙伴的宠物时，80 级以上、转过不到两次的出这颗钮，位置同老板自己的「丢宠物」 */
+  /** 伙伴的宠物转生（12-17 老板）：看伙伴的宠物时，80 级以上、转过不到两次的出这颗钮，与更改姓名同排 */
   private compPetTransBtn(box: HTMLElement, slot: number, pet: { level: number; transmigration?: number; name: string; freeName: string }) {
     if (pet.level < 80 || (pet.transmigration ?? 0) > 1) return;   // 一转、二转都行（二转要老板领过第二只玛蕾菲雅，服务端查）
     const name = pet.freeName || pet.name;
-    const b = imgButton(99116, null, 232, 69, 'abs', '宠物转生', '', () => {}) as HTMLButtonElement;
-    b.classList.add('sk-drop-pet');
+    const b = imgButton(99116, null, 200, 69, 'abs', '宠物转生', '', () => {}) as HTMLButtonElement;
+    b.classList.add('sk-trans-pet');
     b.title = `让精灵王祝福「${name}」（跟你自己转宠一样算满加成，不用玛蕾菲雅）`;
     b.onclick = (e) => {
       e.stopPropagation();
@@ -846,7 +849,7 @@ export class Panels {
     const prof = this.status.prof;
     if (prof.cls >= 1 && prof.cls <= 3) {
       txt(prof.level, 177, 106, 40, 'left');   // 原版 (177,113) 是字的基线附近，这里 top 对齐别的数字
-      if (!comp) box.append(imgButton(29280 + prof.cls, null, 233, 95, 'abs', '职业技能', '打开职业技能窗。', () => this.onProfession()));
+      box.append(imgButton(29280 + prof.cls, null, 233, 95, 'abs', '职业技能', '打开职业技能窗。', () => this.onProfession(this.status)));
     }
     // 自己写的称号（原版 menu.cpp:10434 _NEWPANEL 摆在改变称号钮右边、转生数左边）
     if (comp) {
@@ -918,11 +921,17 @@ export class Panels {
   }
   onPetState: (no: number, st: number) => void = () => {};
 
+  private stopPetPreview() {
+    this.petPreview?.view.stop();
+    this.petPreview = undefined;
+  }
+
   /** 宠物窗照原版（menu.cpp 宠物窗 case 0/1/2）：一览 26044、状况 26045、技能 26130，都是整张底图，窗口在 (4,4) */
   private renderPetsSkin() {
     const box = this.petBox, pets = this.status.pets, p = this.status.player;
     // 12-16 老板：正在看的那只给了伙伴 / 丢了，先退回一览再定底图（以前底图还是状况页，一览的字压在上面错位）
     if (this.petPage !== 'list' && !pets[this.petNo]) this.petPage = 'list';
+    if (this.petPage !== 'status' || this.petPreview?.gfx !== pets[this.petNo]?.gfx) this.stopPetPreview();
     box.classList.add('sk-full'); box.dataset.page = this.petPage;
     box.replaceChildren();
     const k = kit(box);
@@ -965,7 +974,26 @@ export class Panels {
     const pet = pets[this.petNo]!;
     if (this.petPage === 'status') {
       // 宠物状况（26045）：右上画宠物，左边一列数字，右边地水火风条（每点 0.8 像素）
-      k.sprite(pet.gfx, 200, 144);
+      // 状态更新时复用画布，避免每次收到属性包都从第一帧开始。
+      if (!this.petPreview) {
+        const view = new SpritePreview(116, 96);
+        view.action = 3;
+        view.canvas.className = 'sk-spr';
+        this.petPreview = { gfx: pet.gfx, view };
+        void loadSpr(pet.gfx).then((spr) => {
+          if (this.petPreview?.view !== view) return;
+          const idle = spr?.actions?.[3]?.[0];
+          if (!idle?.frames.some(f => f.bmp !== idle.frames[0].bmp)) view.action = 4;
+          if (!spr?.actions?.[view.action] && !spr?.actions?.[3]) {
+            this.stopPetPreview();
+            view.canvas.remove();
+            k.sprite(pet.gfx, 200, 144);
+            return;
+          }
+          void view.set(pet.gfx);
+        });
+      }
+      box.append(k.pos(this.petPreview.view.canvas, 142, 78, 116, 96));
       k.txt(pet.freeName || pet.name, 15, 36, 150, 'left', petNameColor(pet.transmigration));
       k.btn(26058, 26059, 40, 61, '更改姓名', '给宠物改名字（最多 16 个字，留空恢复原名）', () => this.onClickRenamePet(this.petNo));
       k.txt(pet.level, 72, 85, 21);
@@ -1012,6 +1040,7 @@ export class Panels {
   }
 
   private renderPets() {
+    if (this.petBox.hidden) return;
     if (document.documentElement.classList.contains('skin') && meta(26044)) return this.renderPetsSkin();
     const box = this.petBox;
     box.replaceChildren(el('div', 'title', '宠物'), this.closeBtn(this.petBox));
@@ -1154,25 +1183,38 @@ export class Panels {
   onPetSkill: (pet: number, skill: number, data: string) => void = () => {};
   private merge: { pet: number; skill: number; name: string; picked: number[] } | null = null;
   private mergeNote = '';
-  private mergeBefore: string[] | null = null;
+  private mergeBefore: ({ name: string; n: number } | null)[] | null = null;
   private mergeBox() {
     const m = this.merge!, items = this.status.items;
     const wrap = el('div', 'merge');
-    wrap.append(el('div', 'k', `${m.name}：勾选要合成的道具（至少 2 样，身上要留一格空位）`));
+    wrap.append(el('div', 'k', `${m.name}：选择道具和数量（至少 2 件，身上要留一格空位）`));
     const list = el('div', 'mlist');
     for (let slot = EQUIP_SLOTS; slot < items.length; slot++) {
       const it = items[slot];
       if (!it) continue;
       const lab = el('label', 'mitem');
-      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = m.picked.includes(slot);
-      cb.onchange = () => { m.picked = cb.checked ? [...m.picked, slot] : m.picked.filter((x) => x !== slot); go.disabled = m.picked.length < 2; };
-      lab.append(cb, document.createTextNode(it.name));
+      const pick = (n: number) => {
+        m.picked = m.picked.filter(x => x !== slot);
+        for (let i = 0; i < n; i++) m.picked.push(slot);
+        go.disabled = m.picked.length < 2 || m.picked.length > items.length - EQUIP_SLOTS;
+      };
+      if (it.pile > 1) {
+        const qty = document.createElement('select');
+        for (let n = 0; n <= it.pile; n++) qty.add(new Option(String(n), String(n)));
+        qty.value = String(m.picked.filter(x => x === slot).length);
+        qty.onchange = () => pick(Number(qty.value));
+        lab.append(qty, document.createTextNode(it.name + ' ×' + it.pile));
+      } else {
+        const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = m.picked.includes(slot);
+        cb.onchange = () => pick(Number(cb.checked));
+        lab.append(cb, document.createTextNode(it.name));
+      }
       list.append(lab);
     }
     const go = el('button', '', `开始${m.name}`);
     go.disabled = m.picked.length < 2;
     go.onclick = () => {
-      this.mergeBefore = this.status.items.map((x) => (x ? x.name : ''));
+      this.mergeBefore = this.status.items.map(x => x ? { name: x.name, n: x.pile || 1 } : null);
       this.mergeNote = `${m.name}中……`;
       sfx.no(115); this.onPetSkill(m.pet, m.skill, m.picked.join('|'));
       this.merge = null;
@@ -1190,12 +1232,14 @@ export class Panels {
     if (!before) return;
     const finish = () => {
       if (!ok) { this.mergeNote = '没有做成（这些道具不能合成，或者身上没有空位）。聊天栏可能有服务端的说明'; this.renderPets(); return; }
-      const after = this.status.items.map((x) => (x ? x.name : ''));
+      const after = this.status.items;
       const gone: string[] = [], got: string[] = [];
+      const label = (name: string, n: number) => n > 1 ? name + ' ×' + n : name;
       for (let i = EQUIP_SLOTS; i < Math.max(before.length, after.length); i++) {
-        if (before[i] === after[i]) continue;
-        if (before[i]) gone.push(before[i]);
-        if (after[i]) got.push(after[i]);
+        const a = before[i], b = after[i];
+        const kept = a && b && a.name === b.name ? Math.min(a.n, b.pile || 1) : 0;
+        if (a && a.n > kept) gone.push(label(a.name, a.n - kept));
+        if (b && (b.pile || 1) > kept) got.push(label(b.name, (b.pile || 1) - kept));
       }
       this.mergeNote = `✓ 做成了「${got.join('、') || '？'}」，用掉了 ${gone.join('、') || '—'}`;
       this.renderPets();
@@ -1287,16 +1331,18 @@ export function growthStrip(pet: import('../net/status.ts').Pet, again: () => vo
     g.onmouseenter = () => showBottomLine(gradeTip(r).split('\n')[0]);
   }
   wrap.append(head);
-  const f = (v: number | undefined) => (v === undefined ? '—' : v.toFixed(2));
   const tb = el('div', 'pg-tab');
   tb.append(...['', '这只', '同种下限', '平均', '上限'].map((x) => el('span', 'pg-h', x)));
-  ['血', '攻', '防', '敏'].forEach((n, k) => {
-    tb.append(el('span', 'pg-h', n), el('span', 'pg-v', r.growth ? f(r.growth[k]) : '—'),
-      el('span', '', f(r.ref?.min[k])), el('span', '', f(r.ref?.avg[k])), el('span', '', f(r.ref?.max[k])));
-  });
-  if (r.growth) wrap.append(tb);
-  const note = r.note ?? (r.from === 'estimate' ? '老宠物没记抓到时的数值，按 1 级估算' : `从抓到时 ${r.fromLv} 级算起`);
-  if (!r.growth) { wrap.append(el('div', 'pg-note', note)); if (r.ref) { wrap.append(tb); } }
-  else wrap.append(el('div', 'pg-note', note));
+  const columns = [r.growth, r.ref?.min, r.ref?.avg, r.ref?.max];
+  const row = (name: string, value: (g: number[]) => number) => {
+    tb.append(el('span', 'pg-h', name), ...columns.map((g, i) => el('span', i === 0 ? 'pg-v' : '', g ? value(g).toFixed(2) : '—')));
+  };
+  ['血', '攻', '防', '敏'].forEach((name, i) => row(name, g => g[i]));
+  if (r.growth) {
+    tb.classList.add('pg-scored');
+    row('总成长', totalGrowth);
+    tb.title = '总成长 = 血 ÷ 4 + 攻 + 防 + 敏';
+  } else if (r.note) wrap.append(el('div', 'pg-note', r.note));
+  if (r.growth || r.ref) wrap.append(tb);
   return wrap;
 }

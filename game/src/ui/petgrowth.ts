@@ -49,7 +49,7 @@ export function refGrowth(b: PetBase, rank = b.rank) {
 }
 
 // 打分用的总分：原版宠算的总评 血×0.25 + 攻 + 防 + 敏
-const total = (g: number[]) => g[0] * 0.25 + g[1] + g[2] + g[3];
+export const totalGrowth = (g: number[]) => g[0] * 0.25 + g[1] + g[2] + g[3];
 
 /** 可重复的随机数（同一种宠物、同样等级差每次模拟结果一样） */
 function rng(seed: number) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
@@ -75,7 +75,7 @@ function simulate(b: PetBase, rank: number, lv0: number, lv1: number, fromLv1Est
     }
     const s0 = fromLv1Estimate ? est : show(start[0], start[1], start[2], start[3]).map(Math.floor);
     const s1 = show(cur[0], cur[1], cur[2], cur[3]).map(Math.floor);
-    out.push(total(s1.map((x, k) => (x - s0[k]) / (lv1 - lv0))));
+    out.push(totalGrowth(s1.map((x, k) => (x - s0[k]) / (lv1 - lv0))));
   }
   out.sort((x, y) => x - y);
   simCache.set(key, out);
@@ -122,7 +122,7 @@ export function petGrowth(pet: Pet): GrowthResult {
   }
   if (b && res.growth) {
     const dist = simulate(b, rank, res.fromLv!, pet.level, res.from === 'estimate');
-    const t = total(res.growth);
+    const t = totalGrowth(res.growth);
     let i = 0; while (i < dist.length && dist[i] <= t) i++;
     res.pct = i / dist.length;
     res.grade = GRADES.find((g) => res.pct! >= g.from)!;

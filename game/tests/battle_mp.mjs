@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+globalThis.location = { port: '5280' };
+globalThis.window = {};
+globalThis.localStorage = { getItem: () => null };
+const { BattleUI } = await import('../src/ui/battle.ts');
+const { CompanionBrain } = await import('../src/companion/brain.ts');
+
+test('精灵演出按施法者更新余额，零气不再借用进战前的满气', () => {
+  const ally = { no: 1, name: '伙伴', hp: 100, maxHp: 100 };
+  const me = { ...ally, no: 0, name: '队长' };
+  const meter = f => ({
+    hp: { dataset: { f }, children: ['hpl', 'mpt', 'mpl'].map(className => ({ className, style: {} })) },
+    rhp: {}, actor: { life: 100, maxLife: 100 },
+  });
+  const own = meter('26019'), other = meter('26014');
+  const ui = Object.assign(Object.create(BattleUI.prototype), {
+    units: new Map([[0, me], [1, ally]]), addEntry() {}, nix: new Set(),
+    unitEls: new Map([[0, own], [1, other]]), mpOf: () => ({ mp: 100, maxMp: 100 }),
+    status: { player: { mp: 100, maxMp: 100 }, magics: [{ slot: 1, mp: 20 }] },
+    lastPlayerPick: { kind: 'magic', arg: 1 },
+  });
+  ui.process('BP|0|0|14');
+  assert.equal(ui.carryPlayerPick().kind, 'magic');
+  ui.movie('BJ|a1|n:滋润的精灵|mE|e1|e2|r0|FF|');
+  assert.equal(ally.castMp, 14);
+  assert.match(other.hp.children[2].style.width, /\* 5\)/);
+  assert.equal(ui.mp, 20);
+  ui.movie('BJ|a0|iBC614E|n:火|m0|FF|12345678|');
+  assert.equal(ui.mp, 0);
+  assert.match(own.hp.children[2].style.width, /\* 0\)/);
+  assert.equal(ui.carryPlayerPick().cmd, 'H');
+  ui.process('BP|0|0|23');
+  ui.movie('BJ|a0|mA|e1|e2|r1|FF|');
+  assert.equal(ui.mp, 10);
+});
+
+test('两名伙伴按各自回合气力复活，气不足不占目标，够气只救一次', () => {
+  const helper = (no, slot, cost) => {
+    const commands = [];
+    const magic = { slot, mp: cost, field: 1, target: 1, memo: '气绝状态回复 100 (单人)' };
+    const status = { player: { mp: 100 }, magics: [magic], items: [], battlePet: -1 };
+    const brain = new CompanionBrain({ status, battleCommand: c => commands.push(c) }, () => '队长');
+    brain.onEncounter(1);
+    return (turn, mp) => {
+      commands.length = 0;
+      brain.onBattleLine(`BP|${no}|0|${mp.toString(16).toUpperCase()}`);
+      brain.onBattleLine('BC|0|0|队长||1|5A|0|100|2|0||0|0|0|1|甲||1|5A|100|100|0|0||0|0|0|2|乙||1|5A|100|100|0|0||0|0|0|A|敌||1|55|100|100|0|0||0|0|0|');
+      brain.onBattleLine(`BA|0|${turn}`);
+      assert.equal(brain.battleMp, mp);
+      return commands[0];
+    };
+  };
+  const coat = helper(1, 1, 20), flute = helper(2, 4, 35);
+  assert.deepEqual([coat(1, 0), flute(1, 14)], ['H|A', 'H|A']);
+  assert.deepEqual([coat(2, 0), flute(2, 35)], ['H|A', 'J|4|0']);
+  assert.deepEqual([coat(3, 20), flute(3, 35)], ['J|1|0', 'H|A']);
+});
+
+test('伙伴从本人的职业技能格出招，低气回退，宠物照常交指令', async () => {
+  const { battleKind } = await import('../src/ui/battle_support.ts');
+  battleKind.fromOwner(6);
+  const cmds=[];
+  const status={player:{atk:120},magics:[],items:[],battlePet:-1,proSkills:[null,{slot:1,id:22,use:1,mp:7}]};
+  const brain=new CompanionBrain({status,battleCommand:c=>cmds.push(c)},()=> '队长');
+  brain.onEncounter(6);
+  for(const turn of [1,2]){
+    brain.onBattleLine('BP|1|0|'+(turn===1?'7':'0'));
+    brain.onBattleLine('BC|0|0|队长||1|5A|100|100|0|0||0|0|0|1|甲||1|5A|100|100|0|0||0|0|0|A|敌||1|55|300|300|0|0||0|0|0|');
+    brain.onBattleLine('BA|0|'+turn);
+  }
+  assert.deepEqual(cmds,['P|1|A','W|FF|FF','H|A','W|FF|FF']);
+});
+
+test('伙伴野战按本人的勾选出招，关掉练习保留勾选，主角和另一人独立', async t => {
+  const { trainingFor, saveTraining } = await import('../src/ui/training_store.ts');
+  const { battleKind } = await import('../src/ui/battle_support.ts');
+  const saved = new Map();
+  t.mock.method(Math, 'random', () => 0);
+  const old = globalThis.localStorage;
+  t.after(() => { globalThis.localStorage = old; });
+  globalThis.localStorage = {getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
+  const status={player:{name:'甲',atk:120},prof:{cls:2},magics:[],items:[],battlePet:-1,
+    proSkills:[null,{slot:1,id:6,level:10.12,use:1,mp:10},{slot:2,id:1,level:10,use:1,mp:10}]};
+  const cmds=[];
+  const brain=new CompanionBrain({status,battleCommand:c=>cmds.push(c)},()=> '队长');
+  battleKind.fromOwner(1);
+  brain.onEncounter(1);
+  for(const name of ['队长','乙']) saveTraining({...status,player:{name}}, {enabled:true,ids:[1]});
+  for(const turn of [1,2]){
+    assert.ok(saveTraining(status,{enabled:turn===1,ids:[6]}));
+    brain.onBattleLine('BP|1|0|64');
+    brain.onBattleLine('BC|0|0|队长||1|5A|100|100|0|0||0|0|0|1|甲||1|5A|100|100|0|0||0|0|0|A|敌||1|55|30|30|0|0||0|0|0|');
+    brain.onBattleLine('BA|0|'+turn);
+  }
+  assert.deepEqual(cmds,['P|1|A','W|FF|FF','H|A','W|FF|FF']);
+  assert.deepEqual(trainingFor(status),{enabled:false,ids:[6]});
+  assert.deepEqual(trainingFor({...status,player:{name:'乙'}}),{enabled:true,ids:[1]});
+});

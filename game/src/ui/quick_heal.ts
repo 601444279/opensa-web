@@ -1,4 +1,4 @@
-// 一键补血（12-11 老板：平时不在战斗里，先用精灵补，精灵的气不够了再吃肉；12-15 老板：补所有人，包括出战宠、骑宠和伙伴）。
+// 战斗外全队补血：先用肉和耐久力回复药，再用精灵，缺气无法继续治疗才回气。
 // 精灵 = 装备上的法术（status.magics，S 消息 J），平时用发 MU（server common/gmsv_server_recv.c:2043 GmsvServer_MU_recv
 //   → magic/magic.c MAGIC_Use；补血精灵 MAGIC_Recovery 战斗外也能用，气不够服务端不给用）。
 // 肉 = 包里说明写着“耐久力…回复”、名字以“肉”结尾（或肉的图号 24000~24044，同 ai_setting.ts meatToDrop）的道具，发 ID（同双击道具）。
@@ -6,10 +6,8 @@
 // 原版的 field：0 哪里都能用、1 只在战斗里、2 只在平时；target：0 只能给自己、1 自己宠物队友都行、6 不含自己、7 只给队友。
 // 护士那边（会弹窗、收钱的）由服务端补丁 0083 处理：你当队长找护士，全队连宠物一起补，钱算你头上。
 // 12-16 老板：伙伴算自己人，全队一起补。服务端补丁 0097 让战斗外的精灵、肉能用在队里任何人和任何人的宠物上（target 11 起 = 11 + 队里第几个*5 + 宠物栏），
-//   所以这里把全队的精灵和肉放一起用：每次挑全队血最少（按比例）的那个，先找有气的精灵（先他主人，再别人），没有再找肉。
-// 一次补一下，等服务端回了新的耐久力再决定下一下；补满、没东西可用或补不动了就停。
-// 12-17 老板：一键补血也帮着吃气力药。血补完再补气：人物（你和伙伴，宠物没有气）谁的气不满，从全队包里挑回气的道具
-//   （说明里有“气N”、或气力回复药、气力肉这类）喂给他，挑最接近缺口、不浪费的那份；战斗里才能用的不算。战后自动补也喝，补到八成。精灵补血先用气，所以补气放最后。
+// 同一类补给优先照顾血量比例最低的目标，等服务端确认后重新判断。
+import { hasMedicineWater, medicineMeat, trialMeat } from './meat_keep.ts';
 import type { StatusStore, Magic, Item } from '../net/status.ts';
 
 const has = (s: string, ...w: string[]) => w.every((x) => s.includes(x));
@@ -66,14 +64,26 @@ function mpGain(it: Item): number {
   const m = /气(?:力)?\s*(\d+)/.exec(it.memo) ?? (/气力/.test(it.name) ? /(\d+)/.exec(it.memo) : null);
   return m ? +m[1] : 0;
 }
-/** 气不满的人物：第几个人、缺多少 */
-function lowMp(hs: Healer[], upTo = 1): { owner: number; mp: number; max: number }[] {
-  const out: { owner: number; mp: number; max: number }[] = [];
-  hs.forEach((h, o) => {
-    const p = h.status.player, mp = p.mp ?? 0, max = p.maxMp ?? 0;
-    if (max && (p.hp ?? 0) > 0 && mp < max && mp < Math.ceil(max * upTo)) out.push({ owner: o, mp, max });
-  });
-  return out.sort((a, b) => a.mp / a.max - b.mp / b.max);
+/** 只给能继续治疗当前伤员的施法者补气，保留原先按缺口选药的规则。 */
+function refill(hs: Healer[], caster: Healer): boolean {
+  const p = caster.status.player;
+  const need = (p.maxMp ?? 0) - (p.mp ?? 0);
+  if (need <= 0 || !p.hp) return false;
+  let best: { c: Healer; slot: number; target: number; gain: number } | undefined;
+  for (const c of [caster, ...hs.filter(h => h !== caster)]) {
+    const target = targetFor(c, caster, -1);
+    if (target === null) continue;
+    for (const it of c.status.items.slice(9)) {
+      if (!it || it.field === 1 || !okTarget(it.target, target)) continue;
+      const gain = mpGain(it);
+      if (!gain) continue;
+      if (!best || (gain <= need ? best.gain > need || gain > best.gain : best.gain > need && gain < best.gain))
+        best = { c, slot: it.slot, target, gain };
+    }
+  }
+  if (!best) return false;
+  best.c.useItem(best.slot, best.target);
+  return true;
 }
 
 let running = false;
@@ -83,7 +93,6 @@ export async function quickHeal(d: QuickHealDeps) {
   if (running) return;
   const upTo = d.upTo ?? 1, hs = d.healers;
   if (d.inBattle()) { if (!d.auto) d.say('战斗中无法一键补血'); return; }
-  if (!wounded(hs, upTo).length && !lowMp(hs, upTo).length) return;
   running = true;
   let healed = false;
   try {
@@ -93,75 +102,45 @@ export async function quickHeal(d: QuickHealDeps) {
       const w = wounded(hs, upTo);
       if (!w.length) break;
       let done = false;
-      for (const u of w) {
-        const owner = hs[u.owner];
-        const order = [owner, ...hs.filter((h) => h !== owner)];   // 先他主人自己出手，再别人
-        for (const kind of ['magic', 'meat', 'medicine'] as const) {
-          if (kind === 'medicine' && d.auto) continue; // 手动补血才动用备用药
-          for (const c of order) {
+      const snap = () => JSON.stringify([wounded(hs, upTo), hs.map(h => h.status.player.mp)]);
+      const before = snap();
+      // 先检查全队同类资源，避免第一个伤员用不了道具就抢先喝气力药。
+      choose: for (const kind of ['meat', 'medicine', 'magic', 'refill'] as const) {
+        if (kind === 'medicine' && d.auto) continue;
+        for (const u of w) {
+          const owner = hs[u.owner];
+          for (const c of [owner, ...hs.filter(h => h !== owner)]) {
             const t = targetFor(c, owner, u.pet);
             if (t === null) continue;
             const s = c.status;
-            if (kind === 'magic') {
-              const mg = s.magics.find((m): m is Magic => !!m && m.field !== 1 && healMemo(m.memo) && okTarget(m.target, t) && m.mp <= (s.player.mp ?? 0));
-              if (mg) { c.useMagic(mg.slot, t); healed = true; done = true; break; }
+            if (kind === 'magic' || kind === 'refill') {
+              const mp = s.player.mp ?? 0;
+              const mg = s.magics.find((m): m is Magic => !!m && m.field !== 1 && healMemo(m.memo) &&
+                okTarget(m.target, t) && (kind === 'magic' ? m.mp <= mp : m.mp > mp && m.mp <= (s.player.maxMp ?? 0)));
+              if (!mg) continue;
+              if (kind === 'magic') c.useMagic(mg.slot, t);
+              else if (!refill(hs, c)) continue;
             } else {
               const supply = s.items.find((it, i): it is Item => !!it && i >= 9 && it.field !== 1 &&
-                (kind === 'meat' ? isMeat(it) : it.name === '耐久力回复药') && healMemo(it.memo) && okTarget(it.target, t));
-              if (supply) { c.useItem(supply.slot, t); healed = true; done = true; break; }
+                (kind === 'meat' ? isMeat(it) && !trialMeat(it.name) && !(medicineMeat(it.name, it.memo) && hasMedicineWater(s.items)) : it.name === '耐久力回复药') && healMemo(it.memo) && okTarget(it.target, t));
+              if (!supply) continue;
+              c.useItem(supply.slot, t);
             }
+            done = true;
+            break choose;
           }
-          if (done) break;
         }
-        if (done) break;
       }
       if (!done) break;
-      // 等服务端回新的耐久力（最多 1.5 秒）；连着两次没变就算补不动
-      const snap = () => JSON.stringify(wounded(hs).map((x) => [x.owner, x.pet, x.hp]));
-      const before = snap();
       const t0 = performance.now();
-      while (performance.now() - t0 < 1500) {
-        await new Promise((r) => setTimeout(r, 120));
-        if (snap() !== before) break;
-      }
+      while (performance.now() - t0 < 1500 && snap() === before && !d.inBattle())
+        await new Promise(r => setTimeout(r, 120));
       if (snap() === before) { if (++stuck >= 2) break; } else stuck = 0;
-      await new Promise((r) => setTimeout(r, 250));
-    }
-    // 补气：一次喂一份，等服务端回新的气再决定下一份
-    stuck = 0;
-    // 12-17 老板：战后自动补也喝气力药（补到和补血一样的几成）
-    for (let guard = 0; guard < 40; guard++) {
-      if (d.inBattle()) break;
-      const low = lowMp(hs, upTo);
-      if (!low.length) break;
-      let done = false;
-      for (const u of low) {
-        const owner = hs[u.owner], need = u.max - u.mp;
-        let best: { c: Healer; it: Item; t: number; gain: number } | null = null;
-        for (const c of [owner, ...hs.filter((h) => h !== owner)]) {
-          const t = targetFor(c, owner, -1);
-          if (t === null) continue;
-          (c.status.items as (Item | null)[]).forEach((it, i) => {
-            if (!it || i < 9 || it.field === 1 || !okTarget(it.target, t)) return;
-            const gain = mpGain(it);
-            if (!gain) return;
-            // 不超过缺口的里挑最大的；都超过就挑最小的
-            const better = !best || (gain <= need ? best.gain > need || gain > best.gain : best.gain > need && gain < best.gain);
-            if (better) best = { c, it, t, gain };
-          });
-        }
-        if (best) { const b = best as { c: Healer; it: Item; t: number }; b.c.useItem(b.it.slot, b.t); done = true; break; }
-      }
-      if (!done) break;
-      const snap = () => JSON.stringify(lowMp(hs).map((x) => [x.owner, x.mp]));
-      const before = snap();
-      const t0 = performance.now();
-      while (performance.now() - t0 < 1500) {
-        await new Promise((r) => setTimeout(r, 120));
-        if (snap() !== before) break;
-      }
-      if (snap() === before) { if (++stuck >= 2) break; } else stuck = 0;
-      await new Promise((r) => setTimeout(r, 250));
+      if (w.some(u => {
+        const s = hs[u.owner].status;
+        return ((u.pet < 0 ? s.player.hp : s.pets[u.pet]?.hp) ?? 0) > u.hp;
+      })) healed = true;
+      await new Promise(r => setTimeout(r, 250));
     }
   } finally { running = false; }
   if (d.auto && healed) d.say('战后已自动补血');

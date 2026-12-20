@@ -1,0 +1,432 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -848,4 +848,5 @@
+   CHAR_CARD_LOW, CHAR_CARD_HIGH, CHAR_CARD_STATE, CHAR_DEX_AWARDS, CHAR_CIRCUIT_DAILY, CHAR_SP_EXP_RATE,
+   CHAR_MARKET_BATCH, CHAR_MARKET_FIRST, CHAR_MARKET_LAST = CHAR_MARKET_FIRST + 23,
++  CHAR_GUILD_GEAR,
+   CHAR_DATAINTNUM,
+ 
+@@ -1565,4 +1566,5 @@
+   CHAR_FUSION_MAIN, CHAR_FUSION_SUB1, CHAR_FUSION_SUB2,
+   CHAR_WORKRIDEEXP, // portion of WORKGETEXP earned while mounted
++  CHAR_WORKGUILD_NPC, CHAR_WORKGUILD_PICK,
+   CHAR_WORKDATAINTNUM,
+   CHAR_WORKENCOUNTPROBABILITY_MIN = CHAR_NPCWORKINT1,
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -1061,4 +1061,5 @@
+     "cardlow", "cardhigh", "cardstate", "dexawards", "circuitday", "xprate",
+     "mkbatch", "mk0", "mk1", "mk2", "mk3", "mk4", "mk5", "mk6", "mk7", "mk8", "mk9", "mk10", "mk11", "mk12", "mk13", "mk14", "mk15", "mk16", "mk17", "mk18", "mk19", "mk20", "mk21", "mk22", "mk23",
++    "guildgear",
+ };
+ 
+--- a/server/gmsv/char/char_party.c
++++ b/server/gmsv/char/char_party.c
+@@ -79,4 +79,14 @@
+   CHAR_setWorkInt(char_index, CHAR_WORKPARTYMODE, CHAR_PARTY_CLIENT);
+   CHAR_setWorkInt(char_index, CHAR_WORKPARTYINDEX1, toindex);
++  // A companion is identified by its own leader, never by a suffix alone.
++  for (int n=1; n<=4; n++) {
++    char key[17];
++    snprintf(key,sizeof key,"%.14sc%d",CHAR_getChar(toindex, CHAR_CDKEY),n);
++    if (!strcmp(key,CHAR_getChar(char_index, CHAR_CDKEY))) {
++      CHAR_setInt(char_index, CHAR_ENDEVENT, CHAR_getInt(char_index, CHAR_ENDEVENT) | (1<<4));
++      CHAR_setInt(char_index, CHAR_NOWEVENT, CHAR_getInt(char_index, CHAR_NOWEVENT) & ~(1<<4));
++      break;
++    }
++  }
+   if (firstflg) {
+     CHAR_sendStatusString(toindex, "N0");
+@@ -141,4 +151,14 @@
+   CHAR_setWorkInt(char_index, CHAR_WORKPARTYMODE, CHAR_PARTY_CLIENT);
+   CHAR_setWorkInt(char_index, CHAR_WORKPARTYINDEX1, toindex);
++  // A companion is identified by its own leader, never by a suffix alone.
++  for (int n=1; n<=4; n++) {
++    char key[17];
++    snprintf(key,sizeof key,"%.14sc%d",CHAR_getChar(toindex, CHAR_CDKEY),n);
++    if (!strcmp(key,CHAR_getChar(char_index, CHAR_CDKEY))) {
++      CHAR_setInt(char_index, CHAR_ENDEVENT, CHAR_getInt(char_index, CHAR_ENDEVENT) | (1<<4));
++      CHAR_setInt(char_index, CHAR_NOWEVENT, CHAR_getInt(char_index, CHAR_NOWEVENT) & ~(1<<4));
++      break;
++    }
++  }
+   if (firstflg) {
+     CHAR_sendStatusString(toindex, "N0");
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -4364,5 +4364,5 @@
+             const char *nm = ITEM_getChar(item_index, ITEM_NAME);
+             int nl = nm ? (int)strlen(nm) : 0;
+-            int isMeatIn = nl >= 2 && (unsigned char)nm[nl - 2] == 0xC8 && (unsigned char)nm[nl - 1] == 0xE2;
++            int isMeatIn = ITEM_getInt(item_index, ITEM_ID) != 2085 && nl >= 2 && (unsigned char)nm[nl - 2] == 0xC8 && (unsigned char)nm[nl - 1] == 0xE2;
+             // Free the smallest meat stack across the party first.
+             for (int limit = 1; limit <= BAG_MATERIAL_MAX && !given && !isMeatIn; ++limit)
+@@ -4380,5 +4380,5 @@
+                 if (!ITEM_CHECKINDEX(mi))
+                   continue;
+-                if (ITEM_getInt(mi, ITEM_USEPILENUMS) > limit) continue;
++                if (ITEM_getInt(mi, ITEM_ID) == 2085 || ITEM_getInt(mi, ITEM_USEPILENUMS) > limit) continue;
+                 if (ITEM_getInt(mi, ITEM_ID) == 1940 || ITEM_getInt(mi, ITEM_ID) == 2231) {
+                   int water;
+--- a/server/gmsv/npc/npc_transmigration.c
++++ b/server/gmsv/npc/npc_transmigration.c
+@@ -1309,5 +1309,5 @@
+ #ifdef _NEWEVENT
+   CHAR_setInt(toindex, CHAR_ENDEVENT4, 0);
+-  CHAR_setInt(toindex, CHAR_ENDEVENT5, 0);
++  CHAR_setInt(toindex, CHAR_ENDEVENT5, CHAR_getInt(toindex, CHAR_ENDEVENT5) & (7 << 17)); // guilds 145-147
+   CHAR_setInt(toindex, CHAR_ENDEVENT6, 0);
+ #endif
+--- a/server/gmsv/npc/npc_eventaction.c
++++ b/server/gmsv/npc/npc_eventaction.c
+@@ -552,5 +552,5 @@
+ 		}
+ 
+-		if( CHAR_getInt( toindex, CHAR_SKILLUPPOINT ) >0 ){
++		if( !strstr(buf1,"TeamGuild:1") && CHAR_getInt( toindex, CHAR_SKILLUPPOINT ) >0 ){
+ 			sprintf( buf2, "请将升级点数加完!!" );
+ 			CHAR_talkToCli( toindex, -1, buf2,  CHAR_COLORYELLOW);
+@@ -564,5 +564,5 @@
+ 
+ 			// 还原点数
+-			if( PROFESSION_RESTORE_POINT( toindex ) != 1 )	return FALSE;
++			if( !strstr(buf1,"TeamGuild:1") && PROFESSION_RESTORE_POINT( toindex ) != 1 )	return FALSE;
+ 
+ 			// 设定职业
+@@ -625,5 +625,5 @@
+ 			
+ 			// 还原点数
+-			//if( PROFESSION_RESTORE_POINT( toindex ) != 1 )	return FALSE;
++			//if( !strstr(buf1,"TeamGuild:1") && PROFESSION_RESTORE_POINT( toindex ) != 1 )	return FALSE;
+ 
+ #ifdef _CHANNEL_MODIFY
+@@ -661,7 +661,7 @@
+ 
+ 			// 清除任务旗标
+-			NPC_NowEndEventSetFlgCls( toindex, 145);
+-			NPC_NowEndEventSetFlgCls( toindex, 146);
+-			NPC_NowEndEventSetFlgCls( toindex, 147);
++			
++			
++			
+ 
+ 			CHAR_sendStatusString( toindex , "S");
+--- a/server/gmsv/npc/npc_exchangeman.c
++++ b/server/gmsv/npc/npc_exchangeman.c
+@@ -1908,7 +1908,7 @@
+ 
+           // 清除任务旗标
+-          NPC_NowEndEventSetFlgCls(talker, 145);
+-          NPC_NowEndEventSetFlgCls(talker, 146);
+-          NPC_NowEndEventSetFlgCls(talker, 147);
++          
++          
++          
+ 
+           CHAR_sendStatusString(talker, "S");
+--- a/server/gmsv/npc/npc_warpman.c
++++ b/server/gmsv/npc/npc_warpman.c
+@@ -147,4 +147,111 @@
+ }
+ 
++// Fixed companion numbers, independent of party formation. Recheck on every reply.
++int Guild_member(int leader, int slot) {
++  if (slot == 0) return leader;
++  if (slot < 1 || slot > 4 || CHAR_getWorkInt(leader, CHAR_WORKPARTYMODE) != CHAR_PARTY_LEADER) return -1;
++  char key[17];
++  snprintf(key, sizeof key, "%.14sc%d", CHAR_getChar(leader, CHAR_CDKEY), slot);
++  for (int i=1; i<CHAR_PARTYMAX; i++) {
++    int c = CHAR_getPartyIndex(leader,i);
++    if (CHAR_CHECKINDEX(c) && CHAR_getInt(c,CHAR_WHICHTYPE)==CHAR_TYPEPLAYER &&
++        CHAR_getWorkInt(c,CHAR_WORKPARTYINDEX1)==leader && !strcmp(key,CHAR_getChar(c,CHAR_CDKEY)) &&
++        CHAR_getInt(c,CHAR_FLOOR)==CHAR_getInt(leader,CHAR_FLOOR) &&
++        CHAR_getWorkInt(c,CHAR_WORKBATTLEMODE)==BATTLE_CHARMODE_NONE &&
++        CHAR_getWorkInt(c,CHAR_WORKTRADEMODE)==CHAR_TRADE_FREE) return c;
++  }
++  return -1;
++}
++
++static int Guild_class(int npc) {
++  int f=CHAR_getInt(npc,CHAR_FLOOR), x=CHAR_getInt(npc,CHAR_X), y=CHAR_getInt(npc,CHAR_Y);
++  if (f==8216 && x==26 && y==26) return 1;
++  if (f==8218 && x==13 && y==25) return 2;
++  if (f==8217 && x==21 && y==18) return 3;
++  return 0;
++}
++
++static void guildWindow(int npc,int leader,int type,int buttons,int seq,char *text) {
++  char esc[2048];
++  GmsvServer_WN_send(getfdFromCharaIndex(leader),type,buttons,seq,
++    CHAR_getWorkInt(npc,CHAR_WORKOBJINDEX),makeEscapeString(text,esc,sizeof esc));
++}
++
++void Guild_choose(int npc,int leader,int seq,char *title) {
++  char msg[768];
++  const char *jobs[]={"\316\264\276\315\326\260","\260\327\300\307\323\302\312\277","\260\265\301\351\267\250\312\246","\327\267\301\324\325\337"};
++  snprintf(msg,sizeof msg,"1\n%s",title);
++  for(int slot=0;slot<=4;slot++) {
++    int c=Guild_member(leader,slot);
++    if (!CHAR_CHECKINDEX(c)) { strcat(msg,"\n"); continue; }
++    int job=CHAR_getInt(c,PROFESSION_CLASS);
++    snprintf(msg+strlen(msg),sizeof(msg)-strlen(msg),"\n%s  %s  Lv%d",CHAR_getChar(c,CHAR_NAME),
++      jobs[job>=0 && job<=3 ? job : 0],CHAR_getInt(c,CHAR_LV));
++  }
++  CHAR_setWorkInt(leader,CHAR_WORKGUILD_NPC,npc+1);
++  CHAR_setWorkInt(leader,CHAR_WORKGUILD_PICK,0);
++  guildWindow(npc,leader,WINDOW_MESSAGETYPE_SELECT,WINDOW_BUTTONTYPE_CANCEL,seq,msg);
++}
++
++// Only the leader's trial matters. Class and skills belong to the selected character.
++static void guildJob(int npc,int leader,int seq,int button,char *data) {
++  int job=Guild_class(npc);
++  const char *jobs[]={"","\260\327\300\307\323\302\312\277","\260\265\301\351\267\250\312\246","\327\267\301\324\325\337"};
++  char msg[512];
++  if (seq==28700 || !job || CHAR_getInt(leader,CHAR_FLOOR)!=CHAR_getInt(npc,CHAR_FLOOR) ||
++      CHAR_getWorkInt(leader,CHAR_WORKBATTLEMODE)!=BATTLE_CHARMODE_NONE ||
++      CHAR_getWorkInt(leader,CHAR_WORKTRADEMODE)!=CHAR_TRADE_FREE) return;
++  if (!NPC_EventCheckFlg(leader,144+job)) {
++    guildWindow(npc,leader,0,WINDOW_BUTTONTYPE_OK,28700,"\307\353\317\310\323\311\326\367\275\307\315\352\263\311\261\276\271\253\273\341\312\324\301\266\241\243"); return;
++  }
++  if (!seq) {
++    snprintf(msg,sizeof msg,"%s \241\244 \321\241\324\361\276\315\326\260\273\362\315\313\326\260\265\304\310\313",jobs[job]);
++    Guild_choose(npc,leader,28701,msg);
++    return;
++  }
++  if (CHAR_getWorkInt(leader,CHAR_WORKGUILD_NPC)!=npc+1) return;
++  int pick=CHAR_getWorkInt(leader,CHAR_WORKGUILD_PICK);
++  int slot=seq==28701 ? atoi(data)-1 : (pick%10)-1;
++  int c=Guild_member(leader,slot);
++  CHAR_setWorkInt(leader,CHAR_WORKGUILD_PICK,0);
++  if (!CHAR_CHECKINDEX(c) || (seq==28701 && button!=0) || (seq!=28701 && (seq!=28702 || button!=WINDOW_BUTTONTYPE_YES))) return;
++  int old=CHAR_getInt(c,PROFESSION_CLASS);
++  int gear=CHAR_getInt(c,CHAR_GUILD_GEAR), bit=1<<job;
++  int spaces=(gear & bit) || old ? 0 : job==1 ? 6 : 5;
++  const char *reason=NULL;
++  if (old && old!=job) reason="\322\321\323\320\306\344\313\373\326\260\322\265\243\254\307\353\317\310\324\332\324\255\271\253\273\341\315\313\326\260\241\243";
++  else if (!old && !slot && !NPC_EventCheckFlg(leader,4)) reason="\326\367\275\307\320\350\317\310\315\352\263\311\263\311\310\313\322\307\312\275\241\243";
++  else if (!old && CHAR_getInt(c,CHAR_LV)<80) reason="\276\315\326\260\320\350\322\252\264\357\265\275 80 \274\266\241\243";
++  else if (spaces && CHAR_findSurplusItemBox(c)<spaces) reason=spaces==6?"\312\327\264\316\301\354\310\241\327\260\261\270\320\350\277\325\263\366 6 \270\361\241\243":"\312\327\264\316\301\354\310\241\327\260\261\270\320\350\277\325\263\366 5 \270\361\241\243";
++  if (old) for(int i=0;i<CHAR_STARTITEMARRAY;i++) {
++    int item=CHAR_getItemIndex(c,i);
++    if (ITEM_CHECKINDEX(item) && ITEM_getInt(item,ITEM_NEEDPROFESSION)>0) reason="\307\353\317\310\320\266\317\302\326\260\322\265\327\250\323\303\327\260\261\270\241\243";
++  }
++  if (reason) { guildWindow(npc,leader,0,WINDOW_BUTTONTYPE_OK,28700,(char*)reason); return; }
++  int key=(c+1)*100+old*10+slot+1;
++  if (seq==28701) {
++    CHAR_setWorkInt(leader,CHAR_WORKGUILD_PICK,key);
++    snprintf(msg,sizeof msg,old?"%s \315\313\263\366%s\243\277\n\275\253\307\345\277\325\261\276\310\313\265\304\326\260\322\265\265\310\274\266\272\315\274\274\304\334\241\243\n\310\253\266\323\261\243\301\364\312\324\301\266\327\312\270\361\241\243":"%s \276\315\326\260%s\243\277\n\261\243\301\364\310\313\316\357\274\323\265\343\243\254\326\260\322\265\264\323 1 \274\266\277\252\312\274\241\243",
++      CHAR_getChar(c,CHAR_NAME),jobs[job]);
++    guildWindow(npc,leader,WINDOW_MESSAGETYPE_MESSAGE,WINDOW_BUTTONTYPE_YESNO,28702,msg);
++    return;
++  }
++  if (pick!=key) return;
++  CHAR_setWorkInt(leader,CHAR_WORKGUILD_NPC,0);
++  snprintf(msg,sizeof msg,"PROFESSION:%d|TeamGuild:1|",old?0:job);
++  if (!Action_RunDoEventAction(npc,c,msg) || CHAR_getInt(c,PROFESSION_CLASS)!=(old?0:job)) return;
++  if (spaces) {
++    char equipment[128];
++    strcpy(equipment,job==1?"2038*1,2039*1,2040*1,2041*1,2042*1,2043*1":job==2?"2028*1,2029*1,2030*1,2031*1,2032*1":"2033*1,2034*1,2035*1,2036*1,2037*1");
++    CHAR_setInt(c,CHAR_GUILD_GEAR,gear|bit);
++    NPC_ActionAddItem(c,equipment);
++  }
++  CHAR_complianceParameter(c);
++  CHAR_sendStatusString(c,"P");
++  CHAR_sendStatusString(c,"S");
++  snprintf(msg,sizeof msg,"%s %s%s\241\243",CHAR_getChar(c,CHAR_NAME),old?"\322\321\315\313\263\366":"\322\321\276\315\326\260",jobs[job]);
++  guildWindow(npc,leader,WINDOW_MESSAGETYPE_MESSAGE,WINDOW_BUTTONTYPE_OK,28700,msg);
++}
++
+ void NPC_WarpManTalked(int npc_index, int talkerindex, char *szMes, int color) {
+   char npcarg[NPC_UTIL_GETARGSTR_BUFSIZE];
+@@ -160,4 +267,5 @@
+       return;
+   }
++  if (Guild_class(npc_index)) { guildJob(npc_index,talkerindex,0,0,""); return; }
+   if (NPC_Util_GetArgStr(npc_index, npcarg, sizeof(npcarg)) == NULL) {
+     print("GetArgStrErr");
+@@ -370,4 +478,5 @@
+   if (NPC_Util_CharDistance(talkerindex, npc_index) > 2)
+     return;
++  if (Guild_class(npc_index)) { guildJob(npc_index,talkerindex,seqno,select,data); return; }
+   if (NPC_Util_GetArgStr(npc_index, npcarg, sizeof(npcarg)) == NULL) {
+     print("GetArgStrErr");
+--- a/server/gmsv/npc/npc_welfare.c
++++ b/server/gmsv/npc/npc_welfare.c
+@@ -19,4 +19,6 @@
+ 
+ static void NPC_Welfare_selectWindow(int meindex, int toindex, int num, int select);
++int Guild_member(int leader,int slot);
++void Guild_choose(int npc,int leader,int seq,char *title);
+ 
+ 
+@@ -38,5 +40,10 @@
+ 		if( NPC_Util_CharDistance( talkerindex, meindex ) > 1) return;
+ 	}
+-	NPC_Welfare_selectWindow( meindex, talkerindex,0,-1);
++	if (CHAR_getWorkInt(talkerindex,CHAR_WORKPARTYMODE)==CHAR_PARTY_LEADER) {
++        Guild_choose(meindex,talkerindex,28703,"\321\241\324\361\321\247\274\274\304\334\265\304\310\313\243\250\317\373\272\304\261\276\310\313\312\257\261\322\272\315\321\247\317\260\265\343\243\251");
++        return;
++    }
++    CHAR_setWorkInt(talkerindex,CHAR_WORKGUILD_PICK,0);
++    NPC_Welfare_selectWindow(meindex,talkerindex,0,-1);
+ }
+ 
+@@ -80,5 +87,20 @@
+ 	}
+ 
+-	makeStringFromEscaped( data);
++	int leader=talkerindex;
++    if (seqno==28703) {
++        if(select || CHAR_getWorkInt(leader,CHAR_WORKGUILD_NPC)!=meindex+1) return;
++        int slot=atoi(data)-1, who=Guild_member(leader,slot);
++        if (!CHAR_CHECKINDEX(who)) return;
++        CHAR_setWorkInt(leader,CHAR_WORKGUILD_PICK,(who+1)*10+slot+1);
++        NPC_Welfare_selectWindow(meindex,leader,0,-1);
++        return;
++    }
++    int pick=CHAR_getWorkInt(leader,CHAR_WORKGUILD_PICK);
++    if (pick) {
++        if (CHAR_getWorkInt(leader,CHAR_WORKGUILD_NPC)!=meindex+1) return;
++        talkerindex=Guild_member(leader,pick%10-1);
++        if (!CHAR_CHECKINDEX(talkerindex) || talkerindex+1!=pick/10) return;
++    }
++    makeStringFromEscaped( data);
+ 	getStringFromIndexWithDelim(data,"|",1,buf,sizeof(buf));
+ 	skill=atoi(buf);
+@@ -122,5 +144,5 @@
+ 			memset(token, -1, sizeof(token) );
+ 			sprintf( token, "您尚未就职!" );
+-			CHAR_talkToCli( talkerindex, meindex, token, CHAR_COLORYELLOW);
++			CHAR_talkToCli( leader, meindex, token, CHAR_COLORYELLOW);
+ 			CHAR_send_P_StatusString( talkerindex, CHAR_P_STRING_GOLD);
+ 			return;
+@@ -132,5 +154,5 @@
+ 			memset(token, -1, sizeof(token) );
+ 			sprintf( token, "此技能你不能学喔!" );
+-			CHAR_talkToCli( talkerindex, meindex, token, CHAR_COLORYELLOW);
++			CHAR_talkToCli( leader, meindex, token, CHAR_COLORYELLOW);
+ 			CHAR_send_P_StatusString( talkerindex, CHAR_P_STRING_GOLD);
+ 			return;
+@@ -147,5 +169,5 @@
+ 			memset(token, -1, sizeof(token) );
+ 			sprintf( token, "你目前没有学习点数!" );
+-			CHAR_talkToCli( talkerindex, meindex, token, CHAR_COLORYELLOW);
++			CHAR_talkToCli( leader, meindex, token, CHAR_COLORYELLOW);
+ 			CHAR_send_P_StatusString( talkerindex, CHAR_P_STRING_GOLD);
+ 			return;
+@@ -174,5 +196,5 @@
+ 					char token[256];	
+ 					sprintf( token, "需先学会任１种战斗技能才能学习！");
+-					CHAR_talkToCli( talkerindex, meindex, token, CHAR_COLORYELLOW);
++					CHAR_talkToCli( leader, meindex, token, CHAR_COLORYELLOW);
+ 					CHAR_send_P_StatusString( talkerindex, CHAR_P_STRING_GOLD);
+ 					return;
+@@ -204,5 +226,5 @@
+ 					memset(token, -1, sizeof(token) );
+ 					sprintf( token, "尚未学会%s!", PROFESSION_SKILL_getChar( limit, PROFESSION_SKILL_NAME) );
+-					CHAR_talkToCli( talkerindex, -1, token, CHAR_COLORYELLOW);
++					CHAR_talkToCli( leader, -1, token, CHAR_COLORYELLOW);
+ 					CHAR_send_P_StatusString( talkerindex, CHAR_P_STRING_GOLD);
+ 					return;
+@@ -211,5 +233,5 @@
+ 					memset(token, -1, sizeof(token) );
+ 					sprintf( token, "%s熟练度不足%d!", PROFESSION_SKILL_getChar( limit, PROFESSION_SKILL_NAME), need_percent );
+-					CHAR_talkToCli( talkerindex, -1, token, CHAR_COLORYELLOW);
++					CHAR_talkToCli( leader, -1, token, CHAR_COLORYELLOW);
+ 					CHAR_send_P_StatusString( talkerindex, CHAR_P_STRING_GOLD);
+ 					return;
+@@ -230,5 +252,5 @@
+ 			}
+ 			sprintf( msg, "%s 任一种技能", msg );
+-			CHAR_talkToCli( talkerindex, -1, msg, CHAR_COLORYELLOW);
++			CHAR_talkToCli( leader, -1, msg, CHAR_COLORYELLOW);
+ 			CHAR_send_P_StatusString( talkerindex, CHAR_P_STRING_GOLD);
+ 
+@@ -257,9 +279,9 @@
+ 			if( CHAR_getInt( talkerindex, CHAR_TRANSMIGRATION) < trans){ 
+ 				if( NPC_Util_GetStrFromStrWithDelim( argstr, "trans_msg", msg, sizeof(msg) ) != NULL){
+-                    CHAR_talkToCli( talkerindex, meindex, msg, CHAR_COLORYELLOW);
++                    CHAR_talkToCli( leader, meindex, msg, CHAR_COLORYELLOW);
+ 				    return;
+ 				}
+ 				else{
+-                    CHAR_talkToCli( talkerindex, meindex, "您的转生次数不够哦。", CHAR_COLORYELLOW);
++                    CHAR_talkToCli( leader, meindex, "您的转生次数不够哦。", CHAR_COLORYELLOW);
+ 				    return;
+ 				}
+@@ -288,5 +310,5 @@
+ 		CHAR_sendStatusString( talkerindex , "S");
+ 
+-		NPC_Welfare_selectWindow( meindex, talkerindex,0,-1);
++		
+ 	}
+ 
+@@ -297,4 +319,5 @@
+ 		
+ 		CHAR_setInt( talkerindex, PROFESSION_SKILL_POINT, next_profession_skill_point );
++        NPC_Welfare_selectWindow(meindex,leader,0,-1);
+ 		
+ 		memset(token, -1, sizeof(token) );
+@@ -302,5 +325,5 @@
+ 				,PROFESSION_SKILL_getChar( skillarray, PROFESSION_SKILL_NAME )
+ 				,next_profession_skill_point );
+-		CHAR_talkToCli( talkerindex, -1, token, CHAR_COLORYELLOW);
++		CHAR_talkToCli( leader, -1, token, CHAR_COLORYELLOW);
+     
+ 		CHAR_sendCToArroundCharacter( CHAR_getWorkInt( talkerindex , CHAR_WORKOBJINDEX ));
+@@ -338,5 +361,8 @@
+ 	}
+ 
+-	sprintf(token,"1|%s|%s", CHAR_getChar(meindex,CHAR_NAME), msg);
++	int pick=CHAR_getWorkInt(toindex,CHAR_WORKGUILD_PICK);
++    int learner=pick ? Guild_member(toindex,pick%10-1) : toindex;
++    if (!CHAR_CHECKINDEX(learner) || (pick && learner+1!=pick/10)) return;
++    sprintf(token,"1|%s|%s", CHAR_getChar(meindex,CHAR_NAME), msg);
+ 		
+ 	if( NPC_Util_GetStrFromStrWithDelim( argstr, "skill_rate", msg, sizeof( msg)) != NULL){
+@@ -375,5 +401,8 @@
+ 	}
+ 
+-	GmsvServer_WN_send( fd, WINDOW_MESSAGETYPE_PROFESSIONSHOP, 
++	char meta[256];
++    snprintf(meta,sizeof meta,"|@learner|%s|%d|%d",CHAR_getChar(learner,CHAR_NAME),CHAR_getInt(learner,CHAR_GOLD),CHAR_getInt(learner,PROFESSION_SKILL_POINT));
++    strcat(token,meta);
++    GmsvServer_WN_send( fd, WINDOW_MESSAGETYPE_PROFESSIONSHOP, 
+ 				WINDOW_BUTTONTYPE_NONE, 
+ 				WINDOW_MESSAGETYPE_PROFESSIONSHOP,
+--- a/server/gmsv/npc/npcutil.c
++++ b/server/gmsv/npc/npcutil.c
+@@ -1304,4 +1304,6 @@
+   point = point | (1 << shift);
+   CHAR_setInt(talker, CHAR_ENDEVENT + array, point);
++  if (shiftbit>=145 && shiftbit<=147)
++    CHAR_setInt(talker,CHAR_NOWEVENT5,CHAR_getInt(talker,CHAR_NOWEVENT5)&~(1<<shift));
+ }
+ 
+@@ -1393,4 +1395,6 @@
+     point = point ^ (1 << shift);
+     CHAR_setInt(talker, CHAR_ENDEVENT + array, point);
++  if (shiftbit>=145 && shiftbit<=147)
++    CHAR_setInt(talker,CHAR_NOWEVENT5,CHAR_getInt(talker,CHAR_NOWEVENT5)&~(1<<shift));
+   }
+ }
+@@ -1594,4 +1598,6 @@
+       point = point ^ (1 << shift);
+       CHAR_setInt(talker, CHAR_ENDEVENT + array, point);
++  if (shiftbit>=145 && shiftbit<=147)
++    CHAR_setInt(talker,CHAR_NOWEVENT5,CHAR_getInt(talker,CHAR_NOWEVENT5)&~(1<<shift));
+     }
+   } else if (shiftbit <= 510) {
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -1355,4 +1355,10 @@
+ 
+   NETWATCH_set("CHAR_login.character_check", clifd, "ACCharLoad");
++  // Migrate completed guild trials and previously issued starter equipment.
++  CHAR_setInt(char_index, CHAR_NOWEVENT5, CHAR_getInt(char_index, CHAR_NOWEVENT5) &
++              ~(CHAR_getInt(char_index, CHAR_ENDEVENT5) & (7<<17)));
++  int guildClass=CHAR_getInt(char_index, PROFESSION_CLASS);
++  if (guildClass>=1 && guildClass<=3)
++    CHAR_setInt(char_index, CHAR_GUILD_GEAR, CHAR_getInt(char_index, CHAR_GUILD_GEAR)|(1<<guildClass));
+   CHAR_complianceParameter(char_index);
+   // 检查人物身上

@@ -126,7 +126,8 @@ def talk_edges(npc: Path):
         for cond, w in pairs:
             cond = cond.strip()
             tf, tx, ty = (int(t) for t in w)
-            if not tf or tf == fl or tf in got:
+            # 水苍 8 楼的看门人把队伍送到门内，仍在同一层。
+            if not tf or (tf == fl and fl != 21308) or tf in got:
                 continue
             got.add(tf)
             ok = not cond or _free_ok(cond)
@@ -149,7 +150,8 @@ def fight_edges(npc: Path):
         if not all(g.values()):
             continue
         tf, tx, ty = (int(g[k].group(1)) for k in ("warpfl", "warpx", "warpy"))
-        if tf and tf != fl:
+        # 碧青 8 楼打赢守护兽才会传到另一侧，不能沿原路下楼。
+        if tf and (tf != fl or fl == 21208):
             out.append([fl, sp[0], sp[1], tf, tx, ty, 3, 1])
     return out
 

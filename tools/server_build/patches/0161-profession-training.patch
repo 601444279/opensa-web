@@ -1,0 +1,289 @@
+--- a/server/gmsv/include/profession_skill.h
++++ b/server/gmsv/include/profession_skill.h
+@@ -7,7 +7,7 @@
+ 
+ #define PROFESSION_MAX_LEVEL 26			// 职业等级上限  26级
+ #define PROFESSION_SKILL_MAX_LEVEL 100 	// 技能等级上限 100级
+-#define PROFESSION_SKILL_ADD_POINT 1   // 升级检定通过，增加经验值
++#define PROFESSION_SKILL_ADD_POINT 20   // 升级检定通过，增加经验值
+ // 职业别
+ typedef enum
+ {
+@@ -84,7 +84,8 @@
+ void PROFESSION_SKILL_LVEVEL_UP( int char_index, char *name );
+ void PROFESSION_LEVEL_CHECK_UP( int char_index );
+ void PROFESSION_NORMAL_SKILL_LEVLE_UP(Skill* skill, int Pskillid, int char_index );
+-void PROFESSION_SKILL_WEAPON_FOCUS_LVEVEL_UP( int char_index, char *name );
++int PROFESSION_weaponSkillId(int weapon);
++void PROFESSION_SKILL_WEAPON_FOCUS_LVEVEL_UP(int char_index, int critical);
+ void PROFESSION_SKILL_DUAL_WEAPON_LVEVEL_UP( int char_index, char *name );
+ int PROFESSION_SKILL_DEC_COST_MP( int char_index, int skill, int Pskillid, int skill_level );
+ int PROFESSION_SKILL_ADDSK( int char_index, int skill, int level );
+--- a/server/gmsv/battle/profession_skill.c
++++ b/server/gmsv/battle/profession_skill.c
+@@ -490,80 +490,34 @@
+   return;
+ }
+ 
+-void PROFESSION_SKILL_WEAPON_FOCUS_LVEVEL_UP(int char_index, char *name) {
+-  int skill = -1;
+-  int skillid = 0, Pskillid = 0, i;
+-  char *skill_name = "\0", *pszOption = "\0", *pszP, diff[20];
+-  int WeaponType = -1;
+-  CHAR_HaveSkill *hskill;
+-
+-  memset(diff, -1, sizeof(diff));
+-  WeaponType = BATTLE_GetWepon(char_index);
+-
+-  switch (WeaponType) {
+-  case ITEM_AXE:
+-    sprintf(diff, "斧子");
+-    break;
+-  case ITEM_CLUB:
+-    sprintf(diff, "棍棒");
+-    break;
+-  case ITEM_SPEAR:
+-    sprintf(diff, "矛");
+-    break;
+-  case ITEM_BOW:
+-    sprintf(diff, "弓");
+-    break;
+-  case ITEM_BOOMERANG:
+-    sprintf(diff, "镖");
+-    break;
+-  case ITEM_BOUNDTHROW:
+-    sprintf(diff, "Ͷ");
+-    break;
+-  case ITEM_BREAKTHROW:
+-    sprintf(diff, "ʯ");
+-    break;
+-  default:
+-    sprintf(diff, "无");
+-    break;
+-  }
+-
+-  for (i = 0; i < CHAR_SKILLMAXHAVE; i++) {
+-    skillid = CHAR_getCharSkill(char_index, i);
+-    Pskillid = PROFESSION_SKILL_getskillArray(skillid);
+-    if (Pskillid < 0)
+-      continue;
+-
+-    skill_name = PROFESSION_SKILL_getChar(Pskillid, PROFESSION_SKILL_FUNCNAME);
+-    if (skill_name == "\0")
+-      continue;
+-
+-    pszOption = PROFESSION_SKILL_getChar(Pskillid, PROFESSION_SKILL_OPTION);
+-    if (pszOption == "\0")
+-      continue;
+-
+-    if ((strcmp(skill_name, name)) == 0) {
+-      if ((pszP = strstr(pszOption, diff)) != NULL) {
+-        skill = i;
+-        break;
+-      }
+-    }
+-  }
+-
+-  if ((skill < 0) || (skill > CHAR_SKILLMAXHAVE))
++// profession.txt IDs are stable across GBK and UTF-8 builds.
++int PROFESSION_weaponSkillId(int weapon) {
++  switch (weapon) {
++  case ITEM_SPEAR: return 26;
++  case ITEM_AXE: return 27;
++  case ITEM_CLUB: return 28;
++  case ITEM_BOW: return 29;
++  case ITEM_BOOMERANG: return 30;
++  case ITEM_BREAKTHROW: return 31;
++  case ITEM_BOUNDTHROW: return 32;
++  default: return -1;
++  }
++}
++
++void PROFESSION_SKILL_WEAPON_FOCUS_LVEVEL_UP(int char_index, int critical) {
++  int id = PROFESSION_weaponSkillId(BATTLE_GetWepon(char_index));
++  if (id < 0) return;
++  for (int i = 0; i < CHAR_SKILLMAXHAVE; ++i) {
++    if (CHAR_getCharSkill(char_index, i) != id) continue;
++    int index = PROFESSION_SKILL_getskillArray(id);
++    if (index < 0) return;
++    Skill *skill = &CHAR_getCharHaveSkill(char_index, i)->skill;
++    PROFESSION_NORMAL_SKILL_LEVLE_UP(skill, index, char_index);
++    if (critical) PROFESSION_NORMAL_SKILL_LEVLE_UP(skill, index, char_index);
+     return;
+-
+-  skillid = CHAR_getCharSkill(char_index, skill);
+-  Pskillid = PROFESSION_SKILL_getskillArray(skillid);
+-  if (Pskillid == -1)
+-    return;
+-
+-  hskill = CHAR_getCharHaveSkill(char_index, skill);
+-
+-  PROFESSION_NORMAL_SKILL_LEVLE_UP(&hskill->skill, Pskillid, char_index);
+-  return;
+-}
+-
+-// 耗损 MP
++  }
++}
++
+ int PROFESSION_SKILL_DEC_COST_MP(int char_index, int skill, int Pskillid,
+                                  int skill_level) {
+ 
+@@ -610,18 +564,20 @@
+   rand_num2 = RAND(0, up_fix_value);
+ 
+   if (rand_num > skill_level + rand_num2) {
+-    skill_level += PROFESSION_SKILL_ADD_POINT;
++    int previous = skill_level;
++    skill_level = min(skill_level + PROFESSION_SKILL_ADD_POINT,
++                      PROFESSION_SKILL_MAX_LEVEL * 100);
+     SKILL_setInt(skill, SKILL_LEVEL, skill_level);
+ 
+-    if ((skill_level % 100) == 0) {
++    if (skill_level / 100 > previous / 100) {
+       char msg[256];
+       sprintf(msg, "%s技能熟练度上升为%d",
+               PROFESSION_SKILL_getChar(Pskillid, PROFESSION_SKILL_NAME),
+               skill_level / 100);
+       CHAR_talkToCli(char_index, -1, msg, CHAR_COLORYELLOW);
+-      CHAR_sendStatusString(char_index, "S");
+-      PROFESSION_LEVEL_CHECK_UP(char_index);
+     }
++    CHAR_sendStatusString(char_index, "S");
++    PROFESSION_LEVEL_CHECK_UP(char_index);
+   }
+   return;
+ }
+@@ -633,6 +589,7 @@
+   CHAR_HaveSkill *hskill;
+ 
+   // 下一级职业升级点数
++  if (old_level < 1 || old_level >= PROFESSION_MAX_LEVEL) return;
+   next_level_need_point = old_level * 70 * 100;
+ 
+   for (i = 0; i < CHAR_SKILLMAXHAVE; i++) {
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -10444,9 +10444,8 @@
+ 
+   {
+     int i = 0, Pskillid = -1, skillid = -1;
+-    int value = 0, old_value = 0, WeaponType = -1;
+-    int rate = 0;
+-    char *skill_name, *pszOption, *pszP;
++    int value = 0, old_value = 0;
++    char *skill_name;
+     CHAR_HaveSkill *hskill;
+ 
+     for (i = 0; i < CHAR_SKILLMAXHAVE; i++) {
+@@ -10583,7 +10582,6 @@
+                 if ((strcmp(skill_name, "PROFESSION_WEAPON_FOCUS")) == 0) {
+                   int skill_level = 0;
+ 
+-                  rate = 0;
+                   if (profession_class !=
+                       PROFESSION_SKILL_getInt(
+                           Pskillid, PROFESSION_SKILL_PROFESSION_CLASS))
+@@ -10594,50 +10592,7 @@
+                   skill_level = SKILL_getInt(&hskill->skill, SKILL_LEVEL);
+                   skill_level = PROFESSION_CHANGE_SKILL_LEVEL_A(skill_level);
+ 
+-                  // 技能参数
+-                  pszOption = PROFESSION_SKILL_getChar(Pskillid,
+-                                                       PROFESSION_SKILL_OPTION);
+-                  if (pszOption == "\0")
+-                    continue;
+-
+-                  // 装备武器
+-                  WeaponType = BATTLE_GetWepon(char_index);
+-
+-                  switch (WeaponType) {
+-                  case ITEM_AXE:
+-                    if ((pszP = strstr(pszOption, "斧")) != NULL)
+-                      rate = 1;
+-                    break;
+-                  case ITEM_CLUB:
+-                    if ((pszP = strstr(pszOption, "棍")) != NULL)
+-                      rate = 1;
+-                    break;
+-                  case ITEM_SPEAR:
+-                    if ((pszP = strstr(pszOption, "ǹ")) != NULL)
+-                      rate = 1;
+-                    break;
+-                  case ITEM_BOW:
+-                    if ((pszP = strstr(pszOption, "弓")) != NULL)
+-                      rate = 1;
+-                    break;
+-                  case ITEM_BOOMERANG: // 回旋标
+-                    if ((pszP = strstr(pszOption, "镖")) != NULL)
+-                      rate = 1;
+-                    break;
+-                  case ITEM_BOUNDTHROW: // 投掷斧头
+-                    if ((pszP = strstr(pszOption, "Ͷ")) != NULL)
+-                      rate = 1;
+-                    break;
+-                  case ITEM_BREAKTHROW: // 投掷石
+-                    if ((pszP = strstr(pszOption, "ʯ")) != NULL)
+-                      rate = 1;
+-                    break;
+-                  default:
+-                    rate = 0;
+-                    break;
+-                  }
+-
+-                  if (rate == 1) {
++                  if (skillid == PROFESSION_weaponSkillId(BATTLE_GetWepon(char_index))) {
+                     old_value =
+                         CHAR_getWorkInt(char_index, CHAR_MYSKILLSTRPOWER);
+ 
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -1506,8 +1506,6 @@
+     iRet = BATTLE_RET_CRITICAL;
+ #ifdef _CHAR_PROFESSION
+     if (CHAR_getInt(attackindex, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER) {
+-      PROFESSION_SKILL_WEAPON_FOCUS_LVEVEL_UP(attackindex,
+-                                              "PROFESSION_WEAPON_FOCUS");
+       PROFESSION_SKILL_DUAL_WEAPON_LVEVEL_UP(attackindex,
+                                              "PROFESSION_DUAL_WEAPON");
+     }
+@@ -1516,6 +1514,13 @@
+     (*pDamage) = BATTLE_DamageCalc(attackindex, defindex);
+     iRet = BATTLE_RET_NORMAL;
+   }
++
++#ifdef _CHAR_PROFESSION
++  if (*pDamage > 0 && CHAR_getInt(attackindex, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER &&
++      CHAR_getInt(attackindex, PROFESSION_CLASS) > 0 &&
++      CHAR_getInt(defindex, CHAR_WHICHTYPE) == CHAR_TYPEENEMY)
++    PROFESSION_SKILL_WEAPON_FOCUS_LVEVEL_UP(attackindex, iRet == BATTLE_RET_CRITICAL);
++#endif
+ 
+   if (opt == BATTLE_COM_S_GBREAK) {
+   } else
+--- a/server/gmsv/char/skill.c
++++ b/server/gmsv/char/skill.c
+@@ -232,20 +232,20 @@
+   int skill_level = 0, cost_mp = 0;
+ 
+   // 人物技能等级
+-  skill_level = SKILL_getInt(skill, SKILL_LEVEL);
++  skill_level = SKILL_getRealInt(skill, SKILL_LEVEL);
+ 
+   // 耗费MP
+   if ((cost_mp = PROFESSION_MAGIC_COST_MP(char_index, skill_num)) == -1)
+     cost_mp = PROFESSION_SKILL_getInt(Pskill, PROFESSION_SKILL_COST_MP);
+ 
+   snprintf(ITEM_statusStringBuffer, sizeof(ITEM_statusStringBuffer),
+-           "%d|%d|%d|%d|%d|%d|%d|%s|%s",
++           "%d|%d|%d|%d|%d|%d|%d.%02d|%s|%s",
+            PROFESSION_SKILL_getInt(Pskill, PROFESSION_SKILL_USE_FLAG),
+            SKILL_getInt(skill, SKILL_IDENTITY),
+            PROFESSION_SKILL_getInt(Pskill, PROFESSION_SKILL_TARGET),
+            PROFESSION_SKILL_getInt(Pskill, PROFESSION_SKILL_KIND),
+            PROFESSION_SKILL_getInt(Pskill, PROFESSION_SKILL_ICON), cost_mp,
+-           skill_level, PROFESSION_SKILL_getChar(Pskill, PROFESSION_SKILL_NAME),
++           skill_level / 100, skill_level % 100, PROFESSION_SKILL_getChar(Pskill, PROFESSION_SKILL_NAME),
+            PROFESSION_SKILL_getChar(Pskill, PROFESSION_SKILL_TXT));
+ 
+   return ITEM_statusStringBuffer;

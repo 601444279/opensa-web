@@ -1,0 +1,139 @@
+--- a/server/gmsv/npc/npc_petskillshop.c
++++ b/server/gmsv/npc/npc_petskillshop.c
+@@ -80,6 +80,26 @@
+ 	}
+ }
+ 
++// Companion numbers match companionAccount(), independent of party order.
++static int teachingOwner(int leader, int companion)
++{
++	if (companion == 0) return leader;
++	if (companion < 1 || companion > 4 ||
++	    CHAR_getWorkInt(leader, CHAR_WORKPARTYMODE) != CHAR_PARTY_LEADER) return -1;
++	char key[17];
++	snprintf(key, sizeof(key), "%.14sc%d", CHAR_getChar(leader, CHAR_CDKEY), companion);
++	for (int i = 1; i < CHAR_PARTYMAX; i++) {
++		int ch = CHAR_getPartyIndex(leader, i);
++		if (CHAR_CHECKINDEX(ch) && !strcmp(CHAR_getChar(ch, CHAR_CDKEY), key) &&
++		    CHAR_getWorkInt(ch, CHAR_WORKPARTYINDEX1) == leader &&
++		    CHAR_getWorkInt(ch, CHAR_WORKBATTLEMODE) == BATTLE_CHARMODE_NONE &&
++		    CHAR_getWorkInt(ch, CHAR_WORKTRADEMODE) == CHAR_TRADE_FREE &&
++		    CHAR_getInt(ch, CHAR_FLOOR) == CHAR_getInt(leader, CHAR_FLOOR))
++			return ch;
++	}
++	return -1;
++}
++
+ void NPC_PetSkillShopWindowTalked( int meindex, int talkerindex, 
+ 								int seqno, int select, char *data)
+ {
+@@ -106,45 +126,32 @@
+ 		return;
+ 	}
+ 	makeStringFromEscaped( data);
+-	getStringFromIndexWithDelim(data,"|",1,buf,sizeof(buf));
+-	skill=atoi(buf);
+-	getStringFromIndexWithDelim(data,"|",2,buf,sizeof(buf));
+-	pet=atoi(buf);
+-	getStringFromIndexWithDelim(data,"|",3,buf,sizeof(buf));
+-	slot=atoi(buf);
+-	getStringFromIndexWithDelim(data,"|",4,buf,sizeof(buf));
+-	cost=atoi(buf);
+-
+-	if( NPC_Util_GetStrFromStrWithDelim( argstr, "pet_skill", msg, sizeof( msg)) != NULL){
+-		getStringFromIndexWithDelim(msg,",",skill,buf,sizeof(buf));
+-		skillID=atoi(buf);
+-	}
+-
++	// Original four fields, then companion, expected pet template, level and old skill.
++	int companion = 0, templateId = -1, level = -1, previous = -1;
++	int fields = sscanf(data, "%d|%d|%d|%d|%d|%d|%d|%d",
++	                    &skill, &pet, &slot, &cost, &companion, &templateId, &level, &previous);
++	if ((fields != 4 && fields != 8) || skill < 1 || skill > 256 ||
++	    pet < 1 || pet > CHAR_MAXPETHAVE || slot < 1 || !CHAR_CHECKPETSKILLINDEX(slot-1) ||
++	    CHAR_getWorkInt(talkerindex, CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_NONE ||
++	    CHAR_getWorkInt(talkerindex, CHAR_WORKTRADEMODE) != CHAR_TRADE_FREE) goto fail;
++	int owner = teachingOwner(talkerindex, companion);
++	if (!CHAR_CHECKINDEX(owner)) goto fail;
++	petindex = CHAR_getCharPet(owner, pet-1);
+ 	slot--;
+-	if( !CHAR_CHECKPETSKILLINDEX( slot)){
+-	 	CHAR_send_P_StatusString( talkerindex, CHAR_P_STRING_GOLD);
+-		return ; 
+-	}
+-	petindex = CHAR_getCharPet( talkerindex, pet-1);
+-    if( !CHAR_CHECKINDEX(petindex) ){
+-    	CHAR_send_P_StatusString( talkerindex, CHAR_P_STRING_GOLD);
+-    	return ;
+-	}
+-	if(skillID < 0) return ;
+-
+-	if(petindex == -1){
+-		print("petskillshop.c:170 PetindexError");
+-		return;
+-	}
+-
+-	if( CHAR_getWorkInt( CONNECT_getCharaindex(fd),
+-                         CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_NONE) return ;
++	if (!CHAR_CHECKINDEX(petindex) || slot >= CHAR_getInt(petindex, CHAR_SLOT)) goto fail;
++	if (fields == 8 && (templateId != CHAR_getInt(petindex, CHAR_PETID) ||
++	    level != CHAR_getInt(petindex, CHAR_LV) || previous != CHAR_getPetSkill(petindex, slot))) goto fail;
++	if (!NPC_Util_GetStrFromStrWithDelim(argstr, "pet_skill", msg, sizeof(msg)) ||
++	    !getStringFromIndexWithDelim(msg, ",", skill, buf, sizeof(buf))) goto fail;
++	skillID = atoi(buf);
++	if (skillID < 0 || CHAR_getPetSkill(petindex, slot) == skillID) goto fail;
++	int quoted = cost;
+ 	if( NPC_Util_GetStrFromStrWithDelim( argstr, "skill_rate", msg, sizeof( msg)) != NULL){
+ 		rate = atof( msg);
+ 	}
+ 
+ 	petskillindex =  PETSKILL_getPetskillArray( skillID );
+-	if(petskillindex == -1){
++	if(!PETSKILL_CHECKINDEX(petskillindex) || PETSKILL_getInt(petskillindex, PETSKILL_ILLEGAL) == 1){
+ 		CHAR_send_P_StatusString( talkerindex, CHAR_P_STRING_GOLD);
+ 		return ;
+ 	}
+@@ -152,7 +159,7 @@
+ 	cost = PETSKILL_getInt( petskillindex, PETSKILL_COST );
+ 	cost = cost * rate;
+ 
+-	if(CHAR_getInt(talkerindex,CHAR_GOLD) < cost){
++	if(cost < 0 || quoted != cost || CHAR_getInt(talkerindex,CHAR_GOLD) < cost){
+ 		CHAR_send_P_StatusString( talkerindex, CHAR_P_STRING_GOLD);
+ 		return;
+ 	}
+@@ -167,17 +174,20 @@
+ 	CHAR_DelGold( talkerindex, cost );
+ 	
+ 	snprintf( msgbuf, sizeof( msgbuf ), "W%d",pet-1);
+-	CHAR_sendStatusString( talkerindex, msgbuf );
++	CHAR_sendStatusString( owner, msgbuf );
+ 	snprintf( msgbuf, sizeof( msgbuf ), "K%d",pet-1);
+-	CHAR_sendStatusString( talkerindex, msgbuf );
++	CHAR_sendStatusString( owner, msgbuf );
+ 	NPC_PetSkillShop_selectWindow( meindex, talkerindex,0,-1);
++	return;
++fail:
++	CHAR_send_P_StatusString(talkerindex, CHAR_P_STRING_GOLD);
+ }
+ 
+ BOOL NPC_PetSkillMakeStr(int meindex,int toindex,int select)
+ {
+ 
+ 	char argstr[NPC_UTIL_GETARGSTR_BUFSIZE];
+-	char msg[256];
++	char msg[512];
+ 	double rate=1.0;
+ 	int i=0;
+ 	char token[NPC_UTIL_GETARGSTR_LINEMAX];
+@@ -233,8 +243,8 @@
+ 			sprintf(token2,"|%s|%d|%s",	PETSKILL_getChar(skillarray, PETSKILL_NAME), 
+ 															cost, PETSKILL_getChar(skillarray, PETSKILL_COMMENT));
+ #else
+-			sprintf(token2,"|%s|%d|%s|0",	PETSKILL_getChar(skillarray, PETSKILL_NAME), 
+-															cost, PETSKILL_getChar(skillarray, PETSKILL_COMMENT));
++			sprintf(token2,"|%s|%d|%s|%d",	PETSKILL_getChar(skillarray, PETSKILL_NAME), 
++															cost, PETSKILL_getChar(skillarray, PETSKILL_COMMENT), i-1);
+ #endif
+ 
+ 			strcat(token,token2);

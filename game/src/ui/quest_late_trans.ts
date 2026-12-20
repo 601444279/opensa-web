@@ -29,6 +29,11 @@ interface Ctx {
 interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 
 const at = (floor: number, x: number, y: number, who: string): Where => ({ floor, x, y, who });
+export const JOB_GUILDS = [
+  { name: '白狼勇士', event: 145, mentor: at(8216, 26, 26, '吉可因'), where: at(8216, 28, 23, '拉斐尔') },
+  { name: '追猎者', event: 147, mentor: at(8217, 21, 18, '可叶'), where: at(8217, 17, 14, '奈尔秋') },
+  { name: '暗灵法师', event: 146, mentor: at(8218, 13, 25, '希尔'), where: at(8218, 17, 21, '萨哈克') },
+];
 const inF = (c: Ctx, lo: number, hi: number) => c.floor >= lo && c.floor <= hi;
 
 const T = '【转生】';
@@ -36,12 +41,12 @@ const ADULT: QState = { kind: 'locked', step: { text: '先做完成人仪式（4
 
 // ---- 漆黑的洞窟（giiru/event/sikkoku/sikkoku.create、300/sb_sikkoku.create）----
 // 入口吉鲁岛 300(108,225) 守门人２：FREE:LV>79&ENDEV=39&ENDEV=40&ENDEV=42&ENDEV=46（genout/wpm_300_108_225）
-// 地下 10 楼 漆黑的守护兽（110 级 + 4 只 100 级）打赢才到 11 楼；地下 20 楼 帖拉所伊朵（120 级 + 9 只 100~105 级）打赢才进精灵王那间 32021
+// 地下 10 楼 漆黑的守护兽（112 级 + 4 只 105 级）打赢才到 11 楼；地下 20 楼 帖拉所伊朵（124 级 + 9 只 114~117 级）打赢才进精灵王那间 32021
 // 护士：地下 7 楼 (27,54)、地下 14 楼 (51,11)
 function toSpiritKing(c: Ctx, why: string): Step {
   if (c.floor === 32021) return { text: `找精灵王${why}`, where: at(32021, 31, 28, '精灵王') };
-  if (inF(c, 32011, 32020)) return { text: `打赢帖拉所伊朵，再找精灵王${why}`, where: at(32020, 20, 9, '帖拉所伊朵（漆黑的洞窟地下 20 楼）'), tip: '硬仗：全队准备。120 级帖拉所伊朵带 9 只 100~105 级的怪，打赢直接送进精灵王那间。地下 14 楼 (51,11) 有护士' };
-  return { text: `下漆黑的洞窟，打到地下 20 楼找精灵王${why}`, where: at(32010, 54, 30, '漆黑的守护兽（漆黑的洞窟地下 10 楼）'), tip: '硬仗：地下 10/20 楼是 5/10 只守卫，整段。入口吉鲁岛 (108,225) 守门人：80 级、大地/火/风/水四个精灵任务都做完才放行。地下 10 楼要打赢 110 级漆黑的守护兽才能往下，地下 7 楼 (27,54) 有护士' };
+  if (inF(c, 32011, 32020)) return { text: `打赢帖拉所伊朵，再找精灵王${why}`, where: at(32020, 20, 9, '帖拉所伊朵（漆黑的洞窟地下 20 楼）'), tip: '硬仗：全队准备。124 级帖拉所伊朵带 9 只 114~117 级的怪，打赢直接送进精灵王那间。地下 14 楼 (51,11) 有护士' };
+  return { text: `下漆黑的洞窟，打到地下 20 楼找精灵王${why}`, where: at(32010, 54, 30, '漆黑的守护兽（漆黑的洞窟地下 10 楼）'), tip: '硬仗：地下 10/20 楼是 5/10 只守卫，整段。入口吉鲁岛 (108,225) 守门人：80 级、大地/火/风/水四个精灵任务都做完才放行。地下 10 楼要打赢 112 级漆黑的守护兽才能往下，地下 7 楼 (27,54) 有护士' };
 }
 
 // ---- 转生送的宠物（777/ten.arg：按出生村 萨姆吉尔/玛丽娜丝/加加/卡鲁它那 排顺序，第 n 转拿第 n 个；enemy1.txt 1377~1381）----
@@ -64,7 +69,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       if (!c.has('拉鲁的项链')) return { kind: 'doing', step: { text: '项链丢了，回去找拉鲁再要一条', where: laru } };
       if (!c.has('雅哈奴的日记')) return { kind: 'doing', step: { text: '找伊布拿雅哈奴的日记', where: at(200, 158, 1005, '伊布') } };
       if (c.floor === 21015) return { kind: 'doing', step: { text: '日记和项链交给女神蒂亚特', where: at(21015, 10, 8, '女神蒂亚特') } };
-      return { kind: 'doing', step: { text: '下琉璃的洞窟，打赢 14 楼的大地的守护兽', where: at(21014, 14, 14, '大地的守护兽（琉璃的洞窟 14 楼）'), tip: '硬仗：全队准备。入口加鲁卡 (358,671) 守人要 65 级；3 楼大地的审判看你接了任务才放行。守护兽 73 级、带 9 只 62~66 级的怪，打赢传到 15 楼' } };
+      return { kind: 'doing', step: { text: '下琉璃的洞窟，打赢 14 楼的大地的守护兽', where: at(21014, 14, 14, '大地的守护兽（琉璃的洞窟 14 楼）'), tip: '硬仗：全队准备。入口加鲁卡 (358,671) 守人要 65 级；3 楼大地的审判看你接了任务才放行。守护兽 82 级、带 9 只 77 级的怪，打赢传到 15 楼' } };
     },
   },
   {
@@ -76,7 +81,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       if (!c.end(4)) return ADULT;
       if (!c.now(40)) return { kind: 'todo', step: { text: '找达那村的真红，接精灵仪式', where: at(5106, 26, 15, '真红（达那村长老房间）'), tip: '达那村在吉鲁岛' } };
       if (!c.has('不死鸟的羽毛[火]')) return { kind: 'doing', step: { text: '去拉多拉山山顶找不死鸟要羽毛', where: at(20309, 46, 45, '不死鸟（拉多拉山山顶）'), tip: '从加鲁卡 (421,577) 进拉多拉的回廊，经拉多拉洞窟往上走到山顶' } };
-      return { kind: 'doing', step: { text: '羽毛交给深红的洞窟地下 9 楼的伊拉', where: at(30016, 26, 30, '伊拉（深红的洞窟地下 9 楼）'), tip: '硬仗：每场 10 只，全队准备。吉鲁岛 (383,299) 进巴那姆的洞窟，地下 2 楼 (45,41) 守人要 65 级。地下 7、9 楼有 70/75 级火之守护兽' } };
+      return { kind: 'doing', step: { text: c.floor === 5000 ? '坐加美航空到北吉鲁区，再去深红地下 9 楼交羽毛' : '羽毛交给深红的洞窟地下 9 楼的伊拉', where: at(30016, 26, 30, '伊拉（深红的洞窟地下 9 楼）'), tip: '从拉多拉山下山，经海底通路到福尔德村。加美航空选北吉鲁区（每人 3000 石币），穿过北吉鲁山岭，从 (295,259) 进巴那姆的洞窟，地下 2 楼 (45,41) 守人要 65 级。地下 7、9 楼有 84 级火之守护兽，最后一战最高 86 级' } };
     },
   },
   {
@@ -89,7 +94,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       if (!c.end(4)) return ADULT;
       const weil = (text: string): QState => c.floor === 11215
         ? { kind: c.now(41) ? 'doing' : 'todo', step: { text, where: at(11215, 10, 10, '威尔（玄黄的洞窟地下 15 楼）') } }
-        : { kind: c.now(41) ? 'doing' : 'todo', step: { text: `${text}：先下到玄黄的洞窟 15 楼`, where: at(11214, 41, 36, '风的守护兽（玄黄的洞窟地下 14 楼）'), tip: '硬仗：全队准备。入口萨伊那斯 (278,325) 守人和地下 6 楼守人都要 70 级。14 楼打赢 75 级风之守护兽（带 9 只 67~68 级）才到 15 楼' } };
+        : { kind: c.now(41) ? 'doing' : 'todo', step: { text: `${text}：先下到玄黄的洞窟 15 楼`, where: at(11214, 41, 36, '风的守护兽（玄黄的洞窟地下 14 楼）'), tip: '硬仗：全队准备。入口萨伊那斯 (278,325) 守人和地下 6 楼守人都要 70 级。14 楼打赢 92 级风之守护兽（带 9 只 86 级）才到 15 楼' } };
       if (c.has('风的竖琴 [风]')) return weil('风的竖琴交给威尔');
       if (!c.now(41) && !c.end(41)) return weil('找玄黄的洞窟最底下的威尔，答应找风的竖琴');
       if (!c.now(42) && !c.end(42)) return { kind: 'doing', step: { text: '找萨伊那斯的姆哈萨问竖琴的事', where: at(100, 346, 356, '姆哈萨'), tip: '他旁边的戴斯、达兹（65 级）、波卡（68 级）要先打赢' } };
@@ -108,13 +113,23 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       if (!c.end(39) && !c.end(40) && !c.end(42)) return { kind: 'locked', step: { text: '先做完大地、火、风任意一个精灵任务' } };
       if (!c.now(46)) return { kind: 'todo', step: { text: '找奇喀喀村的水的使者', where: at(3400, 63, 72, '水的使者（奇喀喀村）') } };
       const deep = c.floor === 21215 || inF(c, 21301, 21315);
-      const guard: Step = { text: '下碧青的洞窟，打赢 14 楼的水的守护兽', where: at(21214, 30, 40, '水的守护兽（碧青的洞窟地下 14 楼）'), tip: '硬仗：全队准备。入口加鲁卡 (73,696) 看门人要 65 级。守护兽 75 级、带 9 只 67~68 级，打赢传到 15 楼' };
+      const guard: Step = { text: c.floor <= 21208 ? '下碧青洞窟，先过 8 楼守护兽，再打 14 楼守护兽' : '打赢碧青洞窟 14 楼的水的守护兽', where: at(21214, 30, 40, '水的守护兽（碧青的洞窟地下 14 楼）'), tip: '硬仗：全队准备。入口加鲁卡 (73,696) 看门人要 65 级。8 楼守护兽 90 级，14 楼守护兽 96 级、带 9 只 90 级，打赢传到 15 楼' };
       if (c.has('碧青水晶')) return { kind: 'doing', step: deep ? { text: '碧青水晶交给女神艾妮基', where: at(21215, 25, 30, '女神艾妮基（碧青的洞窟地下 15 楼）') } : { ...guard, text: '碧青水晶交给 15 楼的女神艾妮基：' + guard.text } };
-      if (c.has('深蓝色石头') && c.has('群青的水')) return { kind: 'doing', step: deep
-        ? { text: '去水苍的洞窟 8 楼找贤者合成碧青水晶', where: at(21308, 20, 3, '贤者（水苍的洞窟地下 8 楼）'), tip: '碧青 15 楼 (26,11) 走进水苍 15 楼，一路往上到 8 楼；贤者的看门人 (20,10) 看到两样东西才放行' }
-        : { ...guard, text: '石头和水都齐了，' + guard.text, tip: guard.tip + '。到 15 楼后从 (26,11) 进水苍的洞窟，往上到 8 楼找贤者' } };
-      if (!c.has('群青的水')) return { kind: 'doing', step: { text: '找吉鲁的海底通道里的菲伊要群青的水', where: at(31302, 27, 31, '菲伊（吉鲁的海底通道）'), tip: '福尔德村 (46,18) 下吉鲁的海底通路' } };
-      return { kind: 'doing', step: { text: '打“深蓝色石头”拿深蓝色石头', where: at(30305, 33, 48, '吉鲁岛洞窟地下 3 楼'), tip: '吉鲁岛 (182,162) 守门人（65 级）进去，地下 3 楼中间那片偶尔遇到 1 级的“深蓝色石头”，混在 83~85 级利则诺顿、邦奇诺，很危险' } };
+      if (c.has('深蓝色石头') && c.has('群青的水')) {
+        if (!deep && !inF(c, 21201, 21214)) {
+          const text = c.floor === 200 || c.floor === 3200 || c.floor === 4000
+            ? '材料已齐，去加鲁卡（73，696）进碧青洞窟，沿途不用进多多村'
+            : c.floor === 6000 ? '材料已齐，坐加美航空去卡鲁它那村，再去碧青洞窟'
+            : inF(c, 30301, 30306) ? '材料已齐，从南口经福尔德村、海底通路返回加鲁卡'
+            : '材料已齐，返回加鲁卡（73，696）进碧青洞窟';
+          return { kind: 'doing', step: { ...guard, text } };
+        }
+        return { kind: 'doing', step: deep
+          ? { text: '去水苍的洞窟 8 楼找贤者合成碧青水晶', where: at(21308, 20, 3, '贤者（水苍的洞窟地下 8 楼）'), tip: '碧青 15 楼 (26,11) 走进水苍 15 楼，一路往上到 8 楼；贤者的看门人 (20,10) 看到两样东西才放行' }
+          : { ...guard, text: '石头和水都齐了，' + guard.text, tip: guard.tip + '。到 15 楼后从 (26,11) 进水苍的洞窟，往上到 8 楼找贤者' } };
+      }
+      if (!c.has('群青的水')) return { kind: 'doing', step: { text: '先去吉鲁的海底通道找菲伊拿群青的水，材料齐了再回加鲁卡', where: at(31302, 27, 31, '菲伊（吉鲁的海底通道）'), tip: '福尔德村 (46,18) 下吉鲁的海底通路' } };
+      return { kind: 'doing', step: { text: '去吉鲁岛地下 3 楼打深蓝色石头，拿齐材料再回加鲁卡', where: at(30305, 33, 48, '吉鲁岛洞窟地下 3 楼'), tip: '从福尔德村出发，走吉鲁岛 (247,222) 的南口（65 级）进去，地下 3 楼中间那片偶尔遇到 1 级的“深蓝色石头”，混在 83~85 级利则诺顿、邦奇诺，很危险' } };
     },
   },
 
@@ -140,13 +155,13 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       }
       const gift = n === 4 ? '机暴帖拉所伊朵和白虎佩露夏（宠栏满可找精灵王的使者补领白虎）' : '一只转生宠物（乌力斯坦/奇娜/多鲁宝/诺加洛之一，按出生村轮）';
       const reward = `第 ${n + 1} 转：回 1 级、属性点按历次等级和做过的事件重算，送${gift}，转完送回出生村`;
-      if (c.level < 80) return { kind: 'locked', step: { text: '80 级才能转生' }, reward };
+      if (c.level < 80) return { kind: 'locked', step: { text: '人物达到 80 级，完成地、火、风、水四精灵任务，再到漆黑洞窟抓守护兽' }, reward };
       const miss = [[39, '大地'], [40, '火'], [42, '风'], [46, '水']].filter(([f]) => !c.end(f as number)).map(([, s]) => s);
       if (miss.length) return { kind: 'locked', step: { text: `还差${miss.join('、')}的精灵任务`, tip: '这一转的四个精灵任务都要做完，漆黑的洞窟才放你进、精灵王才肯转' }, reward };
       const need = n < 4 ? [GUARD[n]] : GUARD;
       const lack = need.filter((g) => !c.pets.some((p) => p.name === g));
-      if (lack.length) return { kind: 'doing', step: { text: `去漆黑的洞窟抓${lack.join('、')}`, where: at(32004, 42, 29, '漆黑的洞窟地下 4 楼'), tip: '50 级四种守护兽在地下 4、6、8、12 楼出现（很少见，这几层本身是 85~93 级的怪）。入口吉鲁岛 (108,225) 守门人；转生时会把它收走' }, reward };
-      return { kind: 'doing', step: { ...toSpiritKing(c, '转生'), tip: (toSpiritKing(c, '').tip ?? '') + '。转完所有事件记录清空：成人仪式、四个精灵任务、就职任务下一转都要重做（职业本身不丢）' }, reward };
+      if (lack.length) return { kind: 'doing', step: { text: `去漆黑的洞窟抓${lack.join('、')}`, where: at(32004, 42, 29, '漆黑的洞窟地下 4 楼'), tip: '50 级四种守护兽在地下 4、6、8、12 楼出现（很少见，这几层本身是 99~111 级的怪）。入口吉鲁岛 (108,225) 守门人；转生时会把它收走' }, reward };
+      return { kind: 'doing', step: { ...toSpiritKing(c, '转生'), tip: (toSpiritKing(c, '').tip ?? '') + '。转完所有事件记录清空：成人仪式和四个精灵任务下一转重做，职业及已通过的试炼保留' }, reward };
     },
   },
 
@@ -156,7 +171,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
     // → event69_4（新藏 30602(47,23) 给黑蛙王的金珠）→ event69_5/6（蛙洞地下 5 楼打赢里昂蛙王，换黑玉）→ 新藏（交黑玉接 70、记完 69）
     // → event69_7（愿藏的祖母 2000(49,47) 记完 70，给玛蕾菲雅 enemy 1479 和项链）。69~72 号转生时不清（Flg_CLS 的 endevflg）
     // 12-17 老板打不过：里昂蛙王那场是 90 级黑蛙王 + 9 只 50 级黑蛙（成长 8.0，一般宠 4.5 左右，event69_5.arg），原来写 45 级太低；宠物转生本来也要 80 级
-    id: 'tmaley', title: T + '领玛蕾菲雅（69、70 号，宠物转生前置）', level: 90,   // 12-17 老板：推荐等级算头目战最高等级
+    id: 'tmaley', title: T + '领玛蕾菲雅（69、70 号，宠物转生前置）', level: 90,
     state: (c) => {
       if (c.end(70)) return { kind: 'done', reward: '玛蕾菲雅（79 级，宠物转生用；用掉了回祖母那再领）、项链' };
       if (!c.end(4)) return ADULT;
@@ -187,7 +202,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       const ok = c.pets.some((p) => p !== m && p.level >= 80 && (p.trans ?? 0) < 1);
       if (!ok && c.pets.some((p) => p.level >= 80 && (p.trans ?? 0) === 1)) return { kind: 'done', reward: '身上 80 级以上的宠都转过一次了；二转看「宠物二转」那条' };
       if (!ok) return { kind: 'doing', step: { text: '准备一只 80 级以上、没转过的宠物', tip: '骑着的宠物不能转，先下来' } };
-      return { kind: 'doing', step: { ...toSpiritKing(c, '，选宠物转生'), tip: '硬仗：去精灵王必过 120 级头目加 9 只随从。确认窗会写现在转能加几点、练到 140 级能加几点，看了再定转不转' } };
+      return { kind: 'doing', step: { ...toSpiritKing(c, '，选宠物转生'), tip: '硬仗：去精灵王必过 124 级头目加 9 只随从。确认窗会写现在转能加几点、练到 140 级能加几点，看了再定转不转' } };
     },
   },
   {
@@ -255,33 +270,30 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
     // 后悔找公会里的马尔（sa70/class/clean）退职
     id: 'tjob', title: '就职（白狼勇士 / 追猎者 / 暗灵法师）', level: 80,
     state: (c) => {
-      const p = c.prof ?? 0;
-      if (p > 0) return { kind: 'done', reward: ['', '白狼勇士（技能导师肯尔特 8216）', '暗灵法师（技能导师卡拉特 8218）', '追猎者（技能导师贝吉 8217）'][p] ?? '已就职' };
-      if (!c.end(4)) return ADULT;
-      // 试炼过了，去就职
-      if (c.end(145)) return { kind: 'doing', step: { text: '找就职导师吉可因就职', where: at(8216, 26, 26, '就职导师吉可因'), tip: '背包空 6 格，送巨熊头盔、铠、皮带、靴、石剑、匕首' } };
-      if (c.end(146)) return { kind: 'doing', step: { text: '找就职导师希尔就职', where: at(8218, 13, 25, '就职导师希尔'), tip: '背包空 5 格，送蟒蛇之冠、双头蛇之铠等一套' } };
-      if (c.end(147)) return { kind: 'doing', step: { text: '找就职导师可叶就职', where: at(8217, 21, 18, '就职导师可叶'), tip: '背包空 5 格，送森林头盔、炼甲、木弓等一套' } };
+      if (!c.end(4) && !JOB_GUILDS.some(g => c.end(g.event))) return ADULT;
       // 白狼勇士试炼（sa70/class/war.arg、wquest1~6）：人龙的肉×3 → 暴龙的牙×3 → 找试炼者 5 次 → 熔炉打匕首 → 打赢熊 → 回公会交信物和 20 级拉奇鲁哥
-      if (c.now(145)) {
+      if (c.now(145) && !c.end(145)) {
         if (c.has('白狼信物四')) for (const name of ['白狼信物一', '白狼信物二', '白狼信物叁', '匕首']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
-        if (c.has('白狼信物四')) return { kind: 'doing', step: { text: '回公会找拉斐尔交信物', where: at(8216, 28, 23, '拉斐尔'), tip: '带齐白狼信物一、二、叁、四和匕首；开始时送的那只宠物要练到 20 级一起带回来' } };
+        if (c.has('白狼信物四')) return { kind: 'doing', step: { text: '回公会找拉斐尔交信物', where: at(8216, 28, 23, '拉斐尔'), tip: '带齐白狼信物一、二、叁、四和匕首；拉斐尔送的拉奇鲁哥已是 20 级，若在伙伴身上先取回，再带去交任务' } };
         if (c.has('匕首') && c.has('白狼信物叁')) for (const name of ['白狼信物一', '白狼信物二']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
+        if (c.has('匕首') && c.has('白狼信物叁') && c.floor === 8219 && c.x >= 60 && c.y >= 65)
+          return { kind: 'doing', step: { text: '带匕首找熔炉旁的勇士试炼者，进入最后一关', where: at(8219, 65, 90, '勇士试炼者'), tip: '带齐白狼信物一、二、叁和匕首，对话后传送到打熊区' } };
         if (c.has('匕首') && c.has('白狼信物叁')) return { kind: 'doing', step: { text: '打赢勇士试炼者的熊', where: at(8219, 40, 74, '勇士试炼者'), tip: '带着白狼信物一、二、叁和匕首；80 级雷玛特，一对一' } };
         if (c.has('白狼信物叁')) for (const name of ['白狼信物一', '白狼信物二']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
-        if (c.has('白狼信物叁')) for (const name of ['熊皮', '熊骨', '钢铁']) { const need = itemNeed(c, name, undefined, '试炼洞的怪会掉；三样材料和白狼信物一、二、叁都带齐再用熔炉'); if (need) return need; }
-        if (c.has('白狼信物叁')) return { kind: 'doing', step: { text: '打熊皮、熊骨、钢铁，用熔炉打出匕首', where: at(8219, 67, 90, '熔炉'), tip: `这一区的怪掉（熊皮 ${c.count('熊皮')}、熊骨 ${c.count('熊骨')}、钢铁 ${c.count('钢铁')}）；熔炉随机出东西，没出匕首就再打` } };
+        if (c.has('白狼信物叁')) for (const name of ['熊皮', '熊骨', '钢铁']) { const need = itemNeed(c, name, undefined, '熔炉附近的熊掉材料。熊皮、熊骨、钢铁各一份，带齐白狼信物一、二、叁，必出匕首'); if (need) return need; }
+        if (c.has('白狼信物叁')) return { kind: 'doing', step: { text: '用熔炉打造匕首（必成）', where: at(8219, 67, 90, '熔炉'), tip: `这一区的怪掉（熊皮 ${c.count('熊皮')}、熊骨 ${c.count('熊骨')}、钢铁 ${c.count('钢铁')}）；各用一份，打好后找旁边的勇士试炼者` } };
         if (c.has('白狼信物二')) for (const name of ['白狼信物一']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
         if (c.has('白狼信物二')) {
           // wquest3：每找到一次换一件（信物一→二→叁→四），第 5 次换成白狼信物叁
           const k = ['信物一', '信物二', '信物叁', '信物四'].findIndex((s) => c.has(s)) + 1;
-          return { kind: 'doing', step: { text: `找到勇士试炼者 5 次（已找到 ${k} 次）`, where: at(8219, 37, 21, '勇士试炼者'), tip: '每找到一次他就换地方：(37,21)(28,9)(29,29)(25,19)(15,20) 轮着找；背包留一格' } };
+          const [x, y] = [[37,21], [28,9], [29,29], [25,19], [15,20]][k];
+          return { kind: 'doing', step: { text: `已找到 ${k}/5 · 去（${x},${y}）点「是」`, where: at(8219, x, y, '勇士试炼者'), tip: '背包留一格。收到信物才计数，点「前往」去下一站。第 5 次换到白狼信物叁，传送到熔炉区。' } };
         }
         if (c.has('白狼信物一')) return itemNeed(c, '暴龙的牙', undefined, '在试炼洞打暴龙攒 3 支牙；带着白狼信物一和 3 支牙找试炼者', 3) || { kind: 'doing', step: { text: `暴龙的牙交给试炼者（${c.count('暴龙的牙')}/3）`, where: at(8219, 64, 4, '勇士试炼者'), tip: '白狼信物一和 3 支暴龙的牙都带着' } };
         return itemNeed(c, '人龙的肉', undefined, '在试炼洞打 80 级人龙攒 3 块肉', 3) || { kind: 'doing', step: { text: `人龙的肉交给试炼者（${c.count('人龙的肉')}/3）`, where: at(8219, 156, 34, '勇士试炼者'), tip: '带着 3 块人龙的肉' } };
       }
       // 暗灵法师试炼（mag.arg、mquest1~4）：说咒语 → 五种药草 → 打赢试炼者的宠物 → 回公会交信物
-      if (c.now(146)) {
+      if (c.now(146) && !c.end(146)) {
         if (c.has('闇灵信物叁')) for (const name of ['闇灵信物一', '闇灵信物二']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
         if (c.has('闇灵信物叁')) return { kind: 'doing', step: { text: '回公会找萨哈克交信物', where: at(8218, 17, 21, '萨哈克'), tip: '闇灵信物一、二、叁都带着' } };
         if (c.has('闇灵信物二')) for (const name of ['闇灵信物一']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
@@ -292,8 +304,8 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
         }
         return { kind: 'doing', step: { text: '对闇灵试炼者说咒语“塔希摩比奥”', where: at(8221, 68, 28, '闇灵试炼者'), tip: '先和入口旁 (7,3) 的试炼者说话被送过去；在他旁边打字说出来' } };
       }
-      // 追猎者试炼（arch.arg、aquest1~3）：找回特级之弓 → 抓 1 级乌力 → 六样材料 → 回公会交信物
-      if (c.now(147)) {
+      // 追猎者试炼（arch.arg、aquest1~3）：找回特级之弓 → 领交 20 级森林乌力 → 六样材料 → 回公会交信物
+      if (c.now(147) && !c.end(147)) {
         if (c.has('猎人信物叁')) for (const name of ['猎人信物一', '猎人信物二']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
         if (c.has('猎人信物叁')) return { kind: 'doing', step: { text: '回公会找奈尔秋交信物', where: at(8217, 17, 14, '奈尔秋'), tip: '猎人信物一、二、叁都带着' } };
         if (c.has('猎人信物二')) for (const name of ['猎人信物一']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
@@ -301,10 +313,10 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
           const need = ['羊的肉', '羊齿草', '鸟的肉', '鸟尾草', '猴子的肉', '猴头草'].filter((s) => !c.has(s));
           return { kind: 'doing', step: { text: need.length ? `集材料，还差：${need.join('、')}` : '六样材料交给试炼者', where: at(8220, 64, 4, '试炼者'), tip: '这一层的摩娜西普、奇宝、蒙奇（80 级）掉' } };
         }
-        if (c.has('猎人信物一')) return { kind: 'doing', step: { text: '抓一只 1 级的乌力交给试炼者', where: at(8220, 124, 11, '试炼者'), tip: '这一层右上那片偶尔遇到 1 级森林乌力，旁边都是 80 级乌力' } };
+        if (c.has('猎人信物一')) return { kind: 'doing', step: { text: c.pets.some(p => p.name === '森林乌力') ? '带森林乌力和猎人信物一交给试炼者' : '找试炼者领 20 级森林乌力，再对话交宠', where: at(8220, 124, 11, '试炼者'), tip: '留一个宠物位。已有森林乌力会直接交出，想保留的先存好' } };
         return { kind: 'doing', step: { text: c.has('特级之弓') ? '特级之弓交给试炼者' : '打乌力找回试炼者的特级之弓', where: at(8220, 108, 93, '试炼者'), tip: '弓在这一层 80 级乌力身上' } };
       }
-      return { kind: 'todo', step: { text: '选一个公会接试炼（白狼勇士 / 追猎者 / 暗灵法师）', where: at(8216, 28, 23, '拉斐尔（白狼勇士公会）'), tip: '白狼勇士公会在萨伊那斯 (653,608)，找拉斐尔；追猎者公会在加鲁卡 (283,575)，找奈尔秋；暗灵法师公会在沙姆岛 (110,43)，找萨哈克。只能选一个，后悔找公会里的马尔' } };
+      return { kind: 'todo', step: { text: '主角每种试炼完成一次，全队永久解锁。找就职导师选择本人或伙伴，每人同时只能有一个职业。' } };
     },
   },
 ];
@@ -318,20 +330,18 @@ const BANDS: Band[] = [
     alt: { text: '或去吉鲁岛五兄弟的山寨地下 1~2 楼', place: '五兄弟的山寨', where: at(31702, 20, 2, '五兄弟的山寨地下 2 楼'), tip: '怪 50~57 级，入口吉鲁岛 (343,191)' } },
   { lo: 55, place: '拉多拉洞窟 3 楼', text: '去拉多拉洞窟 3 楼练', where: at(20304, 44, 75, '拉多拉洞窟 3 楼'), tip: '怪 55~59 级（加斯、加比、加美）。往上走就是拉多拉山山顶（火的精灵任务找不死鸟）',
     alt: { text: '或去吉鲁岛巴那姆的洞窟', place: '巴那姆的洞窟', where: at(30501, 15, 2, '巴那姆的洞窟地下 1 楼'), tip: '怪 55~57 级，入口吉鲁岛 (383,299)，不限等级' } },
-  { lo: 60, place: '沙己夫换气道', text: '去泪之海的沙己夫换气道练', where: at(8009, 44, 28, '沙己夫换气道'), tip: '怪 60~70 级。加鲁卡 (104,1021) 下泪之海海底，往西走到 (21,117)。65 级起可以边做四大精灵任务边练（琉璃、碧青、深红深处 62~66 级）',
+  { lo: 60, place: '沙己夫换气道', text: '去泪之海的沙己夫换气道练', where: at(8009, 44, 28, '沙己夫换气道'), tip: '怪 60~70 级。加鲁卡 (104,1021) 下泪之海海底，往西走到 (21,117)。建议 75 级开始四大精灵任务',
     alt: { text: '或去吉鲁岛阿斯玛鲁矿山 6 楼', place: '阿斯玛鲁矿山 6 楼', where: at(31806, 34, 6, '阿斯玛鲁矿山 6 楼'), tip: '怪 60~63 级，入口吉鲁岛 (483,196)，完成采掘权任务后找5楼入场管理人免费进入' } },
-  { lo: 70, place: '沙己夫洞窟 1~3 楼', text: '去沙己夫洞窟地下 1~3 楼练', where: at(8010, 62, 23, '沙己夫洞窟地下 1 楼'), tip: '怪 70~80 级。从沙己夫换气道 (21,30) 往下；70 级也能进玄黄的洞窟做风的精灵任务' },
+  { lo: 70, place: '沙己夫洞窟 1~3 楼', text: '去沙己夫洞窟地下 1~3 楼练', where: at(8010, 62, 23, '沙己夫洞窟地下 1 楼'), tip: '怪 70~80 级。从沙己夫换气道 (21,30) 往下；建议 75 级先做大地任务' },
   { lo: 75, place: '沙己夫洞窟 4~5 楼', text: '去沙己夫洞窟地下 4~5 楼练', where: at(8013, 66, 7, '沙己夫洞窟地下 4 楼'), tip: '怪 70~80 级',
     alt: { text: '或去泪之海的史东尔换气道', place: '史东尔换气道', where: at(8000, 17, 32, '史东尔换气道'), tip: '怪 70~80 级，泪之海海底 (386,199) 进' } },
   { lo: 80, place: '史东尔洞窟 1~3 楼', text: '去史东尔洞窟地下 1~3 楼练', where: at(8001, 0, 54, '史东尔洞窟地下 1 楼'), tip: '怪 80~90 级。从史东尔换气道 (46,27) 往下。80 级可以就职、转生',
     alt: { text: '或去吉鲁岛 (247,222) 的洞窟地下 1~2 楼', place: '吉鲁岛洞窟', where: at(30302, 27, 23, '吉鲁岛洞窟地下 2 楼'), tip: '怪 80~84 级，守门人要 65 级、做完成人仪式' } },
-  { lo: 85, place: '漆黑的洞窟 1~5 楼', text: '去漆黑的洞窟地下 1~5 楼练', where: at(32002, 42, 13, '漆黑的洞窟地下 2 楼'), tip: '怪 85~87 级，地下 4 楼顺手抓转生用的守护兽。入口吉鲁岛 (108,225)，要四个精灵任务都做完',
-    alt: { text: '还没做完精灵任务就去史东尔洞窟地下 4~6 楼', place: '史东尔洞窟 4~6 楼', where: at(8004, 49, 20, '史东尔洞窟地下 4 楼'), tip: '怪 80~90 级' } },
-  { lo: 90, place: '漆黑的洞窟 7~15 楼', text: '去漆黑的洞窟地下 7~15 楼练', where: at(32007, 29, 4, '漆黑的洞窟地下 7 楼'), tip: '6~10 楼 88~90 级，10 楼打赢 110 级漆黑的守护兽后 11~15 楼 91~93 级。地下 7 楼 (27,54)、14 楼 (51,11) 有护士' },
-  { lo: 95, place: '漆黑的洞窟 16~20 楼', text: '去漆黑的洞窟地下 16~20 楼练', where: at(32016, 54, 42, '漆黑的洞窟地下 16 楼'), tip: '怪 93~95 级，19、20 楼混有 100 级的帖拉所伊朵',
-    alt: { text: '或去伊甸亚伊欧城区的斯洛克洞窟 3~4 层', place: '斯洛克洞窟 3~4 层', where: at(60059, 35, 27, '斯洛克洞窟第三层'), tip: '怪 96~100 级，入口亚伊欧城区 (84,29)，补血亚伊欧风城医院' } },
+  { lo: 85, place: '史东尔洞窟 4~6 楼', text: '去史东尔洞窟地下 4~6 楼练', where: at(8004, 49, 20, '史东尔洞窟地下 4 楼'), tip: '怪 80~90 级。建议 87 级挑战碧青洞窟' },
+  { lo: 90, place: '斯洛克洞窟 3~4 层', text: '去伊甸亚伊欧城区的斯洛克洞窟 3~4 层', where: at(60059, 35, 27, '斯洛克洞窟第三层'), tip: '怪 96~100 级，入口亚伊欧城区 (84,29)' },
+  { lo: 96, place: '漆黑的洞窟 1~5 楼', text: '去漆黑的洞窟地下 1~5 楼练', where: at(32002, 42, 13, '漆黑的洞窟地下 2 楼'), tip: '怪 96~102 级，地下 4 楼顺手抓转生用的守护兽。入口吉鲁岛 (108,225)，要四个精灵任务都做完' },
   { lo: 100, place: '斯洛克洞窟 5~6 层', text: '去斯洛克洞窟第 5~6 层练', where: at(60062, 8, 6, '斯洛克洞窟第五层'), tip: '怪 101~110 级。入口伊甸亚伊欧城区 (84,29)，往下走',
-    alt: { text: '或去五十年前波拉岛的水坝南方洞窟', place: '水坝南方洞窟', where: at(5501, 0, 56, '水坝南方洞窟'), tip: '怪 95~105 级，入口波拉岛 (599,469)' } },
+    alt: { text: '或去漆黑的洞窟 6~10 楼', place: '漆黑的洞窟', where: at(32007, 29, 4, '漆黑的洞窟地下 7 楼'), tip: '怪 101~107 级，地下 7 楼有护士' } },
   { lo: 105, place: '凯拉村', text: '去凯拉村野外练', where: at(7402, 45, 123, '凯拉村'), tip: '村里村外都会遇敌：大部分 101~110 级；西北一片 (31~75, 66~112) 111~120 级。入口亚伊欧城区 (341,126) 守卫' },
   { lo: 112, place: '凯拉村西边', text: '在凯拉村西边那片练', where: at(7402, 45, 123, '凯拉村'), tip: 'x 31~75、y 66~112 这一片：蒙哥拉斯 111~120 级；x 114~179、y 42~103 那片是 121~125 级' },
   { lo: 120, place: '凯拉村东边', text: '在凯拉村东边那片练', where: at(7402, 45, 123, '凯拉村'), tip: '东边 x 114~179、y 42~103：蒙哥拉斯 121~125 级',

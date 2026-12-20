@@ -53,6 +53,8 @@ class Idle {
   private other: { x: number; y: number } | null = null;
   private toOther = true;
   private timer = 0;
+  private display: EventSource | null = null;
+  private startId = 0;
   private aiWas = false;
   private listeners: (() => void)[] = [];
 
@@ -74,6 +76,7 @@ class Idle {
       this.bar.title = '点一下停止原地遇敌（G 键一样）';
       this.bar.onclick = () => this.stop('');
       document.body.appendChild(this.bar);
+      window.addEventListener('pagehide', () => this.stop(''));
       window.addEventListener('keydown', (e) => {
         const t = e.target as HTMLElement;
         if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -105,20 +108,22 @@ class Idle {
     if (this.inBattle()) { this.say('战斗中不能开原地遇敌，打完再开'); return; }
     const me = w.tile();
     if (!me) return;
+    const id = ++this.startId;
     const enc = await w.canEncounter(me.x, me.y);
-    if (this.on) return;
+    if (id !== this.startId) return;
     if (enc === false) { this.say('这里不会遇到敌人（城里、村里），到野外或洞窟再开原地遇敌'); return; }
     if (enc === null) { this.say('读不到遇敌区域表，先不开原地遇敌'); return; }
     const why = this.unsafe();
     if (why) { this.say(`不能原地遇敌：${why}`); return; }
     if (!await w.prepareItems(me.floor, me.x, me.y)) return;
     const current = w.tile();
-    if (this.on || this.inBattle() || current?.floor !== me.floor || current.x !== me.x || current.y !== me.y) return;
+    if (id !== this.startId || this.inBattle() || current?.floor !== me.floor || current.x !== me.x || current.y !== me.y) return;
     // 原地旁边找一格能走、也在遇敌区里的，两格来回走
     this.other = null;
     for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
       if (w.walkable(me.x + dx, me.y + dy) && await w.canEncounter(me.x + dx, me.y + dy)) { this.other = { x: me.x + dx, y: me.y + dy }; break; }
     }
+    if (id !== this.startId) return;
     if (!this.other) { this.say('脚边没有能走的格子，换个地方再开原地遇敌'); return; }
     this.origin = { ...me }; this.toOther = true;
     this.battles = 0; this.exp = 0; this.petExp = 0;
@@ -126,6 +131,9 @@ class Idle {
     this.aiWas = aiMode.on;
     if (!aiMode.on) aiMode.set(true);
     this.on = true;
+    if (navigator.platform.startsWith('Mac') && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) {
+      this.display = new EventSource('/idle-display');
+    }
     this.paint();
     this.timer = window.setInterval(() => this.step(), 250);
     for (const f of this.listeners) f();
@@ -133,7 +141,11 @@ class Idle {
 
   /** 停下来；why 是写进聊天框的原因（空就不写） */
   stop(why: string) {
+    ++this.startId;
+    if (this.pendingStart) this.cancelPending();
     if (!this.on) return;
+    this.display?.close();
+    this.display = null;
     this.on = false;
     clearInterval(this.timer);
     if (!this.aiWas && aiMode.on) aiMode.set(false);

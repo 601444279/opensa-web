@@ -63,7 +63,7 @@ export const MISSING_QUESTS: QuestDef[] = [
         const need = itemNeed(c, name, undefined, '这是对应四精灵任务的信物，先检查伙伴、仓库；丢失后能否补领不确定');
         if (need) return need;
       }
-      if (c.floor < 32011 || c.floor > 32020) return { kind: 'doing', step: { text: '带四件信物，通过漆黑洞窟 10 楼守护兽', where: at(32010, 54, 30, '漆黑的守护兽'), tip: '黑色洛克斯 110 级，加黑色萨美洛斯、邦奇诺、多洛布斯、布鲁顿各 100 级，共 5 只；过关到 11 楼，再去 16 楼，换弓不用打 20 楼门卫' } };
+      if (c.floor < 32011 || c.floor > 32020) return { kind: 'doing', step: { text: '带四件信物，通过漆黑洞窟 10 楼守护兽', where: at(32010, 54, 30, '漆黑的守护兽'), tip: '黑色洛克斯 112 级，加黑色萨美洛斯、邦奇诺、多洛布斯、布鲁顿各 105 级，共 5 只；过关到 11 楼，再去 16 楼，换弓不用打 20 楼门卫' } };
       return { kind: 'todo', step: { text: '向 16 楼考古家出示四件信物，领取精灵王之弓', where: at(32016, 31, 43, '考古家'), tip: '四件都放自己身上，留一个道具空位；只领一次，脚本未收走信物' } };
     },
   },

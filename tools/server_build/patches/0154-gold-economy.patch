@@ -1,0 +1,79 @@
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -3255,34 +3255,8 @@
+ }
+ 
+ int CHAR_getMaxHaveGold(int char_index) {
+-  int MaxGold;
+-#ifdef _FIX_MAX_GOLD // WON ADD 增加人物金钱上限
+-  int trans = CHAR_getInt(char_index, CHAR_TRANSMIGRATION);
+-  switch (trans) {
+-  case 0:
+-    MaxGold = 1000000;
+-    break;
+-  case 1:
+-    MaxGold = 2000000;
+-    break;
+-  case 2:
+-    MaxGold = 5000000;
+-    break;
+-  case 3:
+-    MaxGold = 10000000;
+-    break;
+-  case 4:
+-    MaxGold = 50000000;
+-    break;
+-  default:
+-    MaxGold = 100000000;
+-    break;
+-  }
+-#else
+-  MaxGold = CHAR_MAXGOLDHAVE;
+-#endif
+-
+-  return MaxGold;
++  (void)char_index;
++  return CHAR_MAXGOLDHAVE;
+ }
+ 
+ INLINE int _CHAR_AddGold(char *file, int line, int char_index, int gold) {
+--- a/server/gmsv/npc/npc_itemshop.c
++++ b/server/gmsv/npc/npc_itemshop.c
+@@ -1063,8 +1063,12 @@
+   char *eff;
+ 
+   cost = ITEM_getInt(item_index, ITEM_COST);
+-  /* 补丁 0012：单机石币倍率也作用在卖东西的收购价上（卖道具是原版主要的来钱路子） */
+-  cost = (int)(cost * rate * getSpGoldRate() / 100.0);
++  /* Match the GBK meat suffix used for full-bag drops. Keep other shop rates. */
++  const char *nameGBK = ITEM_getChar(item_index, ITEM_NAME);
++  size_t len = nameGBK ? strlen(nameGBK) : 0;
++  int meat = len >= 2 && (unsigned char)nameGBK[len - 2] == 0xC8 &&
++             (unsigned char)nameGBK[len - 1] == 0xE2;
++  cost = (int)(cost * rate * (meat ? 100 : getSpGoldRate()) / 100.0);
+ 
+   if (sell != -1)
+     return cost;
+@@ -1127,7 +1131,7 @@
+   item_index = CHAR_getItemIndex(seller, k);
+ 
+   cost = NPC_GetLimtItemList(seller, argstr, token2, select);
+-  if (cost == -1 || (cost * sellnum) + MyGold >= MaxGold ||
++  if (cost < 0 || sellnum <= 0 || (long long)cost * sellnum + MyGold > MaxGold ||
+       !ITEM_CHECKINDEX(item_index)) {
+     int fd = getfdFromCharaIndex(talker);
+     sprintf(token, "\n\n哎呀!对不起"
+--- a/server/gmsv/npc/npc_petshop.c
++++ b/server/gmsv/npc/npc_petshop.c
+@@ -737,8 +737,9 @@
+   cost = (int)cost * rate;
+   rate = (double)charm / 100;
+   cost = cost * rate;
+-  if (cost > 1000000)
+-    cost = 1000000;
++  cost = (int)((long long)cost * 30 / 100);
++  if (cost > 100000)
++    cost = 100000;
+   CHAR_setWorkInt(talker, CHAR_WORKSHOPRELEVANTSEC, cost);
+   return cost;
+ }

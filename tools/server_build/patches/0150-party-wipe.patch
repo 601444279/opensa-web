@@ -1,0 +1,154 @@
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -1678,4 +1678,12 @@
+ #endif
+   return 0;
++}
++
++/* Keep PvE players in the formation for revival, including reflected hits. */
++static int KeepDownedPlayer(int ci) {
++  if (CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEPLAYER) return 0;
++  int bi = CHAR_getWorkInt(ci, CHAR_WORKBATTLEINDEX);
++  return BATTLE_CHECKINDEX(bi) && BattleArray[bi].type == BATTLE_TYPE_P_vs_E &&
++         !BattleArray[bi].norisk;
+ }
+ 
+@@ -1884,5 +1892,5 @@
+ 
+       // Change 2003/08/22
+-      if ((damage) >= CHAR_getWorkInt(defindex, CHAR_WORKMAXHP) * 1.2 + 20) {
++      if (!KeepDownedPlayer(defindex) && (damage) >= CHAR_getWorkInt(defindex, CHAR_WORKMAXHP) * 1.2 + 20) {
+         int DefSide = 0, i;
+         int defNo = BATTLE_Index2No(battleindex, defindex);
+@@ -2022,5 +2030,5 @@
+   *pPetDamage = petdamage;
+ 
+-  return IsUltimate;
++  return KeepDownedPlayer(defindex) ? 0 : IsUltimate;
+ }
+ 
+@@ -2202,5 +2210,5 @@
+ 
+       // Change 2003/08/22
+-      if ((damage) >= CHAR_getWorkInt(defindex, CHAR_WORKMAXHP) * 1.2 + 20) {
++      if (!KeepDownedPlayer(defindex) && (damage) >= CHAR_getWorkInt(defindex, CHAR_WORKMAXHP) * 1.2 + 20) {
+         int DefSide = 0, i;
+         int defNo = BATTLE_Index2No(battleindex, defindex);
+@@ -2336,5 +2344,5 @@
+   *pPetDamage = petdamage;
+ 
+-  return IsUltimate;
++  return KeepDownedPlayer(defindex) ? 0 : IsUltimate;
+ }
+ #endif
+@@ -2512,5 +2520,5 @@
+   *pPetDamage = petdamage;
+ 
+-  return IsUltimate;
++  return KeepDownedPlayer(defindex) ? 0 : IsUltimate;
+ }
+ 
+@@ -2825,4 +2833,5 @@
+     flg |= BCF_DEATH;
+ 
++    if (KeepDownedPlayer(defindex)) ultimate = 0;
+     if (ultimate == 1) {
+       flg |= BCF_ULTIMATE_1;
+@@ -3190,4 +3199,5 @@
+     flg |= BCF_DEATH;
+ 
++    if (KeepDownedPlayer(defindex)) ultimate = 0;
+     if (ultimate == 1) {
+       flg |= BCF_ULTIMATE_1;
+@@ -3665,4 +3675,5 @@
+     flg |= BCF_DEATH;
+ 
++    if (KeepDownedPlayer(defindex)) ultimate = 0;
+     if (ultimate == 1) {
+       flg |= BCF_ULTIMATE_1;
+@@ -4689,4 +4700,5 @@
+     flg |= BCF_DEATH;
+ 
++    if (KeepDownedPlayer(defindex)) ultimate = 0;
+     if (ultimate == 1) {
+       flg |= BCF_ULTIMATE_1;
+@@ -5008,4 +5020,5 @@
+     flg |= BCF_DEATH;
+ 
++    if (KeepDownedPlayer(defindex)) ultimate = 0;
+     if (ultimate == 1) {
+       flg |= BCF_ULTIMATE_1;
+@@ -5382,4 +5395,5 @@
+       flg |= BCF_DEATH;
+ 
++      if (KeepDownedPlayer(defindex)) ultimate = 0;
+       if (ultimate == 1) {
+         flg |= BCF_ULTIMATE_1;
+@@ -5981,4 +5995,5 @@
+     iRet = FALSE;
+     flg |= BCF_DEATH;
++    if (KeepDownedPlayer(defindex)) ultimate = 0;
+     if (ultimate == 1) {
+       flg |= BCF_ULTIMATE_1;
+@@ -6159,4 +6174,5 @@
+     iRet = FALSE;
+     flg |= BCF_DEATH;
++    if (KeepDownedPlayer(defindex)) ultimate = 0;
+     if (ultimate == 1) {
+       flg |= BCF_ULTIMATE_1;
+@@ -6457,4 +6473,5 @@
+     iRet = FALSE;
+     *flg |= BCF_DEATH;
++    if (KeepDownedPlayer(defindex)) *ultimate = 0;
+     if (*ultimate == 1) {
+       *flg |= BCF_ULTIMATE_1;
+@@ -9810,5 +9827,5 @@
+   *pDamage = playerdamage;
+   *pPetDamage = petdamage;
+-  return IsUltimate;
++  return KeepDownedPlayer(defindex) ? 0 : IsUltimate;
+ }
+ 
+@@ -10234,4 +10251,5 @@
+ #endif
+     iFlg |= BCF_DEATH;
++    if (KeepDownedPlayer(iDefindex)) iUltimate = 0;
+     if (iUltimate == 1)
+       iFlg |= BCF_ULTIMATE_1;
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -4526,4 +4526,6 @@
+ 
+ // 2026.09.07 Battle Finish 各种结算
++int BATTLE_CountAlive(int battle_index, int side);
++
+ static int BATTLE_Finish(int battle_index) {
+   BATTLE *pBattle;
+@@ -4533,4 +4535,19 @@
+   if (BATTLE_CHECKINDEX(battle_index) == FALSE)
+     return BATTLE_ERR_BATTLEINDEX;
++
++  /* Snapshot before Exit restores HP. Escapes leave empty slots. */
++  int homeFl = 0, homeX = 0, homeY = 0, wipe = FALSE;
++  if (BattleArray[battle_index].type == BATTLE_TYPE_P_vs_E &&
++      !BattleArray[battle_index].norisk && BattleArray[battle_index].winside == 1 &&
++      BATTLE_CountAlive(battle_index, 0) == 0) {
++    for (i = 0; i < BATTLE_ENTRY_MAX; ++i) {
++      int ci = BattleArray[battle_index].Side[0].Entry[i].char_index;
++      if (!CHAR_CHECKINDEX(ci) || CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEPLAYER ||
++          !CHAR_getFlg(ci, CHAR_ISDIE)) continue;
++      wipe = CHAR_getElderPosition(CHAR_getInt(ci, CHAR_LASTTALKELDER),
++                                   &homeFl, &homeX, &homeY);
++      if (wipe && CHAR_getWorkInt(ci, CHAR_WORKPARTYMODE) != CHAR_PARTY_CLIENT) break;
++    }
++  }
+ 
+   if (BattleArray[battle_index].winside == -1 &&
+@@ -4657,6 +4674,8 @@
+       BATTLE_GetProfit(battle_index, j, i); // 包括取得经验值、金钱、物品
++      int goHome = wipe && j == 0 && CHAR_getInt(char_index, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER;
+       NETWATCH_set("BATTLE_Finish.Exit", char_index, watch_detail);
+       BATTLE_Exit(char_index, battle_index);
++      if (goHome) CHAR_warpToSpecificPoint(char_index, homeFl, homeX, homeY);
+     }
+   }

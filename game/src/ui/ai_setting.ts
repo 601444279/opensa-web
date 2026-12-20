@@ -5,6 +5,7 @@
 //   攻击：普通攻击 / 敌人（原版还能挑职业技能，这边没有职业）
 // 每格右边一对上下箭头（26064 上、26066 下）换选项，“确定”(26262) 存、“取消”(26264) 不存；右边“其它功能”小窗只有“自动丢肉”。
 // 设定按账号存在本机（原版存 data\AISetting.dat，按账号一条）。
+import { hasMedicineWater, medicineMeat, trialMeat } from './meat_keep.ts';
 import type { Magic } from '../net/status.ts';
 import { skey } from '../store.ts';
 import { imgButton, showBottomLine } from './skin.ts';
@@ -294,6 +295,7 @@ export class AiSettingWindow {
 }
 
 /** 自动丢肉（原版 battle_proc.cpp 战斗结束时）：身上图号 24000~24044 的道具（各种肉）丢在脚下 */
-export function meatToDrop(items: ({ slot: number; gfx: number } | null)[]): number[] {
-  return items.filter((i) => i && i.slot >= 9 && i.gfx >= 24000 && i.gfx <= 24044).map((i) => i!.slot);
+export function meatToDrop(items: ({ slot: number; gfx: number; name?: string; memo?: string } | null)[]): number[] {
+  const water = hasMedicineWater(items);
+  return items.filter((i) => i && i.slot >= 9 && i.gfx >= 24000 && i.gfx <= 24044 && !trialMeat(i.name) && !(water && medicineMeat(i.name ?? '', i.memo ?? ''))).map((i) => i!.slot);
 }

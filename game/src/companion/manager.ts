@@ -199,7 +199,7 @@ export class CompanionManager {
       level: p?.level ?? 1,
       hp: p?.hp ?? 0,
       maxHp: p?.maxHp ?? 0,
-      mp: p?.mp ?? 0,
+      mp: this.battleMp ?? p?.mp ?? 0,
       maxMp: p?.maxMp ?? 0,
       exp: p?.exp ?? 0,
       maxExp: p?.maxExp ?? 0,
@@ -242,6 +242,7 @@ export class CompanionManager {
   /** 伙伴的连线（在线时）：人物、宠物、道具窗切到伙伴时，直接拿它的状态、用它发换装/出战/骑乘 */
   get session(): Session | null { return this.online ? this.comp : null; }
 
+  get battleMp() { return this.brain?.battleMp; }
   get battleLog(): string[] { return this.brain?.log ?? []; }
 
   private setTip(msg: string) {

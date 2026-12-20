@@ -78,6 +78,8 @@ const TEXT_FIELDS = new Set(['name', 'freeName']);
 export const ITEM_FIELDS = 13;
 /** 前 9 格是装备位，之后 45 格是背包（_ITEM_EQUITSPACE + _EQUIT_NEWGLOVE + _NEW_ITEM_） */
 export const EQUIP_SLOTS = 9;
+/** 各转随身石币上限，与服务端 CHAR_MAXGOLDHAVE 一致。 */
+export const GOLD_MAX = 100_000_000;
 
 export class StatusStore {
   player: Partial<PlayerStatus> = {};

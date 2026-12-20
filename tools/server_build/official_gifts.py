@@ -313,6 +313,36 @@ def add_tickets(data: Path):
 
 
 # 0129 只在成功交付后记永久解锁。水量按最初装水选择，老壶按交付时的物品区分。
+def supply_medicine(data: Path):
+    # 尊尼仍按原配方收三件。老存档带水回来时，只补缺少的肉。
+    path = data / 'npc/sa70/true/true1.arg'
+    lines = rd(path)
+    start = lines.index('###身上有三种材料###')
+    end = lines.index('#### 未接任务对话 ####', start)
+    recipe = [(1817, '治愈之水'), (1940, '格尔顿的肉'), (2231, '奇宝的肉')]
+    intro = [s for s in lines[start:end] if s.startswith(('AcceptMsg1:', 'AcceptMsg2:'))][:2]
+    events = ['###身上有三种材料###']
+    for mask in range(7, -1, -1):
+        missing = [(i, n) for j, (i, n) in enumerate(recipe) if not mask & (1 << j)]
+        check = ''.join(f'&ITEM{"=" if mask & (1 << j) else "!="}{i}' for j, (i, _) in enumerate(recipe))
+        events += ['EventNo:-1', 'TYPE:ACCEPT' if missing else 'TYPE:MESSAGE', 'EVENT:LV>0&ENDEV=4' + check]
+        if not missing:
+            events += ['NomalWindowMsg:材料都齐了！带去奇努伊村找尊尼，打赢他就能拿到特效药。']
+        else:
+            if not mask & 1:
+                events += intro + ['AcceptMsg3:我备好了治愈之水、格尔顿的肉和奇宝的肉。可是奇努伊村的尊尼非要跟人比试，赢了才肯配药。',
+                                   'AcceptMsg4:你愿意替我去一趟，把特效药带回来救克莱姆吗？']
+            else:
+                events += ['AcceptMsg1:你还缺' + '、'.join(n for _, n in missing) + '，我这儿有，给你补上好吗？']
+            events += ['ThanksMsg1:快带着这三样材料去奇努伊村找尊尼吧！',
+                       'GetItem:' + ','.join(str(i) for i, _ in missing),
+                       f'ItemFullMsg:请先在背包里腾出{len(missing)}格，装下缺的材料。']
+        events += ['EventEnd', '']
+    updated = lines[:start] + events + lines[end:]
+    if lines != updated:
+        wr(path, updated)
+
+
 def add_habitats(data: Path):
     for filename, tag, entries in [
         ('sa70/wish/wish.arg', 'Habitat', {'GetItem:1811*1': 1}),
@@ -523,6 +553,7 @@ def main(data) -> None:
     c = add_drops(data)
     trim_forest(data, info)
     add_tickets(data)
+    supply_medicine(data)
     add_habitats(data)
     e = add_npcs(data, rid, info)
     print(f'官服送的宠（来吉卡、环岛和积分兑换、圣兽）：道具 {a}，怪 {b}，掉来吉卡的怪 {c}，NPC 文件 {e}')

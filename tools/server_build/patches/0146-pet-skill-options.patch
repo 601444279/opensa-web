@@ -1,0 +1,286 @@
+--- a/server/gmsv/battle/pet_skill.c
++++ b/server/gmsv/battle/pet_skill.c
+@@ -646,3 +646,3 @@
+   }
+-  if ((pszP = strstr(pszOption, "攻%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB9\xA5%" /* 攻% */)) != NULL) {
+     sscanf(pszP + 3, "%d", &Per);
+@@ -661,3 +661,3 @@
+ 
+-  if ((pszP = strstr(pszOption, "攻%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB9\xA5%" /* 攻% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -670,3 +670,3 @@
+ 
+-  if ((pszP = strstr(pszOption, "防%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB7\xC0%" /* 防% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -693,3 +693,3 @@
+   if ((pszP = strstr(pszOption, "COM:")) != NULL &&
+-      strstr(pszP + 4, "防御") != NULL) {
++      strstr(pszP + 4, "\xB7\xC0\xD3\xF9" /* 防御 */) != NULL) {
+     CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM1, BATTLE_COM_GUARD);
+@@ -728,3 +728,3 @@
+   pszOption = PETSKILL_getChar(array, PETSKILL_OPTION);
+-  if ((pszP = strstr(pszOption, "倍")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB1\xB6" /* 倍 */)) != NULL) {
+     sscanf(pszP + 2, "%f", &fBai);
+@@ -734,3 +734,3 @@
+   pszOption = PETSKILL_getChar(array, PETSKILL_OPTION);
+-  if ((pszP = strstr(pszOption, "避")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB1\xDC" /* 避 */)) != NULL) {
+     sscanf(pszP + 2, "%d", &iDuck);
+@@ -738,3 +738,3 @@
+ 
+-  if ((pszP = strstr(pszOption, "攻%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB9\xA5%" /* 攻% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -746,3 +746,3 @@
+   }
+-  if ((pszP = strstr(pszOption, "防%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB7\xC0%" /* 防% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -755,3 +755,3 @@
+ 
+-  if ((pszP = strstr(pszOption, "敏%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xC3\xF4%" /* 敏% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -802,3 +802,3 @@
+ 
+-  if ((pszP = strstr(pszOption, "攻%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB9\xA5%" /* 攻% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -821,3 +821,3 @@
+   }
+-  if ((pszP = strstr(pszOption, "防%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB7\xC0%" /* 防% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -843,3 +843,3 @@
+ #ifdef _EXPANSION_POWERBALANCE
+-  if ((pszP = strstr(pszOption, "敏%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xC3\xF4%" /* 敏% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -901,3 +901,3 @@
+ 
+-  if ((pszP = strstr(pszOption, "攻%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB9\xA5%" /* 攻% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -910,3 +910,3 @@
+ 
+-  if ((pszP = strstr(pszOption, "防%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB7\xC0%" /* 防% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -920,3 +920,3 @@
+ 
+-  if ((pszP = strstr(pszOption, "敏%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xC3\xF4%" /* 敏% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -961,3 +961,3 @@
+   }
+-  if ((pszP = strstr(pszOption, "攻%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB9\xA5%" /* 攻% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -971,3 +971,3 @@
+ 
+-  if ((pszP = strstr(pszOption, "防%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB7\xC0%" /* 防% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -981,3 +981,3 @@
+ 
+-  if ((pszP = strstr(pszOption, "敏%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xC3\xF4%" /* 敏% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -991,3 +991,3 @@
+ #ifdef _EXPANSION_VARY_WOLF
+-  if ((pszP = strstr(pszOption, "图%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xCD\xBC%" /* 图% */)) != NULL) {
+     int image = 0;
+@@ -1036,3 +1036,3 @@
+   // 读取攻值
+-  if ((pszP = strstr(pszOption, "攻%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB9\xA5%" /* 攻% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -1047,3 +1047,3 @@
+   // 读取防值
+-  if ((pszP = strstr(pszOption, "防%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB7\xC0%" /* 防% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -1058,3 +1058,3 @@
+   // 读取避值
+-  if ((pszP = strstr(pszOption, "避")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB1\xDC" /* 避 */)) != NULL) {
+     sscanf(pszP + 2, "%d", &iDuck);
+@@ -1244,3 +1244,3 @@
+ 
+-  if ((pszP = strstr(pszOption, "攻%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB9\xA5%" /* 攻% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -1261,3 +1261,3 @@
+   pszOption = PETSKILL_getChar(array, PETSKILL_OPTION);
+-  if ((pszP = strstr(pszOption, "攻%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB9\xA5%" /* 攻% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -1269,3 +1269,3 @@
+   }
+-  if ((pszP = strstr(pszOption, "防%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB7\xC0%" /* 防% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -1278,3 +1278,3 @@
+ 
+-  if ((pszP = strstr(pszOption, "敏%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xC3\xF4%" /* 敏% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -1307,3 +1307,3 @@
+   // 读取防值
+-  if ((pszP = strstr(pszOption, "防%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB7\xC0%" /* 防% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -1409,3 +1409,3 @@
+   pszOption = PETSKILL_getChar(array, PETSKILL_OPTION);
+-  if ((pszP = strstr(pszOption, "避%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB1\xDC%" /* 避% */)) != NULL) {
+     sscanf(pszP + 3, "%d", &Duck);
+@@ -1413,6 +1413,6 @@
+   }
+-  if ((pszP = strstr(pszOption, "击%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xBB\xF7%" /* 击% */)) != NULL) {
+     sscanf(pszP + 3, "%d", &Counter);
+   }
+-  if ((pszP = strstr(pszOption, "心%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xD0\xC4%" /* 心% */)) != NULL) {
+     sscanf(pszP + 3, "%d", &Critical);
+@@ -1474,3 +1474,3 @@
+   pszOption = PETSKILL_getChar(array, PETSKILL_OPTION);
+-  if ((pszP = strstr(pszOption, "攻%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB9\xA5%" /* 攻% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -1502,3 +1502,3 @@
+   pszOption = PETSKILL_getChar(array, PETSKILL_OPTION);
+-  if ((pszP = strstr(pszOption, "命%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xC3\xFC%" /* 命% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -1510,3 +1510,3 @@
+   }
+-  if ((pszP = strstr(pszOption, "防%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB7\xC0%" /* 防% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -2013,3 +2013,3 @@
+     return FALSE;
+-  if ((pszP = strstr(pszOption, "-攻%")) != NULL) {
++  if ((pszP = strstr(pszOption, "-\xB9\xA5%" /* -攻% */)) != NULL) {
+     sscanf(pszP + 4, "%f", &fPer);
+@@ -2019,3 +2019,3 @@
+   }
+-  if ((pszP = strstr(pszOption, "+攻%")) != NULL) {
++  if ((pszP = strstr(pszOption, "+\xB9\xA5%" /* +攻% */)) != NULL) {
+     sscanf(pszP + 4, "%f", &fPer);
+@@ -2026,3 +2026,3 @@
+   }
+-  if ((pszP = strstr(pszOption, "-防%")) != NULL) {
++  if ((pszP = strstr(pszOption, "-\xB7\xC0%" /* -防% */)) != NULL) {
+     sscanf(pszP + 4, "%f", &fPer);
+@@ -2032,3 +2032,3 @@
+   }
+-  if ((pszP = strstr(pszOption, "+防%")) != NULL) {
++  if ((pszP = strstr(pszOption, "+\xB7\xC0%" /* +防% */)) != NULL) {
+     sscanf(pszP + 4, "%f", &fPer);
+@@ -2040,3 +2040,3 @@
+   }
+-  if ((pszP = strstr(pszOption, "-敏%")) != NULL) {
++  if ((pszP = strstr(pszOption, "-\xC3\xF4%" /* -敏% */)) != NULL) {
+     sscanf(pszP + 4, "%f", &fPer);
+@@ -2046,3 +2046,3 @@
+   }
+-  if ((pszP = strstr(pszOption, "+敏%")) != NULL) {
++  if ((pszP = strstr(pszOption, "+\xC3\xF4%" /* +敏% */)) != NULL) {
+     sscanf(pszP + 4, "%f", &fPer);
+@@ -2315,3 +2315,3 @@
+   pszOption = PETSKILL_getChar(array, PETSKILL_OPTION);
+-  if ((pszP = strstr(pszOption, "攻%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB9\xA5%" /* 攻% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -2324,3 +2324,3 @@
+ 
+-  if ((pszP = strstr(pszOption, "防%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB7\xC0%" /* 防% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -2361,3 +2361,3 @@
+   // 读取攻值
+-  if ((pszP = strstr(pszOption, "攻%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB9\xA5%" /* 攻% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -2414,3 +2414,3 @@
+   // 读取攻值
+-  if ((pszP = strstr(pszOption, "攻%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB9\xA5%" /* 攻% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -2425,3 +2425,3 @@
+ 
+-  if ((pszP = strstr(pszOption, "敏%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xC3\xF4%" /* 敏% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -2512,3 +2512,3 @@
+   char *pszOption = "\0", szData[32], szData2[32];
+-  char szWord[3][3] = {"攻", "防", "敏"};
++  char szWord[3][3] = {"\xB9\xA5", "\xB7\xC0", "\xC3\xF4"} /* GBK */;
+ 
+@@ -2550,3 +2550,3 @@
+         if (strstr(szData2, szWord[i]) != NULL) {
+-          iValue = CHAR_getWorkInt(char_index, CHAR_WORKATTACKPOWER);
++          iValue = CHAR_getWorkInt(char_index, iAddPowerType[i]);
+           // 有带 "%" 的设定 ex: "攻%"
+@@ -2602,3 +2602,3 @@
+   getStringFromIndexWithDelim(pszOption, "|", 1, combined, sizeof(combined));
+-  if (strcmp(combined, "综合法") == 0) {
++  if (strcmp(combined, "\xD7\xDB\xBA\xCF\xB7\xA8" /* 综合法 */) == 0) {
+     if (getStringFromIndexWithDelim(pszOption, "|", 2, countstr,
+@@ -2613,4 +2613,7 @@
+         kill[i] = atoi(killstr);
+-    }
+-  }
++      else
++        return FALSE;
++    }
++  }
++  if (count <= 0) return FALSE;
+   CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM2, toNo);
+@@ -2633,3 +2636,3 @@
+   int datainfo[5] = {0, 0, 0, 0, 0};
+-  if ((pszP = strstr(pszOption, "攻%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB9\xA5%" /* 攻% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -2643,3 +2646,3 @@
+ 
+-  if ((pszP = strstr(pszOption, "防%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB7\xC0%" /* 防% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -2654,3 +2657,3 @@
+ 
+-  if ((pszP = strstr(pszOption, "敏%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xC3\xF4%" /* 敏% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -2664,3 +2667,3 @@
+   }
+-  if ((pszP = strstr(pszOption, "命%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xC3\xFC%" /* 命% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -2671,3 +2674,3 @@
+   }
+-  if ((pszP = strstr(pszOption, "回%")) != NULL) {
++  if ((pszP = strstr(pszOption, "\xBB\xD8%" /* 回% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -102,3 +102,3 @@
+                      ,
+-                     "眩晕",
++                     "\xD4\xCE" /* 晕 */,
+                      "缠绕",
+@@ -7082,2 +7135,7 @@
+   for (i = 0; i < MAXSTATUSTYPE; i++) {
++    /* petskill2.txt uses GBK 铁壁 for CHAR_MAGICSUPERWALL. */
++    if (MagicTbl[i] == CHAR_MAGICSUPERWALL && !strcmp(buf1, "\xCC\xFA\xB1\xDA")) {
++      status = i;
++      break;
++    }
+     if (strcmp(buf1, MagicStatus[i]))

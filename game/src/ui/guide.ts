@@ -49,7 +49,7 @@ export class Guide {
     const t = document.createElement('div'); t.className = 'gtag'; t.textContent = tag;
     const p = document.createElement('div'); p.className = 'gtext'; p.textContent = text;
     const row = document.createElement('div'); row.className = 'gbtns';
-    for (const [label, fn] of btns) { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; row.append(b); }
+    for (const [label, fn] of btns) { const b = document.createElement('button'); b.className = 'noskin'; b.textContent = label; b.onclick = fn; row.append(b); }
     this.box.append(t, p, row);
     this.box.hidden = false;
   }

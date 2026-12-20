@@ -5,17 +5,10 @@
 // 开关是 PageUp / PageDown（ai_mode.ts）；设定在 ESC 系统菜单“自动战斗设定”窗里改（ai_setting.ts），按账号存。
 // 设定照原版存成三排数：AI_method[5]、AI_target[5]、AI_limit[5]，五行依次是 补血、补气、首次、复活、攻击。
 
-import type { Item, Magic, PetSkill } from '../net/status.ts';
-import { attackMagic, battleKind, healClaimed, supportAction } from './battle_support.ts';
-
-// petskill2.txt：破除防御、连续攻击、三段攻击、一击必杀。只选短的单体招式。
-const quickHits = new Set([3, 543, 10, 11, 39, 40]);
-export function petAttack(skills: PetSkill[], catching: boolean): PetSkill | undefined {
-  const normal = skills.find(k => k && k.field !== 2 && k.id === 1);
-  if (catching || (normal && Math.random() >= (battleKind.boss ? 0.30 : 0.20))) return normal;
-  const hits = skills.filter(k => k && k.field !== 2 && (k.target === 1 || k.target === 6) && quickHits.has(k.id));
-  return hits.length ? hits[Math.floor(Math.random() * hits.length)] : normal;
-}
+import type { Training } from './profession_training.ts';
+import type { Item, Magic, PetSkill, ProSkill } from '../net/status.ts';
+import { attackMagic, healClaimed, mpCost, supportAction, sweepTarget } from './battle_support.ts';
+import { petCommand } from './pet_ai.ts';
 
 /** 原版 AI_target 的取值（ai_setting.cpp TARGET_*） */
 export const T = { MYSELF: 1, MYPET: 2, MYSIDE: 3, OTHERONE: 4, OTHERSIDE: 5, ALL: 6, P1: 7, P5: 11, ONE_ROW: 12 } as const;
@@ -57,6 +50,9 @@ export interface AiContext {
   magics: (Magic | null)[];
   /** 出战宠物的技能栏；没带宠物给空 */
   petSkills: PetSkill[];
+  training?: Training;
+  proSkills?: (ProSkill | null)[];
+  playerAtk?: number; petAtk?: number;
   hasBattlePet: boolean;
   catching: boolean;
   /** 这场战斗还没用过“首次”（原版 AI_First，每场战斗开头 InitBattle 置 1） */
@@ -68,7 +64,7 @@ export interface AiResult {
   player: string | null;
   /** 宠物的那条（观战时 null，原版只发 N） */
   pet: string | null;
-  /** 演出时右下黄字写的（原版 AI_Choosen） */
+  /** 自动战斗动作说明 */
   label: string;
   /** 聊天框里的提示（原版 StockChatBufferLine） */
   notes: string[];
@@ -84,7 +80,7 @@ const ORDINAL = [4, 2, 0, 1, 3];
 /** memo 里先有 a、后面还有 b（原版 strstr(memo, a) 再在后半段找 b） */
 export const has = (memo: string, a: string, b: string) => { const i = memo.indexOf(a); return i >= 0 && memo.indexOf(b, i) >= 0; };
 /** 原版：精灵要的气按八折算（pc.familySprite == 0，没有家族守护精灵） */
-const enoughMp = (m: Magic, mp: number) => Math.floor(m.mp * 80 / 100) <= mp;
+const enoughMp = (m: Magic, mp: number) => mpCost(m) <= mp;
 
 export function enemyTarget(ctx: AiContext): number {
   const order = ctx.myNo < 10 ? ORDER.slice(0, 10) : ORDER.slice(10);
@@ -92,7 +88,7 @@ export function enemyTarget(ctx: AiContext): number {
   return -1;
 }
 /** 攻击挑谁（老板 12-10 改的，原版是按 ORDER 挑第一个活着的）：挑血最少的敌人先打死，一样少再照原版顺序。
- *  人和宠物打同一个，也容易凑出合击。属性克制没做：BC 里不带敌人的属性。 */
+ *  普通遇敌再由 sweepTarget 分配弱怪。属性克制没做：BC 里不带敌人的属性。 */
 export function attackTarget(ctx: AiContext): number {
   const order = ctx.myNo < 10 ? ORDER.slice(0, 10) : ORDER.slice(10);
   let best = -1, bestHp = Infinity;
@@ -123,14 +119,15 @@ export function chooseAction(ctx: AiContext, set: AiSetting): AiResult {
   const magic = (i: number) => (i >= 0 && i < MAX_MAGIC ? ctx.magics[i] ?? null : null);
   // 观战
   if (ctx.myNo >= 20) return { player: 'N', pet: null, label, notes, usedFirst };
-  if (!me || me.hp <= 0 || ctx.playerMenuOff) {
+  if (!me || me.dead || ((me.flags ?? 0) & 2) || me.hp <= 0 || ctx.playerMenuOff) {
     if (ctx.playerMenuOff) player = 'N';
   } else {
     // 首次：这场战斗第一次轮到时放设定的精灵
     if (ctx.first) {
       usedFirst = true;
       const m = magic(method[2]);
-      if (m) {
+      // 回复类交给下面的辅助判断，避免开场强制给满血或倒下的目标补血。
+      if (m && !has(m.memo, '耐久力', '回复') && !has(m.memo, '气绝', '回复')) {
         if (enoughMp(m, ctx.mp)) {
           let t = -1;
           switch (tgt[2]) {
@@ -155,7 +152,7 @@ export function chooseAction(ctx: AiContext, set: AiSetting): AiResult {
         mp: ctx.mp, magics: ctx.magics, items: ctx.items, healBelow: (limit[0] || 30) / 100 });
       if (s) { safety = true; player = s.cmd; label = s.label; }
     }
-    // 补气（原版另有职业技能“嗜血成性”，这边没有职业，只用道具）
+    // 补气只用道具，不自动扣血换气
     if (!player && Math.floor(ctx.maxMp * limit[1] / 100) > ctx.mp) {
       const it = ctx.items.find((i) => i && has(i.memo, '气', '回复'));
       if (it) { player = `I|${X(it.slot)}|${X(ctx.myNo)}`; label = '使用回复气力道具'; }
@@ -173,21 +170,25 @@ export function chooseAction(ctx: AiContext, set: AiSetting): AiResult {
         else { player = 'E'; escape = true; label = '打不过，逃跑'; }
       }
     }
-    // boss 战（跟 NPC 打起来的）放攻击精灵，留够一次补血 / 复活的气；平时练级只普通攻击（12-17 老板）
-    if (!player) {
-      const c = attackMagic({ myNo: ctx.myNo, units: [...ctx.units.values()].map((u) => ({ ...u, flags: (u.flags ?? 0) | (u.dead ? 2 : 0) })), mp: ctx.mp, magics: ctx.magics, pickEnemy: () => attackTarget(ctx) });
-      if (c) { player = c; label = '使用攻击精灵'; }
+    // 职业技能和攻击精灵，留够一次补血 / 复活的气
+    if (!player && !ctx.catching) {
+      const c = attackMagic({ training: ctx.training, proSkills: ctx.proSkills, atk: ctx.playerAtk, myNo: ctx.myNo, units: [...ctx.units.values()].map((u) => ({ ...u, flags: (u.flags ?? 0) | (u.dead ? 2 : 0) })), mp: ctx.mp, magics: ctx.magics, pickEnemy: () => attackTarget(ctx) });
+      if (c) {
+        player = c;
+        const slot = parseInt(c.split('|')[1], 16);
+        label = c.startsWith('P|') ? ctx.proSkills?.find(k => k?.slot === slot)?.name || '使用职业技能' : magic(slot)?.name || '使用攻击精灵';
+      }
     }
-    // 普通攻击（原版攻击行还能选职业技能，这边没有职业）
+    // 普通攻击
     if (!player) {
-      const t = attackTarget(ctx);
-      player = `H|${X(t >= 0 ? t : 0)}`; label = '自动攻击';
+      const preferred = attackTarget(ctx);
+      const t = ctx.catching ? preferred : sweepTarget(ctx.myNo, ctx.units.values(), ctx.playerAtk ?? 0, preferred) ?? preferred;
+      player = t < 0 ? 'G' : `H|${X(t)}`; label = t < 0 ? '防御' : '自动攻击';
     }
   }
   let petCmd = 'W|FF|FF';
   if (ctx.hasBattlePet && pet && pet.hp > 0 && !(ctx.petMenuOff || !me || me.hp <= 0 || escape)) {
-    const pick = petAttack(ctx.petSkills, ctx.catching);
-    if (pick) petCmd = `W|${X(pick.slot)}|${X(attackTarget(ctx))}`;
+    petCmd = petCommand(ctx.petSkills, ctx.myNo, ctx.units.values(), attackTarget(ctx), ctx.catching, ctx.petAtk);
   }
   return { player, pet: petCmd, label, notes, usedFirst, safety };
 }
