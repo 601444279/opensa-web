@@ -374,7 +374,7 @@ export class CompanionManager {
   }
 
   /** 由本机网关核对两条连接，再把限定的伙伴操作交给游戏服 */
-  private async callGm(action: 'level' | 'send' | 'stats' | 'pettrans', extra: Record<string, number>): Promise<boolean> {
+  private async callGm(action: 'bind' | 'level' | 'send' | 'stats' | 'pettrans', extra: Record<string, number>): Promise<boolean> {
     const pos = this.host.ownerPos();
     try {
       if (location.port === '5181') {
@@ -513,6 +513,13 @@ export class CompanionManager {
         });
       }
       await s.charLogin(charName);
+      // 导师和技能店按本次连接确认伙伴编号，重登后也要重新登记。
+      if (!this.destroyed && location.port !== '5181' && !await this.callGm('bind', {})) {
+        this.host.onChat(this.displayName + ' 的伙伴身份未确认，请检查更新包并重新登录。');
+        s.close();
+        brain.destroy();
+        return false;
+      }
       if (this.destroyed) { s.close(); return false; }
       this.comp = s;
       s.status.face = lookFace(this.save.look);   // 人物窗右边的头像

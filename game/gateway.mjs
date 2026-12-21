@@ -79,6 +79,11 @@ const server = http.createServer(async (req, res) => {
     }
     const send = (op, ...args) => companionOp(owner,tcp,target,peer,op,...args);
     const result = ok => replyJson(res, ok ? 200 : 503, {ok});
+    // Only derive the slot from the target verified by isCompanionOf above.
+    if (action === 'bind') {
+      result(send('bind', Number(target.slice(-1))));
+      return;
+    }
     if (action === 'level') {
       const lv = Math.max(1, Math.min(140, Math.floor(Number(body.level) || 1)));
       result(send('level',lv));

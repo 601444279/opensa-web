@@ -1,0 +1,117 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -1567,4 +1567,5 @@
+   CHAR_WORKRIDEEXP, // portion of WORKGETEXP earned while mounted
+   CHAR_WORKGUILD_NPC, CHAR_WORKGUILD_PICK,
++  CHAR_WORKCOMP_OWNER_PORT, CHAR_WORKCOMP_PEER_PORT, CHAR_WORKCOMP_SLOT,
+   CHAR_WORKDATAINTNUM,
+   CHAR_WORKENCOUNTPROBABILITY_MIN = CHAR_NPCWORKINT1,
+@@ -2261,4 +2262,5 @@
+ void CHAR_logPace(int ci, const char *event, int id, int base, int gain);
+ int circuitBit(int pet);
++int companion_slot(int leader, int member);
+ int cardIndex(int pet);
+ /* Keep the original 18 low bits, append new species in the high word. */
+--- a/server/gmsv/main.c
++++ b/server/gmsv/main.c
+@@ -49,4 +49,24 @@
+   }
+   return -1;
++}
++
++/* Keep the gateway-verified pairing only for these two local sessions.
++ * No account-name inference, and no new fields in character saves. */
++static int companion_port(int index) {
++  struct sockaddr_in addr;
++  socklen_t len = sizeof(addr);
++  int fd = getfdFromCharaIndex(index);
++  if (fd < 0 || getpeername(fd, (struct sockaddr *)&addr, &len) ||
++      addr.sin_family != AF_INET || ntohl(addr.sin_addr.s_addr) != INADDR_LOOPBACK) return -1;
++  return ntohs(addr.sin_port);
++}
++
++int companion_slot(int leader, int member) {
++  if (!CHAR_CHECKINDEX(leader) || !CHAR_CHECKINDEX(member) || leader == member) return 0;
++  int slot = CHAR_getWorkInt(member, CHAR_WORKCOMP_SLOT);
++  if (slot < 1 || slot > 4 ||
++      CHAR_getWorkInt(member, CHAR_WORKCOMP_OWNER_PORT) != companion_port(leader) ||
++      CHAR_getWorkInt(member, CHAR_WORKCOMP_PEER_PORT) != companion_port(member)) return 0;
++  return slot;
+ }
+ 
+@@ -74,4 +94,12 @@
+     int player = companion_player(owner,op), other = companion_player(target,tp);
+     if (player < 0 || other < 0 || player == other || a < 0) continue;
++    if (!strcmp(action, "bind")) {
++      if (a >= 1 && a <= 4) {
++        CHAR_setWorkInt(other, CHAR_WORKCOMP_OWNER_PORT, op);
++        CHAR_setWorkInt(other, CHAR_WORKCOMP_PEER_PORT, tp);
++        CHAR_setWorkInt(other, CHAR_WORKCOMP_SLOT, a);
++      }
++      continue;
++    }
+     snprintf(arg, sizeof(arg), "%d %s", a, target);
+     if (!strcmp(action,"send") && a > 0 && b >= 0 && b <= 2000 && c >= 0 && c <= 2000) {
+--- a/server/gmsv/char/char_party.c
++++ b/server/gmsv/char/char_party.c
+@@ -79,13 +79,7 @@
+   CHAR_setWorkInt(char_index, CHAR_WORKPARTYMODE, CHAR_PARTY_CLIENT);
+   CHAR_setWorkInt(char_index, CHAR_WORKPARTYINDEX1, toindex);
+-  // A companion is identified by its own leader, never by a suffix alone.
+-  for (int n=1; n<=4; n++) {
+-    char key[17];
+-    snprintf(key,sizeof key,"%.14sc%d",CHAR_getChar(toindex, CHAR_CDKEY),n);
+-    if (!strcmp(key,CHAR_getChar(char_index, CHAR_CDKEY))) {
+-      CHAR_setInt(char_index, CHAR_ENDEVENT, CHAR_getInt(char_index, CHAR_ENDEVENT) | (1<<4));
+-      CHAR_setInt(char_index, CHAR_NOWEVENT, CHAR_getInt(char_index, CHAR_NOWEVENT) & ~(1<<4));
+-      break;
+-    }
++  if (companion_slot(toindex, char_index)) {
++    CHAR_setInt(char_index, CHAR_ENDEVENT, CHAR_getInt(char_index, CHAR_ENDEVENT) | (1<<4));
++    CHAR_setInt(char_index, CHAR_NOWEVENT, CHAR_getInt(char_index, CHAR_NOWEVENT) & ~(1<<4));
+   }
+   if (firstflg) {
+@@ -151,13 +145,7 @@
+   CHAR_setWorkInt(char_index, CHAR_WORKPARTYMODE, CHAR_PARTY_CLIENT);
+   CHAR_setWorkInt(char_index, CHAR_WORKPARTYINDEX1, toindex);
+-  // A companion is identified by its own leader, never by a suffix alone.
+-  for (int n=1; n<=4; n++) {
+-    char key[17];
+-    snprintf(key,sizeof key,"%.14sc%d",CHAR_getChar(toindex, CHAR_CDKEY),n);
+-    if (!strcmp(key,CHAR_getChar(char_index, CHAR_CDKEY))) {
+-      CHAR_setInt(char_index, CHAR_ENDEVENT, CHAR_getInt(char_index, CHAR_ENDEVENT) | (1<<4));
+-      CHAR_setInt(char_index, CHAR_NOWEVENT, CHAR_getInt(char_index, CHAR_NOWEVENT) & ~(1<<4));
+-      break;
+-    }
++  if (companion_slot(toindex, char_index)) {
++    CHAR_setInt(char_index, CHAR_ENDEVENT, CHAR_getInt(char_index, CHAR_ENDEVENT) | (1<<4));
++    CHAR_setInt(char_index, CHAR_NOWEVENT, CHAR_getInt(char_index, CHAR_NOWEVENT) & ~(1<<4));
+   }
+   if (firstflg) {
+--- a/server/gmsv/npc/npc_petskillshop.c
++++ b/server/gmsv/npc/npc_petskillshop.c
+@@ -87,9 +87,7 @@
+ 	if (companion < 1 || companion > 4 ||
+ 	    CHAR_getWorkInt(leader, CHAR_WORKPARTYMODE) != CHAR_PARTY_LEADER) return -1;
+-	char key[17];
+-	snprintf(key, sizeof(key), "%.14sc%d", CHAR_getChar(leader, CHAR_CDKEY), companion);
+ 	for (int i = 1; i < CHAR_PARTYMAX; i++) {
+ 		int ch = CHAR_getPartyIndex(leader, i);
+-		if (CHAR_CHECKINDEX(ch) && !strcmp(CHAR_getChar(ch, CHAR_CDKEY), key) &&
++		if (CHAR_CHECKINDEX(ch) && companion_slot(leader, ch) == companion &&
+ 		    CHAR_getWorkInt(ch, CHAR_WORKPARTYINDEX1) == leader &&
+ 		    CHAR_getWorkInt(ch, CHAR_WORKBATTLEMODE) == BATTLE_CHARMODE_NONE &&
+--- a/server/gmsv/npc/npc_warpman.c
++++ b/server/gmsv/npc/npc_warpman.c
+@@ -151,10 +151,8 @@
+   if (slot == 0) return leader;
+   if (slot < 1 || slot > 4 || CHAR_getWorkInt(leader, CHAR_WORKPARTYMODE) != CHAR_PARTY_LEADER) return -1;
+-  char key[17];
+-  snprintf(key, sizeof key, "%.14sc%d", CHAR_getChar(leader, CHAR_CDKEY), slot);
+   for (int i=1; i<CHAR_PARTYMAX; i++) {
+     int c = CHAR_getPartyIndex(leader,i);
+     if (CHAR_CHECKINDEX(c) && CHAR_getInt(c,CHAR_WHICHTYPE)==CHAR_TYPEPLAYER &&
+-        CHAR_getWorkInt(c,CHAR_WORKPARTYINDEX1)==leader && !strcmp(key,CHAR_getChar(c,CHAR_CDKEY)) &&
++        CHAR_getWorkInt(c,CHAR_WORKPARTYINDEX1)==leader && companion_slot(leader, c) == slot &&
+         CHAR_getInt(c,CHAR_FLOOR)==CHAR_getInt(leader,CHAR_FLOOR) &&
+         CHAR_getWorkInt(c,CHAR_WORKBATTLEMODE)==BATTLE_CHARMODE_NONE &&
