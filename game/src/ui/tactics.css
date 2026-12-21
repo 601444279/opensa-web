@@ -1,0 +1,104 @@
+/* 和图鉴共用 26380 原窗的标题、内容槽、底栏比例，操作钮沿用战报的空白石钮。 */
+#tacticsWin {
+  --plate-font: "Hannotate TC", "Hannotate SC", "Kaiti TC", serif;
+  width: min(96vw, 940px); max-width: 96vw; height: min(94dvh, 780px); max-height: 94dvh;
+  padding: 0; border: 0; margin: auto;
+  background: url(/api/ui/26380.png) center / 100% 100% no-repeat,
+    linear-gradient(#503f2e 0 0) center / 94% 96% no-repeat;
+  color: var(--txt,#fbf3df); font: inherit; font-size: clamp(15px, 1.15vw, 16px);
+  text-shadow: 1px 1px 0 #140b05;
+}
+#tacticsWin::backdrop { background: #100a064f; }
+#tacticsWin * { box-sizing: border-box; }
+#tacticsWin h2 {
+  position: absolute; top: .55%; height: 4.5%; left: 22%; width: 56%; margin: 0;
+  background: url(/api/ui/game/blank_plank.png) center / 100% 100% no-repeat,
+    linear-gradient(#b58a57 0 0) center / 82% 78% no-repeat;
+  display: grid; place-items: center; font: 900 clamp(14px, 3dvh, 24px)/1 var(--plate-font);
+  color: #4a2816; -webkit-text-stroke: .26em #faeccd; paint-order: stroke fill; text-shadow: none;
+}
+#tacticsWin .ta-body { position: absolute; inset: 6.6% 4.5% 10.6%; display: flex; flex-direction: column; gap: 7px; overflow-y: auto; }
+#tacticsWin button.noskin {
+  font: inherit; color: inherit; text-shadow: inherit; cursor: pointer; background: none;
+  padding: 0; margin: 0; border: 0; white-space: nowrap; border-radius: 0;
+}
+#tacticsWin button:disabled { opacity: .35; cursor: default; }
+#tacticsWin button:enabled:hover { filter: brightness(1.15); color: #ffe08a; }
+#aiDetails { padding: 0; border: 0; overflow: visible; background: transparent; }
+#aiDetails #aiSetting { background-color: #382a1e; }
+#aiDetails::backdrop { background: #140c08ad; }
+#tacticsWin :is(.ta-plans,.ta-foot,.ta-head,.ta-ops,label,.ta-cond,.ta-chance) {
+  display: flex; align-items: center; gap: 4px; white-space: nowrap;
+}
+#tacticsWin button.noskin, #tacticsWin select, #tacticsWin input[type=number] {
+  background: url(/api/ui/game/blank_btn.png) center / 100% 100% no-repeat;
+  color: #482716; text-shadow: none; font: 700 1em/1 var(--plate-font); height: 32px;
+  border: none; border-radius: 0; min-width: 0; padding: 0 10px;
+}
+#tacticsWin button:enabled:hover { color: #912c12; }
+#tacticsWin .ta-plans button {
+  flex: 1; height: 38px; background-image: url(/api/ui/game/blank_plank.png);
+  font-size: 1.16em; font-weight: 900; -webkit-text-stroke: .2em #ffedc9; paint-order: stroke fill;
+}
+#tacticsWin .ta-plans button[aria-pressed=true], #tacticsWin button:active {
+  filter: brightness(.8); color: #8d220c; box-shadow: inset 0 2px 4px #140a0480;
+}
+#tacticsWin .ta-hint { color: #ffe08a; font-size: .92em; text-align: center; }
+#tacticsWin .ta-rows { flex: 1; overflow-y: auto; scrollbar-color: #d6ad70 #241810; scrollbar-width: thin; }
+#tacticsWin .ta-head { padding: 3px 5px; background: #5a3d26; border-block: 1px solid #88643d; }
+#tacticsWin h3 { margin: 0 auto 0 5px; color: #ffe09a; font: 900 1.2em var(--plate-font); }
+#tacticsWin ol { padding: 0; margin: 0 0 8px; list-style: none; background: #39291c; }
+#tacticsWin li {
+  display: grid; align-items: center; gap: 5px; padding: 4px; border-bottom: 1px solid #6d553b;
+  grid-template-columns: 43px minmax(106px,1fr) minmax(106px,1fr) 178px 104px minmax(110px,1.4fr) 104px;
+  text-align: center;
+}
+#tacticsWin li.ta-empty { display: block; padding: 1em; }
+#tacticsWin li:focus-within { background: #684629; }
+#tacticsWin li.off > * { opacity: .58; }
+#tacticsWin .ta-enable { color: #aff58a; font-weight: bold; cursor: pointer; min-height: 32px; }
+#tacticsWin .ta-enable input { margin: 0; width: 17px; height: 17px; accent-color: #b4e67e; }
+#tacticsWin .ta-cond, #tacticsWin .ta-chance { justify-content: center; font-size: 14px; color: #ffdf99; }
+#tacticsWin li label { gap: 2px; }
+#tacticsWin input[type=number] { width: 48px; appearance: textfield; text-align: center; padding: 0; font: bold 16px sans-serif; }
+#tacticsWin input[max="10"] { width: 36px; }
+#tacticsWin input::-webkit-inner-spin-button { appearance: none; }
+#tacticsWin .ta-select { position: relative; min-width: 0; }
+#tacticsWin .ta-select::after { content: '▼'; position: absolute; right: 7px; font-size: 11px; color: #482716; text-shadow: none; pointer-events: none; }
+#tacticsWin select { width: 100%; appearance: none; padding: 0 19px 0 8px; text-overflow: ellipsis; font-size: 15px; cursor: pointer; }
+#tacticsWin .ta-ops button { width: 32px; padding: 0; font-family: inherit; }
+#tacticsWin .ta-ops button:last-child { color: #932819; }
+#tacticsWin .ta-default { padding: 0 4%; line-height: 1.6; }
+#tacticsWin .ta-default h3 { margin: .8em 0; padding-bottom: .3em; border-bottom: 1px solid #876948; }
+#tacticsWin .ta-default button { padding-inline: 1.5em; height: 38px; }
+#tacticsWin .ta-default button[aria-pressed=false] { filter: brightness(.72); }
+#tacticsWin .ta-default button[aria-pressed=true] { color: #24570c; filter: brightness(1.13); }
+#tacticsWin :focus-visible { outline: 1px solid #ffe08a; }
+#tacticsWin .ta-foot { position: absolute; inset: 92.3% 4.5% 2.4%; justify-content: center; gap: 8px; }
+#tacticsWin .ta-foot button { font-size: 1.15em; height: 100%; min-width: 6em; }
+#tacticsWin .ta-foot button:first-child { filter: brightness(1.13) drop-shadow(0 0 3px #ffcb59); }
+@media (max-width: 935px) {
+  #tacticsWin li { grid-template-columns: 43px 1fr 1fr 1.4fr 108px; }
+  #tacticsWin .ta-cond { grid-area: 2/2/3/4; }
+  #tacticsWin .ta-chance { grid-area: 1/5; }
+  #tacticsWin .ta-ops { grid-area: 2/5; }
+}
+@media (max-width: 610px) {
+  #tacticsWin { font-size: 14px; }
+  #tacticsWin .ta-plans button { font-size: 14px; padding: 0; }
+  #tacticsWin .ta-hint { font-size: 12px; }
+  #tacticsWin .ta-head button { padding: 0 7px; }
+  #tacticsWin li { grid-template-columns: 37px 1fr 1fr; gap: 3px; padding: 6px 2px; }
+  #tacticsWin .ta-cond { grid-area: 2/1/3/3; justify-content: start; flex-wrap: wrap; }
+  #tacticsWin .ta-chance { grid-area: 2/3; }
+  #tacticsWin .ta-ops { grid-area: 3/3; justify-content: end; }
+  #tacticsWin li > :nth-child(6) { grid-area: 3/1/4/3; }
+  #tacticsWin .ta-ops button { height: 34px; width: 32%; }
+  #tacticsWin .ta-ops { gap: 2px; }
+  #tacticsWin .ta-enable input { width: 15px; height: 15px; }
+}
+@media (max-height: 530px) {
+  #tacticsWin .ta-foot { inset: auto 5% 1%; height: 32px; }
+  #tacticsWin .ta-body { top: 8%; bottom: 12%; gap: 3px; }
+  #tacticsWin .ta-plans button { height: 30px; }
+}

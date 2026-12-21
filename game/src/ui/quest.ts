@@ -13,16 +13,16 @@ import QUEST_LV from '../data/quest_levels.json' with { type: 'json' };
 import FLOOR_REGION from '../data/floor_region.json' with { type: 'json' };
 import FLOOR_ISLAND from '../data/floor_island.json' with { type: 'json' };
 import { LATE_ISLAND_QUESTS } from './quest_late_island.ts';
-import { documentTarget, LATE_REGION_QUESTS } from './quest_late_region.ts';
+import { documentTarget, falseSummit, LATE_REGION_QUESTS } from './quest_late_region.ts';
 import { LATE_TRANS6_QUESTS } from './quest_late_trans6.ts';
 import { JOB_GUILDS, LATE_TRANS_QUESTS, lateGuides } from './quest_late_trans.ts';
 import { MISSING_QUESTS } from './quest_missing.ts';
 
 interface Where { floor: number; x: number; y: number; who: string }
-interface Step { text: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
+interface Step { text: string; requires?: string; petOwner?: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 interface QState { kind: Kind; step?: Step; reward?: string }
-interface Ctx { documentSpot?: Where; habitats?: number; equipped: (name: string) => boolean; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string; /** 人物转数 0~6 */ trans?: number; /** 职业 1 白狼勇士 2 暗灵法师 3 追猎者，0 没就职 */ prof?: number }
+interface Ctx { dragonGuard?: number; maleyHolder?: { id: string; name: string }; documentSpot?: Where; habitats?: number; equipped: (name: string) => boolean; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string; /** 人物转数 0~6 */ trans?: number; /** 职业 1 白狼勇士 2 暗灵法师 3 追猎者，0 没就职 */ prof?: number }
 interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 
 const floorRegions = FLOOR_REGION as Record<string, string>;
@@ -358,6 +358,20 @@ const LATE_DUP = new Set(['l39', 'l41', 'l46', 'lq44', 'lh136', 'ltrue']);
 QUESTS.push(...[...LATE_ISLAND_QUESTS, ...LATE_REGION_QUESTS, ...LATE_TRANS_QUESTS, ...LATE_TRANS6_QUESTS].filter((q) => !LATE_DUP.has(q.id)) as QuestDef[]);
 QUESTS.push(...MISSING_QUESTS);
 
+// 只替换当前步骤，追踪 ID、奖励和完成记录始终属于原任务。取物推演也走同一条路线。
+function questState(q: QuestDef, c: Ctx): QState {
+  const state = q.state(c);
+  const id = state.step?.requires;
+  if (!id) return state;
+  const prerequisite = QUESTS.find(p => p.id === id)!;
+  const next = prerequisite.state(c);
+  if (!next.step) return id === 'tpet'
+    ? { ...state, step: { text: '准备一只 80 级以上、未转生的宠物，由主角带去找精灵王' } }
+    : state;
+  const title = id === 'tpet' ? '宠物转生' : shortTitle(prerequisite.title);
+  return { ...state, step: { ...next.step, text: '先做' + title + '：' + next.step.text } };
+}
+
 /** 不靠事件标记的指引：练级去哪、怎么去第二个岛 */
 function guides(c: Ctx): Step[] {
   const out: Step[] = [];
@@ -549,6 +563,8 @@ export class QuestPanel {
   /** 哪个伙伴身上有这件道具（给伙伴名字，没有给 ''） */
   partyItems: () => StatusStore['items'] = () => [];
   companionHolding: (name: string) => string = () => '';
+  maleyHolder?: () => Ctx['maleyHolder'];
+  onShowMaley: (owner: string) => void = () => {};
 
   constructor(host: HTMLElement, status: StatusStore) {
     this.status = status;
@@ -607,6 +623,7 @@ export class QuestPanel {
   }
   private refreshTimer = 0;
 
+  private dragonSearch?: { player: string; guard: number; retry: boolean };
   private documentSearch?: { player: string; second: boolean; spot: Where };
   private ctx(): Ctx {
     const bit = (arr: number[], n: number) => ((arr[n >> 5] ?? 0) >>> (n & 31) & 1) === 1;
@@ -618,7 +635,15 @@ export class QuestPanel {
       const prev = last?.player === player && last.second === second ? last.spot : undefined;
       this.documentSearch = { player, second, spot: documentTarget(prev, second, pos, name => this.seen(name)) };
     }
+    if (!items.has('飞龙蛋') || bit(this.end, 125)) this.dragonSearch = undefined;
+    else if (floor && pos.x && pos.y) {
+      const retry = falseSummit(floor, pos.x, pos.y);
+      const last = this.dragonSearch?.player === player ? this.dragonSearch : undefined;
+      const guard = (last?.guard ?? 0) + (retry && !last?.retry ? 1 : 0);
+      this.dragonSearch = { player, guard, retry };
+    }
     return {
+      dragonGuard: this.dragonSearch?.guard,
       documentSpot: this.documentSearch?.player === player ? this.documentSearch.spot : undefined,
       end: (n) => bit(this.end, n), now: (n) => bit(this.now, n),
       equipped: name => this.status.items.slice(0, EQUIP_SLOTS).some(i => i?.name === name),
@@ -627,7 +652,7 @@ export class QuestPanel {
       level: this.status.player.level ?? 1, floor, ...pos, seen: (who) => this.seen(who),
       hp: this.status.player.hp ?? 0, maxHp: this.status.player.maxHp ?? 0,
       learnride: this.status.player.learnride ?? 0, gold: this.status.player.gold ?? 0, name: player,
-      companion: this.companionInfo(), compHas: (name) => this.companionHolding(name),
+      maleyHolder: this.maleyHolder?.(), companion: this.companionInfo(), compHas: (name) => this.companionHolding(name),
       habitats: this.habitats, trans: this.status.player.transmigration ?? 0, prof: this.status.prof?.cls ?? 0,
     };
   }
@@ -642,13 +667,13 @@ export class QuestPanel {
       const w = s.step.where;
       return w?.floor === floor && w.x === x && w.y === y;
     }).map(({ q, s }) => {
-      const items = observeItems(c, view => q.state(view));
+      const items = observeItems(c, view => questState(q, view));
       // 龙王不收勾玉。只有交给孙女兑换时才需要从队友背包取齐。
       if (q.id === 'lb63' || (q.id === 'lbJade' && !c.end(63))) items.delete('萨姆吉尔的勾玉');
       if (q.id === 'rion') return items; // 里奥会将娃娃消失写成已领奖，不能模拟移除。
       // 跨任务 NPC 会顺带检查其他任务的物品。去掉它后步骤仍相同，就不从伙伴那里拿。
       for (const name of items.keys()) {
-        const without = q.state({ ...c, has: n => n !== name && c.has(n),
+        const without = questState(q, { ...c, has: n => n !== name && c.has(n),
           count: n => n === name ? 0 : c.count(n), memo: n => n === name ? [] : c.memo(n) });
         if (JSON.stringify(without) === JSON.stringify(s)) items.delete(name);
       }
@@ -684,7 +709,7 @@ export class QuestPanel {
     const history = this.history.forPlayer(c.name);
     return QUESTS.map((q): Row => {
       if (this.daily & (circuits.get(q.id) ?? 0)) return { q, s: { kind: 'done', reward: '今日已完成' } };
-      const s = q.state(c);
+      const s = questState(q, c);
       const min = minLevel[q.id];
       if (min && c.level < min && (s.kind === 'todo' || s.kind === 'locked')) {
         const other = s.kind === 'locked' && s.step ? '，' + s.step.text : '';
@@ -731,7 +756,7 @@ export class QuestPanel {
     const mine = !!r.qid && r.qid === this.tracked;
     // 状态包和定时检查常得到同一步。保留现有按钮和焦点，目标坐标、提示或追踪状态改变才重画。
     const hint = this.navText.startsWith('加美航空：') ? this.navText : step.text;
-    const view = JSON.stringify([key, r.title, mine, w, w?.floor === c.floor, hint]);
+    const view = JSON.stringify([key, r.title, mine, step.petOwner, w, w?.floor === c.floor, hint]);
     if (this.trackerView === view && !this.bar.hidden) return;
     this.trackerView = view;
     this.bar.replaceChildren();
@@ -743,7 +768,8 @@ export class QuestPanel {
     head.onclick = () => this.toggle();
     this.bar.append(head, el('div', 'qttext', hint));
     // 12-11 老板：追踪条只要 标题 + 一句话 + 前往（带路进展那行也不要了）；12-18 老板：前往旁边加「任务」，常切任务不用找 Q
-    const row = w ? this.whereRow(w, true, r.qid) : el('div', 'qwhere');
+    const row = el('div', 'qwhere');
+    this.appendGuide(row, step, true, r.qid);
     const all = el('button', '', '任务');
     all.title = '打开任务总览（Q），切换要追踪的任务';
     all.onclick = () => this.toggle();
@@ -752,16 +778,18 @@ export class QuestPanel {
     if (changed) { this.bar.classList.remove('qtnew'); void this.bar.offsetWidth; this.bar.classList.add('qtnew'); }
   }
 
-  private whereRow(w: Where, compact = false, id?: string) {
-    const row = el('div', 'qwhere');
-    // 12-11 老板：坐标不显示，只写地名 · NPC
-    const place = this.floorName(w.floor);
-    if (!compact) row.append(el('span', '', place === w.who ? place : `${place} · ${w.who}`));
-    const go = el('button', '', '前往');
-    go.title = w.floor === this.currentFloor() ? '在这张图上，直接走过去' : '跨地图：按传送门一段段走过去（中间有要道具或等级的关卡会停下来提示）';
-    go.onclick = () => this.onGuide(w.floor, w.x, w.y, `${w.who}（${this.floorName(w.floor)}）`, id);
+  private appendGuide(row: HTMLElement, step: Step, compact: boolean, id?: string) {
+    const { where: w, petOwner } = step;
+    if (!w && !petOwner) return;
+    const go = el('button', compact ? '' : 'noskin', '前往');
+    if (w) {
+      go.title = w.floor === this.currentFloor() ? '在这张图上，直接走过去' : '跨地图：按传送门一段段走过去（中间有要道具或等级的关卡会停下来提示）';
+      go.onclick = () => this.onGuide(w.floor, w.x, w.y, `${w.who}（${this.floorName(w.floor)}）`, id);
+    } else if (petOwner) {
+      go.title = '打开伙伴的玛蕾菲雅详情，点「收回宠物」';
+      go.onclick = () => this.onShowMaley(petOwner);
+    }
     row.append(go);
-    return row;
   }
 
   /** 12-16/12-17 老板：往下滚到底又自动往上跑。任务进度一刷就整个重画，原来等下一帧才放回滚动位置，
@@ -973,13 +1001,7 @@ export class QuestPanel {
         b.onclick = () => this.track(on ? null : r.q.id);
         row.append(b);
       }
-      if (step.where) {
-        const w = step.where;
-        const go = el('button', 'noskin', '前往');
-        go.title = w.floor === this.currentFloor() ? '在这张图上，直接走过去' : '跨地图：按传送门一段段走过去（中间有要道具或等级的关卡会停下来提示）';
-        go.onclick = () => this.onGuide(w.floor, w.x, w.y, `${w.who}（${this.floorName(w.floor)}）`, id);
-        row.append(go);
-      }
+      this.appendGuide(row, step, false, id);
       d.append(row);
       if (tip && open) d.append(el('div', 'qtip', tip));
     }

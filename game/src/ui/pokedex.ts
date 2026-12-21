@@ -135,7 +135,9 @@ export class PokedexWindow {
       const added = c.groups.filter(g => g.added.length).map(g => g.name + ' ' + g.added.length);
       if (added.length) showBottomLine(this.getTrans() + '转新增途径 · ' + added.join('、') + '（相簿查看）');
     }
+    const changed = this.lastTrans !== this.getTrans();
     this.lastTrans = this.getTrans();
+    if (changed && this.isOpen) this.renderList();
     this.renderReward(POKEDEX_PETS.filter(p => this.isLit(p)).length);
   }
 
@@ -654,9 +656,21 @@ export class PokedexWindow {
     else iconUrl(gfx).then(u => { if (u) img.src = u; });
   }
 
+  private catchTag(p: PokedexPet, known: boolean) {
+    if (p.minTrans && this.getTrans() < p.minTrans)
+      return el('span', 'px-tag catch-locked', `需${'零一二三四五六'[p.minTrans] ?? p.minTrans}转才能捕捉`);
+    if (!known) return null;
+    const diff = catchDifficulty(p.get);
+    const dTag = el('span', 'px-tag diff-' + diff.cls, `捕捉${diff.label}`);
+    dTag.title = diff.tip;
+    dTag.onpointerenter = () => showBottomLine(diff.tip);
+    dTag.onpointerleave = () => showBottomLine('');
+    return dTag;
+  }
+
   private renderDetail(p: PokedexPet) {
     const got = this.isLit(p), known = this.known(p);
-    const diff = catchDifficulty(p.get);
+    const catchTag = this.catchTag(p, known);
 
     // 头部：大图 + 基本信息
     const head = el('div', 'px-dhead');
@@ -673,7 +687,9 @@ export class PokedexWindow {
     nameRow.append(el('b', '', p.name), el('span', 'px-no', `#${p.no}`));
 
     if (!known) {
-      info.append(nameRow, el('div', 'px-muted', '战斗中见过就能查看资料。'),
+      info.append(nameRow);
+      if (catchTag) info.append(catchTag);
+      info.append(el('div', 'px-muted', '战斗中见过就能查看资料。'),
         el('div', 'px-muted', '你或伙伴获得后点亮，放生也保留。'));
       head.append(stage, info);
       if (p.ride) {
@@ -693,11 +709,7 @@ export class PokedexWindow {
     tags.append(rTag);
     const sk = specialKind(p);
     if (sk) tags.append(el('span', 'px-tag', SPECIAL_KIND_NAMES[sk]));
-    const dTag = el('span', 'px-tag diff-' + diff.cls, `捕捉${diff.label}`);
-    dTag.title = diff.tip;
-    dTag.onpointerenter = () => showBottomLine(diff.tip);
-    dTag.onpointerleave = () => showBottomLine('');
-    tags.append(dTag);
+    if (catchTag) tags.append(catchTag);
     if (autoCatch.hasTarget(p.name, p.gfx)) {
       tags.append(el('span', 'px-tag target', '定向抓中'));
     }
@@ -785,7 +797,7 @@ export class PokedexWindow {
         const go = el('button', 'px-go noskin', '带路');
         go.type = 'button';
         go.onclick = () => {
-          if (h.kind === 'item') { autoCatch.addTarget(p.name, p.gfx); autoCatch.set(true); }
+          if (h.kind === 'item') { autoCatch.addTarget(p.name, p.gfx, h.fl); autoCatch.set(true); }
           this.close();
           this.onGoPlace(h);
         };

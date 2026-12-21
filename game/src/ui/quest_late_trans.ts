@@ -12,10 +12,11 @@ import { itemNeed } from './quest_item_need.ts';
 // pets[].trans（宠物转数，status.pets[].transmigration）。没接上时按 0 算，不会报错。
 
 interface Where { floor: number; x: number; y: number; who: string }
-interface Step { text: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
+interface Step { text: string; petOwner?: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 interface QState { kind: Kind; step?: Step; reward?: string }
 interface Ctx {
+  maleyHolder?: { id: string; name: string };
   end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number;
   pets: { name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[];
   level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string;
@@ -195,6 +196,9 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
     state: (c) => {
       if (!c.end(70)) return { kind: 'locked', step: { text: '先领到玛蕾菲雅（69、70 号）' } };
       const m = c.pets.find((p) => p.name === '玛蕾菲雅');
+      if (!m && c.maleyHolder) return { kind: 'doing', step: {
+        text: (c.pets.length >= 5 ? '主角先空出一个宠物位，再' : '') + '从' + c.maleyHolder.name + '身上收回 79 级玛蕾菲雅',
+        petOwner: c.maleyHolder.id, tip: '点「前往」打开宠物详情，再点「收回宠物」。伙伴快捷转生不能开启里拉拉任务。' } };
       if (!m) return { kind: 'doing', step: { text: '回愿藏的祖母那再领一只玛蕾菲雅', where: at(2000, 49, 47, '愿藏的祖母'), tip: '12-17 起祖母直接给 79 级的，按喂满算；每转一只宠收走一只，用掉了再来领。伙伴的宠物在宠物窗点「寵物轉生」，不用玛蕾' } };
       if (m.level < 79) return { kind: 'doing', step: { text: `把玛蕾菲雅练到 79 级（现在 ${m.level} 级）`, tip: '必须刚好 79 级：到 80 级跟精灵王一说话就被当非法清掉。78 级以后小心，别让她拿最后一击' } };
       if (m.level > 79) return { kind: 'locked', step: { text: '玛蕾菲雅超过 79 级了，别带她去见精灵王', tip: '服务端会把 80 级以上的玛蕾菲雅当非法直接删掉' } };

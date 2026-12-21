@@ -14,9 +14,9 @@ const X = (n: number) => n.toString(16).toUpperCase();
 export const mpCost = (m: Magic) => m.mp;
 
 /** 服务端 battle.h 的状态位 */
-const F = { DEAD: 1 << 1, POISON: 1 << 3, PARALYSIS: 1 << 4, SLEEP: 1 << 5, STONE: 1 << 6, DRUNK: 1 << 7, CONFUSION: 1 << 8, WEAKEN: 1 << 11, DEEPPOISON: 1 << 12, BARRIER: 1 << 13, MIRROR_READY: 1 << 19 };
+export const F = { DEAD: 1 << 1, POISON: 1 << 3, PARALYSIS: 1 << 4, SLEEP: 1 << 5, STONE: 1 << 6, DRUNK: 1 << 7, CONFUSION: 1 << 8, WEAKEN: 1 << 11, DEEPPOISON: 1 << 12, BARRIER: 1 << 13, MIRROR_READY: 1 << 19 };
 /** 解异常的先后：动不了的排前面。kw 是净化精灵说明里的字（data/magic.txt） */
-const CURES: { flag: number; kw: string; name: string }[] = [
+export const CURES: { flag: number; kw: string; name: string }[] = [
   { flag: F.STONE, kw: '石化', name: '石化' },
   { flag: F.PARALYSIS, kw: '麻痹', name: '麻痹' },
   { flag: F.SLEEP, kw: '睡眠', name: '睡眠' },
@@ -85,11 +85,11 @@ export const healClaimed = (no: number) => (claims.get(no)?.heal ?? 0) > 0;
 /** 测试用 */
 export const resetClaims = () => { claims.clear(); roundSig = ''; };
 
-const healAmount = (memo: string) => { const m = /耐久力\D{0,4}(\d+)/.exec(memo); return m ? +m[1] : 100; };
-const isHealMagic = (m: Magic) => has(m.memo, '耐久力', '回复');
-const isReviveMagic = (m: Magic) => has(m.memo, '气绝', '回复');
-const isWhole = (t: number) => t === MT.WHOLEOTHERSIDE || t === MT.ALLMYSIDE;
-const cureMatches = (memo: string, kw: string) => /全部状态/.test(memo) || (memo.includes(kw) && /状态/.test(memo) && !(kw === '毒' && memo.includes('剧毒')));
+export const healAmount = (memo: string) => { const m = /耐久力\D{0,4}(\d+)/.exec(memo); return m ? +m[1] : 100; };
+export const isHealMagic = (m: Magic) => has(m.memo, '耐久力', '回复');
+export const isReviveMagic = (m: Magic) => has(m.memo, '气绝', '回复');
+export const isWhole = (t: number) => t === MT.WHOLEOTHERSIDE || t === MT.ALLMYSIDE;
+export const cureMatches = (memo: string, kw: string) => /全部状态/.test(memo) || (memo.includes(kw) && /状态/.test(memo) && !(kw === '毒' && memo.includes('剧毒')));
 
 export interface SupportInput {
   myNo: number;
@@ -174,7 +174,7 @@ export function supportAction(o: SupportInput): SupportResult | null {
 }
 
 // 单人和一方全体也可以选友方，按精灵名称区分施加异常与净化。
-const ailments: Record<string, number> = {
+export const ailments: Record<string, number> = {
   猛毒: F.POISON, 毒雾: F.POISON, 睡眠: F.SLEEP, 昏睡: F.SLEEP,
   硬化: F.STONE, 石化: F.STONE, 混乱: F.CONFUSION, 混迷: F.CONFUSION,
   酒: F.DRUNK, 酩酊: F.DRUNK, 麻痹: F.PARALYSIS, 剧毒: F.DEEPPOISON, 全体剧毒: F.DEEPPOISON,

@@ -2,7 +2,7 @@
 // 跟原版不一样的两处（老板 12-10“AI 为什么一直逃跑”）：逃跑只在人和宠物都不行又补不了血时（原版宠物血低就逃），
 // 人血低宠物还好时人防御；攻击挑血最少的敌人（原版按固定站位顺序）。
 // 开着的时候，轮到下指令就立刻替人和宠物各发一条，不出指令石板、不倒计时。
-// 开关是 PageUp / PageDown（ai_mode.ts）；设定在 ESC 系统菜单“自动战斗设定”窗里改（ai_setting.ts），按账号存。
+// 开关是 PageUp / PageDown（ai_mode.ts）；设定在「动作 → 自动战斗设定」，原版细项按账号存。
 // 设定照原版存成三排数：AI_method[5]、AI_target[5]、AI_limit[5]，五行依次是 补血、补气、首次、复活、攻击。
 
 import type { Training } from './profession_training.ts';
@@ -39,6 +39,8 @@ export const aiDefault = (): AiSetting => ({
 
 export interface AiUnit { no: number; hp: number; maxHp: number; dead: boolean; /** BC 的状态位（中毒、石化…） */ flags?: number }
 export interface AiContext {
+  tactic?: string;
+  actorName?: string;
   myNo: number;
   /** 场上的单位（BC 里的；不在表里就是原版 p_party[n]->func 为空） */
   units: Map<number, AiUnit>;
@@ -122,8 +124,14 @@ export function chooseAction(ctx: AiContext, set: AiSetting): AiResult {
   if (!me || me.dead || ((me.flags ?? 0) & 2) || me.hp <= 0 || ctx.playerMenuOff) {
     if (ctx.playerMenuOff) player = 'N';
   } else {
+    if (ctx.tactic) {
+      player = ctx.tactic;
+      label = '战术指令';
+      safety = true;
+      usedFirst = ctx.first;
+    }
     // 首次：这场战斗第一次轮到时放设定的精灵
-    if (ctx.first) {
+    if (!player && ctx.first) {
       usedFirst = true;
       const m = magic(method[2]);
       // 回复类交给下面的辅助判断，避免开场强制给满血或倒下的目标补血。
@@ -188,7 +196,7 @@ export function chooseAction(ctx: AiContext, set: AiSetting): AiResult {
   }
   let petCmd = 'W|FF|FF';
   if (ctx.hasBattlePet && pet && pet.hp > 0 && !(ctx.petMenuOff || !me || me.hp <= 0 || escape)) {
-    petCmd = petCommand(ctx.petSkills, ctx.myNo, ctx.units.values(), attackTarget(ctx), ctx.catching, ctx.petAtk);
+    petCmd = petCommand(ctx.petSkills, ctx.myNo, ctx.units.values(), attackTarget(ctx), ctx.catching, ctx.petAtk, ctx.actorName);
   }
   return { player, pet: petCmd, label, notes, usedFirst, safety };
 }

@@ -216,6 +216,14 @@ export class Panels {
     this.setView(id);
     if (this.charBox.hidden) this.toggle(this.charBox);
   }
+  openPetAs(id: string, slot: number) {
+    this.setView(id);
+    if (this.viewing !== id || !this.status.pets[slot]) return;
+    this.petNo = slot;
+    this.petPage = 'status';
+    if (this.petBox.hidden) this.toggle(this.petBox);
+    else this.renderPets();
+  }
   get viewingCompanion() { return this.viewing !== 'self'; }
 
   /**

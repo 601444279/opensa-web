@@ -11,13 +11,49 @@ import { itemNeed, shellNeed } from './quest_item_need.ts';
 // id 都以 l 开头（lj 吉鲁、ls 沙姆、lq 猜谜、lb 波拉、ly/lh 伊甸支线和泪之海、ld 伊甸 eden1/2、lf 伊甸 eden3），不会撞上 quest.ts 里按 g 开头判断加鲁卡的排序。
 
 interface Where { floor: number; x: number; y: number; who: string }
-interface Step { text: string; where?: Where; tip?: string; /** 练级点的短名 */ place?: string }
+interface Step { text: string; requires?: string; where?: Where; tip?: string; /** 练级点的短名 */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 interface QState { kind: Kind; step?: Step; reward?: string }
-interface Ctx { documentSpot?: Where; habitats?: number; trans?: number; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { name: string; shown: string; petId?: number; level: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string }
+interface Ctx { dragonGuard?: number; documentSpot?: Where; habitats?: number; trans?: number; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { name: string; shown: string; petId?: number; level: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string }
 interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 
 const at = (floor: number, x: number, y: number, who: string): Where => ({ floor, x, y, who });
+
+// dodopupk1-8 初始在 (120,117)，真守卫可与其余七只换位。
+const dragonGuards = [[120,117], [111,117], [92,115], [87,109], [80,92], [80,85], [78,72], [78,60]];
+export function falseSummit(floor: number, x: number, y: number) {
+  return floor === 60068 && x > 0 && y > 0 && !(x >= 23 && x <= 27 && y >= 33 && y <= 36);
+}
+
+function eggStep(c: Ctx): Step {
+  const retry = falseSummit(c.floor, c.x, c.y);
+  if (c.floor === 60068 && !retry) return { text: '飞龙蛋交阿谷拔', where: at(60068, 27, 34, '阿谷拔') };
+  if (c.floor === 60066 || c.floor === 60067 || retry) {
+    const [x, y] = dragonGuards[(c.dragonGuard ?? 0) % dragonGuards.length];
+    return { text: retry ? '从假山顶返回五楼，换一只布兰恩' : '穿过四、五楼迷宫，打布兰恩上山顶',
+      where: at(60067, x, y, '布兰恩'), tip: '四、五楼要来回走。真阿谷拔在山顶（27,34）的小平台上。' };
+  }
+  return { text: '带飞龙蛋找阿谷拔进迷宫', where: at(60069, 52, 49, '阿谷拔'), tip: '萨伊洛山洞入口 705(96,11)' };
+}
+
+// sa50/dodo/dodopk*.arg：五层每条通道每隔六格有一名守卫，战胜后按脚本换位置。
+// 每行对应一条通道，列依次是 y=7~11、13~17、19~23、25~29、31~35 这五段应打的守卫 y。
+const gpGuards: Record<number, number[]> = {
+  14: [6, 12, 18, 24, 36],
+  27: [6, 12, 18, 24, 36],
+  40: [12, 12, 18, 24, 30],
+  53: [12, 12, 24, 24, 36],
+};
+
+function gpStep(c: Ctx): Step {
+  // (40,36) 和 (53,6) 会送去萨伊洛。入口走 (27,36)，战后回头打 (40,12) 直接到四层。
+  const x = c.y > 36 ? 27 : 14 + 13 * Math.round((c.x - 14) / 13);
+  const y = c.y > 36 ? 36 : gpGuards[x]?.[Math.floor((c.y - 6) / 6)];
+  if (!y) return { text: '从通道尽头上四层找库沙达', where: at(60077, 40, 40, '库沙达') };
+  const action = c.y < y ? '回头挑战' : '挑战';
+  return { text: `${action}暴龙GP团（${x}，${y}）`, where: at(60076, x, y, '暴龙ＧＰ团'),
+    tip: '点守卫开战。带好钥匙和不可思议的贝壳，打赢传送后按新坐标继续。' };
+}
 
 // poru/mary02：交出第一封后按 NpcWarp 移动，重启回出生点。只按实位置更新，避免模拟取物改变导航。
 const documentSpots = [[306,316], [184,373], [184,394], [156,373], [218,297], [228,293], [163,373]]
@@ -40,6 +76,36 @@ function trainStonePet(c: Ctx, name: string, id: number, level: number): QState 
   if (pet.level >= level) return null;
   return { kind: 'doing', step: { text: `带${name}去波拉岛野外练到 ${level} 级（当前 ${pet.level} 级）`,
     where: at(500, 430, 410, '泰坦驻地外的练级点'), tip: '到达后开「原地遇敌」，练好后带回主角身上交任务。' } };
+}
+
+// 82、83 共用找回拉斯基的路线。各段咬过的白萝卜同名同说明，按里拉拉的对话判断进度。
+function edenPrerequisite(c: Ctx): QState {
+  return { kind: 'todo', step: { text: '先做完伊甸寻根', requires: c.end(4) ? 'ld81' : 'e4' } }
+}
+
+function laskiStep(c: Ctx): QState {
+  if (!c.end(81)) return edenPrerequisite(c)
+  if (!c.now(82)) return { kind: 'todo', step: { text: '先向沙利斯园长接动物园任务', where: at(7001, 29, 8, '沙利斯园长') } }
+  if (!c.now(71)) {
+    // 伙伴快捷转生不会设置 NOWEV=71。只跟随主角去精灵王的路线。
+    const requires = !c.end(4) ? 'e4' : !c.end(70) ? 'tmaley'
+      : !c.end(39) ? 'tearth' : !c.end(40) ? 'tfire' : !c.end(42) ? 'twind' : !c.end(46) ? 'twater' : 'tpet'
+    return { kind: 'doing', step: { text: '先由主角完成宠物转生（71 号）', requires } }
+  }
+  if (c.now(83) && c.floor === 60040) return { kind: 'doing', step: { text: '带第十段咬过的白萝卜，单人找少年进地下通道', where: at(60040, 21, 10, '少年') } }
+  if (c.now(83) && c.floor >= 60041 && c.floor <= 60045) return { kind: 'doing', step: c.floor === 60045
+    ? { text: '留一个宠物空位，找席格拿动物园养的拉斯基', where: at(60045, 8, 7, '席格') }
+    : { text: '往下走找席格打一场（席格+不良少年+格尔希洛，70~80 级）', where: at(60044, 8, 7, '席格') } }
+  const shell = shellNeed(c); if (shell) return shell;
+  if (c.has('上等白萝卜') && c.has('伯特的铲子'))
+    return { kind: 'doing', step: { text: '先把伯特的铲子和多余的普通萝卜放好，再找里拉拉，否则他会收走任务萝卜' } }
+  if (c.has('上等白萝卜') || c.now(83) && c.memo('白萝卜').some(m => m.includes('咬过')))
+    return { kind: 'doing', step: { text: '照里拉拉说的去问人、打不良少年和格尔希洛拿项圈和黑色的服，每次回来对里拉拉说“啦啦”', where: at(7000, 83, 37, '里拉拉'), tip: '里拉拉说去地下通道后，从伊甸园 21,63 下去找少年' } }
+  if (!c.now(83)) return { kind: 'todo', step: { text: '找伊甸园的里拉拉，说“啦啦”', where: at(7000, 83, 37, '里拉拉') } }
+  if (!c.has('白萝卜') && !c.has('伯特的铲子')) return { kind: 'doing', step: { text: '找园丁伯特借铲子（说“铲子”）', where: at(7000, 171, 72, '园丁伯特') } }
+  if (c.has('白萝卜') && !c.has('柯奥产的红萝卜')) return { kind: 'doing', step: { text: '去塔耳塔商店买柯奥产的红萝卜', where: at(7118, 19, 24, '商店') } }
+  if (!c.has('白萝卜')) return { kind: 'doing', step: { text: '在萝卜田挖白萝卜', where: at(7000, 176, 73, '萝卜田'), tip: '红萝卜在 1100 楼 59,49 特产品贩卖员或塔耳塔 7118 商店买' } }
+  return { kind: 'doing', step: { text: '白萝卜和柯奥产的红萝卜交给伯特（说“啦啦”），换上等白萝卜', where: at(7000, 171, 72, '园丁伯特') } }
 }
 
 export const LATE_REGION_QUESTS: QuestDef[] = [
@@ -446,13 +512,12 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
       if (c.level < 90) return { kind: 'locked', step: { text: '90 级以上才能接' } };
       const shell = shellNeed(c); if (shell) return { ...shell, kind: c.now(125) ? 'doing' : 'todo' };
       if (!c.now(125)) return { kind: 'todo', step: { text: '找帕加', where: at(708, 130, 137, '帕加'), tip: '要带不可思议的贝壳' } };
-      if (c.has('飞龙蛋')) return c.floor === 60068
-        ? { kind: 'doing', step: { text: '飞龙蛋交阿谷拔', where: at(60068, 27, 34, '阿谷拔') } }
-        : { kind: 'doing', step: { text: '带飞龙蛋找阿谷拔上山顶', where: at(60069, 52, 49, '阿谷拔'), tip: '萨伊洛山洞入口 705(96,11)' } };
-      if (c.has('签名板')) return { kind: 'doing', step: { text: '签名板交帕加换巧克力', where: at(708, 130, 137, '帕加') } };
+      if (c.has('飞龙蛋')) return { kind: 'doing', step: eggStep(c) };
+      if (c.has('库沙达的签名板')) return { kind: 'doing', step: { text: '回塔耳塔城区找帕加，用库沙达的签名板换巧克力', where: at(708, 130, 137, '帕加') } };
       if (c.has('暴龙秘密基地之钥')) {
         if (c.floor === 60075) return { kind: 'doing', step: { text: '带钥匙找库沙达进基地', where: at(60075, 40, 40, '库沙达'), tip: '硬仗：暴龙 GP 团每场 5 只 120 级怪。最后到四楼找库沙达拿飞龙蛋' } };
-        if (c.floor === 60076 || c.floor === 60077) return { kind: 'doing', step: { text: '找库沙达拿飞龙蛋', where: at(60077, 40, 40, '库沙达') } };
+        if (c.floor === 60076) return { kind: 'doing', step: gpStep(c) };
+        if (c.floor === 60077) return { kind: 'doing', step: { text: '找库沙达拿飞龙蛋', where: at(60077, 40, 40, '库沙达') } };
         const chocolate = itemNeed(c, '帕加的巧克力', undefined, '帕加用签名板换巧克力；签名板在钥匙和巧克力都没有时阿谷拔才重给，钥匙尚在时丢巧克力不确定从哪拿'); if (chocolate) return chocolate;
         return { kind: 'doing', step: { text: '带巧克力找布洛沙达', where: at(60072, 44, 48, '布洛沙达'), tip: '库沙达洞窟入口 708(71,51)' } };
       }
@@ -530,7 +595,12 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
         if (c.floor === 5580) return { kind: 'doing', step: { text: '和 PC 团老大说话拿悔过书', where: at(5580, 58, 19, 'PC团老大') } }
         return { kind: 'doing', step: { text: '去波拉山谷，闯过三层盗贼金刚阵（每层 2 只 70~75 级）', where: at(5576, 25, 88, 'PC团盗贼金刚阵'), tip: '山谷从波拉岛 599,468 的水坝遗迹洞窟一路往北走' } }
       }
-      if (c.has('捕捉飞龙证明书')) return { kind: 'doing', step: { text: '抓一只飞龙（帖拉格恩/洛卡伦恩/加宝格恩/朵拉比斯），连证明书一起交给霍特雷敦', where: at(5578, 30, 24, '霍特雷敦'), tip: '吉鲁岛 122,170 进去的洞里有 80~82 级帖拉格恩、加宝格恩' } }
+      if (c.has('捕捉飞龙证明书')) {
+        const dragons = ['帖拉格恩', '洛卡伦恩', '加宝格恩', '朵拉比斯']
+        if (c.pets.some(p => p.petId ? p.petId >= 271 && p.petId <= 274 : dragons.includes(p.name)))
+          return { kind: 'doing', step: { text: '带飞龙和捕捉飞龙证明书回去找霍特雷敦', where: at(5578, 30, 24, '霍特雷敦'), tip: '交任务会收走一只飞龙，想留的先寄放' } }
+        return { kind: 'doing', step: { text: '去吉鲁岛飞龙洞一层，抓一只帖拉格恩或加宝格恩', where: at(30701, 14, 12, '飞龙洞一层遇敌区'), tip: '吉鲁岛 122,170 进洞，开「原地遇敌」抓 80～81 级飞龙。已有洛卡伦恩或朵拉比斯也可交' } }
+      }
       if (c.has('打工少年的推荐函')) return { kind: 'doing', step: { text: '推荐函给波拉岛的霍特雷敦助手，进训练师住所找霍特雷敦', where: at(5540, 501, 647, '霍特雷敦助手') } }
       return { kind: 'todo', step: { text: '米兰达机场找打工名人克拉克拿推荐函', where: at(5543, 37, 31, '打工名人克拉克') } }
     },
@@ -551,29 +621,30 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
     },
   },
 
-  // 82 动物园跑掉的动物：npc/eden1/zoo1/event82_*（园长 7001(29,8)、布伊太郎 7001(19,46)、饲料筒 7001(43~44,7~9)）；拉斯基只能从 83 号拿
+  // 82 动物园跑掉的动物：npc/eden1/zoo1/manager82_01（园长 7001(29,8)、布伊太郎 7001(19,46)、饲料筒 7001(43~44,7~9)）；拉斯基只能从 83 号拿
   {
     id: 'ld82', title: '【伊甸】动物园跑掉的动物', level: 90,
     state: (c) => {
       if (c.end(82)) return { kind: 'done', reward: '找动物园看守员（39,5）进入饲养丛林，不限时，转生后仍可进入' }
-      if (!c.end(81)) return { kind: 'locked', step: { text: '先做完伊甸寻根' } }
+      if (!c.end(81)) return edenPrerequisite(c)
       if (!c.now(82)) return { kind: 'todo', step: { text: '找动物园的沙利斯园长', where: at(7001, 29, 8, '沙利斯园长') } }
       const lack: string[] = []
-      if (!c.pets.some(p => p.name === '雷尔胖')) lack.push('雷尔胖')
-      if (!c.pets.some(p => p.name === '波波顿' && p.level === 1)) lack.push('1 级波波顿')
-      if (!c.pets.some(p => p.name.includes('拉斯基'))) lack.push('拉斯基')
-      if (!lack.length) return { kind: 'doing', step: { text: '三只都带齐了，交给沙利斯园长', where: at(7001, 29, 8, '沙利斯园长') }, reward: '宠物布依胖' }
+      if (!c.pets.some(p => p.level === 1 && (p.petId ? p.petId === 905 : p.name === '雷尔胖'))) lack.push('雷尔胖')
+      if (!c.pets.some(p => p.level === 1 && (p.petId ? p.petId === 786 : p.name === '波波顿'))) lack.push('1 级波波顿')
+      if (!c.pets.some(p => p.level > 0 && (p.petId ? p.petId === 854 : p.name === '动物园养的拉斯基'))) lack.push('拉斯基')
+      if (!lack.length) return { kind: 'doing', step: { text: '三只齐了，交给园长。想拿里拉拉铠，交宠前先跟踪「里拉拉和拉拉」', tip: '带动物园养的拉斯基、贝壳和咬过的白萝卜找里拉拉说“啦啦”，换完最后的白萝卜再交宠。', where: at(7001, 29, 8, '沙利斯园长') }, reward: '宠物布依胖' }
       if (lack.includes('雷尔胖')) return { kind: 'doing', step: c.has('雷尔胖专用饲料')
-        ? { text: '带着雷尔胖专用饲料在伊甸园东边草地走，抓 1 级雷尔胖', where: at(7000, 125, 70, '雷尔胖出没处') }
+        ? { text: '带雷尔胖专用饲料去伊甸园砂地（83,177）抓 1 级雷尔胖', where: at(7000, 83, 177, '雷尔胖出没处') }
         : { text: '找布伊太郎拿雷尔胖专用饲料', where: at(7001, 19, 46, '布伊太郎') } }
       if (lack.includes('1 级波波顿')) return { kind: 'doing', step: c.has('肉食性饲料二号')
-        ? { text: '带着肉食性饲料二号去伊甸园东南抓 1 级波波顿', where: at(7000, 172, 176, '波波顿出没处') }
-        : { text: '动物园库房的饲料筒拿肉食性饲料二号', where: at(7001, 43, 8, '饲料筒') } }
-      return { kind: 'doing', step: { text: '拉斯基野外没有，要做「里拉拉和拉拉」最后席格给' } }
+        ? { text: '带肉食性饲料二号去伊甸园水边（165,173）抓 1 级波波顿', where: at(7000, 165, 173, '波波顿出没处') }
+        : { text: '在动物园库房点（44,8）的饲料筒，拿肉食性饲料二号', where: at(7001, 44, 8, '饲料筒') } }
+      if (c.end(83)) return { kind: 'doing', step: { text: '找回席格给的「动物园养的拉斯基」，野生拉斯基不能交' } }
+      const { step } = laskiStep(c)
+      return { kind: 'doing', step: step && { ...step, text: '拉斯基·里拉拉和拉拉：' + step.text } }
     },
   },
   // 83 里拉拉和拉拉：npc/eden1/zoo2/event83_1a（里拉拉）、event83_2a（伯特）、event83_17/18/19（地下通道少年、席格）
-  // 前提 NOWEV=71 只有宠物转生时设（npc_transmigration.c:1919），正常流程怎么满足留给精灵王那节核对
   {
     id: 'ld83', title: '【伊甸】里拉拉和拉拉', level: 90,
     state: (c) => {
@@ -583,18 +654,8 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
         const shell = shellNeed(c); if (shell) return shell;
         return { kind: 'doing', step: { text: '带最后那根白萝卜找里拉拉说“啦啦”', where: at(7000, 83, 37, '里拉拉'), tip: '带着不可思议的贝壳和说明为“咬过的白萝卜”的白萝卜' }, reward: '里拉拉铠' }
       }
-      if (c.end(83)) return { kind: 'doing', step: { text: '拉斯基交给动物园园长（动物园跑掉的动物）', where: at(7001, 29, 8, '沙利斯园长') } }
-      if (!c.end(81) || !c.now(82) || !c.now(71) || !c.has('不可思议的贝壳'))
-        return { kind: 'locked', step: { text: '完成伊甸寻根，接动物园任务（82 号）。宠物转生后趁 71 号仍在进行，带不可思议的贝壳来找里拉拉。' } }
-      if (c.floor >= 60040 && c.floor <= 60045) return { kind: 'doing', step: c.floor === 60045
-        ? { text: '找席格拿拉斯基', where: at(60045, 8, 7, '席格') }
-        : { text: '往下走找席格打一场（席格+不良少年+格尔希洛，70~80 级）', where: at(60044, 8, 7, '席格') } }
-      if (c.has('上等白萝卜') || c.now(83) && c.has('白萝卜') && !c.has('伯特的铲子'))
-        return { kind: 'doing', step: { text: '照里拉拉说的去问人、打不良少年和格尔希洛拿项圈和黑色的服，每次回来对里拉拉说“啦啦”', where: at(7000, 83, 37, '里拉拉'), tip: '里拉拉说去地下通道后，从伊甸园 21,63 下去找少年' } }
-      if (!c.now(83)) return { kind: 'todo', step: { text: '找伊甸园的里拉拉，说“啦啦”', where: at(7000, 83, 37, '里拉拉') } }
-      if (!c.has('伯特的铲子')) return { kind: 'doing', step: { text: '找园丁伯特借铲子（说“铲子”）', where: at(7000, 171, 72, '园丁伯特') } }
-      if (!c.has('柯奥产的红萝卜') || !c.has('白萝卜')) return { kind: 'doing', step: { text: '萝卜田挖白萝卜，再买一根柯奥产的红萝卜', where: at(7000, 176, 73, '萝卜田'), tip: '红萝卜在 1100 楼 59,49 特产品贩卖员或塔耳塔 7118 商店买' } }
-      return { kind: 'doing', step: { text: '白萝卜和柯奥产的红萝卜交给伯特（说“啦啦”），换上等白萝卜', where: at(7000, 171, 72, '园丁伯特') } }
+      if (c.end(83)) return { kind: 'doing', step: { text: '带拉斯基和贝壳找里拉拉说“啦啦”，换完最后的白萝卜后跟踪「动物园跑掉的动物」', where: at(7000, 83, 37, '里拉拉') } }
+      return laskiStep(c)
     },
   },
   // 84/85 幻影之界：npc/eden1/saveking/saveking~saveking7、eden1/saveking2pk.arg（要精灵王线 71、72 做完）

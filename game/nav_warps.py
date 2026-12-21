@@ -55,7 +55,7 @@ def _creates(npc: Path, need: str):
             continue
         for kv in _blocks(txt):
             try:
-                fl = int(kv["floorid"])
+                fl = int(kv["floorid"].removesuffix(","))  # 萨伊洛守门兽写作 floorid=60065,
             except (KeyError, ValueError):
                 continue
             sp = _spot(kv)
@@ -113,9 +113,12 @@ def talk_edges(npc: Path):
         arg = _arg(npc, m.group(1))
         if not arg or "warp_msg" in arg:
             continue   # 说暗号的归 asset_server._say_warps
-        # 一段一段配对：老式整个文件一对 FREE/WARP；NEWWARPMAN 按 TALKEVENT 分段，每段一个 WARP 配一个 FREE（NOFREE 段只有 FREE，不算）
+        # npc_warpman.c：没命中 TALKEVENT 时，NOFREE 有 NomalMsg 就只说话返回。
+        # 有些拒绝对白里还留着 WARP 坐标（如盐矿杭得），不能把它当成出口。
         pairs = []
-        for seg in re.split(r"TALKEVENT\d*|NOFREE", arg):
+        for seg in re.split(r"TALKEVENT\d*|(?=NOFREE)", arg):
+            if seg.startswith("NOFREE") and "NomalMsg:" in seg:
+                continue
             fr = re.findall(r"^\s*FREE:(.*)$", seg, re.M)
             wa = re.findall(r"^\s*WARP:(\d+),(\d+),(\d+)", seg, re.M)
             if len(fr) == len(wa):

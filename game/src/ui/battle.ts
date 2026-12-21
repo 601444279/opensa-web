@@ -21,6 +21,7 @@ import { aiSetting } from './ai_setting.ts';
 import { imgButton, LH, LW, meta, pic, place, showBottomLine, U, uiUrl } from './skin.ts';
 import type { ImgButton } from './skin.ts';
 import type { PetSkill, StatusStore } from '../net/status.ts';
+import { tacticCommand } from './tactics.ts';
 import { trainingFor } from './training_store.ts';
 import type { ProfessionUI } from './profession.ts';
 import type { BattleResult } from '../net/session.ts';
@@ -356,9 +357,7 @@ export class BattleUI {
   private slabPet: HTMLDivElement;
   /** 右下常驻自动战斗开关，与指令石板共用 aiMode */
   private autoBtn!: ImgButton;
-  private idleBtn!: HTMLDivElement;
-  private dexBtn!: HTMLDivElement;
-  private petBtn!: HTMLDivElement;
+  private shortcuts!: HTMLDivElement;
   private petSkillBtn: ImgButton;
   private petCancelBtn: ImgButton;
   private petName: HTMLDivElement;
@@ -408,6 +407,7 @@ export class BattleUI {
   onCatchBlocked: (msg: string) => void = () => {};
   /** 战斗里右下「宠物」钮：开关宠物窗（12-17 老板：战斗时宠物面板也常驻） */
   onPets: () => void = () => {};
+  onTactics: () => void = () => {};
   /** 每回合场上的单位（图鉴解锁资料用） */
   onSeen: (units: { name: string; gfx: number }[]) => void = () => {};
   /** 战斗中的音效钩子（M2-5 接声音用）：attack / hurt / capture / levelup / win / lose */
@@ -472,51 +472,30 @@ export class BattleUI {
       // 第二排最左边原版空着，12-11 老板要放“自动战斗”（原版没有这个钮；图 99101/99100 是照这套钮的画风新画的）
       [99101, '自动战斗', '自动战斗：点了这回合起替你和宠物下指令。和 PageUp/PageDown、右上「動作」面板、右下角“自动战斗/手动”是同一个开关；开着时战斗里点右下角那行字关。', () => aiMode.set(!aiMode.on)],
     ]);
-    // 宠物的指令石板：中间一条写选了的技能，下面“選擇技能”钮；选了技能等点目标时换成“取消”
+    // 战斗快捷钮随整排一起缩放，给后排队员留出位置。
     {
-      // 12-11 老板：放石板原位置太碍事，挪到右下角（位置写在 skin.css .sk-autoalone）
-      const box = document.createElement('div');
-      box.className = 'sk-autoalone';
+      this.shortcuts = el('battle-shortcuts', this.bar);
+      this.shortcuts.hidden = true;
       const b = imgButton(99101, null, 0, 0, 'abs', '自动战斗', '自动战斗：点一下切换自动或手动。', () => aiMode.set(!aiMode.on)) as ImgButton;
-      box.append(b);
-      box.hidden = true;
-      this.bar.append(box);
       this.autoBtn = b;
-      // 12-16 老板：战斗里也能切原地遇敌（原地遇敌一场接一场，平时根本没空去点右上那个钮）；位置 skin.css #idleBattle
-      // 12-16 老板要跟自动战斗钮统一风格：同一块石头，图标换交叉双剑（99103 / 99102，tools/ui_d/idle_icon.py）
-      const ibox = document.createElement('div');
-      ibox.id = 'idleBattle';
-      ibox.className = 'sk-autoalone';
       const ib = imgButton(99103, null, 0, 0, 'abs', '原地遇敌', '原地遇敌（G）：开启时图标亮起，点一下关；关着时点一下，这场打完就开始。', () => idle.toggle()) as ImgButton;
-      ib.addEventListener('click', (e) => e.stopPropagation());
-      ibox.append(ib);
-      this.bar.append(ibox);
-      this.idleBtn = ibox;
+      ib.id = 'idleBattle';
       const paintIdle = () => {
         ib.setOn(idle.on || idle.pendingStart);
         ib.title = idle.on ? '原地遇敌开着：点一下关' : idle.pendingStart ? '这场打完就开原地遇敌：再点一下取消' : '原地遇敌关着：点一下，这场打完就开';
       };
       paintIdle();
       idle.onChange(paintIdle);
-      // 12-16 老板：宠物图鉴战斗里常驻，随时能看。同款石块画一本书（99105 / 99104，tools/ui_d/dex_icon.py）；位置 skin.css #dexBattle
-      const dbox = document.createElement('div');
-      dbox.id = 'dexBattle';
-      dbox.className = 'sk-autoalone';
       const db = imgButton(99105, 99104, 0, 0, 'abs', '宠物图鉴', '宠物图鉴：战斗里也能打开看，再点一下关。', () => this.onPokedex());
-      db.addEventListener('click', (e) => e.stopPropagation());
-      dbox.append(db);
-      this.bar.append(dbox);
-      this.dexBtn = dbox;
-      // 12-17 老板：战斗时宠物面板也加个钮常驻。同款石块画爪印（99107 / 99106，tools/ui_d/pet_icon.py）；位置 skin.css #petBattle
-      const pbox = document.createElement('div');
-      pbox.id = 'petBattle';
-      pbox.className = 'sk-autoalone';
+      db.id = 'dexBattle';
       const pb = imgButton(99107, 99106, 0, 0, 'abs', '宠物', '宠物窗：战斗里也能打开看血、技能，再点一下关。', () => this.onPets());
-      pb.addEventListener('click', (e) => e.stopPropagation());
-      pbox.append(pb);
-      this.bar.append(pbox);
-      this.petBtn = pbox;
+      pb.id = 'petBattle';
+      const tactics = imgButton(99107, 99106, 0, 0, 'abs', '战斗策略', '战斗策略：设置全队人物和战宠的行动，保存后下次出手生效。', () => this.onTactics());
+      tactics.id = 'tacticsBattle';
+      tactics.setAttribute('aria-haspopup', 'dialog');
+      this.shortcuts.append(tactics, pb, db, ib, b);
     }
+    // 宠物的指令石板：中间一条写选了的技能，下面“選擇技能”钮；选了技能等点目标时换成“取消”
     this.slabPet = this.slab(25140, []);
     const pm = meta(25140) ?? { ox: 0, oy: 0 };
     const pax = -pm.ox, pay = -pm.oy;
@@ -1333,6 +1312,8 @@ export class BattleUI {
     const plan = me && autoCatch.on ? planCatch(this.units, me, this.catchTeam(),
       this.catches ??= new CatchHistory(), msg => this.log(msg)) : undefined;
     const r = chooseAction({
+      actorName: this.s.player.name,
+      tactic: playerOff || plan?.blocked ? undefined : tacticCommand(this.s, this.myNo, this.units.values(), this.mp, !!plan),
       myNo: this.myNo, units,
       training: trainingFor(this.s), proSkills: this.s.proSkills, playerAtk: this.player.atk, petAtk: this.s.pets[pet]?.atk,
       playerMenuOff: playerOff, petMenuOff: !!(this.bpFlag & BP_PET_MENU_OFF),
@@ -1402,7 +1383,7 @@ export class BattleUI {
   private petAutoCommand() {
     const skills = this.s.petSkills[this.s.battlePet] ?? [];
     const target = this.firstEnemy();
-    this.onCommand(petCommand(skills, this.myNo, this.units.values(), target?.no ?? -1, false));
+    this.onCommand(petCommand(skills, this.myNo, this.units.values(), target?.no ?? -1, false, undefined, this.s.player.name));
     this.phase = 'none';
   }
 
@@ -2015,10 +1996,7 @@ export class BattleUI {
     (this.slabP.querySelector('button[aria-label="自动战斗"]') as ImgButton | null)?.setOn(aiMode.on);
     this.showSlab(this.slabP, this.phase === 'player' && !this.ending);
     this.showSlab(this.slabPet, this.phase === 'pet' && !this.ending);
-    this.idleBtn.hidden = !(this.active && !this.ending);
-    this.dexBtn.hidden = this.idleBtn.hidden;
-    this.petBtn.hidden = this.idleBtn.hidden;
-    this.autoBtn.parentElement!.hidden = this.idleBtn.hidden;
+    this.shortcuts.hidden = !this.active || this.ending;
     this.autoBtn.setOn(aiMode.on);
     const petPending = this.phase === 'pet' && !!this.pending;
     this.petSkillBtn.hidden = petPending;

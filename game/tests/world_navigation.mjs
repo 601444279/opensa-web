@@ -1,0 +1,274 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+globalThis.location = { port: '5280' };
+globalThis.window = {};
+const { World, DIRS } = await import('../src/world/world.ts');
+
+test('迷宫窄道掉头去出口时，队友不挡路，守卫仍会拦路', () => {
+  const w = new World();
+  w.map = { floor: 122, w: 5, h: 1, block: [0, 0, 0, 0, 0] };
+  w.floors = { names: { 118: '迷宫' }, warps: [[122, 4, 0, 118, 1, 1]] };
+  w.eventAt.set(4, 3);
+  const actor = (gx, kind) => ({ gx, gy: 0, root: { visible: true }, data: { kind, name: '守卫' } });
+  w.self = actor(0, 1);
+  w.actors.set('me', w.self);
+  w.actors.set('mate', actor(1, 1));
+  w.setParty(['me', 'mate']);
+  const plan = () => {
+    w.path = [];
+    w.nav = { floor: 118, label: '下一层' };
+    w.navAt = -1000;
+    w.navStep();
+  };
+  plan();
+  assert.deepEqual(w.path, [2, 2, 2, 2]);
+  w.actors.set('guard', actor(2, 2));
+  plan();
+  assert.deepEqual(w.path, [2]);
+  assert.equal(w.nav, null);
+});
+
+test('回奇努伊村时，北吉鲁山岭通往隔山的落脚点，不能借用福尔德村出口', () => {
+  const w = new World();
+  w.map = { floor: 300, w: 9, h: 1, block: [0, 0, 0, 1, 0, 1, 0, 0, 0] };
+  w.self = { gx: 1, gy: 0 };
+  w.floors = { names: {}, warps: [
+    [300, 0, 0, 30401, 1, 1], [30401, 2, 2, 300, 4, 0],
+    [300, 2, 0, 30307, 1, 1], [30307, 2, 2, 30306, 1, 1],
+    [30306, 2, 2, 300, 6, 0], [300, 8, 0, 5000, 1, 1],
+    [5000, 2, 2, 6000, 1, 1],
+  ] };
+  w.nav = { floor: 6000, label: '盖洛比' };
+  w.navAt = -1000;
+  w.navStep();
+  assert.deepEqual(w.path, [2]); // 往东走通路，不能向西折返山岭
+});
+
+test('点地上的宠物走到相邻格拾取，脚下用 -1，消失后不误捡，不触发 NPC 对话', () => {
+  const w = new World();
+  w.map = { floor: 31806, w: 4, h: 1, block: [0, 0, 0, 0] };
+  w.self = { gx: 0, gy: 0, face() {} };
+  const pet = { gx: 2, gy: 0, root: { visible: true }, data: { id: 'pet', kind: 3, name: '奥卡洛斯' } };
+  w.actors.set('pet', pet);
+  const calls = [];
+  w.onLook = () => assert.fail('不应对宠物说 hi');
+  w.onPickPet = dir => calls.push(dir);
+  w.talkTo(pet);
+  assert.deepEqual(w.path, [2]);
+  w.self.gx = 1;
+  w.finishTalk();
+  w.self.gx = 2;
+  w.talkTo(pet);
+  w.actors.delete('pet');
+  w.talkTo(pet);
+  assert.deepEqual(calls, [2, -1]);
+});
+
+test('奇努伊村转机去碧青洞窟，找到常驻加美航空并提示目的地', async (t) => {
+  const w = new World();
+  t.mock.method(globalThis, 'fetch', async () => ({ json: async () => ({
+    names: { 4000: '卡鲁它那村' },
+    warps: [[6000, 44, 84, 4000, 92, 72, 3, 1], [4000, 104, 55, 21214, 1, 1]],
+  }) }));
+  await w.loadFloors();
+  w.map = { floor: 6000, w: 100, h: 100, block: Array(10000).fill(0) };
+  w.self = { gx: 46, gy: 82, face() {} };
+  w.marker = {};
+  w.nav = { floor: 21214, label: '水的守护兽' };
+  w.navAt = -1000;
+  const plane = { gx: 44, gy: 81, root: { visible: true }, data: { id: 'plane', kind: 2, name: '加美航空' } };
+  w.actors.set('plane', plane);
+  const calls = [];
+  w.onLook = dir => calls.push(dir);
+  w.onNav = msg => calls.push(msg);
+  w.navStep();
+  assert.deepEqual(w.floors.warps[0], [6000, 44, 81, 4000, 92, 58, 3, 1]);
+  assert.match(calls[0], /卡鲁它那村/);
+  assert.deepEqual(w.path, [7]);
+  w.self.gx = 45; w.self.gy = 81;
+  w.finishTalk();
+  assert.equal(calls[1], 6);
+  assert.equal(w.nav.floor, 21214);
+});
+
+test('采石后回碧青优先走福尔德方向，保留 14 楼目标', () => {
+  const w = new World();
+  w.map = { floor: 30305, w: 5, h: 1, block: [0, 0, 0, 0, 0] };
+  w.self = { gx: 2, gy: 0 };
+  w.floors = { names: {}, warps: [
+    [30305, 0, 0, 30306, 1, 1], [30306, 2, 2, 21214, 1, 1],
+    [30305, 4, 0, 30304, 1, 1], [30304, 2, 2, 30303, 1, 1], [30303, 2, 2, 21214, 1, 1],
+  ] };
+  w.nav = { floor: 21214, label: '水的守护兽' };
+  w.navAt = -1000;
+  w.navStep();
+  assert.deepEqual(w.path, [2, 2]);
+  assert.equal(w.nav.floor, 21214);
+});
+
+test('碧青材料齐了在多多村附近仍指向水守护兽，进入水苍后改找贤者', async () => {
+  const { LATE_TRANS_QUESTS } = await import('../src/ui/quest_late_trans.ts');
+  const q = LATE_TRANS_QUESTS.find(q => q.id === 'twater');
+  const step = floor => q.state({ floor, end: n => n === 4 || n === 39, now: n => n === 46,
+    has: name => ['深蓝色石头', '群青的水'].includes(name) }).step;
+  assert.match(step(200).text, /73，696/);
+  assert.equal(step(3200).where.floor, 21214);
+  assert.match(step(21201).text, /8 楼/);
+  assert.equal(step(21215).where.floor, 21308);
+});
+
+test('东吉鲁山岭重开真红导航，带路和地图都指向达那村一侧的出口', () => {
+  // 三个洞口都回到 300，但只有 30105 落在通往达那村的那一侧。
+  const warps = [
+    [30101, 0, 0, 300, 393, 245], [30101, 4, 0, 30103, 0, 0],
+    [30103, 0, 0, 30101, 4, 0], [30103, 2, 1, 30104, 1, 0],
+    [30103, 4, 0, 30105, 1, 0], [30104, 4, 0, 300, 434, 250],
+    [30105, 4, 0, 300, 452, 223], [300, 452, 223, 30105, 4, 0],
+    [300, 510, 151, 5100, 49, 37],
+    [5100, 22, 31, 5106, 16, 49],
+  ];
+  for (const [floor, next] of [[30101, 30103], [30103, 30105], [30105, 300]]) {
+    const w = new World();
+    w.map = { floor, w: 5, h: 2, block: [] };
+    w.self = { gx: 1, gy: 0 };
+    w.floors = { names: {}, warps };
+    w.nav = w.goal = { floor: 5106, x: 26, y: 15, label: '真红' };
+    w.navAt = -1000;
+    w.navStep();
+    assert.deepEqual(w.goalDoors(), { next, tiles: [[4, 0]] });
+    assert.deepEqual(w.path, [2, 2, 2]);
+    assert.equal(w.nav.floor, 5106);
+  }
+});
+
+test('带羽毛从福村找伊拉，跳过步行村口和西吉鲁航班，提示北吉鲁区', () => {
+  const w = new World();
+  w.map = { floor: 5000, w: 70, h: 70, block: [] };
+  w.floors = { names: { 300: '吉鲁岛' }, warps: [
+    [5000, 57, 22, 300, 264, 416], [5000, 45, 60, 300, 159, 296, 3, 1],
+    [5000, 43, 59, 300, 166, 94, 3, 1], [300, 383, 299, 30016, 28, 99],
+  ] };
+  w.self = { gx: 43, gy: 56 };
+  w.actors.set('plane', { gx: 43, gy: 59, root: { visible: true }, data: { kind: 2, name: '加美航空' } });
+  w.nav = w.goal = { floor: 30016, x: 26, y: 30, label: '伊拉' };
+  w.navAt = -1000;
+  w.talkTo = a => a.data.name === '加美航空';
+  let msg;
+  w.onNav = text => { msg = text; };
+  w.navStep();
+  assert.match(msg, /北吉鲁区/);
+  assert.deepEqual(w.goalDoors(), { next: 300, tiles: [[43, 59]] });
+});
+
+test('深红九楼找伊拉，先找同层守护兽过门，不能退回八楼', async t => {
+  const w = new World();
+  t.mock.method(globalThis, 'fetch', async () => ({ json: async () => ({
+    names: { 30016: '深红的洞窟地下９楼' },
+    warps: [[30016, 28, 99, 30008, 50, 54], [30008, 50, 54, 30016, 28, 99]],
+  }) }));
+  await w.loadFloors();
+  const block = Array(4000).fill(0);
+  block.fill(1, 65 * 40, 66 * 40);
+  w.map = { floor: 30016, w: 40, h: 100, block };
+  w.self = { gx: 28, gy: 99 };
+  w.nav = { floor: 30016, x: 26, y: 30, label: '伊拉' };
+  w.navAt = -1000;
+  let guard;
+  w.navTalk = step => { guard = step; };
+  w.navStep();
+  assert.deepEqual(guard, [30016, 26, 66, 30016, 26, 63, 3, 1]);
+});
+
+test('四圣石去泰坦驻地先找通行证守卫，不绕行同图传送点', () => {
+  const w = new World();
+  w.map = {floor:500,w:8,h:1,block:[0,0,0,0,0,1,1,0]};
+  w.self = {gx:2,gy:0};
+  const gate = [500,4,0,5532,0,22,3,1];
+  w.floors = { names:{}, warps:[[500,1,0,500,7,0],[500,7,0,5532,0,21],gate] };
+  let target;
+  w.navTalk = e => { target = e; };
+  w.nav = {floor:5532,x:31,y:13,label:'泰坦队长'};
+  w.navAt = -10000;
+  w.navStep();
+  assert.deepEqual(target,gate);
+});
+
+test('旧传送表里杭得的拒绝对白不能当作去哈罗山的捷径，持证进矿保留', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => ({ json: async () => ({ names: {}, warps: [
+    [7109, 24, 4, 30691, 87, 68, 2, 0],
+    [7109, 24, 4, 60100, 55, 69, 3, 1],
+    [7109, 28, 16, 7108, 0, 7],
+    [30691, 1, 1, 20105, 1, 1],
+    [7108, 1, 1, 20105, 1, 1],
+  ] }) }));
+  const w = new World();
+  await w.loadFloors();
+  assert.equal(w.nextFloor(7109, 20105), 7108);
+  assert.equal(w.nextFloor(7109, 60100), 60100);
+});
+
+test('萨伊洛三楼守门兽补齐两种四楼入口，已有的路线不重复', async (t) => {
+  const egg = [60065, 74, 57, 60069, 32, 38, 3, 1];
+  t.mock.method(globalThis, 'fetch', async () => ({ json: async () => ({
+    names: { 60066: '萨伊洛山洞第四层', 60069: '萨伊洛山洞第四层' }, warps: [egg],
+  }) }));
+  const w = new World();
+  await w.loadFloors();
+  assert.deepEqual(w.warpsFrom(60065), [egg, [60065, 74, 57, 60066, 32, 38, 3, 1]]);
+});
+
+test('魔龙阵三楼中途续走避开回入口的陷阱，二楼不同落点不算反复绕圈', () => {
+  const w = new World();
+  const entries = [
+    [69, 48, 69, 37], [44, 24, 34, 24], [44, 72, 57, 72], [19, 72, 19, 60], [44, 48, 44, 48],
+  ];
+  w.floors = { names: {}, warps: [
+    [60074, 81, 72, 60072, 69, 75], [60074, 59, 72, 60074, 57, 72],
+    ...entries.map(([, , x, y]) => [60073, x, y, 60073, x, y]),
+  ] };
+  w.nav = { floor: 60072, x: 44, y: 48, label: '布洛沙达' };
+  const enter = (floor, gx, gy, doors) => {
+    w.map = { floor, w: 90, h: 90, block: Array(8100).fill(0) };
+    w.self = { gx, gy };
+    w.floodRegion = () => new Set(doors);
+    w.navAt = -1000;
+    w.path = [];
+    w.navStep();
+    assert.ok(w.nav && w.path.length);
+    return w.path.reduce(([x, y], d) => [x + DIRS[d][0], y + DIRS[d][1]], [gx, gy]);
+  };
+  assert.deepEqual(enter(60074, 69, 72, ['81,72', '59,72']), [59, 72]);
+  for (const [x, y, tx, ty] of entries) {
+    w.navFloor = 60074;
+    const end = enter(60073, x, y, [`${tx},${ty}`]);
+    if (x === tx && y === ty) assert.equal(w.path.length, 1);
+    else assert.deepEqual(end, [tx, ty]);
+  }
+});
+
+test('萨伊洛飞龙迷宫连续换层十二次，四楼 43,32 续走选 41,35', () => {
+  const w = new World();
+  const rooms = [
+    [121,8,104,50], [51,36,51,29], [103,36,56,23], [37,7,30,7],
+    [45,23,29,48], [8,29,8,35], [27,60,39,60], [19,35,19,29],
+    [40,49,45,34], [30,17,37,17], [56,33,93,38], [41,29,41,35],
+  ];
+  w.floors = { names: {}, warps: rooms.flatMap(([x,y,a,b], i) => {
+    const f = 60067 - i % 2, to = 60066 + i % 2;
+    const [dx,dy] = rooms[i + 1] ?? [93,51];
+    return [[f,x,y,to,0,0], [f,a,b,to,dx,dy]];
+  }) };
+  w.nav = { floor: 60067, x: 120, y: 117, label: '布兰恩' };
+  for (const [i, [x,y,a,b]] of rooms.entries()) {
+    w.map = { floor: 60067 - i % 2, w: 130, h: 130, block: [] };
+    w.self = i === 11 ? { gx: 43, gy: 32 } : { gx: x, gy: y };
+    w.floodRegion = () => new Set([`${x},${y}`, `${a},${b}`]);
+    w.farPath = targets => targets.has(117 * 130 + 120) ? null : [...targets];
+    w.navAt = -1000;
+    w.path = [];
+    w.navStep();
+    assert.ok(w.nav);
+    assert.deepEqual(w.path, [b * 130 + a]);
+  }
+});

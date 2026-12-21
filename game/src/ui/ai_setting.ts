@@ -1,5 +1,5 @@
 // “自动战斗设定”窗（原版 system/ai_setting.cpp AI_SettingProc，8.0 打开了 _ATTACK_AI、_AI_OTHER）。
-// 从 ESC 系统菜单“自动战斗设定”打开，画在画面正中：底图 35225（413×302），五行三列
+// 从「默认策略 → 原版战斗细项」打开，画在画面正中：底图 35225（413×302），五行三列
 //   补血：精灵（或使用道具）/ 先补谁 / 低于百分之几      补气：使用道具 / 自己 / 低于百分之几
 //   首次：第一回合放的精灵 / 给谁                      复活：精灵（或使用道具）/ 复活谁
 //   攻击：普通攻击 / 敌人（原版还能挑职业技能，这边没有职业）
@@ -206,14 +206,30 @@ export class AiSettingWindow {
     // 原版 ESC：关窗不存（大窗、小窗一起关）——由 ui/esc.ts 统一调 close()
   }
   get isOpen() { return !this.box.hidden; }
-  open() {
+  openDetails() {
+    const layer = document.createElement('dialog');
+    layer.id = 'aiDetails';
+    layer.dataset.popup = '';
+    layer.addEventListener('dismiss', () => this.close());
+    layer.oncancel = e => { e.preventDefault(); this.close(); };
+    layer.append(this.box, this.other);
+    document.body.append(layer);
+    layer.showModal();
     this.work = checkSetting(aiSetting(), this.host.magics());
     save(this.work);   // 原版 AI_CheckSetting 最后也 AI_Save
     this.work = structuredClone(this.work);
     this.box.hidden = false;
     this.render();
   }
-  close() { this.box.hidden = true; this.other.hidden = true; showBottomLine(''); }
+  close() {
+    this.box.hidden = true; this.other.hidden = true; showBottomLine('');
+    const layer = this.box.closest('dialog');
+    if (layer) {
+      layer.close();
+      document.body.append(this.box, this.other);
+      layer.remove();
+    }
+  }
 
   private render() {
     const s = this.work, mg = this.host.magics(), box = this.box;

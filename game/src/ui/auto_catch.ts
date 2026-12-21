@@ -205,17 +205,19 @@ export const autoCatch = {
   hasTarget(name: string, gfx: number) { return targets.has(targetKey(name, gfx)); },
   /** 战斗里认出是不是勾了的那种宠：同名同图就算 */
   matches(name: string, gfx: number) { return targets.has(targetKey(name, gfx)); },
-  toggleTarget(name: string, gfx: number) {
+  toggleTarget(name: string, gfx: number, floor?: number) {
     const k = targetKey(name, gfx);
-    if (targets.has(k)) targets.delete(k); else { targets.add(k); if (!QUEST_PETS.has(name)) train.add(k); }
+    if (!targets.has(k)) return this.addTarget(name, gfx, floor);
+    targets.delete(k);
     saveTargets();
   },
   /** 图鉴「一键去抓」用：把这只宠加进定向名单（已在名单里就不重复改） */
-  addTarget(name: string, gfx: number) {
+  addTarget(name: string, gfx: number, floor?: number) {
     const k = targetKey(name, gfx);
     if (!targets.has(k)) {
       targets.add(k);
-      if (!QUEST_PETS.has(name)) train.add(k);   // 任务要用的默认「任务」（随便几级），别的默认「培养」（只抓 1 级）
+      // 伊甸动物园只收 1 级波波顿，水边却能遇到 1～70 级。
+      if (!QUEST_PETS.has(name) || (floor === 7000 && name === '波波顿')) train.add(k);
       saveTargets();
     }
   },
@@ -275,7 +277,7 @@ export class AutoCatchWindow {
 
     const hint = document.createElement('div');
     hint.className = 'ac-hint';
-    hint.textContent = '勾选的全队每场只抓一只，抓到留着。培养只抓 1 级，任务不限级（最多高你 5 级）。没勾的看「点亮图鉴」';
+    hint.textContent = floor === 7000 ? '波波顿需肉食性饲料二号（165,173），雷尔胖需专用饲料（83,177）。园长只收 1 级，请选「培养」。' : '勾选的全队每场只抓一只，抓到留着。培养只抓 1 级，任务不限级（最多高你 5 级）。没勾的看「点亮图鉴」';
 
     const listEl = document.createElement('div');
     listEl.className = 'ac-list';
@@ -292,7 +294,7 @@ export class AutoCatchWindow {
         const cb = document.createElement('input');
         cb.type = 'checkbox';
         cb.checked = checked;
-        cb.onchange = () => autoCatch.toggleTarget(e.name, e.gfx);
+        cb.onchange = () => autoCatch.toggleTarget(e.name, e.gfx, floor);
         const nm = document.createElement('span');
         nm.className = 'ac-name';
         nm.textContent = e.name;

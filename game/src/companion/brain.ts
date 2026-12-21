@@ -5,6 +5,7 @@
 //   3. 再不然普通攻击打血最少的敌人（H|目标）；
 //   宠物：和主角共用分类选招，抓宠时只普攻，打血最少的敌人；没宠物或不能动发 W|FF|FF；
 //   4. 战斗结束（一方全倒、收到 BU 或 XYD）后发 EO（battleOut）退出战斗。
+import { tacticCommand } from '../ui/tactics.ts';
 import { trainingFor } from '../ui/training_store.ts';
 import type { Session } from '../net/session.ts';
 import { petCommand } from '../ui/pet_ai.ts';
@@ -162,6 +163,7 @@ export class CompanionBrain {
       if (this.sawOwner && !owner) {
         cmd = 'E';
       }
+      if (!cmd && !plan?.blocked) cmd = tacticCommand(this.session.status, this.myNo, this.units.values(), this.mp, !!plan) ?? null;
       // 复活、补血、解异常（跟你的自动战斗同一套，同一回合别人管了的不重复）
       if (!cmd) cmd = supportAction({ myNo: this.myNo, units: this.units.values(), mp: this.mp, magics: this.session.status.magics, items: this.session.status.items, healBelow: 0.4 })?.cmd ?? null;
       if (!cmd && plan?.helper?.no === this.myNo && !plan.hold && !plan.blocked) {
@@ -185,7 +187,7 @@ export class CompanionBrain {
     let petCmd = 'W|FF|FF';
     if (!petOff && battlePet >= 0) {
       const skills = this.session.status.petSkills[battlePet] ?? [];
-      petCmd = petCommand(skills, this.myNo, this.units.values(), enemyFor(petNo), !!lock, this.session.status.pets[battlePet]?.atk);
+      petCmd = petCommand(skills, this.myNo, this.units.values(), enemyFor(petNo), !!lock, this.session.status.pets[battlePet]?.atk, this.session.status.player.name);
       if (lock && petCmd !== 'W|FF|FF') petCmd += '|FIX';
     }
     this.sendCmd(petCmd);

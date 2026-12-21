@@ -710,27 +710,37 @@ html.skin body #battle .blog > div { padding: calc(var(--u) * 1) 0; border-botto
 /* 战斗结算里升级那行后面的 LvUp!（原版黄字） */
 #battleResult .lvup { display: inline; margin: 0; color: #ffe23a; font-weight: 700; text-shadow: 0 0 3px #a86b00; }
 
-/* 右下角四个战斗开关。窗口钮直接跟随窗口，避免快捷键和互斥关窗后显示过期。 */
-#battle .sk-autoalone { position: fixed; right: calc(var(--u) * 10); bottom: calc(var(--u) * 10); width: calc(var(--u) * 40); height: calc(var(--u) * 45); z-index: 30; }
-#battle .sk-autoalone .sk-ib { position: absolute !important; left: 0 !important; top: 0 !important; right: auto !important; bottom: auto !important; }
-
-#battle .sk-autoalone .sk-ib, #battle .sk-bslab [aria-label="自动战斗"] { filter: brightness(.62) saturate(.65); }
-#battle .sk-autoalone .sk-ib[data-on="1"],
+/* 右下角战斗快捷钮。窗口钮直接跟随窗口，避免快捷键和互斥关窗后显示过期。 */
+#battle .battle-shortcuts {
+  position: fixed; right: calc(var(--u) * 5); bottom: calc(var(--u) * 3); z-index: 30;
+  display: flex; gap: calc(var(--u) * 4); transform-origin: bottom right;
+  /* 站位最低点距底边 48，按钮和下边距合计约 35。 */
+  scale: .7;
+}
+#battle .battle-shortcuts[hidden] { display: none; }
+#battle .battle-shortcuts .sk-ib { position: static !important; flex: none; }
+@media (max-aspect-ratio: 4/3), (min-aspect-ratio: 2/1) {
+  #battle .battle-shortcuts { scale: 1; }
+}
+#battle .battle-shortcuts .sk-ib, #battle .sk-bslab [aria-label="自动战斗"] { filter: brightness(.62) saturate(.65); }
+#battle .battle-shortcuts .sk-ib[data-on="1"],
 #battle .sk-bslab [aria-label="自动战斗"][data-on="1"],
-body:has(#pets:not([hidden])) #petBattle .sk-ib,
-body:has(#pokedexWin:not([hidden])) #dexBattle .sk-ib {
+body:has(#tacticsWin[open]) #tacticsBattle,
+body:has(#pets:not([hidden])) #petBattle,
+body:has(#pokedexWin:not([hidden])) #dexBattle {
   filter: brightness(1.08) drop-shadow(0 0 calc(var(--u) * 2) #ffc956);
 }
-#battle .sk-autoalone .sk-ib:active { transform: translateY(var(--u)); }
+#battle .battle-shortcuts .sk-ib:active { transform: translateY(var(--u)); }
 
-/* 战斗里的「原地遇敌」开关（battle.ts idleBtn，12-16 老板）：和自动战斗钮同款石块，放在它左边 */
-html.skin body #battle #idleBattle.sk-autoalone { right: calc(var(--u) * 54); }
-/* 战斗里的「宠物图鉴」钮（battle.ts，12-16 老板：图鉴战斗里常驻），原地遇敌钮再左边；战斗中图鉴窗要盖在战斗画面上面（战斗 20、右下钮 30） */
-html.skin body #battle #dexBattle.sk-autoalone { right: calc(var(--u) * 98); }
-body:has(#battle:not([hidden])) #pokedexWin { z-index: 32; }
-/* 战斗里的「宠物」钮（battle.ts，12-17 老板：宠物面板战斗里常驻），图鉴钮再左边；战斗中宠物窗也盖在战斗画面上面 */
-html.skin body #battle #petBattle.sk-autoalone { right: calc(var(--u) * 142); }
+body:has(#battle:not([hidden])) #pokedexWin,
 body:has(#battle:not([hidden])) #pets { z-index: 32; }
+/* 沿用宠物石钮的外框和按下状态，中间显示战术路线。 */
+#battle .battle-shortcuts #tacticsBattle { position: relative !important; inset: auto !important; }
+#battle #tacticsBattle::after {
+  content: ""; position: absolute; inset: 21% 17%; pointer-events: none;
+  background: url('./tactics-icon.svg') center / 94% 94% no-repeat,
+    radial-gradient(ellipse, #ffe2aa 58%, transparent 74%);
+}
 /* 12-17 老板：战斗里宠物钮也要能看伙伴的——宠物窗左边的成员牌（z 13）也提到战斗画面上面 */
 body:has(#battle:not([hidden])) .sk-members { z-index: 33; }
 /* 战斗层挡住人物和道具窗，只有宠物窗能在战斗层上方使用成员牌。 */
@@ -913,6 +923,7 @@ html.skin body #pokedexWin {
 #pokedexWin .px-tag { font-size: calc(var(--u) * 10); font-weight: 700; color: #ffda97; }
 #pokedexWin .px-ridenote { color: var(--cream); font-size: calc(var(--u) * 11); line-height: 1.4; }
 #pokedexWin .px-tag.ride-no { color: #d6bf98; }
+#pokedexWin .px-tag.catch-locked { color: #ff7979; }
 #pokedexWin .px-tag.diff-easy { color: #bbe599; cursor: help; }
 #pokedexWin .px-tag.diff-mid { color: #a8dafa; cursor: help; }
 #pokedexWin .px-tag.diff-hard, #pokedexWin .px-tag.target { color: #ffac84; cursor: help; }

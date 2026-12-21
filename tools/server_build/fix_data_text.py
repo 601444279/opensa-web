@@ -505,8 +505,10 @@ def main(data_dir: str) -> None:
     changed += fix_pet_elements(data_dir)
     changed += fix_skapik_gate(data_dir)
     changed += fix_zoo_gosgos(data_dir)
+    changed += boost_zoo_bobodun(data_dir)
     changed += fix_trans6_msg(data_dir)
     changed += fix_eden_plane(data_dir)
+    changed += fix_eden_guards(data_dir)
     changed += fix_tiger_all(data_dir)
     changed += fix_xinglong_all(data_dir)
     print(f'数据乱码修正：改了 {changed} 行' if changed else '数据乱码修正：已是最新')
@@ -605,6 +607,27 @@ def fix_skapik_gate(data_dir):
     return changed
 
 
+def boost_zoo_bobodun(data_dir):
+    # 只调整水边肉食性饲料二号组。1762 保留 1～70 级，1619 是同种固定 1 级，受 SP_LV1RATE 加权。
+    changed = 0
+    for name in ('group.txt', 'group1.txt'):
+        path = Path(data_dir) / name
+        if not path.exists():
+            continue
+        lines = path.read_bytes().split(b'\n')
+        for i, line in enumerate(lines):
+            fields = line.split(b',')
+            if fields[1:6] != [b'942', b'19723', b'-1', b'1762', b''] or fields[14:16] != [b'1', b'']:
+                continue
+            fields[5] = b'1619'
+            fields[14:16] = [b'90', b'1']
+            lines[i] = b','.join(fields)
+            path.write_bytes(b'\n'.join(lines))
+            changed += 1
+            break
+    return changed
+
+
 # 12-17 老板采纳：伊甸园动物园任务（82 号进行中）从库房第 6 个饲料筒拿「杂食性饲料二号」(19725)，带着在伊甸园 7000(98~118,146~171)
 # 会遇到哥斯哥斯（怪 1758），原版用的是抓不到的模板 871（捕捉基数 100000）。改成普通哥斯哥斯模板 797，就能抓了（台服资料站也写着动物园任务拿）
 def fix_zoo_gosgos(data_dir):
@@ -656,6 +679,25 @@ def fix_trans6_msg(data_dir):
 
 # 12-17 带路实测：补丁 0100 让飞机一直停在机场不飞，伊甸园那头原版靠伊尼机场的飞龙航空飞过来停，现在没有飞机，回不去。
 # 在伊甸园原版停机点旁 7000(103,46) 补一架常驻的飞龙航空（点了弹补丁 0099/0110 的目的地菜单，飞回伊尼机场）
+def fix_eden_guards(data_dir):
+    """伊甸寻根：只改任务进行中的胜利传送，保留未接任务的拦截。"""
+    changed = 0
+    for stage, dest in enumerate(('5576,28,88', '5576,32,88', '5582,33,87'), 6):
+        path = Path(data_dir) / f'npc/eden1/init/event81_{stage}f.arg'
+        if not path.exists():
+            continue
+        raw = path.read_bytes()
+        new = re.sub(rb'(?m)(^FREE:NOWEV=81\r?\nWARP:)[^\r\n]+',
+                     rb'\g<1>' + dest.encode(), raw, count=1)
+        if stage == 7:
+            new = new.replace('哼～～打倒我们不是代表会这样让你简单通过的！'.encode('gbk'),
+                              '第二层也被你们攻破了！前面还有第三层！'.encode('gbk'))
+        if new != raw:
+            path.write_bytes(new)
+            changed += 1
+    return changed
+
+
 EDEN_PLANE_MARK = '#12-17 伊甸园常驻飞龙航空（fix_data_text.py fix_eden_plane）'
 
 

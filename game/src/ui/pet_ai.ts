@@ -1,4 +1,5 @@
 // 主角、伙伴和手动战斗的「宠物自动」共用。编号取自 petskill2.txt。
+import { loadBook, triggered, type Rule } from './tactics_book.ts';
 import type { PetSkill } from '../net/status.ts';
 import { battleKind, petAidClaims, sweepTarget } from './battle_support.ts';
 
@@ -30,6 +31,10 @@ type Group = keyof typeof petGroups;
 const groups = new Map<number, Group>();
 for (const key of Object.keys(petGroups) as Group[]) for (const id of petGroups[key]) groups.set(id, key);
 
+export function petSources(skills: PetSkill[], action: string) {
+  return new Map(skills.filter(k => k && k.field !== 2 && groups.get(k.id) === action).map(k => [String(k.id), k.name]));
+}
+
 // 先抽是否出招，再按当回合可用类别的相对权重抽一次，同类技能平分。
 export const petWeights: Partial<Record<Group, [number, number]>> = {
   单体: [35,25], 强攻: [20,20], 蓄力: [5,10], 异常: [10,20],
@@ -46,7 +51,7 @@ type Unit = { no: number; hp: number; maxHp: number; flags?: number; dead?: bool
 type Move = { skill: PetSkill; target: number };
 const hex = (n: number) => n.toString(16).toUpperCase();
 
-export function petCommand(skills: PetSkill[], myNo: number, units: Iterable<Unit>, enemy: number, catching: boolean, atk?: number): string {
+export function petCommand(skills: PetSkill[], myNo: number, units: Iterable<Unit>, enemy: number, catching: boolean, atk?: number, name?: string): string {
   const cmd = (k: PetSkill, t: number) => `W|${hex(k.slot)}|${hex(t)}`;
   const available = skills.filter(k => k && k.field !== 2);
   const normal = available.find(k => k.id === 1);
@@ -63,6 +68,64 @@ export function petCommand(skills: PetSkill[], myNo: number, units: Iterable<Uni
   if (!pet || !owner || !foes.length) return 'W|FF|FF';
   const hp = pet.hp / pet.maxHp;
   const claim = petAidClaims(field.filter(u => (u.no < 10) === (myNo < 10) && u.maxHp > 0));
+  const boss = battleKind.boss;
+  const offensiveTarget = (g: Group, id: number, type: number, r?: Rule) => {
+    const ranked = r?.target === 'weak' ? [...foes].reverse() : foes;
+    let target = r ? ranked[0].no : enemy;
+    if (g === '普攻') return target;
+    if (g === '强攻' && hp < ([520,670].includes(id) ? 0.8 : 0.6)) return;
+    if (g === '吸血' && (hp >= (r ? r.percent/100 : 0.8) || (id === 623 && hp >= 0.5))) return;
+    if (g === '群攻' && foes.length < 2) return;
+    if (g === '蓄力' || g === '异常') {
+      const hit = ranked.find(u => u.hp >= u.maxHp * (g === '蓄力' ? 0.5 : 0.2) && !((u.flags ?? 0) & (status[id] ?? 0)));
+      if (!hit) return;
+      target = hit.no;
+    }
+    if (g === '防护') {
+      if (id >= 20 && id <= 22) {
+        if (owner.hp >= owner.maxHp * (r ? r.percent/100 : 0.4) || hp < 0.5) return;
+      } else if (type === 0 || type === 5) {
+        if (hp >= (r ? r.percent/100 : 0.4)) return;
+        target = type === 0 ? pet.no : myNo;
+      } else {
+        if (r ? owner.hp >= owner.maxHp*r.percent/100 : !boss) return;
+        target = type === 2 ? mine : owner.no;
+      }
+    } else if (type === 3) target = mine === 20 ? 21 : 20;
+    else if (type === 8) target = target < 5 ? 26 : target < 10 ? 25 : target < 15 ? 23 : 24;
+    else if (type !== 1 && type !== 6 && type !== 7) return;
+    return target;
+  };
+  // 全队共用规则，换宠后只用当前出战宠已学的招式。抓捕时上面已直接返回。
+  const book = name && loadBook();
+  if (book && book.active) for (const r of book.pets[book.active]) {
+    if (!triggered(r)) continue;
+    if (r.action === 'auto') break;
+    if (r.action === 'wait') return 'W|FF|FF';
+    for (const k of available) {
+      const g = groups.get(k.id);
+      if (!g || g !== r.action || (r.source && String(k.id) !== r.source)) continue;
+      if (g === '治疗' || g === '净化') {
+        const mask = cleanse[k.id] ?? 0x79f8;
+        const hits = allies.filter(u => {
+          if (r.target === 'self' && u !== owner || r.target === 'pet' && u !== pet ||
+              r.target === 'people' && u.no % 10 >= 5 || r.target === 'pets' && u.no % 10 < 5) return false;
+          if (k.target === 0 && u !== pet || k.target === 5 && u !== owner) return false;
+          const c = claim(u.no);
+          return g === '治疗' ? u.hp < u.maxHp*r.percent/100 && !c.heal && !c.petHeal : (u.flags ?? 0) & mask & ~c.cure;
+        }).sort((a,b) => a.hp/a.maxHp - b.hp/b.maxHp);
+        if (!hits.length || ![0,1,2,5].includes(k.target)) continue;
+        for (const u of k.target === 2 ? allies : [hits[0]]) {
+          if (g === '治疗') claim(u.no).petHeal = true;
+          else claim(u.no).cure |= mask & (u.flags ?? 0);
+        }
+        return cmd(k, k.target === 2 ? mine : hits[0].no);
+      }
+      if (foes.length < r.count) continue;
+      const to = offensiveTarget(g, k.id, k.target, r);
+      if (to !== undefined) return cmd(k, to);
+    }
+  }
   const low = allies.filter(u => u.hp < u.maxHp * 0.4 && !claim(u.no).heal && !claim(u.no).petHeal).sort((a,b) => a.hp/a.maxHp - b.hp/b.maxHp);
   const heal = available.find(k => groups.get(k.id) === '治疗' && k.target === 2)
     ?? available.find(k => groups.get(k.id) === '治疗' && k.target === 1);
@@ -84,35 +147,14 @@ export function petCommand(skills: PetSkill[], myNo: number, units: Iterable<Uni
     const target = sweepTarget(pet.no, field, atk, enemy);
     if (target !== undefined) return target < 0 ? 'W|FF|FF' : cmd(normal, target);
   }
-  const boss = battleKind.boss;
   if (normal && Math.random() >= (boss ? 0.55 : 0.35)) return fallback;
   const choices = new Map<Group, Move[]>();
   for (const skill of available) {
     const { id, target: type } = skill;
     const g = groups.get(id);
     if (!g || !petWeights[g]) continue;
-    let target = enemy;
-    if (g === '强攻' && hp < ([520,670].includes(id) ? 0.8 : 0.6)) continue;
-    if (g === '吸血' && (hp >= 0.8 || (id === 623 && hp >= 0.5))) continue;
-    if (g === '群攻' && foes.length < 2) continue;
-    if (g === '蓄力' || g === '异常') {
-      const hit = foes.find(u => u.hp >= u.maxHp * (g === '蓄力' ? 0.5 : 0.2) && !((u.flags ?? 0) & (status[id] ?? 0)));
-      if (!hit) continue;
-      target = hit.no;
-    }
-    if (g === '防护') {
-      if (id >= 20 && id <= 22) {
-        if (owner.hp >= owner.maxHp * 0.4 || hp < 0.5) continue;
-      } else if (type === 0 || type === 5) {
-        if (hp >= 0.4) continue;
-        target = type === 0 ? pet.no : myNo;
-      } else {
-        if (!boss) continue;
-        target = type === 2 ? mine : owner.no;
-      }
-    } else if (type === 3) target = mine === 20 ? 21 : 20;
-    else if (type === 8) target = target < 5 ? 26 : target < 10 ? 25 : target < 15 ? 23 : 24;
-    else if (type !== 1 && type !== 6 && type !== 7) continue;
+    const target = offensiveTarget(g, id, type);
+    if (target === undefined) continue;
     if (!choices.has(g)) choices.set(g, []);
     choices.get(g)!.push({ skill, target });
   }

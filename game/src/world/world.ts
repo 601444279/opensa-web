@@ -1552,6 +1552,8 @@ export class World {
       // 其余边第 7 项是走法（0 踩上去、2 点人自动答是、3 点人自己答），第 8 项 1 是有关卡（game/nav_warps.py）
       // 单机加美航空（0099、0100）：四条旧航线共用奇努伊柜台，落点和停机点不同。
       const flights = new Map([[2000, [105, 93]], [5543, [20, 24]], [4000, [92, 58]], [5100, [39, 38]]]);
+      // 兼容旧传送表，杭得拒绝进矿时只显示对白，不会送去天空之岛。
+      d.warps = d.warps.filter((e: number[]) => !(e[0] === 7109 && e[1] === 24 && e[2] === 4 && e[3] === 30691));
       d.warps = (d.warps as (number | string)[][]).map((e) => {
         if (e[6] === 3 && (e[0] === 6000 || e[3] === 6000)) {
           const fromHub = e[0] === 6000;
@@ -1564,6 +1566,13 @@ export class World {
         this.navSays.set(`${e[0]},${e[1]},${e[2]}`, e[6]);
         return [...e.slice(0, 6), 1, 0];
       });
+      // 白狼、暗灵试炼末战的失败分支写着 60312，正常通关回公会（0159），不能借道去蒙达。
+      d.warps = d.warps.filter((e: number[]) => !((e[0] === 8219 || e[0] === 8221) && e[3] === 60312));
+      // 旧表漏了萨伊洛三楼守门兽。带飞龙蛋时进入另一张四楼，放行条件由守门兽检查。
+      for (const dest of [60066, 60069]) {
+        if (d.names[dest] && !d.warps.some((e: number[]) => e[0] === 60065 && e[3] === dest))
+          d.warps.push([60065, 74, 57, dest, 32, 38, 3, 1]);
+      }
       // 300/sb_hpa.arg：深红九楼打赢火的守护兽后传到同层门内。旧传送表只收跨层守卫。
       if (d.names[30016] && !d.warps.some((e: number[]) => e[0] === 30016 && e[1] === 26 && e[2] === 66))
         d.warps.push([30016, 26, 66, 30016, 26, 63, 3, 1]);
@@ -1574,7 +1583,7 @@ export class World {
   /** 地图名（不知道就写编号） */
   floorName(floor: number): string { return this.floors?.names[String(floor)] ?? `地图 ${floor}`; }
   /** 正在带路去哪；null 是没在带路 */
-  nav: { floor: number; x: number; y: number; label: string } | null = null;
+  nav: { floor: number; x: number; y: number; label: string; returnBy?: number } | null = null;
   /** 任务追踪的目标（小地图、整张地图上闪的点）；不会自己走，点“前往”才走 */
   goal: { floor: number; x: number; y: number; label: string } | null = null;
   setGoal(g: { floor: number; x: number; y: number; label: string } | null) { this.goal = g; if (g) void this.loadFloors(); }
@@ -1627,7 +1636,7 @@ export class World {
   private navRegions = new Map<number, Set<string>[]>();
   private navAt = 0;
   private navFloor = -1;
-  private navVisits = new Map<number, number>();
+  private navVisits = new Map<number | string, number>();
   /** 这次带路里，目标那张图上走不到目标的块（记块里的出口、落脚点）。12-17 老板抓格鲁西斯：吉鲁岛被山隔成几块，
    *  进山洞后挑了最近的「回吉鲁岛」出口又落回原来那块，来回进出；找路时不再落进这些块 */
   private navDead: Set<string>[] = [];
@@ -1635,6 +1644,7 @@ export class World {
   private navTries = 0;
   /** 带路的进展（出发、到了、走不到），界面上显示 */
   onNav: (text: string, done: boolean) => void = () => {};
+  onMazeExit: (label: string) => Promise<boolean> = async () => false;
   /** 带我去 floor 的 (x,y)（走到它旁边 1 格内就算到）。跨地图时按传送表一张图一张图走，路上遇敌打完接着走 */
   async navigateTo(floor: number, x: number, y: number, label = '') {
     await this.loadFloors();
@@ -1844,16 +1854,53 @@ export class World {
     }
     return out.reverse();
   }
+  // 魔龙阵各房间隔墙，错误出口都送回一楼 (69,75)。按通关顺序找当前房间能走到的最远一扇门。
+  private dragonExit(floor: number, region: Set<string>) {
+    const doors = floor === 60072 ? ['69,60', '69,48', '59,24', '44,24', '19,34', '19,58', '32,72', '44,72']
+      : floor === 60073 ? ['69,37', '69,24', '34,24', '19,24', '57,72', '69,72', '19,60', '19,48', '44,48']
+      : ['59,72', '34,72', '19,72', '19,36', '32,24', '57,24', '69,35', '59,48', '44,48'];
+    const door = doors.reverse().find(xy => region.has(xy));
+    return this.warpsFrom(floor).find(e => `${e[1]},${e[2]}` === door);
+  }
+
+  // 萨伊洛飞龙迷宫的每个房间只有前后两扇门。按通往守卫区的顺序倒查，跳过原路返回的门。
+  private summitExit(floor: number, region: Set<string>) {
+    const exits = floor === 60066 ? ['41,35', '37,17', '19,29', '8,35', '30,7', '51,29']
+      : ['93,38', '45,34', '39,60', '29,48', '56,23', '104,50'];
+    const door = exits.find(xy => region.has(xy));
+    return this.warpsFrom(floor).find(e => `${e[1]},${e[2]}` === door);
+  }
+
   private navStep() {
     const n = this.nav, m = this.map, me = this.self;
     if (!n || !m || !me) return;
     const now = performance.now();
     if (now - this.navAt < 600) return;
     this.navAt = now;
+    // 山顶只通飞龙迷宫。普通四楼的三楼出口在另一块，不能沿楼梯走出去。
+    if ((m.floor === 60068 || m.floor === 60067 || (m.floor === 60066 && !this.floodRegion().has('32,38')))
+        && ![60066, 60067, 60068].includes(n.floor)) {
+      if (!n.returnBy) {
+        n.returnBy = Infinity;
+        void this.onMazeExit(n.label).then(sent => {
+          if (this.nav !== n) return;
+          if (sent) n.returnBy = performance.now() + 10000;
+          else this.navCancel();
+        });
+      } else if (now > n.returnBy) {
+        this.nav = null;
+        this.onNav('未能回记录点，请在战斗外由队长重新点前往', true);
+      }
+      return;
+    }
     if (++this.navTries > 400) { this.nav = null; this.onNav(`带路停了：走了很久还没到 ${n.label}`, true); return; }
+    const summit = n.floor === 60067 && n.label.startsWith('布兰恩') && (m.floor === 60066 || m.floor === 60067);
+    const dragon = n.floor === 60072 && n.x === 44 && n.y === 48 && [60072, 60073, 60074].includes(m.floor);
     if (m.floor !== this.navFloor) {   // 换了图：记一次。同一张图进了好几次说明在两张图之间打转（12-16 花田任务在庄园门口反复进出）
       this.navFloor = m.floor;
-      const c = (this.navVisits.get(m.floor) ?? 0) + 1; this.navVisits.set(m.floor, c);
+      // 魔龙阵和萨伊洛飞龙迷宫会反复换层，只有重复落在同一入口才算绕圈。
+      const visit = dragon || summit ? `${m.floor}:${me.gx},${me.gy}` : m.floor;
+      const c = (this.navVisits.get(visit) ?? 0) + 1; this.navVisits.set(visit, c);
       if (c > 3) { this.nav = null; this.onNav(`带路停了：在 ${this.floorName(m.floor)} 进进出出找不到去 ${n.label} 的路`, true); return; }
     }
     let region: Set<string> | undefined;
@@ -1911,7 +1958,7 @@ export class World {
     // 泰坦驻地的传送格在守卫身后。先走可达的通行证入口，避免绕去岛西的同图传送点。
     const titan = m.floor === 500 && n.floor === 5532
       ? this.warpsFrom(500).find(e => e[3] === 5532 && e[6] === 3 && region.has(`${e[1]},${e[2]}`)) : null;
-    const step = titan ?? (fire && region.has(`${fire[1]},${fire[2]}`) ? fire : null)
+    const step = summit ? this.summitExit(m.floor, region) : dragon ? this.dragonExit(m.floor, region) : titan ?? (fire && region.has(`${fire[1]},${fire[2]}`) ? fire : null)
       ?? returnSouth ?? (pass && this.routeStep(pass, region))
       ?? this.routeStep(n.floor, region) ?? this.routeStep(n.floor, region, false)
       ?? this.routeStep(n.floor, region, true, true) ?? this.routeStep(n.floor, region, false, true);
@@ -1922,7 +1969,7 @@ export class World {
     }
     const next = step[3];
     // 去伊拉途中多次进同一张图，标出实际选中的出口，避免把步行村口也标成航班。
-    if (n.floor === 30016 && m.floor !== n.floor)
+    if ((summit || n.floor === 30016) && m.floor !== n.floor)
       this.doors = { from: m.floor, to: n.floor, value: { next, tiles: [[step[1], step[2]]] } };
     if (step[6] === 1) { this.navSay(step); return; }   // 守卫：走到旁边说暗号
     if (step[6] === 2 || step[6] === 3) { this.navTalk(step); return; }   // 传送员、飞机、守门的：走过去跟他说话

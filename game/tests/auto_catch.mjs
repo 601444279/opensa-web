@@ -318,3 +318,21 @@ test('培养宠不会被压血，零概率或连续失败转手动。代抓按�
   history.failures.set(17,30);
   assert.match(plan().blocked,/保护/);
 });
+
+test('伊甸园选宠包含饲料怪，波波顿默认只抓 1 级并保留手动选择', async () => {
+  const { catchOrder } = await import('../src/ui/battle.ts');
+  const list = autoCatch.encountersOf(7000);
+  assert.equal(list.filter(e => e.name === '雷尔胖').length, 1);
+  const pet = list.find(e => e.name === '波波顿');
+  assert.deepEqual(pet, { name: '波波顿', gfx: 100881, lvMin: 1, lvMax: 70 });
+  autoCatch.clearTargets();
+  autoCatch.toggleTarget(pet.name, pet.gfx, 7000);
+  const owner = unit(0, '主角', 90);
+  const units = new Map([1, 2, 70].map((level, i) => [10 + i, { ...unit(10 + i, pet.name, level), gfx: pet.gfx }]));
+  assert.deepEqual(catchOrder(units, owner).map(u => u.level), [1]);
+  autoCatch.toggleTrain(pet.name, pet.gfx);
+  autoCatch.addTarget(pet.name, pet.gfx, 7000);
+  assert.equal(catchOrder(units, owner).length, 3);
+  autoCatch.toggleTarget(pet.name, pet.gfx, 7000);
+  assert.equal(autoCatch.hasTarget(pet.name, pet.gfx), false);
+});
