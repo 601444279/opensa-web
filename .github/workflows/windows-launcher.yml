@@ -12,18 +12,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check login version against the update directory
+        shell: powershell
+        run: |
+          $html = Get-Content game/index.html -Raw -Encoding UTF8
+          if ($html -notmatch 'id="loginVersion">[^<]*v(\d+)\.(\d+)\.(\d+)</span>') { throw 'Missing login version' }
+          $folder = "Update$($Matches[1])$($Matches[3])"
+          if ($Matches[2] -ne '0' -or !(Select-String -SimpleMatch "$folder\start.sh" -Path Start-Windows.cmd)) { throw 'Login version does not match launcher' }
       - name: Run real cmd files with a simulated Docker CLI and local page
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           mkdir 'test directory'
           Copy-Item *.cmd 'test directory'
-          mkdir 'test directory/Update812'
-          mkdir 'test directory/Update812/linux'
-          Copy-Item tools/update/Install-Windows.cmd 'test directory/Update812/'
-          Copy-Item Start-Windows.cmd 'test directory/Update812/'
-          Copy-Item tools/windows/start.sh 'test directory/Update812/'
-          New-Item 'test directory/Update812/linux/gmsv' -ItemType File
+          mkdir 'test directory/Update813'
+          mkdir 'test directory/Update813/linux'
+          Copy-Item tools/update/Install-Windows.cmd 'test directory/Update813/'
+          Copy-Item Start-Windows.cmd 'test directory/Update813/'
+          Copy-Item tools/windows/start.sh 'test directory/Update813/'
+          New-Item 'test directory/Update813/linux/gmsv' -ItemType File
           cd 'test directory'
           New-Item base.tar.xz,opensa-linux.tar.gz -ItemType File
           $env:Path = "$pwd;" + $env:Path
@@ -48,12 +55,12 @@ jobs:
           Set-Content api/floors.json ('1' * 1200)
           Start-Process python -ArgumentList '-m http.server 5180 --bind 127.0.0.1'
           Start-Sleep 2
-          cmd /d /c 'Update812\Install-Windows.cmd <nul'
+          cmd /d /c 'Update813\Install-Windows.cmd <nul'
           if ($LASTEXITCODE) { throw "Start failed" }
           cmd /d /c 'Stop-Windows.cmd <nul'
           if ($LASTEXITCODE) { throw "Stop failed" }
           Get-Content calls.txt
-          foreach ($line in @('load -i opensa-linux.tar.gz','run -d','--entrypoint bash opensa-local:8.0.3 /bundle/Update812/start.sh','stop -t 60 fab123')) {
+          foreach ($line in @('load -i opensa-linux.tar.gz','run -d','--entrypoint bash opensa-local:8.0.3 /bundle/Update813/start.sh','stop -t 60 fab123')) {
             if (!(Select-String -SimpleMatch $line calls.txt)) { throw $line }
           }
           Set-Content hd-8.0.3-1.zip 'broken'

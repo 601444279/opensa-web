@@ -36,6 +36,13 @@
     #login .hint { font-size: 12px; color: #9a9080; }
     #login label.remember { display: flex !important; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
     #login label.remember input { width: auto; padding: 0; margin: 0; }
+    #loginVersion {
+      position: fixed; z-index: 3; pointer-events: none;
+      right: max(12px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom));
+      padding: 4px 10px; border: 1px solid #dfbc7966; border-radius: 6px;
+      background: #21160ed9; color: #ffedc6; font: 14px/1.4 system-ui, sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
     #login form[hidden] { display: none; }
     /* 选角色 / 建角色（M4-1） */
     #charScreen { width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; background: rgba(24,20,14,.96); border: 1px solid #8a6a3c; border-radius: 10px; padding: 16px 18px; box-sizing: border-box; }
@@ -331,6 +338,7 @@
   <div id="stage"></div>
   <div id="hud" hidden></div>
   <div id="login">
+    <span id="loginVersion">当前版本 v8.0.13</span>
     <form id="loginForm">
       <strong class="title" data-title="石器时代">石器时代</strong>
       <label>账号 <input name="user" autocomplete="username" spellcheck="false" /></label>
