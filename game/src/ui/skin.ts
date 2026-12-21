@@ -1,3 +1,4 @@
+import { fixWindIcons } from './pet_elements.ts';
 // 方向 D 正式界面的“皮肤层”（M6）。
 // - 图从素材服务 /api/ui/ 取，就是仓库里的 design/ui-v1/d-hd/（manifest.json 记着每张图的原版尺寸和偏移，键是原版 CG_ 图号）。
 // - 坐标照原版客户端源码（system/field.cpp、menu.cpp、game/battle_menu.cpp）：逻辑画面 720×480（原版 640×480，右边界面照
@@ -93,6 +94,7 @@ export async function loadSkin() {
     fetch('/api/ui/game/labels.json').then((r) => r.json()).catch(() => ({ btn: {}, title: {} })),
   ]);
   MAN = m; LABELS = l;
+  if (!l.original) fixWindIcons(MAN);
   document.documentElement.classList.toggle('original-ui', !!l.original);
   // 素材服务没有 /api/ui（老板那套素材服务还是旧进程时就是 404）：不开皮肤样式，界面退回原来的深色简版，
   // 不然窗框图取不到，只剩一大圈米色边框（skin.css 里的窗口规则都挂在 html.skin 下）

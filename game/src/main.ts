@@ -37,6 +37,7 @@ import { aiMode } from './ui/ai_mode.ts';
 import { confirmClean, type BagHolder } from './ui/bag_clean.ts';
 import { areaItems } from './ui/quest_inventory.ts';
 import { hasFreeSlot, itemCount, retrieve, shrineNeed, type QuestBag, type Needs } from './ui/quest_items_auto.ts';
+import { travelMenu } from './ui/travel.ts';
 import { idle } from './ui/idle.ts';
 import { openTactics } from './ui/tactics_window.ts';
 import './ui/tactics.css';
@@ -187,9 +188,16 @@ const battleLog: string[] = [];
 /** 连上、登录账号，把会话的事件接到画面上。返回账号下的角色 */
 let expRate: number | null = null;
 let session: Session;
+const travel = travelMenu(t => session.talk(t), () => {
+  pendingAutoIdle = false;
+  if (idle.on) idle.stop('');
+  world.navCancel();
+  world.stopWalking();
+});
 async function connect(user: string, pass: string): Promise<CharSlot[]> {
   expRate = null;
   session = new Session({
+    onTravel: travel.reply,
     onNoEnemy: noEnemy.confirm,
     onExpRate: (percent, accepted) => {
       const changed = expRate !== percent / 100;
@@ -260,6 +268,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     },
     onPetSkillResult: (ok) => { battleLog.push(`PS< ${ok}`); panels?.petSkillResult(ok); },
     onEncounterResult: (r, field) => {
+      if (r > 0) travel.close();
       // 连续挂机只保留最近的调试报文，游戏内战斗记录、聊天和存档各自独立。
       if (battleLog.length > 2000) battleLog.splice(0, battleLog.length - 1000);
       battleLog.push(`EN ${r} ${field}`);
@@ -666,6 +675,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
         if (go) { pendingAutoIdle = false; void world.navigateTo(s.home.floor, s.home.x, s.home.y, `${s.displayName}（${s.home.place}）`); }
       });
     },
+    travel: travel.open,
     family: () => fam.toggleMenu(),
     angel: () => session.angelCall(),
     action: () => actionWin?.toggle(),
@@ -886,6 +896,7 @@ const disconnectBox = $('disconnect');
  *  field.cpp disconnectServer）：背景音乐淡出，画面往下掉走（越掉越快），正中一个无标题小窗
  *  “与服务器切断连线 / 回到开头画面 / 确定”，点“确定”回到输账号密码的画面。原版没有自动重连。 */
 function onDisconnect() {
+  travel.close();
   idle.stop('');
   market.close();
   if (!inGame) {

@@ -48,6 +48,7 @@ export interface SessionEvents {
   onSelf?: (pos: SelfPos) => void;            // 自己的位置（登录、切地图、被服务端纠正时）
   onObjects?: (objs: WorldObject[]) => void;  // 视野里出现或更新的对象
   /** 事件标记：end[i]/now[i] 是第 i 组 32 个事件（事件 n 在第 n>>5 组第 n&31 位），来自补丁 0019 */
+  onTravel?: (data: number[]) => void;
   onNoEnemy?: (enabled: boolean) => void;
   onExpRate?: (percent: number, accepted?: boolean) => void;
   onQuestFlags?: (end: number[], now: number[], habitats?: number, circuit?: Circuit) => void;
@@ -270,6 +271,10 @@ export class Session {
     let channel = '', text: string;
     if (p.length >= 4 && /^[A-Z]{1,2}$/.test(p[1])) { channel = p[1]; text = p[2]; } else text = p[1] ?? '';
     if (channel === 'TK' || channel === 'TE') return;
+    if (index < 0 && text.startsWith('@TR ')) {
+      this.events.onTravel?.(text.slice(4).split(' ').map(Number));
+      return;
+    }
     if (index < 0 && (text === '@NE 1' || text === '@NE 0')) {
       this.events.onNoEnemy?.(text === '@NE 1');
       return;

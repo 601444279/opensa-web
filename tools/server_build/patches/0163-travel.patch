@@ -1,0 +1,107 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -849,4 +849,5 @@
+   CHAR_MARKET_BATCH, CHAR_MARKET_FIRST, CHAR_MARKET_LAST = CHAR_MARKET_FIRST + 23,
+   CHAR_GUILD_GEAR,
++  CHAR_TRAVEL,
+   CHAR_DATAINTNUM,
+ 
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -1062,4 +1062,5 @@
+     "mkbatch", "mk0", "mk1", "mk2", "mk3", "mk4", "mk5", "mk6", "mk7", "mk8", "mk9", "mk10", "mk11", "mk12", "mk13", "mk14", "mk15", "mk16", "mk17", "mk18", "mk19", "mk20", "mk21", "mk22", "mk23",
+     "guildgear",
++    "travel",
+ };
+ 
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -5795,4 +5795,5 @@
+   }
+ #endif
++  if (is_player) { extern void CHAR_visitStop(int,int,int); CHAR_visitStop(char_index,old_floor,floor); }
+   if (is_player)
+     print("[WARP_TRACE] complete char=%d fd=%d at=%d,%d,%d\n", char_index,
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -24,4 +24,74 @@
+ #include "char_talk.h"
+ #include "net.h"
++
++/* Fixed public destinations. Return costs and eligibility from the server. */
++static const int stops[][4] = {
++  {1000,90,99,1},{2000,72,91,1},{3000,82,105,2},{4000,98,80,2},
++  {5000,44,57,3},{5100,42,32,3},{6000,42,68,4},
++  {7000,153,143,5},{702,216,229,5},{704,102,105,5},{706,192,147,5},{708,138,183,5}
++};
++#define STOP_COUNT 12
++#define EDEN_FLIGHT (1<<12)
++void CHAR_visitStop(int c,int from,int floor) {
++  int flags=CHAR_getInt(c,CHAR_TRAVEL);
++  if (from==5579 && floor==7000) flags|=EDEN_FLIGHT;
++  for (int i=0;i<STOP_COUNT;i++) if (floor==stops[i][0]) flags|=1<<i;
++  CHAR_setInt(c,CHAR_TRAVEL,flags);
++}
++static void travelReply(int c,int code) {
++  char msg[40];
++  snprintf(msg,sizeof msg,"@TR %d",code);
++  CHAR_talkToCli(c,-1,msg,CHAR_COLORWHITE);
++}
++static void travel(int c,const char *cmd) {
++  int floor=CHAR_getInt(c,CHAR_FLOOR),area=0;
++  CHAR_visitStop(c,floor,floor);
++  int flags=CHAR_getInt(c,CHAR_TRAVEL), prices[STOP_COUNT];
++  if (floor>=100 && floor<=400 && floor%100==0) area=floor/100;
++  if (floor>=700 && floor<=708) area=5;
++  for(int i=0;i<STOP_COUNT;i++) if(stops[i][0]==floor) area=stops[i][3];
++  for(int i=0;i<STOP_COUNT;i++) {
++    int dest=stops[i][3];
++    prices[i]=floor==stops[i][0] ? -2 : !(flags&(1<<i)) ? -1 :
++      dest==5 && area!=5 && !(flags&EDEN_FLIGHT) ? -3 :
++      area==dest ? 20000 : (area==5 || dest==5) ? 100000 : 50000;
++  }
++  if(!strcmp(cmd,"@travel")) {
++    char msg[180];
++    int n=snprintf(msg,sizeof msg,"@TR 0 %d %d %d",floor,area,CHAR_getInt(c,CHAR_GOLD));
++    for(int i=0;i<STOP_COUNT;i++) n+=snprintf(msg+n,sizeof(msg)-n," %d",prices[i]);
++    CHAR_talkToCli(c,-1,msg,CHAR_COLORWHITE);
++    return;
++  }
++  int id,src;
++  if(sscanf(cmd,"@travel %d %d",&src,&id)!=2 || src!=floor || !area ||
++     id<0 || id>=STOP_COUNT || prices[id]<0) { travelReply(c,2);return; }
++  if(CHAR_getWorkInt(c,CHAR_WORKPARTYMODE)==CHAR_PARTY_CLIENT){travelReply(c,3);return;}
++  int members[CHAR_PARTYMAX]={c},count=1;
++  if(CHAR_getWorkInt(c,CHAR_WORKPARTYMODE)==CHAR_PARTY_LEADER)
++    for(int i=1;i<CHAR_PARTYMAX;i++){
++      int p=CHAR_getPartyIndex(c,i);
++      if(!CHAR_CHECKINDEX(p)) continue;
++      if(CHAR_getWorkInt(p,CHAR_WORKPARTYINDEX1)!=c || companion_slot(c,p)<=0){travelReply(c,3);return;}
++      members[count++]=p;
++    }
++  for(int i=0;i<count;i++){
++    int p=members[i];
++    if(CHAR_getInt(p,CHAR_FLOOR)!=floor || CHAR_getWorkInt(p,CHAR_WORKBATTLEMODE)!=BATTLE_CHARMODE_NONE ||
++       CHAR_getWorkInt(p,CHAR_WORKTRADEMODE)!=CHAR_TRADE_FREE || CHAR_getInt(p,CHAR_HP)<=0){
++      travelReply(c,4);return;
++    }
++  }
++  if(CHAR_getInt(c,CHAR_GOLD)<prices[id]){travelReply(c,5);return;}
++  const int *to=stops[id];
++  if(!MAP_IsValidCoordinate(to[0],to[1],to[2])){travelReply(c,2);return;}
++  for(int i=count-1;i>=0;i--) {
++    if(!CHAR_warpToSpecificPoint(members[i],to[0],to[1],to[2])){travelReply(c,2);return;}
++  }
++  if(prices[id]) CHAR_DelGold(c,prices[id]);
++  CHAR_send_P_StatusString(c,CHAR_P_STRING_GOLD);
++  travelReply(c,1);
++}
++
+ void CHAR_CHAT_DEBUG_healall(int c, char *message);
+ void CHAR_CHAT_DEBUG_pettransparty(int char_index, char *message);   /* 0109 npc_transmigration.c */
+@@ -992,4 +1062,5 @@
+   }
+   /* Local player preference, separate from item effects and GM commands. */
++  if (!strcmp(messageeraseescape,"@travel") || !strncmp(messageeraseescape,"@travel ",8)) { travel(index,messageeraseescape); return; }
+   if (!strcmp(messageeraseescape, "@noenemy 1") || !strcmp(messageeraseescape, "@noenemy 0")) {
+     int enabled = messageeraseescape[9] == '1';

@@ -1,0 +1,67 @@
+/* 与任务窗共用原版石框、木牌和底槽。 */
+.travel-panel {
+  --plate: "Hannotate TC", "Hannotate SC", "Kaiti TC", serif;
+  position: fixed; inset: 0; margin: auto; padding: 0; border: 0;
+  width: min(96vw, 27em); height: min(94dvh, 34em); max-width: 96vw; max-height: 94dvh;
+  background: url(/api/ui/26380.png) center / 100% 100% no-repeat,
+    linear-gradient(#36291f 0 0) center / 94% 96% no-repeat;
+  font: inherit; font-size: clamp(14px, min(4vw, 2.65dvh), 21px);
+  color: #fff8e8; text-shadow: 1px 1px #140b05;
+}
+.travel-panel::backdrop { background: #100a064f; }
+.travel-panel header, .travel-panel footer {
+  position: absolute; display: grid; place-items: center; width: 100%; bottom: 1.5%; height: 6.2%;
+}
+.travel-panel header, .travel-panel nav button.noskin {
+  background: url(/api/ui/game/blank_plank.png) center / 100% 100% no-repeat,
+    linear-gradient(#b58a57 0 0) center / 82% 78% no-repeat;
+  font: 900 1em/1 var(--plate); color: #4a2816; text-shadow: none;
+  -webkit-text-stroke: .2em #faeccd; paint-order: stroke fill;
+}
+.travel-panel header { top: .55%; height: 4.5%; left: 22%; width: 56%; font-size: min(1.24em, 3.6dvh); }
+.travel-panel main {
+  position: absolute; inset: 6.5% 4.3% 10.5%; display: flex; flex-direction: column;
+  gap: .55em; padding: .45em; overflow-y: auto; background: #36291f; scrollbar-color: #a08057 #302218;
+}
+.travel-panel button.noskin {
+  cursor: pointer; border: none; padding: 0; margin: 0; border-radius: 0;
+  font: inherit; color: inherit; text-shadow: inherit; background: none;
+}
+.travel-panel nav { display: flex; gap: .22em; }
+.travel-panel nav button.noskin { flex: 1; height: 2.25em; white-space: nowrap; }
+.travel-panel nav button[aria-pressed=true] { filter: brightness(.78); color: #8d220c; }
+.travel-panel article { flex: 1; display: flex; flex-direction: column; }
+.travel-panel article > button.noskin {
+  display: flex; justify-content: space-between; align-items: center; padding: 0 .55em;
+  flex: 1; min-height: 2.7em; border-bottom: 1px solid #70563c;
+}
+.travel-panel article span, .travel-panel aside, .travel-ask p { font-size: .9em; color: #ffda82; }
+.travel-panel article button:disabled, .travel-panel button:disabled span { cursor: default; color: #bca98f; }
+.travel-panel article button.here, .travel-panel button.here span { color: #b8e48c; }
+.travel-panel article > button:enabled:hover { background-color: #725033; }
+.travel-panel aside { text-align: center; line-height: 1.6; }
+.travel-ask { text-align: center; margin: auto; padding: 1em 0; }
+.travel-ask button.noskin {
+  margin: .45em; width: 5em; height: 2em; font: 900 1.1em/1 var(--plate); color: #4a2816;
+  background: url(/api/ui/game/blank_btn.png) center / 100% 100% no-repeat; text-shadow: none;
+}
+.travel-panel footer button.noskin {
+  width: 8em; height: min(1.6em, 5.6dvh); color: transparent; text-shadow: none;
+  background: url(/api/ui/26042.png) center / contain no-repeat;
+}
+.travel-panel button:enabled:hover { filter: brightness(1.12); }
+.travel-panel button:enabled:active { filter: brightness(.8); }
+
+/* 原版和早期高清包没有定位石钮，用已有空白按钮绘制定位标记。 */
+#hudLayer .travel-pin { background: url(/api/ui/game/blank_btn.png) center / 100% 100% no-repeat; }
+#hudLayer .travel-pin::before, #hudLayer .travel-pin::after {
+  content: ''; position: absolute; box-sizing: border-box; border: calc(var(--u) * 1.2) solid #145903;
+}
+#hudLayer .travel-pin::before {
+  left: 23%; top: 67%; width: 54%; height: 18%; border-radius: 50%; background: #55dc0c;
+}
+#hudLayer .travel-pin::after {
+  left: 29%; top: 14%; width: 42%; height: 42%; border-radius: 50% 50% 0 50%; transform: rotate(45deg);
+  background: radial-gradient(circle, #185714 0 28%, #51df0a 31%);
+}
+#hudLayer .travel-pin.down { filter: brightness(.72); }

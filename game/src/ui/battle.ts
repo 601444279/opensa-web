@@ -1,3 +1,4 @@
+import { petElements } from './pet_elements.ts';
 // 战斗界面：双方单位（照原版站位表站在画面上，血条框在头上）、指令石板、战斗记录、结算。
 // M6-3 换成方向 D：指令石板（PLAYER 26369 + 9 个钮、PET 25140）、选技能窗 26389、血条框 26014/26019/26020、30 秒倒计时石头数字，
 // 位置照原版 battle_menu.cpp。按钮里的字（攻击、逃跑…）还在，只是看不见，自动化脚本照旧按字找。
@@ -1589,9 +1590,7 @@ export class BattleUI {
       nm.classList.add('link'); nm.dataset.no = String(no);
       nm.onclick = () => { if (pet.hp > 0 && no !== s.battlePet) this.commit(`S|${no}`); else showBottomLine(pet.hp <= 0 ? '这只倒下了' : '已经在场上了'); };
       // 地水火风：有的属性按顺序最多画两个，大于 50 用大图标（中心 213/229, y+8）
-      const atr: number[] = [];
-      [[pet.earth, 25120, 25122], [pet.water, 25123, 25125], [pet.fire, 25126, 25128], [pet.wind, 25129, 25131]].forEach(([v, big, sml]) => { if (v > 0) atr.push(v > 50 ? big : sml); });
-      atr.slice(0, 2).forEach((g, j) => { const m = meta(g) ?? { w: 16, h: 16 }; k.pic(g, 213 + j * 16 - m.w / 2, y + 8 - m.h / 2); });
+      petElements(pet).forEach((g, j) => { const m = meta(g) ?? { w: 16, h: 16 }; k.pic(g, 213 + j * 16 - m.w / 2, y + 8 - m.h / 2); });
       // 原版是等宽字 "%3d"/"%4d"，这里右对齐到底图上各条横线的右端（Lv 74、耐 162、/ 216、忠誠度 104）
       k.txt(pet.level, 40, y + 26, 34, 'right', color);
       k.txt(pet.hp, 122, y + 26, 40, 'right', color);   // 右端 162，别压到底图上的“/”

@@ -1,10 +1,10 @@
 // 常驻界面（M6-1）：照原版 system/field.cpp（地图上的按钮）和 menu.cpp（底部菜单）摆方向 D 的高清图。
 //   左上：裁短的石板 99120 + 不遇敌/原地遇敌/自动战斗/自动捉宠/选要抓的/点亮图鉴/伙伴/回记录点/一键补血（12-17 老板：单机用不到的菜单、名片、组队、交易、摆摊拿掉，常用的放一排）
-//   右上：按钮石板 26260 + 昼夜钟 + 家族/精灵召唤/导师/动作（rightUpPanelX = 504 + DISPLACEMENT_X，这里 DISPLACEMENT_X = 80；参战、决斗、? 拿掉）
+//   右上：按钮石板 26260 + 昼夜钟 + 快速旅行/家族/精灵召唤/动作（rightUpPanelX = 504 + DISPLACEMENT_X，这里 DISPLACEMENT_X = 80；参战、决斗、? 拿掉）
 //   底部：木条 26012 + 地圖、狀況、寵物、道具、任務（原郵件格）、相簿、系統（menu.cpp 的 TASK_BAR，锚点 (320, 468)，720 宽时居中在 360）
 // 每个钮按原版的说明（ShowBottomLineString）在底部写一句；原版有、这边还没做的功能，点了在底部说“还没做”。
 import { noEnemy } from './no_enemy.ts';
-import { imgButton, touchTap, pic, showBottomLine, type ImgButton } from './skin.ts';
+import { meta, imgButton, touchTap, pic, showBottomLine, type ImgButton } from './skin.ts';
 
 export interface HudActions {
   map: () => void; status: () => void; pets: () => void; items: () => void; mail: () => void; album: () => void; system: () => void;
@@ -14,6 +14,7 @@ export interface HudActions {
   /** 左上原语音图标（26454/26453）改为伙伴入口；原聊天直接回车或点左下输入框即可 */
   companion: () => void;
   /** 左上「家族」钮：没家族说“请先加入家族。”，有家族开家族菜单（原版 field.cpp FIELD_FUNC_CHANNEL） */
+  travel: () => void;
   family: () => void;
   /** 右上「精灵召唤」：自己当勇者、队里伙伴当使者（服务端补丁 0115） */
   angel: () => void;
@@ -117,7 +118,12 @@ export class Hud {
     // 石框（圆角）盖在天色边上。所以石板放在钟后面加（同一层，后加的在上）
     add(pic(26260, RX + 54, 33, 'tr', 'sk-pic hud-tr'));
     // 12-17 老板：参战、决斗单机用不到，「?」任务挪到底栏；三格换成不遇敌、原地遇敌、自动战斗（开着发金光）
-    // 12-18 老板：导师不做，按钮去掉，家族、精灵召唤往右挪一格补上空位
+    const travelArt = meta(99145) && meta(99146);
+    b('travel', travelArt ? 99145 : 99135, travelArt ? 99146 : 99136, RX - 16, 5, 'tr', '快速旅行', '快速旅行：前往已探索的村庄和伊甸。', a.travel);
+    if (!travelArt) {
+      this.btn.travel.classList.add('travel-pin');
+      delete this.btn.travel.dataset.originalLabel;
+    }
     b('channel', 99135, 99136, RX + 15, 5, 'tr', '家族', '家族功能。', a.family);
     b('angel', 99137, 99138, RX + 46, 5, 'tr', '精灵召唤', '精灵召唤：你当勇者、队里的伙伴当使者，接一个召唤任务（100 级以上，地水火风四条按你的进度挑一条）。', a.angel);
     b('act', 26115, 26116, RX + 68, 32, 'tr', '动作', '人物动作、自动战斗设定、自动捉宠设定、停手血量、战斗速度等。', a.action);

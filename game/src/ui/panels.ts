@@ -1,3 +1,4 @@
+import { petElements } from './pet_elements.ts';
 // 状态条、道具栏、宠物栏的临时界面（只求能用，正式界面以后由设计岗位做）。
 import type { StatusStore, Item } from '../net/status.ts';
 import { partyTarget } from './quick_heal.ts';
@@ -963,9 +964,7 @@ export class Panels {
         name.onclick = () => { this.petNo = no; this.petPage = 'status'; this.renderPets(); };
         k.btn(BTN[st], null, 11, y - 2, `宠物${no + 1}状态`, TIP[st], () => this.cyclePet(no));
         // 地水火风：有的属性按顺序最多画两个，大于 50 用大图标
-        const atr: number[] = [];
-        [[pet.earth, 25120, 25122], [pet.water, 25123, 25125], [pet.fire, 25126, 25128], [pet.wind, 25129, 25131]].forEach(([v, big, sml]) => { if (v > 0) atr.push(v > 50 ? big : sml); });
-        atr.slice(0, 2).forEach((g, j) => { const m = meta(g) ?? { w: 16, h: 16 }; k.pic(g, 228 + j * 16 - m.w / 2, y + 8 - m.h / 2); });
+        petElements(pet).forEach((g, j) => { const m = meta(g) ?? { w: 16, h: 16 }; k.pic(g, 228 + j * 16 - m.w / 2, y + 8 - m.h / 2); });
         k.txt(pet.level, 119, y + 24, 21, 'right', col);
         k.txt(pet.hp, 175, y + 24, 28, 'right', col);
         k.txt(pet.maxHp, 224, y + 24, 28, 'right', col);
