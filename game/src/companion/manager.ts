@@ -252,9 +252,17 @@ export class CompanionManager {
   }
 
   /** 给任务面板用：e16 在交 30 级贝鲁卡前插入“去萨姆吉尔村广场找伙伴” */
-  questStepInfo(): { name: string; joined: boolean; floor: number; x: number; y: number } {
+  private homePromise: Promise<boolean> | null = null;
+
+  get atHome() {
+    const h = this.def.home;
+    return this.online && this.compPos.floor === h.floor && this.compPos.x === h.x && this.compPos.y === h.y;
+  }
+
+  questStepInfo(): { name: string; joined: boolean; ready: boolean; floor: number; x: number; y: number } {
     return {
       name: this.save.displayName,
+      ready: this.atHome,
       joined: this.save.joined,
       floor: this.def.home.floor,
       x: this.def.home.x,
@@ -277,17 +285,13 @@ export class CompanionManager {
     if (!this.def.unlock(end, now)) return;
     const newlyUnlocked = !this.unlocked;
     this.unlocked = true;
-    if (!this.save.introShown && !this.save.joined) {
-      this.pendingIntro = true;
-      this.tryShowIntro();
-    }
     if (newlyUnlocked) {
       this.host.onChange();
       this.host.onQuestRefresh();
     }
     if (this.save.joined) {
       void this.ensureRejoined();
-    } else if (!this.online && !this.loginPromise) {
+    } else if (!this.atHome && !this.busy && !this.rejected) {
       void this.spawnAtHome();
     }
   }
@@ -332,12 +336,13 @@ export class CompanionManager {
   }
 
   private tryShowIntro() {
-    if (!this.pendingIntro || this.host.isDialogOpen()) return;
+    if (!this.pendingIntro || !this.atHome || this.save.joined || this.host.isDialogOpen()) return;
     this.pendingIntro = false;
     this.save.introShown = true;
     this.persist();
     setTimeout(() => {
-      if (this.destroyed) return;
+      if (this.destroyed || !this.atHome || this.save.joined) return;
+      if (this.host.isDialogOpen()) return;
       this.host.onDoctorTip(this.def.intro.text, this.def.intro.speaker, this);
     }, 350);
   }
@@ -409,6 +414,7 @@ export class CompanionManager {
 
   private async doLogin(): Promise<boolean> {
     if (this.destroyed) return false;
+    this.compPos = { floor: 0, x: 0, y: 0 };
     const s = new Session({
       onSelf: (p) => {
         this.compPos = { floor: p.floor, x: p.x, y: p.y };
@@ -588,9 +594,34 @@ export class CompanionManager {
 
   /** 让伙伴上线并站到自己村子广场 */
   async spawnAtHome(): Promise<boolean> {
-    if (!(await this.ensureOnline())) return false;
-    await sleep(400);
-    return this.moveCompTo(this.def.home.floor, this.def.home.x, this.def.home.y);
+    if (this.destroyed || this.save.joined || this.busy) return false;
+    if (this.homePromise) return this.homePromise;
+    this.homePromise = this.arriveHome().finally(() => { this.homePromise = null; });
+    return this.homePromise;
+  }
+
+  private async arriveHome() {
+    if (!(await this.ensureOnline())) {
+      if (!this.destroyed && !this.rejected) this.host.onChat(this.displayName + ' 未能上线，点左上「伙伴」重试。');
+      return false;
+    }
+    if (!this.atHome) {
+      await sleep(400);
+      if (this.destroyed || this.save.joined || this.busy || !this.online) return false;
+      const h = this.def.home;
+      await this.moveCompTo(h.floor, h.x, h.y);
+    }
+    if (this.destroyed || this.save.joined || this.busy) return false;
+    this.host.onQuestRefresh();
+    if (!this.atHome) {
+      this.host.onChat(this.displayName + ' 未到广场，点左上「伙伴」重试，无需重做任务。');
+      return false;
+    }
+    if (this.unlocked && !this.save.introShown) {
+      this.pendingIntro = true;
+      this.tryShowIntro();
+    }
+    return true;
   }
 
   /** 传送伙伴到指定位置（若已经在目标格附近就不重复传） */

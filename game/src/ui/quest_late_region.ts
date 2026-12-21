@@ -279,7 +279,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
   {
     id: 'lsdia', title: '【沙姆岛】欧吉姆特和母亲的日记', level: 45,
     state: (c) => {
-      if (c.has('真诚的眼泪')) return { kind: 'done', reward: '真诚的眼泪（复活光精灵）' };
+      if (((c.habitats ?? 0) & (1 << 3)) || c.has('真诚的眼泪')) return { kind: 'done', reward: '真诚的眼泪（复活光精灵）' };
       if (c.level < 30 || !c.end(4)) return { kind: 'locked', step: { text: '30 级、做完成人仪式' } };
       if (c.has('母亲的日记')) return { kind: 'doing', step: { text: '日记交给奇努伊村的欧吉姆特', where: at(6000, 63, 37, '欧吉姆特') } };
       return { kind: 'todo', step: { text: '打赢一个九兄弟之一拿日记', where: at(1000, 77, 37, '九兄弟之一（萨姆吉尔村）'), tip: '萨姆吉尔、玛丽娜丝、霍特尔、柯奥、卡坦五个村都有，40 级单挑，位置会换' } };

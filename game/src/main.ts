@@ -633,6 +633,21 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
         chat.add('还没有伙伴。');
         return;
       }
+      const near = (m: CompanionManager) => {
+        const h = m.def.home, here = world.miniInfo();
+        return here?.floor === h.floor && here.self && Math.max(Math.abs(here.self.x - h.x), Math.abs(here.self.y - h.y)) <= 4;
+      };
+      const nearby = avail.find(m => !m.state.met && !m.state.joined && near(m));
+      const failed = nearby?.canReplaceLegacy ? nearby : !nearby && avail.find(m => m.canReplaceLegacy);
+      if (failed && !battle.active) {
+        if (await ask(`旧伙伴「${failed.displayName}」登录失败。新建伙伴不会继承旧伙伴的等级、宠物或装备。已备份存档并确定新建吗？`))
+          chat.add(await failed.replaceLegacy() ? '新伙伴已到广场，请按任务追踪邀请。' : '伙伴未到广场，请保留存档并重新登录。');
+        return;
+      }
+      if (nearby && !battle.active) {
+        if (await nearby.spawnAtHome() && near(nearby) && !battle.active) companionUI?.showRecruitDialog(nearby);
+        return;
+      }
       // 招募过、不在队里的：一个个召回（12-16 老板：别每次离队后又去广场找）
       const back = avail.filter((m) => m.state.met && !m.state.inParty);
       if (back.length) { void (async () => { for (const m of back) await recallCompanion(m); })(); return; }
@@ -644,7 +659,9 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
         return;
       }
       // 还没认识的：问要不要带路去他的村子广场
-      const s = avail[0].state;
+      const first = avail[0];
+      if (battle.active || !(await first.spawnAtHome())) return;
+      const s = first.state;
       void ask(`${s.displayName}在${s.home.place}等你。\n要带路过去吗？`).then((go) => {
         if (go) { pendingAutoIdle = false; void world.navigateTo(s.home.floor, s.home.x, s.home.y, `${s.displayName}（${s.home.place}）`); }
       });

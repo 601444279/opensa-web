@@ -1,7 +1,7 @@
 // SOT、JOT、EOT 反复跑，不能用一次领奖记录挡住后续路线。
 export const circuits = new Map([['sot', 1], ['ljot', 2], ['lfeot', 4]]);
 export function onceOnly(q: { id: string; title: string }) {
-  return !circuits.has(q.id) && (q.id === 'gjba' || q.id === 'lsdia' || q.id === 'rion' || q.id === 'ljpil' || q.id === 'lj165' || q.title.includes('能反复做'));
+  return !circuits.has(q.id) && (q.id === 'gjba' || q.id === 'lsdia' || q.id === 'lsgai' || q.id === 'rion' || q.id === 'ljpil' || q.id === 'lj165' || q.title.includes('能反复做'));
 }
 
 // 只记任务面板的首轮记录，服务端的道具、标记、奖励均不改。

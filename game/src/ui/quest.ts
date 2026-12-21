@@ -22,7 +22,7 @@ interface Where { floor: number; x: number; y: number; who: string }
 interface Step { text: string; requires?: string; petOwner?: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 interface QState { kind: Kind; step?: Step; reward?: string }
-interface Ctx { dragonGuard?: number; maleyHolder?: { id: string; name: string }; documentSpot?: Where; habitats?: number; equipped: (name: string) => boolean; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string; /** 人物转数 0~6 */ trans?: number; /** 职业 1 白狼勇士 2 暗灵法师 3 追猎者，0 没就职 */ prof?: number }
+interface Ctx { dragonGuard?: number; maleyHolder?: { id: string; name: string }; documentSpot?: Where; habitats?: number; equipped: (name: string) => boolean; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; ready: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string; /** 人物转数 0~6 */ trans?: number; /** 职业 1 白狼勇士 2 暗灵法师 3 追猎者，0 没就职 */ prof?: number }
 interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 
 const floorRegions = FLOOR_REGION as Record<string, string>;
@@ -145,7 +145,9 @@ export const QUESTS: QuestDef[] = [
     id: 'e16', title: '恐龙博士的贝鲁卡（16 号）', level: 16,
     state: (c) => c.end(16) ? { kind: 'done', reward: '宠物布克布克' }
       : !c.end(15) ? { kind: 'locked', step: { text: '先完成恐龙博士的鲁尼帖斯（15 号）' } }
-        : c.companion && !c.companion.joined ? { kind: 'doing', step: { text: `去萨姆吉尔村广场找${c.companion.name}`, where: at(c.companion.floor, c.companion.x, c.companion.y, c.companion.name), tip: '和他说话邀请入队，一起去抓 30 级贝鲁卡' } }
+        : c.companion && !c.companion.joined && !c.companion.ready
+          ? { kind: 'doing', step: { text: `${c.companion.name}尚未到广场，点左上「伙伴」重试` } }
+        : c.companion && !c.companion.joined ? { kind: 'doing', step: { text: `去萨姆吉尔村广场找${c.companion.name}`, where: at(c.companion.floor, c.companion.x, c.companion.y, c.companion.name), tip: '到存档点旁和他说话，或到附近点左上「伙伴」邀请入队' } }
           : c.now(16) ? { kind: 'doing', step: { text: '交一只 30 级贝鲁卡', where: at(11006, 11, 11, '恐龙博士哈鲁'), tip: '贝鲁卡在加鲁卡南边野外' } }
             : { kind: 'todo', step: { text: '再找博士接委托', where: at(11006, 11, 11, '恐龙博士哈鲁') } },
   },
@@ -414,7 +416,7 @@ function nearestNurse(c: Ctx): Where {
   return onIsland2(c.floor) ? NURSE[11] : NURSE[1];
 }
 /** 能反复做的、活动类的，不当主线推荐 */
-const SIDE = new Set(QUESTS.filter(q => circuits.has(q.id) || (q.id !== 'gjba' && q.id !== 'lsdia' && onceOnly(q)) || q.id === 'gwood').map(q => q.id));
+const SIDE = new Set(QUESTS.filter(q => circuits.has(q.id) || (q.id !== 'gjba' && q.id !== 'lsdia' && q.id !== 'lsgai' && onceOnly(q)) || q.id === 'gwood').map(q => q.id));
 interface Rec { title: string; step: Step; qid?: string }
 /** 一次只推荐一件事：先保命（血少回医院）→ 没宠物先抓 → 进行中的任务 → 等级够、在本岛、离得近的主线 → 练级点 */
 function recommend(rows: Row[], c: Ctx): Rec {
@@ -538,11 +540,13 @@ export class QuestPanel {
     if (this.open) this.render();
   }
 
-  // 这两个交换不留事件标记，按交付地点和服务端的结算提示识别。
+  // 结算消息先于任务标记到达，消耗品用掉后仍保留交付记录。
   onExchange(text: string) {
-    if (text !== '交出巴那姆的水壶。' && text !== '拿到朵拉比斯。') return;
+    if (text !== '拿到真诚的眼泪。' && text !== '拿到宠物忠诚肉片。' && text !== '交出巴那姆的水壶。' && text !== '拿到朵拉比斯。') return;
     const c = this.ctx();
     const history = this.history.forPlayer(c.name);
+    if (c.floor === 6000 && text === '拿到真诚的眼泪。') history.set('lsdia', '真诚的眼泪（复活光精灵）');
+    if (c.floor === 6000 && text === '拿到宠物忠诚肉片。') history.set('lsgai', '宠物忠诚肉片');
     if (c.floor === 30016 && text === '交出巴那姆的水壶。') history.set('ljpot', '火的使者的随机装备');
     if (c.floor === 100 && c.end(35) && Math.max(Math.abs(c.x - 230), Math.abs(c.y - 180)) <= 3 &&
         text === '拿到朵拉比斯。') history.set('m35repeat', '朵拉比斯');
@@ -559,7 +563,7 @@ export class QuestPanel {
   /** 身边看得到叫这个名字的人吗（里奥捉迷藏用） */
   seen: (who: string) => boolean = () => true;
   /** 伙伴 1 信息（M9：在 e16 交 30 级贝鲁卡前插入“去萨姆吉尔村广场找伙伴”一步，入队后消失） */
-  companionInfo: () => { name: string; joined: boolean; floor: number; x: number; y: number } | null = () => null;
+  companionInfo: () => { name: string; joined: boolean; ready: boolean; floor: number; x: number; y: number } | null = () => null;
   /** 哪个伙伴身上有这件道具（给伙伴名字，没有给 ''） */
   partyItems: () => StatusStore['items'] = () => [];
   companionHolding: (name: string) => string = () => '';
@@ -709,21 +713,24 @@ export class QuestPanel {
     const history = this.history.forPlayer(c.name);
     return QUESTS.map((q): Row => {
       if (this.daily & (circuits.get(q.id) ?? 0)) return { q, s: { kind: 'done', reward: '今日已完成' } };
-      const s = questState(q, c);
+      const delivered = q.id === 'lsdia' || q.id === 'lsgai';
+      const s = questState(q, delivered && c.habitats == null ? { ...c, habitats: this.habitats } : c);
+      if (delivered) {
+        if (s.kind === 'done' && s.reward) history.set(q.id, s.reward);
+        const reward = history.get(q.id);
+        if (reward !== undefined) return { q, s: { kind: 'done', reward } };
+      }
       const min = minLevel[q.id];
       if (min && c.level < min && (s.kind === 'todo' || s.kind === 'locked')) {
         const other = s.kind === 'locked' && s.step ? '，' + s.step.text : '';
         return { q, s: { kind: 'locked', step: { text: `需 ${min} 级${other}` } } };
       }
-      if (!onceOnly(q)) return { q, s };
+      if (delivered || !onceOnly(q)) return { q, s };
       if (s.kind === 'done' && s.reward) history.set(q.id, s.reward);
-      // 眼泪用掉后，旧服靠本机领奖记录，新服也能从华雷斯的永久解锁确认交付。
-      if (q.id === 'lsdia' && questReward(q.id, c.trans ?? 0, this.habitats)?.style === 'unlocked')
-        return { q, s: { kind: 'done', reward: '真诚的眼泪（复活光精灵）' } };
       const reward = history.get(q.id);
       if (reward === undefined) return { q, s };
       // 首次交壶只开一种。旧档有首轮记录但未解锁的委托也要能继续做。
-      if (q.id !== 'lsdia' && reward && this.habitats != null && s.kind !== 'done') {
+      if (reward && this.habitats != null && s.kind !== 'done') {
         const hint = questReward(q.id, c.trans ?? 0, this.habitats);
         if (hint && hint.style !== 'unlocked') return { q, s };
       }
