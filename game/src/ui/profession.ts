@@ -245,7 +245,7 @@ export class ProfessionUI {
     const t = txt(w.box, sh.learner ? `${sh.learner} · 学习点 ${sh.points}` : sh.npc, 0, 18, 432, WHITE, 'center');
     t.style.width = 'calc(var(--u) * 432)';
     sh.msg.split('\n').slice(0, 2).forEach((l, i) => txt(w.box, l, 18, 48 + i * 18, 400));
-    txt(w.box, `金钱 ${String(gold).padStart(8)}Ｓ`, 244, 84, 170).classList.add('pre');
+    txt(w.box, `${sh.learner ? '主角' : '金钱'} ${gold}Ｓ`, 244, 84, 170).classList.add('pre');
     const go = (d: number) => () => { const np = Math.min(pages - 1, Math.max(0, sh.page + d)); if (np !== sh.page) { sh.page = np; this.onSe(217); this.renderShop(); } };
     w.btn(26180, 26181, 32 + 20, 100, '上一页', '上一页。', go(-1));
     w.btn(26182, 26183, 200 + 20, 100, '下一页', '下一页。', go(1));
@@ -280,7 +280,7 @@ export class ProfessionUI {
     a.box.style.zIndex = '18';
     const me = this.shop?.learner ?? this.s.player.name ?? '';
     txt(a.box, `让[${me}]将[${name}]`, 20, 20, 470);
-    txt(a.box, '学起来吗？', 20, 40, 470);
+    txt(a.box, this.shop?.learner ? `学起来吗？主角支付 ${price} 石币，学习点扣本人。` : '学起来吗？', 20, 40, 470);
     a.btn(26094, null, Math.round(512 / 3), 72, '是', '学这个技能。', () => {
       const sh = this.shop; this.closeAsk();
       if (sh) this.onReply(sh.w, 0, `${n + 1}|${price}`);

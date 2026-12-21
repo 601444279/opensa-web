@@ -1,0 +1,204 @@
+--- a/server/gmsv/include/char.h
++++ b/server/gmsv/include/char.h
+@@ -143,4 +143,6 @@
+ int CHAR_findEmptyItemBoxNo(int index);
+ 
++int CHAR_stowJobGear(int c,int next,int apply);
++int CHAR_gearProfession(int item);
+ void CHAR_moveEquipItem(int index, int fromindex, int toindex);
+ #ifdef _PET_ITEM
+--- a/server/gmsv/char/char_item.c
++++ b/server/gmsv/char/char_item.c
+@@ -429,4 +429,32 @@
+ }
+ 
++// Starter sets and their crafted upgrades also appear on older saves.
++int CHAR_gearProfession(int item) {
++  int id = ITEM_getInt(item, ITEM_ID);
++  if ((id>=2038 && id<=2043) || (id>=2272 && id<=2277)) return 1;
++  if ((id>=2028 && id<=2032) || (id>=2262 && id<=2266)) return 2;
++  if ((id>=2033 && id<=2037) || (id>=2267 && id<=2271)) return 3;
++  return ITEM_getInt(item, ITEM_NEEDPROFESSION);
++}
++
++int CHAR_stowJobGear(int c,int next,int apply) {
++  int remove[CHAR_STARTITEMARRAY], count=0;
++  for (int i=0; i<CHAR_STARTITEMARRAY; ++i) {
++    int item=CHAR_getItemIndex(c,i);
++    if (!ITEM_CHECKINDEX(item)) continue;
++    int need=CHAR_gearProfession(item);
++    if (need>0 && need!=next) remove[count++]=i;
++  }
++  if (!apply) return count;
++  if (CHAR_findSurplusItemBox(c)<count) return -1;
++  for (int i=0;i<count;i++) {
++    int dest=CHAR_findEmptyItemBox(c);
++    if (dest<0) return -1;
++    CHAR_moveEquipItem(c,remove[i],dest);
++    if (CHAR_getItemIndex(c,remove[i])>=0) return -1;
++  }
++  return count;
++}
++
+ static BOOL CHAR_moveItemFromItemBoxToEquip(int index, int fromindex,
+                                             int toindex) {
+@@ -481,11 +509,8 @@
+     return FALSE;
+ #ifdef _CHAR_PROFESSION // WON ADD 人物职业
+-  if (ITEM_getInt(fromid, ITEM_NEEDPROFESSION) != 0) {
+-    if (CHAR_getInt(index, PROFESSION_CLASS) !=
+-        ITEM_getInt(fromid, ITEM_NEEDPROFESSION))
+-      return FALSE;
+-  }
+ #endif
+ #endif
++  int needJob=CHAR_gearProfession(fromid);
++  if (needJob>0 && needJob!=CHAR_getInt(index,PROFESSION_CLASS)) return FALSE;
+ 
+ #ifdef _FIXBUG_ATTACKBOW
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -553,8 +553,8 @@
+ #ifdef _CHAR_PROFESSION
+     // 与人物职业不合的道具拿下
+-    if (ITEM_getInt(item_index, ITEM_NEEDPROFESSION) != 0) {   /* 补丁 0071：原来传的是 char_index（角色下标当道具下标），检查乱判 */
++    if (CHAR_gearProfession(item_index) != 0) {   /* 补丁 0071：原来传的是 char_index（角色下标当道具下标），检查乱判 */
+       if (CHAR_getInt(char_index, PROFESSION_CLASS) !=
+-              ITEM_getInt(item_index, ITEM_NEEDPROFESSION) &&
+-          ITEM_getInt(item_index, ITEM_NEEDPROFESSION) > 0) {
++              CHAR_gearProfession(item_index) &&
++          CHAR_gearProfession(item_index) > 0) {
+         if ((ti = CHAR_findEmptyItemBox(char_index)) != -1) {
+           CHAR_setItemIndex(char_index, i, -1);
+--- a/server/gmsv/npc/npc_warpman.c
++++ b/server/gmsv/npc/npc_warpman.c
+@@ -204,5 +204,5 @@
+   }
+   if (!seq) {
+-    snprintf(msg,sizeof msg,"%s \241\244 \321\241\324\361\276\315\326\260\273\362\315\313\326\260\265\304\310\313",jobs[job]);
++    snprintf(msg,sizeof msg,"%s \241\244 \321\241\324\361\276\315\326\260\241\242\327\252\326\260\273\362\315\313\326\260\265\304\310\313",jobs[job]);
+     Guild_choose(npc,leader,28701,msg);
+     return;
+@@ -216,13 +216,14 @@
+   int old=CHAR_getInt(c,PROFESSION_CLASS);
+   int gear=CHAR_getInt(c,CHAR_GUILD_GEAR), bit=1<<job;
+-  int spaces=(gear & bit) || old ? 0 : job==1 ? 6 : 5;
++  if (old<0 || old>3) return;
++  int next = old == job ? 0 : job;
++  int spaces = !next || (gear & bit) ? 0 : job==1 ? 6 : 5;
++  int count=CHAR_stowJobGear(c,next,0);
+   const char *reason=NULL;
+-  if (old && old!=job) reason="\322\321\323\320\306\344\313\373\326\260\322\265\243\254\307\353\317\310\324\332\324\255\271\253\273\341\315\313\326\260\241\243";
+-  else if (!old && !slot && !NPC_EventCheckFlg(leader,4)) reason="\326\367\275\307\320\350\317\310\315\352\263\311\263\311\310\313\322\307\312\275\241\243";
+-  else if (!old && CHAR_getInt(c,CHAR_LV)<80) reason="\276\315\326\260\320\350\322\252\264\357\265\275 80 \274\266\241\243";
+-  else if (spaces && CHAR_findSurplusItemBox(c)<spaces) reason=spaces==6?"\312\327\264\316\301\354\310\241\327\260\261\270\320\350\277\325\263\366 6 \270\361\241\243":"\312\327\264\316\301\354\310\241\327\260\261\270\320\350\277\325\263\366 5 \270\361\241\243";
+-  if (old) for(int i=0;i<CHAR_STARTITEMARRAY;i++) {
+-    int item=CHAR_getItemIndex(c,i);
+-    if (ITEM_CHECKINDEX(item) && ITEM_getInt(item,ITEM_NEEDPROFESSION)>0) reason="\307\353\317\310\320\266\317\302\326\260\322\265\327\250\323\303\327\260\261\270\241\243";
++  if (next && !slot && !NPC_EventCheckFlg(leader,4)) reason="\326\367\275\307\320\350\317\310\315\352\263\311\263\311\310\313\322\307\312\275\241\243";
++  else if (next && CHAR_getInt(c,CHAR_LV)<80) reason="\276\315\326\260\320\350\264\357\265\275 80 \274\266\241\243";
++  else if (CHAR_findSurplusItemBox(c)<spaces+count) {
++    snprintf(msg,sizeof msg,"%s \265\304\261\263\260\374\320\350\277\325\263\366 %d \270\361\243\250\320\266\317\302\327\260\261\270 %d \270\361\243\254\301\354\310\241\320\302\327\260\261\270 %d \270\361\243\251\241\243",CHAR_getChar(c,CHAR_NAME),spaces+count,count,spaces);
++    reason=msg;
+   }
+   if (reason) { guildWindow(npc,leader,0,WINDOW_BUTTONTYPE_OK,28700,(char*)reason); return; }
+@@ -230,6 +231,7 @@
+   if (seq==28701) {
+     CHAR_setWorkInt(leader,CHAR_WORKGUILD_PICK,key);
+-    snprintf(msg,sizeof msg,old?"%s \315\313\263\366%s\243\277\n\275\253\307\345\277\325\261\276\310\313\265\304\326\260\322\265\265\310\274\266\272\315\274\274\304\334\241\243\n\310\253\266\323\261\243\301\364\312\324\301\266\327\312\270\361\241\243":"%s \276\315\326\260%s\243\277\n\261\243\301\364\310\313\316\357\274\323\265\343\243\254\326\260\322\265\264\323 1 \274\266\277\252\312\274\241\243",
+-      CHAR_getChar(c,CHAR_NAME),jobs[job]);
++    if (old && next) snprintf(msg,sizeof msg,"%s \264\323%s\327\252\316\252%s\243\277\n\276\311\326\260\322\265\265\310\274\266\241\242\274\274\304\334\272\315\321\247\317\260\265\343\275\253\307\345\277\325\243\254\324\255\326\260\322\265\327\260\261\270\267\305\273\330\261\263\260\374\241\243",CHAR_getChar(c,CHAR_NAME),jobs[old],jobs[next]);
++    else if (old) snprintf(msg,sizeof msg,"%s \315\313\263\366%s\243\277\n\326\260\322\265\265\310\274\266\241\242\274\274\304\334\272\315\321\247\317\260\265\343\275\253\307\345\277\325\243\254\326\260\322\265\327\260\261\270\267\305\273\330\261\263\260\374\241\243",CHAR_getChar(c,CHAR_NAME),jobs[old]);
++    else snprintf(msg,sizeof msg,"%s \276\315\326\260%s\243\277\n\261\243\301\364\310\313\316\357\274\323\265\343\243\254\326\260\322\265\264\323 1 \274\266\277\252\312\274\241\243",CHAR_getChar(c,CHAR_NAME),jobs[job]);
+     guildWindow(npc,leader,WINDOW_MESSAGETYPE_MESSAGE,WINDOW_BUTTONTYPE_YESNO,28702,msg);
+     return;
+@@ -237,6 +239,16 @@
+   if (pick!=key) return;
+   CHAR_setWorkInt(leader,CHAR_WORKGUILD_NPC,0);
+-  snprintf(msg,sizeof msg,"PROFESSION:%d|TeamGuild:1|",old?0:job);
+-  if (!Action_RunDoEventAction(npc,c,msg) || CHAR_getInt(c,PROFESSION_CLASS)!=(old?0:job)) return;
++  if (CHAR_stowJobGear(c,next,1)<0) {
++    guildWindow(npc,leader,0,WINDOW_BUTTONTYPE_OK,28700,"\327\260\261\270\316\264\304\334\320\266\317\302\243\254\307\353\312\326\266\257\320\266\317\302\272\363\324\331\312\324\241\243");
++    return;
++  }
++  if (old) {
++    strcpy(msg,"PROFESSION:0|TeamGuild:1|");
++    if (!Action_RunDoEventAction(npc,c,msg) || CHAR_getInt(c,PROFESSION_CLASS)!=0) return;
++  }
++  if (next) {
++    snprintf(msg,sizeof msg,"PROFESSION:%d|TeamGuild:1|",next);
++    if (!Action_RunDoEventAction(npc,c,msg) || CHAR_getInt(c,PROFESSION_CLASS)!=next) return;
++  }
+   if (spaces) {
+     char equipment[128];
+@@ -248,5 +260,5 @@
+   CHAR_sendStatusString(c,"P");
+   CHAR_sendStatusString(c,"S");
+-  snprintf(msg,sizeof msg,"%s %s%s\241\243",CHAR_getChar(c,CHAR_NAME),old?"\322\321\315\313\263\366":"\322\321\276\315\326\260",jobs[job]);
++  snprintf(msg,sizeof msg,"%s %s%s\241\243",CHAR_getChar(c,CHAR_NAME),!next?"\322\321\315\313\263\366":"\322\321\276\315\326\260",jobs[job]);
+   guildWindow(npc,leader,WINDOW_MESSAGETYPE_MESSAGE,WINDOW_BUTTONTYPE_OK,28700,msg);
+ }
+--- a/server/gmsv/npc/npc_welfare.c
++++ b/server/gmsv/npc/npc_welfare.c
+@@ -41,5 +41,5 @@
+ 	}
+ 	if (CHAR_getWorkInt(talkerindex,CHAR_WORKPARTYMODE)==CHAR_PARTY_LEADER) {
+-        Guild_choose(meindex,talkerindex,28703,"\321\241\324\361\321\247\274\274\304\334\265\304\310\313\243\250\317\373\272\304\261\276\310\313\312\257\261\322\272\315\321\247\317\260\265\343\243\251");
++        Guild_choose(meindex,talkerindex,28703,"\321\241\324\361\321\247\274\274\304\334\265\304\310\313\243\250\326\367\275\307\270\266\312\257\261\322\243\254\321\247\317\260\265\343\277\333\261\276\310\313\243\251");
+         return;
+     }
+@@ -265,5 +265,6 @@
+ 		cost = cost * rate;
+ 
+-		if(CHAR_getInt(talkerindex,CHAR_GOLD) < cost){
++		if(cost<0 || CHAR_getInt(leader,CHAR_GOLD) < cost){
++            CHAR_talkToCli(leader,-1,"\326\367\275\307\265\304\312\257\261\322\262\273\327\343\241\243",CHAR_COLORYELLOW);
+ 			CHAR_send_P_StatusString( talkerindex, CHAR_P_STRING_GOLD);
+ 			return;
+@@ -306,5 +307,6 @@
+ 		if( PROFESSION_SKILL_ADDSK( talkerindex, skillID, skill_level ) == -1 )	return;
+ 
+-		CHAR_DelGold( talkerindex, cost );
++		CHAR_DelGold( leader, cost );
++        CHAR_send_P_StatusString(leader,CHAR_P_STRING_GOLD);
+ 
+ 		CHAR_sendStatusString( talkerindex , "S");
+@@ -402,5 +404,5 @@
+ 
+ 	char meta[256];
+-    snprintf(meta,sizeof meta,"|@learner|%s|%d|%d",CHAR_getChar(learner,CHAR_NAME),CHAR_getInt(learner,CHAR_GOLD),CHAR_getInt(learner,PROFESSION_SKILL_POINT));
++    snprintf(meta,sizeof meta,"|@learner|%s|%d|%d",CHAR_getChar(learner,CHAR_NAME),CHAR_getInt(toindex,CHAR_GOLD),CHAR_getInt(learner,PROFESSION_SKILL_POINT));
+     strcat(token,meta);
+     GmsvServer_WN_send( fd, WINDOW_MESSAGETYPE_PROFESSIONSHOP, 
+--- a/server/gmsv/npc/npc_eventaction.c
++++ b/server/gmsv/npc/npc_eventaction.c
+@@ -621,5 +621,10 @@
+ 		{
+ 			int i;
++            if (CHAR_stowJobGear(toindex,0,1)<0) {
++                CHAR_talkToCli(toindex,-1,"\307\353\317\310\314\332\263\366\261\263\260\374\277\325\274\344\320\266\317\302\326\260\322\265\327\260\261\270\241\243",CHAR_COLORYELLOW);
++                return FALSE;
++            }
+ 
++
+ 			print(" ====清除职业==== ");
+ 			
+@@ -656,4 +661,6 @@
+ 			// 删除所有技能
+ 			CHAR_CHAT_DEBUG_delsk( toindex, "all" );
++            CHAR_complianceParameter(toindex);
++            CHAR_sendStatusString(toindex,"P");
+ 
+ 			// ?? Andy add
+@@ -3591,5 +3598,10 @@
+ 			if( getStringFromIndexWithDelim( buf1 , "=" , 2, buf2, sizeof( buf2)) ==FALSE ) continue;
+ 			if( strstr( buf2, "ALL") != NULL ){
+-				CHAR_setInt( toindex , PROFESSION_CLASS, 0);
++				
++            if (CHAR_stowJobGear(toindex,0,1)<0) {
++                CHAR_talkToCli(toindex,-1,"\307\353\317\310\314\332\263\366\261\263\260\374\277\325\274\344\320\266\317\302\326\260\322\265\327\260\261\270\241\243",CHAR_COLORYELLOW);
++                return FALSE;
++            }
++            CHAR_setInt( toindex , PROFESSION_CLASS, 0);
+ #ifdef _CHANNEL_MODIFY
+ 				if(CHAR_getInt(toindex,PROFESSION_CLASS) > 0){

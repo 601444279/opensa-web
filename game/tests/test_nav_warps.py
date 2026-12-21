@@ -8,6 +8,15 @@ from nav_warps import talk_edges
 
 
 class TalkEdgesTest(unittest.TestCase):
+    def test_dark_cave_guard_crosses_wall_on_same_map(self):
+        with tempfile.TemporaryDirectory() as directory:
+            npc = Path(directory)
+            (npc / "door.create").write_text(
+                "{\nfloorid=300\nborncorner=103,228,103,228\nenemy=npcgen_warpman|file:guard\n}"
+            )
+            (npc / "guard").write_text("WARP:300,105,228\nFREE:LV>79&ENDEV=39&ENDEV=40&ENDEV=42&ENDEV=46\n")
+            self.assertEqual(talk_edges(npc), [[300, 103, 228, 300, 105, 228, 3, 1]])
+
     def test_salt_guard_only_warps_with_license(self):
         with tempfile.TemporaryDirectory() as directory:
             npc = Path(directory)

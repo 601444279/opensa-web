@@ -130,7 +130,8 @@ def talk_edges(npc: Path):
             cond = cond.strip()
             tf, tx, ty = (int(t) for t in w)
             # 水苍 8 楼的看门人把队伍送到门内，仍在同一层。
-            if not tf or (tf == fl and fl != 21308) or tf in got:
+            dark_gate = (fl, *sp[:2], tf, tx, ty) == (300, 103, 228, 300, 105, 228)
+            if not tf or (tf == fl and fl != 21308 and not dark_gate) or tf in got:
                 continue
             got.add(tf)
             ok = not cond or _free_ok(cond)

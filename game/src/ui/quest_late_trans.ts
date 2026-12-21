@@ -320,7 +320,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
         if (c.has('猎人信物一')) return { kind: 'doing', step: { text: c.pets.some(p => p.name === '森林乌力') ? '带森林乌力和猎人信物一交给试炼者' : '找试炼者领 20 级森林乌力，再对话交宠', where: at(8220, 124, 11, '试炼者'), tip: '留一个宠物位。已有森林乌力会直接交出，想保留的先存好' } };
         return { kind: 'doing', step: { text: c.has('特级之弓') ? '特级之弓交给试炼者' : '打乌力找回试炼者的特级之弓', where: at(8220, 108, 93, '试炼者'), tip: '弓在这一层 80 级乌力身上' } };
       }
-      return { kind: 'todo', step: { text: '主角每种试炼完成一次，全队永久解锁。找就职导师选择本人或伙伴，每人同时只能有一个职业。' } };
+      return { kind: 'todo', step: { text: '主角每种试炼完成一次，全队永久解锁。找新职业导师选本人或伙伴转职，找原导师退职。两者都会清空旧职业等级、技能和学习点。' } };
     },
   },
 ];

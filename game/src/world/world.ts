@@ -1650,6 +1650,23 @@ export class World {
     await this.loadFloors();
     this.nav = { floor, x, y, label: label || `${this.floorName(floor)} ${x},${y}` };
     this.navTries = 0; this.navAt = 0; this.navFloor = -1; this.navVisits.clear(); this.navDead = []; this.navGoalRegion = undefined; this.navTalked.clear(); this.navWaitAt = 0; this.navYesUntil = 0;
+    // 漆黑洞窟同层分区互不连通。按原版地图的落点和出口预填，避免首次带路假设可穿墙。
+    if (floor >= 32001 && floor <= 32021) {
+      const zones: Record<number, string[][]> = {
+        32001: [['38,12', '29,3'], ['9,46', '7,53']],
+        32002: [['42,13', '8,46'], ['6,54', '53,34']],
+        32003: [['53,33', '34,54'], ['35,43', '45,43'], ['41,13', '55,19'], ['11,27', '8,4'], ['37,5', '52,4'], ['21,44', '8,47'], ['27,34', '15,12']],
+        32004: [['42,29', '44,50'], ['19,28', '27,34'], ['52,25', '55,47'], ['19,7', '18,21'], ['42,13', '47,15'], ['8,48', '21,46'], ['32,26', '28,4']],
+        32008: [['49,8', '55,15'], ['4,38', '10,5']],
+        32009: [['4,38', '22,5', '16,5', '28,5', '10,5'], ['49,8']],
+        32010: [['10,4'], ['92,4', '93,93'], ['6,57', '51,30', '54,30']],
+        32012: [['10,9'], ['10,21'], ['10,33'], ['10,45'], ['27,9', '33,9'], ['27,21'], ['27,33'], ['27,45'], ['44,9'], ['44,21'], ['44,33'], ['44,45']],
+        32018: [['43,13', '53,49'], ['17,13', '23,54']],
+        32019: [['23,54'], ['52,22', '53,49']],
+      };
+      for (const [f, groups] of Object.entries(zones)) this.navRegions.set(+f, groups.map(group => new Set(group)));
+      if (floor === 32010 && x === 54 && y === 30) this.navGoalRegion = this.navRegions.get(floor)?.find(c => c.has('54,30'));
+    }
     this.pendingTalk = null; this.path = [];
     this.onNav(`带路：去 ${this.nav.label}`, false);
   }
@@ -1782,6 +1799,8 @@ export class World {
       const region = key === startKey ? here : this.navRegions.get(f)?.find((c) => c.has(`${x},${y}`));
       for (const e of this.warpsFrom(f)) {
         if ((!gate && e[7] === 1) || (region && !region.has(`${e[1]},${e[2]}`))) continue;
+        // 去漆黑洞窟只能从西吉鲁落地，北吉鲁和其他岸区走不到第一道关卡。
+        if (to >= 32001 && to <= 32021 && e[3] === 300 && f !== 300 && f !== 32001 && e[4] !== 159) continue;
         // 未探索的落脚区不能借用目标区的出口，否则会算出穿山的捷径。
         if (f === to && this.navGoalRegion?.has(`${e[1]},${e[2]}`)) continue;
         const nk = `${e[3]}:${e[4]},${e[5]}`;
@@ -1899,7 +1918,7 @@ export class World {
     if (m.floor !== this.navFloor) {   // 换了图：记一次。同一张图进了好几次说明在两张图之间打转（12-16 花田任务在庄园门口反复进出）
       this.navFloor = m.floor;
       // 魔龙阵和萨伊洛飞龙迷宫会反复换层，只有重复落在同一入口才算绕圈。
-      const visit = dragon || summit ? `${m.floor}:${me.gx},${me.gy}` : m.floor;
+      const visit = dragon || summit || (m.floor >= 32001 && m.floor <= 32021) ? `${m.floor}:${me.gx},${me.gy}` : m.floor;
       const c = (this.navVisits.get(visit) ?? 0) + 1; this.navVisits.set(visit, c);
       if (c > 3) { this.nav = null; this.onNav(`带路停了：在 ${this.floorName(m.floor)} 进进出出找不到去 ${n.label} 的路`, true); return; }
     }
@@ -1969,7 +1988,7 @@ export class World {
     }
     const next = step[3];
     // 去伊拉途中多次进同一张图，标出实际选中的出口，避免把步行村口也标成航班。
-    if ((summit || n.floor === 30016) && m.floor !== n.floor)
+    if ((summit || n.floor === 30016 || (n.floor >= 32001 && n.floor <= 32021)) && m.floor !== n.floor)
       this.doors = { from: m.floor, to: n.floor, value: { next, tiles: [[step[1], step[2]]] } };
     if (step[6] === 1) { this.navSay(step); return; }   // 守卫：走到旁边说暗号
     if (step[6] === 2 || step[6] === 3) { this.navTalk(step); return; }   // 传送员、飞机、守门的：走过去跟他说话

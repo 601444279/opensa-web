@@ -272,3 +272,19 @@ test('萨伊洛飞龙迷宫连续换层十二次，四楼 43,32 续走选 41,35'
     assert.deepEqual(w.path, [b * 130 + a]);
   }
 });
+
+test('精灵王之弓从福村走西吉鲁，九楼选通向守护兽的落点', async () => {
+  const w = new World();
+  w.floors = { names: {}, warps: [
+    [5000, 43, 59, 300, 166, 94, 3, 1], [5000, 45, 60, 300, 159, 296, 3, 1],
+    [300, 103, 228, 300, 105, 228, 3, 1], [300, 108, 225, 32001, 29, 3, 3, 1],
+    [32009, 10, 5, 32010, 10, 4], [32009, 22, 5, 32010, 6, 57],
+  ] };
+  w.map = { floor: 5000 };
+  w.self = { gx: 43, gy: 56 };
+  await w.navigateTo(32001, 29, 3);
+  assert.equal(w.routeStep(32001, new Set(['43,59', '45,60']), true, true)[1], 45);
+  w.map.floor = 32009;
+  await w.navigateTo(32010, 54, 30);
+  assert.equal(w.routeStep(32010, new Set(['10,5', '22,5']))[1], 22);
+});
