@@ -1,0 +1,38 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -1568,4 +1568,5 @@
+   CHAR_WORKGUILD_NPC, CHAR_WORKGUILD_PICK,
+   CHAR_WORKCOMP_OWNER_PORT, CHAR_WORKCOMP_PEER_PORT, CHAR_WORKCOMP_SLOT,
++  CHAR_WORKNOENEMY,
+   CHAR_WORKDATAINTNUM,
+   CHAR_WORKENCOUNTPROBABILITY_MIN = CHAR_NPCWORKINT1,
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -989,4 +989,11 @@
+     snprintf(reply, sizeof(reply), "@XR %d %d", CHAR_adventureRate(index), ok);
+     CHAR_talkToCli(index, -1, reply, CHAR_COLORWHITE);
++    return;
++  }
++  /* Local player preference, separate from item effects and GM commands. */
++  if (!strcmp(messageeraseescape, "@noenemy 1") || !strcmp(messageeraseescape, "@noenemy 0")) {
++    int enabled = messageeraseescape[9] == '1';
++    CHAR_setWorkInt(index, CHAR_WORKNOENEMY, enabled);
++    CHAR_talkToCli(index, -1, enabled ? "@NE 1" : "@NE 0", CHAR_COLORWHITE);
+     return;
+   }
+--- a/server/gmsv/char/char_walk.c
++++ b/server/gmsv/char/char_walk.c
+@@ -571,5 +571,5 @@
+ #endif
+           {
+-            if (entflag) {
++            if (entflag && !CHAR_getWorkInt(char_index, CHAR_WORKNOENEMY)) {
+ #ifdef _Item_MoonAct
+               if (getEqRandenemy(enfd) > 0) {
+@@ -2058,5 +2058,5 @@
+ #endif
+ #endif
+-            if (entflag) {
++            if (entflag && !CHAR_getWorkInt(char_index, CHAR_WORKNOENEMY)) {
+ #ifdef _Item_MoonAct
+               if (getEqRandenemy(enfd) > 0) {

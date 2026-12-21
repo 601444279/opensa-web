@@ -190,6 +190,7 @@ let session: Session;
 async function connect(user: string, pass: string): Promise<CharSlot[]> {
   expRate = null;
   session = new Session({
+    onNoEnemy: noEnemy.confirm,
     onExpRate: (percent, accepted) => {
       const changed = expRate !== percent / 100;
       expRate = percent / 100;
@@ -520,7 +521,6 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   });
   noEnemy.attach({ talk: (t) => session.talk(t) });
   if (!noEnemyHooked) { noEnemyHooked = true; noEnemy.onChange((v) => hudBar?.setNoEnemy(v)); }
-  setTimeout(() => noEnemy.apply(), 3000);   // 不遇敌标记服务端不存，进游戏补发
   idle.attach({
     world: { tile: () => world.idleTile(), canEncounter: (x, y) => world.idleCanEncounter(x, y), walkable: (x, y) => world.idleWalkable(x, y), walkTo: (x, y) => world.idleWalkTo(x, y), busy: () => world.idleBusy(), stayEncount: () => session.stayEncount(),
       prepareItems: (f, x, y) => prepare(questUI?.supplies(f, x, y, undefined, true)) },
@@ -671,7 +671,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     action: () => actionWin?.toggle(),
     idle: () => idle.toggle(),
     heal: () => doHeal(),
-    noEnemy: () => { if (!noEnemy.on && idle.on) idle.stop(''); noEnemy.set(!noEnemy.on); },
+    noEnemy: () => { if (!noEnemy.wanted && idle.on) idle.stop(''); noEnemy.set(!noEnemy.wanted); },
     // 12-17 老板：動作面板里常用的拆到顶上
     autoBattle: () => aiMode.set(!aiMode.on),
     autoCatch: () => { autoCatch.set(!autoCatch.on); showBottomLine(`自动捉宠${autoCatch.on ? '开了（自动战斗时生效）' : '关了'}`); },
@@ -809,6 +809,7 @@ async function enterGame(charName: string, face = 0) {
   session.status.face = face;
   mailWin?.setOwner(loggedUser, charName);   // 收到的信按账号+角色存在本机；服务端进游戏时就发名片表，所以要在登录前设好
   await session.charLogin(charName);
+  noEnemy.apply();
   inGame = true;
   charScreen.hide();
   sound.enterWorld();

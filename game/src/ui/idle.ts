@@ -127,7 +127,7 @@ class Idle {
     if (!this.other) { this.say('脚边没有能走的格子，换个地方再开原地遇敌'); return; }
     this.origin = { ...me }; this.toOther = true;
     this.battles = 0; this.exp = 0; this.petExp = 0;
-    if (noEnemy.on) noEnemy.set(false);
+    if (noEnemy.wanted) noEnemy.set(false);
     this.aiWas = aiMode.on;
     if (!aiMode.on) aiMode.set(true);
     this.on = true;
