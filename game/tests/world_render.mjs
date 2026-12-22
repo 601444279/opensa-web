@@ -305,3 +305,23 @@ test('五人同格、斜行和纵向跟随时错开显示，退队恢复真实�
     for(const a of actors) assert.deepEqual([a.root.x,a.root.y],[(a.gx+a.gy)*32,(a.gy-a.gx)*24]);
   }
 });
+
+test('五人连续转向保持路线，步间不散开，停稳后错开',()=>{
+  const w=scene(501,120), ids=['a','b','c','d','e'];
+  w.app.screen={width:740,height:500};
+  w.selfName='a';
+  w.setObjects(ids.map((id,i)=>({id,name:id,kind:1,x:20-i,y:20,dir:1,gfx:0})));
+  w.setParty(ids);
+  const actors=ids.map(id=>w.actors.get(id));
+  for(const a of actors) a.root.visible=true;
+  for(const [x,y] of [[20,21],[19,21],[19,20],[20,20]]){
+    const next=[[x,y], ...actors.map(a=>[a.gx,a.gy])];
+    actors.forEach((a,i)=>a.stepTo(...next[i],1));
+    for(const a of actors) a.update(500);
+    w.spreadParty(16);
+    for(const a of actors) assert.deepEqual([a.root.x,a.root.y],[(a.gx+a.gy)*32,(a.gy-a.gx)*24]);
+  }
+  for(const a of actors) a.update(121);
+  w.spreadParty(Infinity);
+  assert.ok(actors.some(a=>a.offsetX || a.offsetY));
+});

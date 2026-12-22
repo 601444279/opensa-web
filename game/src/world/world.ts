@@ -395,6 +395,7 @@ class Actor {
     this.invalidate();
   }
 
+  get walking() { return this.moving || this.linger > 0; }
   get nameHeight() { return 18 - this.label.y; }
 
   // 只移动显示容器，名字、气泡和点击区域一起走。下一步仍从真实位置出发。
@@ -415,7 +416,7 @@ class Actor {
     let top: number | undefined;   // 名字贴着这段动画最高的那一帧放，飞的宠一上一下时名字不跟着跳（老板 12-17）
     if (s.still) f = s.still;
     else if (s.actions) {
-      const want = this.moving || this.linger > 0 ? ACT_WALK : this.actionNo;
+      const want = this.walking ? ACT_WALK : this.actionNo;
       let act = s.actions[String(want)] ?? s.actions[String(ACT_STAND)] ?? Object.values(s.actions)[0];
       // 服务端的方向 +3 才是造型文件里的方向编号（原版 system/netproc.cpp：dir = (服务端方向 + 3) % 8）
       let anim = act?.[String((this.dir + 3) % 8)] ?? (act && Object.values(act)[0]);
@@ -991,6 +992,11 @@ export class World {
   private spreadParty(dt: number) {
     const me = this.self;
     if (!me || this.party.length < 2) return;
+    // 行走和连续两步之间沿用跟随路线，停稳后再错开队员。
+    if (this.party.some(id => this.actors.get(id)?.walking)) {
+      for (const id of this.party) this.actors.get(id)?.spread(0, 0, dt);
+      return;
+    }
     const center = iso(me.gx, me.gy), taken = [center];
     const halfW = this.app.screen.width / (2 * this.zoom), halfH = this.app.screen.height / (2 * this.zoom);
     for (const id of this.party) {
