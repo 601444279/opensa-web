@@ -242,6 +242,7 @@ export class Panels {
     const anyOpen = !this.charBox.hidden || !this.petBox.hidden || !this.inv.hidden;
     if (this.viewing !== 'self' && !list.some((m) => m.id === this.viewing)) { this.setView('self'); return; }
     this.memberBar.hidden = !anyOpen || list.length < 2;
+    this.petBox.toggleAttribute('data-members', !this.memberBar.hidden);
     if (this.memberBar.hidden) { this.memberKey = ''; return; }
     const noLeft = this.charBox.hidden && this.petBox.hidden;
     // 伙伴走一步也会通知一次，内容没变就不重画（免得鼠标指着的牌一闪一闪）
@@ -431,7 +432,14 @@ export class Panels {
         });
         if (it.pile > 1) c.append(pos(el('span', 'sv pile', String(it.pile)), 34, 18, 20));
         c.title = it.name;
-        c.onclick = () => { this.invSel = slot; this.equipNote = ''; this.renderInventory(); };
+        // 保留两次点击的同一个格子，Firefox 才能派发双击。
+        c.onclick = () => {
+          this.invSel = slot; this.equipNote = '';
+          box.querySelector('.sk-cell.sel')?.classList.remove('sel');
+          c.classList.add('sel');
+          while (petTab.nextSibling) petTab.nextSibling.remove();
+          detail();
+        };
         c.ondblclick = (e) => { this.lastXY = [e.clientX, e.clientY]; this.invAct(it); };
       }
       if (slot === this.invSel) c.classList.add('sel');
@@ -454,33 +462,36 @@ export class Panels {
     const petTab = pos(el('div', 'sk-hit'), 2, 98, 18, 52);
     petTab.title = '宠物装备';
     petTab.onclick = () => showBottomLine('宠物装备还没做');
-    box.append(petTab);
-    const it = this.invSel >= 0 ? items[this.invSel] : null;
-    if (it) {
-      const low = (p.level ?? 0) < it.level;
-      txt(it.name, 35, 330, 132, 'left', low ? FONT_PAL[6] : FONT_PAL[it.color] ?? '#fff');
-      if (it.durability) txt(`耐久度(${it.durability})`, 160, 330, 106, 'right', low ? FONT_PAL[6] : FONT_PAL[it.color] ?? '#fff');
-      const memo = pos(el('div', 'sv memo', it.memo || ''), 35, 357, 238, 34);
-      box.append(memo);
-    }
-    // 最底下一条（我们加的）：装备对比结果，或者选中道具双击会做什么
-    let hint = this.equipNote;
-    if (!hint && it) {
-      const eqSlot = it.slot < EQUIP_SLOTS ? it.slot : equipSlotOf(it.type, items);
-      if (it.slot < EQUIP_SLOTS) hint = '双击卸下';
-      else if (eqSlot >= 0) hint = (p.level ?? 0) < it.level ? `要 ${it.level} 级才能装` : `双击装到「${EQUIP_NAMES[eqSlot]}」${items[eqSlot] ? `，换下${items[eqSlot]!.name}` : ''}`;
-      // 12-17 实测：签、来吉卡这类是拿去给 NPC 的，双击没反应，别写「双击使用」
-      else if (it.name === '阿斯玛鲁矿石') hint = this.mineComplete() ? '采掘权任务已完成，余矿可清理' : '采掘权任务用，先保留';
-      else if (/长毛象签|来吉卡/.test(it.name)) hint = '不能直接用，拿去找对应的 NPC';
-      else hint = this.useTargets(it) ? '双击选给谁用（自己、宠物、队友）' : `双击使用（${FIELD_NAMES[it.field] ?? ''}）`;
-    }
-    txt(hint, 35, 391, 238, 'left').classList.add('hint');
-    this.transferBtn(box, 'item', it ? it.slot : -1, it?.name ?? '');
-    if (it) this.dropItemBtn(box, it.slot, it.name);
     // 12-16 老板：一键整理（自己和伙伴身上的杂物一起丢，任务要的留够），放在石币下面那个空框里；看伙伴时不出
     if (!this.viewingCompanion) box.append(imgButton(99115, null, 237, 147, 'abs', '整理背包', '按类别查看全队道具，合并各自可堆叠的素材', () => this.showBags()));
     // 最底下一条：原版右边是關閉钮（mx+60, y+422），左边那个“叠加”钮是私服加的（55246，高清包没有），不做
     box.append(imgButton(26042, null, 214, 421, 'abs', '关闭', '关闭道具窗', () => this.toggle(this.inv)));
+    box.append(petTab);
+    const detail = () => {
+      const it = this.invSel >= 0 ? items[this.invSel] : null;
+      if (it) {
+        const low = (p.level ?? 0) < it.level;
+        txt(it.name, 35, 330, 132, 'left', low ? FONT_PAL[6] : FONT_PAL[it.color] ?? '#fff');
+        if (it.durability) txt(`耐久度(${it.durability})`, 160, 330, 106, 'right', low ? FONT_PAL[6] : FONT_PAL[it.color] ?? '#fff');
+        const memo = pos(el('div', 'sv memo', it.memo || ''), 35, 357, 238, 34);
+        box.append(memo);
+      }
+      // 最底下一条（我们加的）：装备对比结果，或者选中道具双击会做什么
+      let hint = this.equipNote;
+      if (!hint && it) {
+        const eqSlot = it.slot < EQUIP_SLOTS ? it.slot : equipSlotOf(it.type, items);
+        if (it.slot < EQUIP_SLOTS) hint = '双击卸下';
+        else if (eqSlot >= 0) hint = (p.level ?? 0) < it.level ? `要 ${it.level} 级才能装` : `双击装到「${EQUIP_NAMES[eqSlot]}」${items[eqSlot] ? `，换下${items[eqSlot]!.name}` : ''}`;
+        // 12-17 实测：签、来吉卡这类是拿去给 NPC 的，双击没反应，别写「双击使用」
+        else if (it.name === '阿斯玛鲁矿石') hint = this.mineComplete() ? '采掘权任务已完成，余矿可清理' : '采掘权任务用，先保留';
+        else if (/长毛象签|来吉卡/.test(it.name)) hint = '不能直接用，拿去找对应的 NPC';
+        else hint = this.useTargets(it) ? '双击选给谁用（自己、宠物、队友）' : `双击使用（${FIELD_NAMES[it.field] ?? ''}）`;
+      }
+      txt(hint, 35, 391, 238, 'left').classList.add('hint');
+      this.transferBtn(box, 'item', it ? it.slot : -1, it?.name ?? '');
+      if (it) this.dropItemBtn(box, it.slot, it.name);
+    };
+    detail();
   }
   onPass: (from: string, to: string, kind: 'item' | 'pet', slot: number) => void = () => {};
   previewRiders: (source: number, slot: number, done: (mask: number) => void) => void = () => {};

@@ -1,6 +1,6 @@
 # OpenSA Web · 石器时代 8.0
 
-**[v8.0.17 累积补丁安装教程](docs/update.md)** · 已有 v8.0.3 至 v8.0.16 的玩家只需下载约 2.9 MB 补丁。新玩家先装下方完整包，再装补丁。 更新后在登录页右下角核对版本号。
+**[v8.0.18 累积补丁安装教程](docs/update.md)** · [直接下载](https://github.com/601444279/opensa-web/releases/download/v8.0.18/OpenSA-Update-8.0.18.zip) · 已有 v8.0.3 至 v8.0.17 的玩家只需下载约 2.9 MB 补丁。新玩家先装下方完整包，再装补丁。 更新后在登录页右下角核对版本号。
 
 [📝 提交问题和建议](https://my.feishu.cn/share/base/shrcn0HR0n3sd3iPHy4bqZ7ZQ2e) · [📋 查看反馈处理进度](https://my.feishu.cn/base/NFRvbjU0taG5WcsFh75cZHUin7b) · QQ 交流群 **1128019690**
 
