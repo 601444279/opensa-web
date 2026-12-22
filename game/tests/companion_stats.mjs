@@ -95,3 +95,17 @@ test('刚发加点就遇敌，战后点数不变也重试一次', () => {
   cm.onCompPlayerStatus();
   assert.deepEqual(calls, [builds.jolly[2], builds.jolly[2]]);
 });
+
+test('职业受限的属性满点后沿性格顺序选择下一项', () => {
+  for (const [cls,points,str,tgh,dex,expected] of [
+    [1,1,100,60,200,2], [2,2,200,60,60,3], [3,2,200,200,400,0], [3,1,100,60,399,3],
+  ]) {
+    const calls = [];
+    const comp = { status: { prof:{cls}, player:{level:2,vital:60,str,tgh,dex}, skillUpPoints:points }, skillUp:i=>calls.push(i) };
+    const cm = Object.assign(Object.create(CompanionManager.prototype), {
+      save:{ personality:'jolly' }, comp, lastPoints:0,
+    });
+    cm.onCompPlayerStatus();
+    assert.deepEqual(calls,[expected]);
+  }
+});
