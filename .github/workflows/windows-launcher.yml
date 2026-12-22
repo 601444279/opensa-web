@@ -31,10 +31,11 @@ jobs:
           Copy-Item Start-Windows.cmd 'test directory/Update816/'
           Copy-Item tools/windows/start.sh 'test directory/Update816/'
           New-Item 'test directory/Update816/linux/gmsv' -ItemType File
-          Copy-Item '单机数值.cf' 'test directory/Update816/'
+          $config = (Get-Item *.cf).Name
+          Copy-Item $config 'test directory/Update816/'
           cd 'test directory'
           mkdir Update815
-          Set-Content 'Update815/单机数值.cf' @('SP_BATTLEGOLD=0','SP_EXPRATE=1700') -Encoding UTF8
+          Set-Content "Update815/$config" @('SP_BATTLEGOLD=0','SP_EXPRATE=1700') -Encoding UTF8
           New-Item base.tar.xz,opensa-linux.tar.gz -ItemType File
           $env:Path = "$pwd;" + $env:Path
           Add-Type -OutputAssembly "$pwd\docker.exe" -OutputType ConsoleApplication -TypeDefinition @'
@@ -60,7 +61,7 @@ jobs:
           Start-Sleep 2
           cmd /d /c 'Update816\Install-Windows.cmd <nul'
           if ($LASTEXITCODE) { throw "Start failed" }
-          $rates = Get-Content 'Update816/单机数值.cf' -Encoding UTF8
+          $rates = Get-Content "Update816/$config" -Encoding UTF8
           if ($rates -notcontains 'SP_BATTLEGOLD=1' -or $rates -notcontains 'SP_EXPRATE=1700') { throw 'Rates migration failed' }
           cmd /d /c 'Stop-Windows.cmd <nul'
           if ($LASTEXITCODE) { throw "Stop failed" }
