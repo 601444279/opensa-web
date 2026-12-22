@@ -1,0 +1,24 @@
+name: Windows gameplay regression
+on:
+  push:
+    branches: [codex/verify-820]
+permissions:
+  contents: read
+jobs:
+  client:
+    if: github.event.repository.private == false
+    runs-on: windows-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: game
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: node --test tests/companion_stats.mjs tests/world_render.mjs tests/pokedex.mjs
+      - run: npm run build
