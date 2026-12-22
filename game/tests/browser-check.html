@@ -1,0 +1,45 @@
+<!doctype html><html class="skin"><meta charset="utf-8">
+<body>
+<div id="inventory" class="panel"></div>
+<div id="pets" hidden class="panel sk-full" data-page="skills"></div>
+<div class="sk-members" hidden></div>
+<script type="module">
+try {
+  const doc=new DOMParser().parseFromString(await(await fetch('/index.html')).text(),'text/html');
+  document.head.append(...doc.querySelectorAll('style'));
+  await import('/src/ui/skin.css');
+  const {Panels}=await import('/src/ui/panels.ts');
+  const {sfx}=await import('/src/sfx.ts');
+  sfx.no=()=>{};
+  document.documentElement.style.setProperty('--u','1px');
+  document.body.style.background='#554536';
+  const items=Array(54).fill(null);
+  items[9]={name:'药',type:16,slot:9,field:2,target:0,gfx:0};
+  items[10]={name:'斧',type:1,slot:10,level:0,gfx:0};
+  const state={items,player:{}};
+  const a=window.panel=Object.create(Panels.prototype);
+  window.calls=[];
+  const inv=document.querySelector('#inventory'),petBox=document.querySelector('#pets');
+  Object.assign(a,{inv,petBox,memberBar:document.querySelector('.sk-members'),charBox:{hidden:true},
+    viewing:'self',status:state,selfStatus:state,statusOf:()=>state,invPage:0,invSel:-1,
+    members:()=>[],beforeEquip(){},onMoveItem:(i,j)=>calls.push([i,j]),onUseItem:i=>calls.push([i]),
+    onPetSkill:(...args)=>calls.push(args),onProfessionUpdate(){},mineComplete:()=>false});
+  a.renderInvSkin();
+  window.showPet=skill=>{
+    inv.hidden=true;petBox.hidden=false;
+    for(let i=9;i<54;i++)items[i]={name:'材料'+i,pile:3};
+    a.members=()=>['self','mate','b','c','d'].map((id,i)=>({id,level:10,name:'伙伴'+i,inParty:true}));
+    a.renderPets=()=>{
+      a.merge={name:skill?'料理':'加工',skill,pet:0,picked:[]};
+      const side=document.createElement('div');side.className='sk-win sk-side';
+      side.append(a.mergeBox());petBox.replaceChildren(side);
+    };
+    a.renderPets();a.renderMembers();
+  };
+  window.uncovered=()=>[...document.querySelectorAll('.merge button,.merge select:first-of-type')].filter((e,i)=>e.tagName==='BUTTON'||i===0).every(e=>{
+    const r=e.getBoundingClientRect();
+    return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+  });
+  window.ready=true;
+} catch(e) {window.failure=String(e)+' '+e.stack}
+</script>

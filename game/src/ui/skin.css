@@ -454,7 +454,7 @@ html.skin body #pets > .sk-side {
   display: flex; flex-direction: column; background: #392b20 padding-box;
 }
 @media (min-width: 589px) {
-  body:has(> .sk-members:not([hidden])) #pets > .sk-side { margin-left: calc(var(--u) * 60); }
+  #pets[data-members] > .sk-side { margin-left: calc(var(--u) * 60); }
 }
 #pets .merge {
   display: grid; grid-template-columns: 1fr 1fr; min-height: 0;

@@ -1,0 +1,41 @@
+name: Windows browser check
+on:
+  push:
+    branches: [codex/windows-browser-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.event.repository.private == false
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: game
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare isolated client
+        run: |
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE) { exit 1 }
+          python -m pip install selenium pillow --quiet
+          if ($LASTEXITCODE) { exit 1 }
+          curl.exe -fLsS --retry 2 https://github.com/mozilla/geckodriver/releases/download/v0.37.1/geckodriver-v0.37.1-win64.zip -o driver.zip
+          if ((Get-FileHash driver.zip).Hash -ne 'dfed9315abe8d2fbc1b6161a2ee8002452e79cf05ee92fdc653a4e26bc35edd8') { throw "driver checksum" }
+          Expand-Archive driver.zip driver
+      - name: Firefox
+        run: python tests/windows_browser.py "C:\Program Files\Mozilla Firefox\firefox.exe"
+      - name: Zen
+        if: always()
+        run: |
+          curl.exe -fLsS --retry 2 https://github.com/zen-browser/desktop/releases/download/1.27.1b/zen.installer.exe -o zen.installer.exe
+          if ((Get-FileHash zen.installer.exe).Hash -ne 'fd6c2a5143868c7600bd6903f1d08c79932c03cb0fad624472586c1d7f0db37e') { throw "Zen checksum" }
+          7z x -y -ozen zen.installer.exe | Select-Object -Last 4
+          $exe = Get-ChildItem zen -Recurse -Filter zen.exe | Select-Object -First 1
+          if (!$exe) { throw "Zen binary missing" }
+          python tests/windows_browser.py $exe.FullName
