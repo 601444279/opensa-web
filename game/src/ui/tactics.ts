@@ -1,7 +1,7 @@
 import { loadBook, rule, triggered, type Action } from './tactics_book.ts';
 import type { Magic, ProSkill, StatusStore } from '../net/status.ts';
 import { battleKind, tryMirror, sweepTarget, ailments, CURES, cureMatches, F, healAmount, isHealMagic, isMirrorMagic, isReviveMagic, isWhole, petAidClaims, type SupUnit } from './battle_support.ts';
-import { bloodCommand, practiceTarget } from './profession_training.ts';
+import { bloodCommand, mpItem, practiceTarget, recoverMp } from './profession_training.ts';
 import { trainingFor } from './training_store.ts';
 import { trialMeat } from './meat_keep.ts';
 
@@ -50,7 +50,7 @@ export function sources(s: Status, a: Action) {
   }
   for (const i of s.items ?? []) {
     if (!i || i.slot < 9 || i.field === 2 || trialMeat(i.name)) continue;
-    if (a === 'revive' ? /气绝/.test(i.memo) : a === 'mp' ? /气/.test(i.memo) && /回复/.test(i.memo) && !/气绝/.test(i.memo) :
+    if (a === 'revive' ? /气绝/.test(i.memo) : a === 'mp' ? mpItem(i) :
       a === 'heal' && /耐久力/.test(i.memo) && /回复/.test(i.memo) && !/气绝/.test(i.memo)) names.set('I'+i.name, i.name);
   }
   return names;
@@ -147,9 +147,9 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
       continue;
     }
     if (a === 'mp' && !(mp < (s.player.maxMp ?? 0)*r.percent/100)) continue;
-    // 只有明确指定嗜血成性才允许扣血换气。
-    if (a === 'mp' && r.source === 'P11') {
-      const cmd = bloodCommand(s.proSkills, me, mp, catching);
+    if (a === 'mp' && (!r.source || r.source === 'P11')) {
+      const cmd = r.source ? bloodCommand(s.proSkills, me, mp, catching)
+        : recoverMp(s.proSkills, s.items, me, mp, catching);
       if (cmd) return cmd;
       continue;
     }

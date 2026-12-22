@@ -134,10 +134,11 @@ export const LATE_ISLAND_QUESTS: QuestDef[] = [
   {
     // sa70/beers：阿喇吉 1000(117,101) 给酸坏的水果酒 → 塔姆塔姆的布鲁斯 3100(55,89) 给花卉用小铲子 → 带铲子在吉鲁岛 300(55~190,197~328)
     // 打 80 级的酿酒花掉香味扑鼻的花（遇敌组要带铲子才出）→ 布鲁斯换高级烧酒 → 阿喇吉换酩酊草。
-    // 另一条路（香普尔山山洞哥达，换超级魅力橘子）的奖品编号是私服段，攻略里标了拿不准，这里不带路
+    // 走香普尔山山洞哥达分支时，用发酵完成的水果换普通魅力橘子。
     id: 'lbeers', title: G + '阿喇吉的酒（能反复做）', level: 80,
     state: (c) => {
       const ara = at(1000, 117, 101, '阿喇吉'), bru = at(3100, 55, 89, '布鲁斯');
+      if (c.has('发酵完成的水果')) return { kind: 'doing', step: { text: '把发酵完成的水果交给阿喇吉，换魅力橘子', where: ara } };
       if (c.has('高级烧酒')) return { kind: 'doing', step: { text: '高级烧酒交给萨姆吉尔的阿喇吉', where: ara } };
       if (c.has('酸坏的水果酒') && c.has('花卉用小铲子')) return c.has('香味扑鼻的花')
         ? { kind: 'doing', step: { text: '花和酒交给布鲁斯', where: bru } }
@@ -158,11 +159,11 @@ export const LATE_ISLAND_QUESTS: QuestDef[] = [
     },
   },
   {
-    // sa70/collect：史比 2000(71,112) 和哈尔利 3400(63,43) 同一份脚本。
+    // sa70/collect：史比 2000(67,93) 和哈尔利 3400(63,43) 同一份脚本。
     // 近藏的棍棒 + 合成弓箭8/合成投掷斧头8/合成回旋标8/合成石8 → 乱射弓；愿藏的斧头 + 合成斧头8/合成枪8/合成棍棒8/合成爪8 → 双尖枪
     id: 'lcollect', title: '史比的武器收集（能反复做）', level: 50,
     state: (c) => {
-      const spi = at(2000, 71, 112, '史比');
+      const spi = at(2000, 67, 93, '史比');
       const bow = ['近藏的棍棒', '合成弓箭 8', '合成投掷斧头 8', '合成回旋标 8', '合成石 8'];
       const spear = ['愿藏的斧头', '合成斧头 8', '合成枪 8', '合成棍棒 8', '合成爪 8'];
       if (bow.every((n) => c.has(n))) return { kind: 'doing', step: { text: '五样交给史比换乱射弓', where: spi } };
@@ -174,13 +175,13 @@ export const LATE_ISLAND_QUESTS: QuestDef[] = [
     },
   },
   {
-    // sa70/crisis：凯丽 2000(78,75) 收 1 级的邦洛洛克斯（PET<2-331）换铁壁之石
+    // sa70/crisis：凯丽 2000(64,77) 收 1 级的邦洛洛克斯（PET<2-331）换铁壁之石
     id: 'lcrisis', title: '凯丽的邦洛洛克斯（能反复做）', level: 50,
     state: (c) => {
       if (c.has('铁壁之石')) return { kind: 'done', reward: '铁壁之石（复活守精灵，气绝回 500 耐久）' };
       const p = c.pets.find((q) => q.name === '邦洛洛克斯' && q.level < 2);
-      if (p) return { kind: 'doing', step: { text: '1 级邦洛洛克斯交给凯丽', where: at(2000, 78, 75, '凯丽') } };
-      return { kind: 'todo', step: { text: '带一只 1 级的邦洛洛克斯找凯丽', where: at(2000, 78, 75, '凯丽'), tip: '只收 1 级的，抓到别练' } };
+      if (p) return { kind: 'doing', step: { text: '1 级邦洛洛克斯交给凯丽', where: at(2000, 64, 77, '凯丽') } };
+      return { kind: 'todo', step: { text: '带一只 1 级的邦洛洛克斯找凯丽', where: at(2000, 64, 77, '凯丽'), tip: '只收 1 级的，抓到别练' } };
     },
   },
   {

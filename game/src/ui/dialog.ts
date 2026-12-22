@@ -8,11 +8,15 @@
 //   - 关掉窗口相当于按"取消"。
 import { iconUrl } from './panels.ts';
 import type { Pet } from '../net/status.ts';
-import { petGrowth, gradeTip, loadPetBase } from './petgrowth.ts';
+import { petGrowth, gradeTip, gradeLabel, petBase, loadPetBase } from './petgrowth.ts';
 import { BTN, WIN } from '../net/session.ts';
 import type { ServerWindow } from '../net/session.ts';
 
 const BTN_LABEL: [number, string][] = [[BTN.OK, '确定'], [BTN.YES, '是'], [BTN.NO, '否'], [BTN.PREV, '上一页'], [BTN.NEXT, '下一页'], [BTN.CANCEL, '取消']];
+
+interface PetCard {
+  name: string; level: number; maxHp: number; pet?: Pet; riding?: boolean; unavailable?: string;
+}
 
 export class DialogUI {
   private box: HTMLDivElement;
@@ -22,11 +26,15 @@ export class DialogUI {
   private talkBody: HTMLDivElement | null = null;
   /** 回复服务端：select 按钮位（选项时为 0），data 选中的行号或输入的文字 */
   onReply: (w: ServerWindow, select: number, data: string) => void = () => {};
+  private windowReply?: DialogUI['onReply'];
   onOpenChange: (open: boolean) => void = () => {};
   /** 商店等特殊窗口交给别的界面处理；返回 true 表示已处理 */
   special: (w: ServerWindow) => boolean = () => false;
   /** 选宠物窗口要列出身上的宠物：下标就是宠物格 */
-  pets: () => ({ name: string; level: number; maxHp: number; pet?: Pet; riding?: boolean; unavailable?: string } | null)[] = () => [];
+  pets: () => (PetCard | null)[] = () => [];
+  shopRows: () => { idx: number; name: string; face?: number; pets: (PetCard | null)[] }[] =
+    () => [{ idx: 0, name: '主角', pets: this.pets() }];
+  private destination = -1;
 
   constructor(host: HTMLElement) {
     this.box = document.createElement('div');
@@ -46,7 +54,7 @@ export class DialogUI {
     if (hint && this.current) hint.textContent = this.exchangeInfo(Number(hint.dataset.points));
   }
 
-  show(w: ServerWindow) {
+  show(w: ServerWindow, reply?: DialogUI['onReply']) {
     if (!w.text && w.type !== WIN.LINEINPUT && w.type !== WIN.PETSELECT) return;   // 登录时服务端会发一个空的公告窗，原版也不显示
     if (this.special(w)) {
       if (this.talkSpeaker !== null) this.close();
@@ -55,9 +63,10 @@ export class DialogUI {
     this.talkSpeaker = null;
     this.talkBody = null;
     this.current = w;
+    this.windowReply = reply;
     const box = this.box;
     box.replaceChildren();
-    box.classList.remove('pet-dialog');
+    box.classList.remove('pet-dialog', 'pet-shop');
     if (w.type === WIN.POOLMAIN) { this.showPool(w); return; }
     if (w.type === WIN.PETFUSION) { this.showFusion(w); return; }
     const lines = w.text.split('\n');
@@ -76,8 +85,9 @@ export class DialogUI {
       this.refreshExchange();
       this.requestExchange();
     }
+    if (w.seqno === 261 || w.seqno === 269) this.destination = -1;
     const petPool = this.showPetPool(w, lines, start);
-    if (!petPool) lines.forEach((line, i) => {
+    if (!petPool && (w.text || w.type !== WIN.PETSELECT)) lines.forEach((line, i) => {
       const div = document.createElement('div');
       div.className = 'line';
       div.textContent = line || ' ';
@@ -93,30 +103,21 @@ export class DialogUI {
       head.textContent = '＝＝ 请选择宠物 ＝＝';
       box.appendChild(head);
       box.classList.add('pet-dialog');
-      const grid = document.createElement('div');
-      grid.className = 'pet-grid';
-      this.pets().forEach((p, i) => {
-        if (!p) return;
-        const card = this.petCard(p.name, p.level, p.maxHp, p.pet?.gfx ?? 0);
-        const growth = p.pet && petGrowth(p.pet);
-        if (growth?.grade) {
-          const grade = document.createElement('b');
-          grade.textContent = growth.grade.name;
-          grade.style.color = growth.grade.color;
-          grade.title = gradeTip(growth);
-          card.appendChild(grade);
-        } else if (p.pet?.petId) loadPetBase();
-        const bad = p.unavailable || (p.riding ? '骑乘中' : '');
-        if (bad) {
-          card.disabled = true;
-          const tip = document.createElement('small');
-          tip.textContent = `${bad}，先改成休息`;
-          card.appendChild(tip);
-        } else card.onclick = () => this.reply(0, String(i + 1));
-        grid.appendChild(card);
-      });
-      if (!grid.childElementCount) grid.textContent = '身上没有宠物。';
-      box.appendChild(grid);
+      const shop = w.seqno === 262 || w.seqno === 265;
+      if (shop) {
+        box.classList.add('pet-shop');
+        head.className = 'speaker';
+        head.textContent = w.seqno === 262 ? '出售宠物' : '寄放宠物';
+        box.append(this.teamGrid());
+      } else {
+        const grid = document.createElement('div');
+        grid.className = 'pet-grid';
+        this.pets().forEach((p, i) => {
+          if (p) grid.append(this.carriedPet(p, i));
+        });
+        if (!grid.childElementCount) grid.textContent = '身上没有宠物。';
+        box.appendChild(grid);
+      }
     }
     let input: HTMLInputElement | null = null;
     if (w.type === WIN.LINEINPUT || w.type === WIN.WIDELINEINPUT) {
@@ -136,7 +137,8 @@ export class DialogUI {
       guide.onclick = () => { this.reply(BTN.OK, '0'); this.onSkillGuide(); };
       bar.append(guide);
     }
-    const btns = BTN_LABEL.filter(([bit]) => (w.buttons & bit) || (petPool && (bit === BTN.PREV || bit === BTN.NEXT)));
+    const paging = petPool && (w.buttons & (BTN.PREV | BTN.NEXT));
+    const btns = BTN_LABEL.filter(([bit]) => (w.buttons & bit) || (paging && (bit === BTN.PREV || bit === BTN.NEXT)));
     if (!btns.length) btns.push([BTN.CANCEL, '关闭']);
     for (const [bit, label] of btns) {
       const b = document.createElement('button');
@@ -150,8 +152,96 @@ export class DialogUI {
     this.onOpenChange(true);
   }
 
+  private carriedPet(p: PetCard, pos: number, shop = false) {
+    const card = this.petCard(p.name, p.level, p.maxHp, p.pet?.gfx ?? 0, shop);
+    const showGrade = () => {
+      const growth = p.pet && petGrowth(p.pet);
+      if (!growth?.grade) return;
+      if (shop) {
+        card.title += '\n' + gradeTip(growth).split('\n')[0];
+        card.querySelector('b')!.style.color = growth.grade.color;
+        return;
+      }
+      const grade = document.createElement('b');
+      grade.textContent = gradeLabel(growth);
+      grade.style.color = growth.grade.color;
+      grade.title = gradeTip(growth);
+      const mean = document.createElement('small');
+      mean.textContent = `理论成长 ${growth.theoryScore!.toFixed(2)}`;
+      card.append(grade, mean);
+    };
+    if (p.pet?.petId) {
+      if (petBase(p.pet.petId)) showGrade();
+      else loadPetBase().then(showGrade);
+    }
+    const bad = p.unavailable || (p.riding ? '骑乘中' : '');
+    if (bad) {
+      card.disabled = true;
+      const tip = document.createElement('small');
+      tip.textContent = bad;
+      card.title += '\n' + bad + '，先改成休息';
+      card.append(tip);
+    } else card.onclick = () => this.reply(0, String(pos + 1));
+    return card;
+  }
+
+  private teamGrid(recipient?: HTMLElement) {
+    const draw = !!recipient;
+    const scroll = document.createElement('div');
+    scroll.className = draw ? 'pet-scroll pet-draw' : 'pet-scroll';
+    const spaces = new Map<number, HTMLButtonElement>();
+    const rows = this.shopRows();
+    scroll.style.setProperty('--team-size', String(rows.length));
+    for (const { idx, name, face, pets } of rows) {
+      const row = document.createElement('div');
+      row.className = 'pet-row';
+      const owner = document.createElement('div');
+      owner.className = 'pet-owner';
+      if (face) {
+        const avatar = document.createElement('img');
+        avatar.alt = '';
+        avatar.draggable = false;
+        iconUrl(face).then(url => { if (url) avatar.src = url; else avatar.remove(); });
+        owner.append(avatar);
+      }
+      owner.append(name);
+      const count = document.createElement('small');
+      count.textContent = pets.filter(Boolean).length + '/5';
+      owner.append(count);
+      row.append(owner);
+      for (let i = 0; i < 5; i++) {
+        const pos = idx * 5 + i, p = pets[i];
+        if (p) {
+          const card = this.carriedPet(p, pos, true);
+          if (draw) { card.disabled = true; card.onclick = null; }
+          row.append(card);
+          continue;
+        }
+        const empty = document.createElement('button');
+        empty.className = 'pet-empty noskin';
+        empty.disabled = !draw;
+        empty.setAttribute('aria-label', name + ' 第' + (i + 1) + '格');
+        if (recipient) {
+          spaces.set(pos, empty);
+          empty.onclick = () => {
+            this.destination = pos;
+            recipient.textContent = `领取宠物　→　${name} · 第${i + 1}格`;
+            spaces.forEach((b, n) => {
+              b.setAttribute('aria-pressed', String(n === pos));
+            });
+          };
+        }
+        row.append(empty);
+      }
+      scroll.append(row);
+    }
+    if (draw) (spaces.get(this.destination) ?? spaces.values().next().value)?.click();
+    else this.destination = -1;
+    return scroll;
+  }
+
   /** 图鉴同款静止图；noskin 避免石钮换肤把卡片内容盖掉。 */
-  private petCard(name: string, level: number, maxHp: number, gfx: number) {
+  private petCard(name: string, level: number, maxHp: number, gfx: number, shop = false) {
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'pet-card noskin';
@@ -161,33 +251,47 @@ export class DialogUI {
     if (gfx) iconUrl(gfx).then((url) => { if (url) img.src = url; });
     const title = document.createElement('b');
     title.textContent = name;
+    card.title = name + ' Lv' + level + ' · 血上限 ' + maxHp;
     const stats = document.createElement('span');
-    stats.textContent = `Lv${level} · 血上限 ${maxHp}`;
+    stats.textContent = shop ? `Lv${level}` : `Lv${level} · 血上限 ${maxHp}`;
     card.append(img, title, stats);
     return card;
   }
 
   /** 补丁 0112 领回窗：标题和所有可选行都匹配才接管，其余仍走普通文字窗。 */
   private showPetPool(w: ServerWindow, lines: string[], start: number): boolean {
-    if (w.type !== WIN.SELECT || start < 0) return false;
+    if (w.seqno !== 267 || w.type !== WIN.SELECT || start < 0) return false;
     const header = lines.slice(0, start).join('\n').match(/请选择宠物[（(]第\s*(\d+)\/(\d+)\s*页[，,]\s*寄放了\s*(\d+)\/(\d+)\s*只[）)]/);
     if (!header) return false;
     const rows = lines.map((line, i) => ({ line, i })).filter(({ line, i }) => i >= start && line.trim());
     const pets = rows.map(({ line, i }) => ({ match: line.match(/^\s*LV\.\s*(\d+)\s+MaxHP\s+(\d+)\s+(.+?)\s+#(\d+)\s*$/), slot: i - start + 1 }));
-    if (!pets.length || pets.some(({ match }) => !match)) return false;
-    this.box.classList.add('pet-dialog');
-    const title = document.createElement('div');
-    title.className = 'speaker';
-    title.textContent = `第 ${header[1]}/${header[2]} 页 · 寄放了 ${header[3]}/${header[4]} 只`;
+    if (pets.some(({ match }) => !match)) return false;
+    this.box.classList.add('pet-dialog', 'pet-shop');
+    const head = document.createElement('div');
+    head.className = 'speaker';
+    const scroll = this.teamGrid(head);
     const grid = document.createElement('div');
-    grid.className = 'pet-grid';
+    grid.className = 'pet-row pet-stored';
+    const title = document.createElement('div');
+    title.className = 'pet-owner';
+    title.textContent = '寄放处';
+    const count = document.createElement('small');
+    count.textContent = `${header[3]}/${header[4]}`;
+    title.append(count);
+    grid.append(title);
+    const hasSpace = !!scroll.querySelector('.pet-empty');
+    if (!hasSpace) head.textContent = '全队宠物栏已满';
+    if (!pets.length) head.textContent = '没有寄放的宠物。';
+    if (Number(header[2]) > 1) head.append(`　${header[1]}/${header[2]} 页`);
     for (const { match, slot } of pets) {
       const m = match!;
-      const card = this.petCard(m[3], Number(m[1]), Number(m[2]), Number(m[4]));
-      card.onclick = () => this.reply(0, String(slot));
+      const card = this.petCard(m[3], Number(m[1]), Number(m[2]), Number(m[4]), true);
+      card.disabled = !hasSpace;
+      card.onclick = () => this.reply(0, String((this.destination + 1) * 100 + slot));
       grid.appendChild(card);
     }
-    this.box.append(title, grid);
+    scroll.append(grid);
+    this.box.append(head, scroll);
     return true;
   }
 
@@ -212,7 +316,7 @@ export class DialogUI {
     this.talkLast = text;
     const box = this.box;
     box.replaceChildren();
-    box.classList.remove('pet-dialog');
+    box.classList.remove('pet-dialog', 'pet-shop');
     const head = document.createElement('div');
     head.className = 'speaker';
     head.textContent = speaker;
@@ -347,12 +451,14 @@ export class DialogUI {
       if (this.talkSpeaker !== null) this.close();
       return;
     }
+    const reply = this.windowReply ?? this.onReply;
     this.close();
-    this.onReply(w, select, data);
+    reply(w, select, data);
   }
 
   close() {
     this.current = null;
+    this.windowReply = undefined;
     this.talkSpeaker = null;
     this.talkBody = null;
     this.box.hidden = true;

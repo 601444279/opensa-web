@@ -107,7 +107,8 @@ export function openTactics(roles: Role[], aiWin: AiSettingWindow) {
         if (!Object.hasOwn(values,value)) input.add(new Option('暂不可用 · '+value,value));
         input.value=value;
         input.title=title+' · '+input.selectedOptions[0].text;
-        if (a==='mp' && value==='P11') input.title+=' · 血量高于60%且换气后至少剩35%才使用，抓宠时跳过';
+        if (a==='mp' && title==='招式或道具' && !value) input.title+=' · 本人没学嗜血成性才使用回气道具';
+        if (a==='mp' && title==='招式或道具' && (!value || value==='P11')) input.title+=' · 血量高于60%且换气后至少剩35%才使用，抓宠时跳过';
         input.setAttribute('aria-label',title);
         input.onchange=()=>{update(input.value); render();};
         const field = el('label','ta-select');
@@ -151,7 +152,7 @@ export function openTactics(roles: Role[], aiWin: AiSettingWindow) {
           for (const [id,name] of available) opts.set(id,name);
         }
         if (a==='mp' && r.source==='P11' && !opts.has('P11')) opts.set('P11','嗜血成性（暂不可用）');
-        select('招式或道具',{'':a==='mp'?'自动选择（道具）':opts.size?'自动选择':'暂无可用',...Object.fromEntries(opts)},r.source,v=>{
+        select('招式或道具',{'':a==='mp'?'自动（嗜血优先）':opts.size?'自动选择':'暂无可用',...Object.fromEntries(opts)},r.source,v=>{
           r.source=v;
           if (a==='protect' && v==='P57' && !['pet','pets'].includes(r.target)) r.target='pet';
         });

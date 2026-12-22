@@ -5,7 +5,7 @@
 // - 逃跑/断队自动回队：原版服务端 battle/battle_event.c:4222（BATTLE_Escape）逃跑成功会调用 CHAR_DischargePartyNoMsg，
 //   char/char_party.c:381-448 队长调用时整队解散。我们在双方均离开战斗且 save.joined 为真时自动把伙伴挪回老板身边重新入队并说性格台词。
 // - 战斗经验：监听伙伴自己的 RS 战斗结算（battle/battle.c:4052-4150 BATTLE_GetExpGold），把伙伴（及伙伴宠物）经验转发给老板战斗结算窗显示。
-// - 宠物/装备分配与收回：真实走原版交易协议（char/trade.c:419-463 要求双方不在组队且不在战斗），若在队中先静默暂离、挪到相邻格、双方自动确认成交，完成后静默回队。
+// - 在队宠物和道具优先直接转交。伙伴之间不经主角背包，主角与伙伴仍保留原版交易回退。
 import { summonCompanion } from '../profile_sync.ts';
 import { legacyAccount, roleAccount } from './account.ts';
 import { BTN, FS_FLAG, LoginError, pageGroup, Session, type BattleResult } from '../net/session.ts';
@@ -479,6 +479,10 @@ export class CompanionManager {
     });
     const brain = new CompanionBrain(s, () => this.host.ownerChar);
     brain.catchTeam = this.host.catchTeam;
+    brain.onPetMissing = name => {
+      this.host.onCompStatus?.('K');
+      this.host.onChat(this.save.displayName + '的' + name + '不在场上，战后若能出战会重新申请。');
+    };
     brain.onBattleEnd = () => {
       if (this.save.joined && !this.isInOwnerParty()) this.scheduleRejoin();
       this.host.onChange();
@@ -976,6 +980,7 @@ export class CompanionManager {
     const r = await this.host.ownerSession.partyMoveItem(pet ? (dir === 'give' ? 'givepet' : 'takepet') : dir, who, slot);
     if (r.startsWith('ok')) { await sleep(300); return { ok: true, msg: '' }; }
     const bag = pet ? '宠物栏' : '背包';
+    if (r === 'no busy') return { ok: false, msg: '正在转交，请稍候。' };
     if (r === 'no full') return { ok: false, msg: dir === 'give' ? `${this.save.displayName} 的${bag}满了。` : `你的${bag}满了。` };
     if (r === 'no item') return { ok: false, msg: pet ? '没找到这只宠物。' : '没找到这件道具。' };
     if (r === 'no ride') return { ok: false, msg: '骑着的宠物不能给，先下来。' };
@@ -1103,16 +1108,36 @@ export class CompanionManager {
     return ok ? { ok: true, msg: '已申请转生，结果请看聊天栏。' } : { ok: false, msg: '转生没发出去（要 GM 号、老板在线）。' };
   }
 
-  /** 从伙伴身上收回一只宠物到老板身上 */
-  async takePet(compSlot: number): Promise<{ ok: boolean; msg: string }> {
+  /** 两名在队伙伴直接交接。没有收到确认时不重发，也不走主角交易。 */
+  private async passTo(to: CompanionManager, slot: number, pet: boolean) {
+    const owner = this.host.ownerSession;
+    const party = owner.status.party;
+    const from = party.find(m => m?.name === this.save.charName);
+    const dest = party.find(m => m?.name === to.save.charName);
+    if (!from || !dest || from === dest || !to.session || !this.session) return { ok: false, msg: '请让双方先入队。' };
+    const result = await owner.passBetween(pet, from.id, dest.id, slot);
+    if (result.startsWith('ok ')) return { ok: true, msg: '' };
+    const errors: Record<string, string> = {
+      'no full': `${to.displayName}的${pet ? '宠物栏' : '背包'}已满。`,
+      'no busy': '正在转交，请稍候。', 'no ride': '请先下骑。', 'no mail': '邮件中的宠物不能转交。',
+      'no timeout': '未收到转交结果，请先检查双方物品和宠物。',
+    };
+    return { ok: false, msg: errors[result] ?? '队伍或物品状态已变化，请重新选择。' };
+  }
+
+  async takePet(compSlot: number, to?: CompanionManager): Promise<{ ok: boolean; msg: string }> {
+    if (to && (to === this || !to.session || !this.isInOwnerParty() || !to.isInOwnerParty())) return { ok: false, msg: '请让双方先入队。' };
+    if (to && (this.ownerInBattle || to.busy || to.brain?.active || this.brain?.active)) return { ok: false, msg: '伙伴正忙，请稍候。' };
     if (this.busy) return { ok: false, msg: '伙伴正忙，请稍候。' };
     if (!this.comp || !this.online) return { ok: false, msg: '伙伴尚未上线。' };
     const pet = this.comp.status.pets[compSlot];
     if (!pet) return { ok: false, msg: '伙伴身上没有这只宠物。' };
-    if (this.host.ownerSession.status.pets.filter(Boolean).length >= 5) return { ok: false, msg: '你的宠物栏已满（最多 5 只），先空出一格再收回。' };
+    if (to?.session && to.session.status.pets.filter(Boolean).length >= 5) return { ok: false, msg: `${to.displayName}的宠物栏已满。` };
+    if (!to && this.host.ownerSession.status.pets.filter(Boolean).length >= 5) return { ok: false, msg: '你的宠物栏已满（最多 5 只），先空出一格再收回。' };
 
     this.busy = true;
-    this.setTip(`正在收回 ${pet.freeName || pet.name}…`);
+    if (to) to.busy = true;
+    this.setTip(to ? `正在转交给${to.displayName}…` : `正在收回 ${pet.freeName || pet.name}…`);
     try {
       if (this.comp.status.player.ridePetNo === compSlot) {
         this.comp.ride(-1);
@@ -1123,9 +1148,10 @@ export class CompanionManager {
         this.comp.petState(compSlot, 0);
         await sleep(250);
       }
-      const res = (await this.directItem('take', compSlot, true)) ?? await this.runTrade('take', 'P', compSlot);
+      if (to && this.session?.status.pets[compSlot] !== pet) return { ok: false, msg: '宠物已变化，请重新选择。' };
+      const res = to ? await this.passTo(to, compSlot, true) : (await this.directItem('take', compSlot, true)) ?? await this.runTrade('take', 'P', compSlot);
       if (res.ok) {
-        const msg = `已从 ${this.save.displayName} 收回 ${pet.freeName || pet.name}。`;
+        const msg = to ? `已从${this.displayName}转交给${to.displayName}。` : `已从 ${this.save.displayName} 收回 ${pet.freeName || pet.name}。`;
         this.setTip(msg);
         this.host.onChat(msg);
         return { ok: true, msg };
@@ -1134,6 +1160,7 @@ export class CompanionManager {
       return res;
     } finally {
       this.busy = false;
+      if (to) to.busy = false;
       this.host.onChange();
     }
   }
@@ -1281,15 +1308,18 @@ export class CompanionManager {
     }
   }
 
-  /** 从伙伴身上收回一件装备或背包道具（穿在身上的先卸到背包再交易回老板） */
-  async takeItem(compSlot: number, quiet = false): Promise<{ ok: boolean; msg: string }> {
+  /** 从伙伴收回或转交装备、道具（已穿戴的先卸到背包） */
+  async takeItem(compSlot: number, quiet = false, to?: CompanionManager): Promise<{ ok: boolean; msg: string }> {
+    if (to && (to === this || !to.session || !this.isInOwnerParty() || !to.isInOwnerParty())) return { ok: false, msg: '请让双方先入队。' };
+    if (to && (this.ownerInBattle || to.busy || to.brain?.active || this.brain?.active)) return { ok: false, msg: '伙伴正忙，请稍候。' };
     if (this.busy) return { ok: false, msg: '伙伴正忙，请稍候。' };
     if (!this.comp || !this.online) return { ok: false, msg: '伙伴尚未上线。' };
     const item = this.comp.status.items[compSlot];
     if (!item) return { ok: false, msg: '没找到这件道具。' };
 
     this.busy = true;
-    this.setTip(`正在收回 ${item.name}…`);
+    if (to) to.busy = true;
+    this.setTip(to ? `正在转交给${to.displayName}…` : `正在收回 ${item.name}…`);
     try {
       let tradeSlot = compSlot;
       // char/trade.c:227 装备位（< EQUIP_SLOTS）不能直接交易，先卸到伙伴空背包格
@@ -1311,11 +1341,11 @@ export class CompanionManager {
         tradeSlot = freeBag;
       }
 
-      const res = (await this.directItem('take', tradeSlot)) ?? (quiet
+      const res = to ? await this.passTo(to, tradeSlot, false) : (await this.directItem('take', tradeSlot)) ?? (quiet
         ? { ok: false, msg: '队内取回未确认，请检查背包后重试。' }
         : await this.runTrade('take', 'I', tradeSlot));
       if (res.ok) {
-        const msg = `已从 ${this.save.displayName} 收回 ${item.name}。`;
+        const msg = to ? `已从${this.displayName}转交给${to.displayName}。` : `已从 ${this.save.displayName} 收回 ${item.name}。`;
         this.setTip(msg);
         if (!quiet) this.host.onChat(msg);   // 自动取回成功时保持安静
         return { ok: true, msg };
@@ -1324,6 +1354,7 @@ export class CompanionManager {
       return res;
     } finally {
       this.busy = false;
+      if (to) to.busy = false;
       this.host.onChange();
     }
   }

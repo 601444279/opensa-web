@@ -24,3 +24,30 @@ test('伙伴本人逃跑成功才退出，组合演出和重复离场只回队�
   brain.onBattleLine('BE|eA|f1|');
   assert.deepEqual([exits,rejoins],[2,2]);
 });
+
+test('伙伴本人在场但战宠缺席，战后只申请原宠一次，等待确认，逃跑不误清', () => {
+  const calls = [];
+  const status = {player:{ridePetNo:0},petState:[],battlePet:2,pets:[null,null,{name:'凯比',hp:1062,gfx:100296}]};
+  const brain = new CompanionBrain({status,battleOut:()=>calls.push('EO'),selectPet:n=>calls.push(n)},()=> '队长');
+  const unit = (n,name) => n+'|'+name+'||1|5A|100|100|0|0||0|0|0|';
+  const line = 'BC|0|'+unit(0,'队长')+unit('A','敌');
+  const enter = () => { brain.onEncounter(1); brain.onBattleLine('BP|2|0|0|'); };
+  enter();
+  brain.onBattleLine(line+unit(2,'阿石')+unit(7,'凯比'));
+  brain.onBattleLine(line);
+  brain.onBattleLine('BE|e2|f1|');
+  assert.equal(status.battlePet,2);
+  enter();
+  brain.onBattleLine(line+unit(2,'阿石'));
+  assert.equal(status.battlePet,-1);
+  brain.onBattleLine('BU');
+  brain.onPlaceSelf();
+  assert.deepEqual(calls,['EO','EO',2]);
+  assert.equal(status.battlePet,-1);
+  status.battlePet=2;
+  status.pets[2].hp=0;
+  enter();
+  brain.onBattleLine(line+unit(2,'阿石'));
+  brain.onBattleLine('BU');
+  assert.deepEqual(calls,['EO','EO',2,'EO']);
+});

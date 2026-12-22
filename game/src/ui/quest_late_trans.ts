@@ -5,18 +5,17 @@ import { itemNeed } from './quest_item_need.ts';
 //   - 事件条件、给收道具、事件旗标：data/npc/** 的事件文件（EventNo / EVENT / EndSetFlg、NEWWARPMAN 的 FREE / Event_Now / Event_End）
 //   - NPC 站的格子：data/npc/** 的 .create（floorid + borncorner / borncenter）
 //   - 转生条件：npc/npc_transmigration.c 的 NPC_TransmigrationCheck（80 级、旗标 39/40/42/46、守护兽 693~696）、
-//     NPC_TransmigrationFlg_CLS（转生后事件旗标全清，只留 69~72 等宠物转生用的几个）、NPC_PetTransManCheck（宠物转生要 4/69/70 号、79 级玛蕾菲雅）
+//     精灵王按领取记录 70、180 永久解锁宠物一转、二转。
 //   - 练级点的怪等级：data/encount.txt → group1.txt → enemy1.txt（要带道具才出的组不算、1 级“宝宝”不算），同 tools/quest_levels.mjs 的算法
 // 接线（quest.ts 里把 LATE_TRANS_QUESTS 并进 QUESTS、guides() 50 级起改用 lateGuides）由主会话做。
 // Ctx 比 quest.ts 多三个可选字段：trans（人物转数，status.player.transmigration）、prof（职业 1 白狼勇士 2 暗灵法师 3 追猎者，status.prof.cls）、
 // pets[].trans（宠物转数，status.pets[].transmigration）。没接上时按 0 算，不会报错。
 
 interface Where { floor: number; x: number; y: number; who: string }
-interface Step { text: string; petOwner?: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
+interface Step { text: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 interface QState { kind: Kind; step?: Step; reward?: string }
 interface Ctx {
-  maleyHolder?: { id: string; name: string };
   end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number;
   ownPets?: Ctx['pets']; pets: { petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[];
   level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string;
@@ -38,7 +37,7 @@ export const JOB_GUILDS = [
 const inF = (c: Ctx, lo: number, hi: number) => c.floor >= lo && c.floor <= hi;
 
 const T = '【转生】';
-const ADULT: QState = { kind: 'locked', step: { text: '先做完成人仪式（4 号）', tip: '转生后所有事件记录会清空，成人仪式也要重做' } };
+const ADULT: QState = { kind: 'locked', step: { text: '先做完成人仪式（4 号）', tip: '人物转生后要重做成人仪式，宠物转生资格保留' } };
 
 // ---- 漆黑的洞窟（giiru/event/sikkoku/sikkoku.create、300/sb_sikkoku.create）----
 // 入口吉鲁岛 300(108,225) 守门人２：FREE:LV>79&ENDEV=39&ENDEV=40&ENDEV=42&ENDEV=46（genout/wpm_300_108_225）
@@ -55,6 +54,11 @@ function toSpiritKing(c: Ctx, why: string): Step {
 // 加加：多鲁宝→奇娜→乌力斯坦→诺加洛→帖拉所伊朵；卡鲁它那：奇娜→乌力斯坦→诺加洛→多鲁宝→帖拉所伊朵。Ctx 里没有出生村，面板只写统称
 /** 每一转要交的守护兽（npc_transmigration.c petid[] = 693 大地、694 水、695 火、696 风；第 5 转四只都要） */
 const GUARD = ['大地守护兽', '水的守护兽', '火的守护兽', '风的守护兽'];
+
+function canBless(c: Ctx, turns: number) {
+  return c.pets.some(p => p.level >= 80 && (p.trans ?? 0) === turns &&
+    p.petId !== 718 && p.petId !== 401 && p.name !== '玛蕾菲雅');
+}
 
 export const LATE_TRANS_QUESTS: QuestDef[] = [
   // ======== 四大精灵（转生前置，NPC_TransmigrationCheck 要 39、40、42、46 四个旗标）========
@@ -162,7 +166,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       const need = n < 4 ? [GUARD[n]] : GUARD;
       const lack = need.filter((g) => !c.pets.some((p) => p.petId ? p.petId === 693 + GUARD.indexOf(g) : p.name === g));
       if (lack.length) return { kind: 'doing', step: { text: `去漆黑的洞窟抓${lack.join('、')}`, where: at(32004, 42, 29, '漆黑的洞窟地下 4 楼'), tip: '交宠不限等级，四种守护兽在地下 4、6、8、12 楼出现（很少见，这几层本身是 99~111 级的怪）。入口吉鲁岛 (108,225) 守门人；转生时会把它收走' }, reward };
-      return { kind: 'doing', step: { ...toSpiritKing(c, '转生'), tip: (toSpiritKing(c, '').tip ?? '') + '。全队先下骑、卸装，伙伴须同转且至少78级，每人交宠后要有空位。交守护兽不限等级，先收主角的，再收在队伙伴未骑乘、未出战的。转完所有事件记录清空：成人仪式和四个精灵任务下一转重做，职业及已通过的试炼保留' }, reward };
+      return { kind: 'doing', step: { ...toSpiritKing(c, '转生'), tip: (toSpiritKing(c, '').tip ?? '') + '。全队先下骑、卸装，伙伴须同转且至少78级，每人交宠后要有空位。交守护兽不限等级，先收主角的，再收在队伙伴未骑乘、未出战的。转完回村，成人仪式和四个精灵任务下一转重做，宠转资格、职业及已通过的试炼保留' }, reward };
     },
   },
 
@@ -174,7 +178,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
     // 12-17 老板打不过：里昂蛙王那场是 90 级黑蛙王 + 9 只 50 级黑蛙（成长 8.0，一般宠 4.5 左右，event69_5.arg），原来写 45 级太低；宠物转生本来也要 80 级
     id: 'tmaley', title: T + '领玛蕾菲雅（69、70 号，宠物转生前置）', level: 90,
     state: (c) => {
-      if (c.end(70)) return { kind: 'done', reward: '玛蕾菲雅（79 级，宠物转生用；用掉了回祖母那再领）、项链' };
+      if (c.end(70)) return { kind: 'done', reward: '玛蕾菲雅、项链，永久解锁宠物一转' };
       if (!c.end(4)) return ADULT;
       const shin = at(30602, 47, 23, '新藏（蛙洞地下 2 楼）');
       if (c.end(69)) return { kind: 'doing', step: { text: '回玛丽娜丝渔村找愿藏的祖母领玛蕾菲雅', where: at(2000, 49, 47, '愿藏的祖母'), tip: '宠物栏留一格空位' } };
@@ -189,24 +193,12 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
     },
   },
   {
-    // 精灵王身上带着 79 级玛蕾菲雅时进宠物转生（npc_transmigration.c NPC_PetTransManCheck / selectWindow case 4）：
-    // 人物 80 级、做完 4/69/70 号；玛蕾菲雅必须刚好 79 级、是自己领的；
-    // 要转的宠物 80 级以上、没在骑、没转过（二转要另一只玛蕾菲雅，见文档）
-    id: 'tpet', title: T + '宠物转生（玛蕾菲雅 + 精灵王）', level: 80,
+    id: 'tpet', title: T + '宠物一转（精灵王）', level: 80,
     state: (c) => {
-      if (!c.end(70)) return { kind: 'locked', step: { text: '先领到玛蕾菲雅（69、70 号）' } };
-      const m = (c.ownPets ?? c.pets).find((p) => p.name === '玛蕾菲雅');
-      if (!m && c.maleyHolder) return { kind: 'doing', step: {
-        text: ((c.ownPets ?? c.pets).length >= 5 ? '主角先空出一个宠物位，再' : '') + '从' + c.maleyHolder.name + '身上收回 79 级玛蕾菲雅',
-        petOwner: c.maleyHolder.id, tip: '点「前往」打开宠物详情，再点「收回宠物」。伙伴快捷转生不能开启里拉拉任务。' } };
-      if (!m) return { kind: 'doing', step: { text: '回愿藏的祖母那再领一只玛蕾菲雅', where: at(2000, 49, 47, '愿藏的祖母'), tip: '12-17 起祖母直接给 79 级的，按喂满算；每转一只宠收走一只，用掉了再来领。伙伴的宠物在宠物窗点「寵物轉生」，不用玛蕾' } };
-      if (m.level < 79) return { kind: 'doing', step: { text: `把玛蕾菲雅练到 79 级（现在 ${m.level} 级）`, tip: '必须刚好 79 级，达标后请让她休息，避免继续获得经验' } };
-      if (m.level > 79) return { kind: 'locked', step: { text: '玛蕾菲雅超过 79 级，不能用于转生', tip: '请先寄存，再准备一只自己领取的 79 级玛蕾菲雅' } };
+      if (!c.end(70)) return { kind: 'locked', step: { text: '先找愿藏的祖母领取一次玛蕾菲雅' } };
       if (c.level < 80) return { kind: 'locked', step: { text: '人物 80 级才能帮宠物转生' } };
-      const ok = (c.ownPets ?? c.pets).some((p) => p !== m && p.level >= 80 && (p.trans ?? 0) < 1);
-      if (!ok && (c.ownPets ?? c.pets).some((p) => p.level >= 80 && (p.trans ?? 0) === 1)) return { kind: 'done', reward: '身上 80 级以上的宠都转过一次了；二转看「宠物二转」那条' };
-      if (!ok) return { kind: 'doing', step: { text: '准备一只 80 级以上、没转过的宠物', tip: '骑着的宠物不能转，先下来' } };
-      return { kind: 'doing', step: { ...toSpiritKing(c, '，选宠物转生'), tip: '硬仗：去精灵王必过 124 级头目加 9 只随从。确认窗会写现在转能加几点、练到 140 级能加几点，看了再定转不转' } };
+      if (!canBless(c, 0)) return { kind: 'doing', step: { text: '准备一只 80 级以上、没转过的宠物', tip: '一转已永久解锁，不用带玛蕾菲雅。' } };
+      return { kind: 'doing', step: { ...toSpiritKing(c, '，选宠物转生'), tip: '不用携带玛蕾菲雅。先下骑，选主人和宠物，确认加点后可继续转下一只。主角自己的宠物首次转生才推进天空之岛剧情。' } };
     },
   },
   {
@@ -214,23 +206,21 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
     // 12-17 单机简化（fix_data_text.py fix_pet_trans2）：原石/宝石/四色水晶必掉、伊拉收任何水壶、第二只玛蕾直接 79 级、领过后老学者能再给
     id: 'tpet2', title: T + '宠物二转（天空之岛 + 水晶洞窟）', level: 80,
     state: (c) => {
-      const reward = '第二只玛蕾菲雅（79 级，按喂满算），带去精灵王给一转过的宠物二转（加成上限 200）';
+      const reward = '领取第二代玛蕾菲雅，永久解锁宠物二转（加成上限 200）';
       if (!c.end(70)) return { kind: 'locked', step: { text: '先领到玛蕾菲雅、做过一次宠物转生' }, reward };
+      if (c.level < 80) return { kind: 'locked', step: { text: '人物 80 级才能帮宠物转生' }, reward };
       if (c.end(180)) {
-        const m2 = (c.ownPets ?? c.pets).find((p) => p.name === '玛蕾菲雅' && p.level === 79);
-        if (!m2) return { kind: 'doing', step: { text: '找老学者再领一只第二代玛蕾菲雅', where: at(31201, 41, 6, '老学者（没落矿坑）'), tip: '领过一次以后他直接给 79 级的；伙伴的宠物在宠物窗点「寵物轉生」二转，不用玛蕾' }, reward };
-        if (!(c.ownPets ?? c.pets).some((p) => p.level >= 80 && (p.trans ?? 0) === 1)) return { kind: 'doing', step: { text: '准备一只 80 级以上、转过一次的宠物' }, reward };
-        return { kind: 'doing', step: { ...toSpiritKing(c, '，选宠物转生（二转）'), tip: '身上只带一只玛蕾菲雅（一代二代合计一只）' }, reward };
+        if (!canBless(c, 1)) return { kind: 'doing', step: { text: '准备一只 80 级以上、转过一次的宠物' }, reward };
+        return { kind: 'doing', step: { ...toSpiritKing(c, '，选宠物转生（二转）'), tip: '二转已永久解锁，不用带玛蕾菲雅。先下骑，选主人和宠物，可连续转生。' }, reward };
       }
-      if (c.level < 80) return { kind: 'locked', step: { text: '人物 80 级才能接' }, reward };
       // 第一段：72 号天空之岛（要先 NOWEV 71：宠物转生成功一次就会记上）
       if (!c.end(72)) {
-        if (!c.now(71) && !c.end(71)) return { kind: 'locked', step: { text: '先用一代玛蕾菲雅帮一只宠物转生一次' }, reward };
+        if (!c.now(71) && !c.end(71)) return { kind: 'locked', step: { text: '先在精灵王处给主角自己的宠物转生一次' }, reward };
         if (c.now(72)) {
           const rings = ['地', '水', '火', '风'].filter((e) => c.has(e + '魔法戒指')).length;
           const st: [number, number, number, string][] = [[30691, 49, 71, '地守护雅尔丝'], [30692, 59, 67, '水守护瓦琦儿'], [30693, 60, 36, '火守护费尔叶'], [30694, 54, 37, '风守护威恩德']];
           if (rings < 4) { const [f, x, y, who] = st[rings]; return { kind: 'doing', step: { text: `天空之岛：打${who}（已有戒指 ${rings}/4）`, where: at(f, x, y, who), tip: '硬仗：成长 8，全队准备。每场 1 只 120 级守护 + 9 只 100 级精灵；打赢后找战后的 NPC 领魔法戒指' }, reward }; }
-          return { kind: 'doing', step: { text: '天空之岛：打柯黑穆肯', where: at(30689, 46, 29, '柯黑穆肯'), tip: '硬仗：120 级王 + 4 只 120 级守护 + 4 只 100 级精灵，成长最高 9。打赢后到 30670(15,5) 领邦达霍恩，宠物栏留一格' }, reward };
+          return { kind: 'doing', step: { text: '天空之岛：打柯黑穆肯', where: at(30689, 46, 29, '柯黑穆肯'), tip: '虚空之界从 (12,34) 进入，依次踩 (19,34) → (33,10) → (35,24) → (29,42) → (50,42) → (12,46) → (44,19)。120 级王 + 4 只 120 级守护 + 4 只 100 级精灵，成长最高 9。打赢后到 30670(15,5) 领邦达霍恩，宠物栏留一格' }, reward };
         }
         if (c.has('真．灵力铠')) return { kind: 'doing', step: { text: '穿上灵力铠，打黑暗精灵王', where: at(30619, 19, 20, '黑暗精灵王'), tip: '硬仗：120 级黑暗精灵王带 8 只，成长最高 9。一定要穿在身上，只放包里不送你上天空之岛；打完找天空之岛的地精灵玛蕾菲雅 30691(85,66) 接任务，再说一次话拿羽毛' }, reward };
         if (c.has('四色原石')) {
@@ -320,7 +310,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
         if (c.has('猎人信物一')) return { kind: 'doing', step: { text: c.pets.some(p => p.name === '森林乌力') ? '带森林乌力和猎人信物一交给试炼者' : '找试炼者领 20 级森林乌力，再对话交宠', where: at(8220, 124, 11, '试炼者'), tip: '留一个宠物位。已有森林乌力会直接交出，想保留的先存好' } };
         return { kind: 'doing', step: { text: c.has('特级之弓') ? '特级之弓交给试炼者' : '打乌力找回试炼者的特级之弓', where: at(8220, 108, 93, '试炼者'), tip: '弓在这一层 80 级乌力身上' } };
       }
-      return { kind: 'todo', step: { text: '主角每种试炼完成一次，全队永久解锁。找新职业导师选本人或伙伴转职，找原导师退职。两者都会清空旧职业等级、技能和学习点。' } };
+      return { kind: 'todo', step: { text: '主角每种试炼完成一次，全队永久解锁。找就职导师选择本人或伙伴，每人同时只能有一个职业。' } };
     },
   },
 ];

@@ -27,6 +27,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import village_data
+import classic_events
+import classic_combat
 import map_fix  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -109,12 +112,12 @@ def main(data: Path) -> None:
         elif kind == "rename":
             rel, old, new_name = args[0], args[1], args[2]
             ob, nb = old.encode("gbk"), new_name.encode("gbk")
-            if len(ob) != len(nb):
-                print(f"  改名长度不一样，跳过：{rel} {old}->{new_name}")
-                continue
             text = keep_original(rel)
-            if ob in text:
-                (data / rel).write_bytes(text.replace(ob, nb))
+            # LS2MAP 的名字栏固定 32 字节，短名补零，保留 |0 等后缀和后面的尺寸。
+            title = text[8:40].split(b"\0", 1)[0]
+            renamed = title.replace(ob, nb)
+            if text.startswith(b"LS2MAP") and ob in title and len(renamed) <= 32:
+                (data / rel).write_bytes(text[:8] + renamed.ljust(32, b"\0") + text[40:])
                 n_ren += 1
             else:
                 print(f"  没找到要改的名字：{rel} {old}")
@@ -165,6 +168,8 @@ def main(data: Path) -> None:
         else:
             print(f"  看不懂的行：{raw}")
     n_map = fix_maps(data, keep_original)
+    village_data.restore(data, keep_original, added)
+    classic_events.restore(data, keep_original, added)
     if added:
         added_log.write_text("\n".join(added) + "\n", encoding="utf-8")
     if pets:
@@ -173,6 +178,7 @@ def main(data: Path) -> None:
         drop_items(data, items, keep_original)
     if offpets:
         restore_pets(data, offpets, keep_original)
+    classic_combat.restore(data, keep_original, _rewrite)
     print(f"私服内容：{n_map} 张地图去掉私服摆设，拿掉 {n_file} 个文件/目录、{n_npc} 处单个 NPC，改回 {n_ren} 处名字，删掉 {n_cut} 处字，{n_off} 个文件换回官服（补进 {len(added)} 个官服台词文件）（原件在 {store.name}/，清单 {LIST.name}）")
 
 

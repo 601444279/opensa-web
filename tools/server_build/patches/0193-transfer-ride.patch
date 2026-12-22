@@ -1,0 +1,269 @@
+--- a/server/gmsv/include/pet.h
++++ b/server/gmsv/include/pet.h
+@@ -13,6 +13,8 @@
+ int PET_dropPetAbsolute( int petindex, int floor, int x, int y,BOOL net);
+ int PET_createPetFromCharaIndex( int char_index, int enemy_index);
+ #define PET_createPetFromchar_index PET_createPetFromCharaIndex
++int PET_LoyaltyFor(int hostindex, int index);
++BOOL PET_RideFit(int owner, int pet);
+ BOOL PET_CanDeploy(int owner, int pet);
+ BOOL PET_SelectBattleEntryPet( int char_index, int petarray);
+ int PET_initCharOneArray(Char *ch);
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -3800,6 +3800,35 @@
+   CHAR_send_P_StatusString(index, CHAR_P_STRING_TITLE);
+ }
+ 
++// Also used by transfer previews. Never temporarily change the owner.
++int PET_LoyaltyFor(int hostindex, int index) {
++#ifdef _NO1_B2_NONO
++  if (CHAR_getPetSkill(index, 0) == 51) return 21;
++#endif
++  if (!CHAR_CHECKINDEX(hostindex)) return 0;
++  int ai;
++  int modai = CHAR_getInt(index, CHAR_MODAI);
++  double R;
++  if (modai <= 0)
++    modai = 100;
++  R = 1.10;
++  ai = ((CHAR_getInt(hostindex, CHAR_LV) *
++         CHAR_getWorkInt(hostindex, CHAR_WORKFIXCHARM) * R) /
++        (CHAR_getInt(index, CHAR_LV) * modai) * 100);
++  if (ai > 100)
++    ai = 100;
++  ai += CHAR_getInt(index, CHAR_VARIABLEAI) * 0.01;
++  if (CHAR_getInt(hostindex, CHAR_TRANSMIGRATION) > 0) {
++    // shan   120 -> 140
++    ai += (CHAR_GetLevel() - CHAR_getInt(hostindex, CHAR_LV)) / 2;
++  }
++  if (ai < 0)
++    ai = 0;
++  if (ai > 100)
++    ai = 100;
++  return ai;
++}
++
+ static void CHAR_initcharWorkInt(int index) {
+   float hp;
+   static struct substitutionTable {
+@@ -3937,41 +3966,8 @@
+   } else
+ #endif
+       if (CHAR_getInt(index, CHAR_WHICHTYPE) == CHAR_TYPEPET) {
+-#ifdef _NO1_B2_NONO
+-    if (CHAR_getPetSkill(index, 0) == 51) {
+-      CHAR_setWorkInt(index, CHAR_WORKFIXAI, 21);
+-    } else
+-#endif
+-    {
+-      int hostindex;
+-      CHAR_setWorkInt(index, CHAR_WORKFIXAI, 0);
+-      hostindex = CHAR_getWorkInt(index, CHAR_WORKPLAYERINDEX);
+-      if (CHAR_CHECKINDEX(hostindex)) {
+-        int ai;
+-        int modai = CHAR_getInt(index, CHAR_MODAI);
+-        double R;
+-
+-        if (modai <= 0)
+-          modai = 100;
+-        R = 1.10;
+-        ai = ((CHAR_getInt(hostindex, CHAR_LV) *
+-               CHAR_getWorkInt(hostindex, CHAR_WORKFIXCHARM) * R) /
+-              (CHAR_getInt(index, CHAR_LV) * modai) * 100);
+-        if (ai > 100)
+-          ai = 100;
+-
+-        ai += CHAR_getInt(index, CHAR_VARIABLEAI) * 0.01;
+-        if (CHAR_getInt(hostindex, CHAR_TRANSMIGRATION) > 0) {
+-          // shan   120 -> 140
+-          ai += (CHAR_GetLevel() - CHAR_getInt(hostindex, CHAR_LV)) / 2;
+-        }
+-        if (ai < 0)
+-          ai = 0;
+-        if (ai > 100)
+-          ai = 100;
+-        CHAR_setWorkInt(index, CHAR_WORKFIXAI, ai);
+-      }
+-    }
++    CHAR_setWorkInt(index, CHAR_WORKFIXAI,
++                    PET_LoyaltyFor(CHAR_getWorkInt(index, CHAR_WORKPLAYERINDEX), index));
+   }
+ }
+ 
+--- a/server/gmsv/char/pet.c
++++ b/server/gmsv/char/pet.c
+@@ -415,16 +415,38 @@
+ 
+ /* Quests and races may give these pets before the first rebirth.
+    Keep turn-ins and inventory access independent of battle and riding. */
+-BOOL PET_CanDeploy(int owner, int pet) {
++static BOOL canDeploy(int owner, int pet, BOOL notify) {
+   if (CHAR_getInt(owner, CHAR_TRANSMIGRATION) > 0)
+     return TRUE;
+   switch (CHAR_getInt(pet, CHAR_PETID)) {
+   case 729: case 730: case 788: case 805: case 813: case 905:
+   case 914: case 981: case 982: case 983: case 984: case 1042:
+-    CHAR_talkToCli(owner, -1, "这只宠物一转后才能出战或骑乘，仍可交任务。", CHAR_COLORYELLOW);
++    if (notify) CHAR_talkToCli(owner, -1, "这只宠物一转后才能出战或骑乘，仍可交任务。", CHAR_COLORYELLOW);
+     return FALSE;
+   }
+   return TRUE;
++}
++
++BOOL PET_CanDeploy(int owner, int pet) {
++  return canDeploy(owner, pet, TRUE);
++}
++
++// Permanent rider requirements from family.c, independent of occupied slots.
++BOOL PET_RideFit(int owner, int pet) {
++  int lv = CHAR_getInt(pet, CHAR_LV);
++  int turns = CHAR_getInt(owner, CHAR_TRANSMIGRATION);
++  int gap = 5;
++#ifdef _RIDELEVEL
++  gap = getRideLevel();
++#endif
++  if (lv < 1 || CHAR_getInt(owner, CHAR_LEARNRIDE) < lv ||
++      CHAR_getInt(owner, CHAR_LV) + gap < lv || !canDeploy(owner, pet, FALSE))
++    return FALSE;
++#ifdef _PET_2TRANS
++  if (CHAR_getInt(pet, CHAR_TRANSMIGRATION) > (turns >= 5 ? 2 : turns >= 3 ? 1 : 0))
++    return FALSE;
++#endif
++  return PET_LoyaltyFor(owner, pet) >= 100 && RIDEPET_getRideImage(owner, pet) > 0;
+ }
+ 
+ BOOL PET_SelectBattleEntryPet(int char_index, int petarray) {
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -23,6 +23,8 @@
+ #endif
+ #include "char_talk.h"
+ #include "net.h"
++#include "pet.h"
++#include "quest_pet.h"
+ 
+ /* Fixed public destinations. Return costs and eligibility from the server. */
+ static const int stops[][4] = {
+@@ -964,29 +966,84 @@
+   if (stringlen <= 0)
+     return;
+ 
++  // Read-only preview for the give-pet picker. Reply only to the leader.
++  if (strncmp(messageeraseescape, "@ridefit ", 9) == 0) {
++    int source, slot, request, mask = 0;
++    if (sscanf(messageeraseescape + 9, "%d %d %d", &source, &slot, &request) != 3 ||
++        source < 0 || source >= CHAR_PARTYMAX ||
++        slot < 0 || slot >= CHAR_MAXPETHAVE) return;
++    int from = questOwner(index, source * CHAR_MAXPETHAVE);
++    int pet = from < 0 ? -1 : CHAR_getCharPet(from, slot);
++    if (CHAR_CHECKINDEX(pet)) {
++      for (int i = 0; i < CHAR_PARTYMAX; i++) {
++        if (i == source) continue;
++        int owner = questOwner(index, i * CHAR_MAXPETHAVE);
++        if (owner >= 0 && PET_RideFit(owner, pet)) mask |= 1 << i;
++      }
++    }
++    char reply[64];
++    snprintf(reply, sizeof reply, "@RF %d %d", request, mask);
++    CHAR_talkToCli(index, -1, reply, CHAR_COLORWHITE);
++    return;
++  }
++
++  // Resolve both AI partners by live object ID, never via the leader's bag.
++  int passingPet = strncmp(messageeraseescape, "@passpet ", 9) == 0;
++  int passingItem = strncmp(messageeraseescape, "@passitem ", 10) == 0;
++  int sender = -1, receiver = -1, passSlot = -1;
++  if (passingPet || passingItem) {
++    int src, dst;
++    if (sscanf(messageeraseescape + (passingPet ? 9 : 10), "%d %d %d", &src, &dst, &passSlot) == 3 &&
++        src != dst && CHAR_getWorkInt(index, CHAR_WORKBATTLEMODE) == BATTLE_CHARMODE_NONE &&
++        CHAR_getWorkInt(index, CHAR_WORKTRADEMODE) == CHAR_TRADE_FREE) {
++      for (int i = 1; i < CHAR_PARTYMAX; i++) {
++        int member = questOwner(index, i * CHAR_MAXPETHAVE);
++        if (member < 0) continue;
++        int obj = CHAR_getWorkInt(member, CHAR_WORKOBJINDEX);
++        if (obj == src) sender = member;
++        if (obj == dst) receiver = member;
++      }
++    }
++    if (sender < 0 || receiver < 0) {
++      CHAR_talkToCli(index, -1, "@GV no party", CHAR_COLORWHITE);
++      return;
++    }
++  }
++
+   /* 补丁 0088（12-16 老板：宠物给收也改成直接挪）：队长说 "@givepet 队里第几个 宠物栏" / "@takepet 队里第几个 宠物栏"，
+    * 整只宠物换到对方宠物栏的空位，照交易里宠物换主人那段（char/trade.c 宠物<->宠物）改主人、重算、发 K/W 状态。
+    * 骑着的不挪（回 no ride），出战的先取消出战。回 "@GV ok 到了第几栏" 或 "@GV no 原因"，和 0087 共用。 */
+-  if (strncmp(messageeraseescape, "@givepet ", 9) == 0 || strncmp(messageeraseescape, "@takepet ", 9) == 0) {
++  if (passingPet || strncmp(messageeraseescape, "@givepet ", 9) == 0 || strncmp(messageeraseescape, "@takepet ", 9) == 0) {
+     int take = messageeraseescape[1] == 't', who = -1, slot = -1, mem, from, to, pet, dst, fd;
+     char gbuf[64];
+-    sscanf(messageeraseescape + 9, "%d %d", &who, &slot);
+-    if (CHAR_getWorkInt(index, CHAR_WORKPARTYMODE) != CHAR_PARTY_LEADER || who <= 0 || who >= getPartyNum(index)) {
+-      CHAR_talkToCli(index, -1, "@GV no party", CHAR_COLORWHITE); return;
+-    }
+-    mem = CHAR_getWorkInt(index, CHAR_WORKPARTYINDEX1 + who);
+-    if (!CHAR_CHECKINDEX(mem)) { CHAR_talkToCli(index, -1, "@GV no party", CHAR_COLORWHITE); return; }
+-    from = take ? mem : index; to = take ? index : mem;
++    if (passingPet) {
++      from = sender; to = receiver; slot = passSlot;
++    } else {
++      sscanf(messageeraseescape + 9, "%d %d", &who, &slot);
++      if (CHAR_getWorkInt(index, CHAR_WORKPARTYMODE) != CHAR_PARTY_LEADER || who <= 0 || who >= getPartyNum(index)) {
++        CHAR_talkToCli(index, -1, "@GV no party", CHAR_COLORWHITE); return;
++      }
++      mem = CHAR_getWorkInt(index, CHAR_WORKPARTYINDEX1 + who);
++      if (!CHAR_CHECKINDEX(mem)) { CHAR_talkToCli(index, -1, "@GV no party", CHAR_COLORWHITE); return; }
++      from = take ? mem : index; to = take ? index : mem;
++    }
+     if (slot < 0 || slot >= CHAR_MAXPETHAVE) { CHAR_talkToCli(index, -1, "@GV no slot", CHAR_COLORWHITE); return; }
+     pet = CHAR_getCharPet(from, slot);
+     if (!CHAR_CHECKINDEX(pet)) { CHAR_talkToCli(index, -1, "@GV no item", CHAR_COLORWHITE); return; }
+     if (CHAR_getInt(from, CHAR_RIDEPET) == slot) { CHAR_talkToCli(index, -1, "@GV no ride", CHAR_COLORWHITE); return; }
++    if (passingPet && CHAR_getWorkInt(from, CHAR_WORK_PET0_STAT + slot) == PET_STAT_MAIL) {
++      CHAR_talkToCli(index, -1, "@GV no mail", CHAR_COLORWHITE); return;
++    }
+     dst = CHAR_getCharPetElement(to);
+     if (dst < 0) { CHAR_talkToCli(index, -1, "@GV no full", CHAR_COLORWHITE); return; }
+     if (CHAR_getInt(from, CHAR_DEFAULTPET) == slot) {
+       CHAR_setInt(from, CHAR_DEFAULTPET, -1);
+       fd = getfdFromCharaIndex(from);
+       if (fd != -1) { CHAR_setWorkInt(from, CHAR_WORK_PET0_STAT + slot, 0); GmsvServer_KS_send(fd, slot, 0); }
++    }
++    if (passingPet) {
++      CHAR_setWorkInt(from, CHAR_WORK_PET0_STAT + slot, PET_STAT_NONE);
++      CHAR_setWorkInt(to, CHAR_WORK_PET0_STAT + dst, PET_STAT_NONE);
+     }
+     CHAR_setCharPet(from, slot, -1);
+     CHAR_setCharPet(to, dst, pet);
+@@ -1038,16 +1095,20 @@
+   /* 补丁 0087（12-16 老板：给 AI 队友道具不要每次脱离团队、交易锁定再加入）：
+    * 队长说 "@give 队里第几个 背包格" 把自己背包那格整格放进那个队友的背包，"@take 队里第几个 背包格" 从队友背包拿回来。
+    * 不广播；回一行 "@GV ok 到了第几格" 或 "@GV no 原因" 给队长，网页客户端自己拦下。队友算老板自己的，不走交易协议，不离队。 */
+-  if (strncmp(messageeraseescape, "@give ", 6) == 0 || strncmp(messageeraseescape, "@take ", 6) == 0) {
++  if (passingItem || strncmp(messageeraseescape, "@give ", 6) == 0 || strncmp(messageeraseescape, "@take ", 6) == 0) {
+     int take = messageeraseescape[1] == 't', who = -1, slot = -1, mem, from, to, it, ret;
+     char gbuf[128];
+-    sscanf(messageeraseescape + 6, "%d %d", &who, &slot);
+-    if (CHAR_getWorkInt(index, CHAR_WORKPARTYMODE) != CHAR_PARTY_LEADER || who <= 0 || who >= getPartyNum(index)) {
+-      CHAR_talkToCli(index, -1, "@GV no party", CHAR_COLORWHITE); return;
+-    }
+-    mem = CHAR_getWorkInt(index, CHAR_WORKPARTYINDEX1 + who);
+-    if (!CHAR_CHECKINDEX(mem)) { CHAR_talkToCli(index, -1, "@GV no party", CHAR_COLORWHITE); return; }
+-    from = take ? mem : index; to = take ? index : mem;
++    if (passingItem) {
++      from = sender; to = receiver; slot = passSlot;
++    } else {
++      sscanf(messageeraseescape + 6, "%d %d", &who, &slot);
++      if (CHAR_getWorkInt(index, CHAR_WORKPARTYMODE) != CHAR_PARTY_LEADER || who <= 0 || who >= getPartyNum(index)) {
++        CHAR_talkToCli(index, -1, "@GV no party", CHAR_COLORWHITE); return;
++      }
++      mem = CHAR_getWorkInt(index, CHAR_WORKPARTYINDEX1 + who);
++      if (!CHAR_CHECKINDEX(mem)) { CHAR_talkToCli(index, -1, "@GV no party", CHAR_COLORWHITE); return; }
++      from = take ? mem : index; to = take ? index : mem;
++    }
+     if (slot < CHAR_STARTITEMARRAY || slot >= CheckCharMaxItem(from)) { CHAR_talkToCli(index, -1, "@GV no slot", CHAR_COLORWHITE); return; }
+     it = CHAR_getItemIndex(from, slot);
+     if (!ITEM_CHECKINDEX(it)) { CHAR_talkToCli(index, -1, "@GV no item", CHAR_COLORWHITE); return; }

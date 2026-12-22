@@ -9,7 +9,8 @@ import { loadSpr } from '../sprites.ts';
 import { toGbk } from '../net/saproto.ts';
 import { claimSlot, uiUrl, meta, imgButton, showBottomLine } from './skin.ts';
 import { attrBars, paintAttr } from './bars.ts';
-import { loadPetBase, petGrowth, gradeTip, totalGrowth } from './petgrowth.ts';
+import { loadPetBase, petGrowth, gradeTip, gradeLabel, totalGrowth } from './petgrowth.ts';
+import RIDES from '../data/crowd_rides.json' with { type: 'json' };
 import { sfx } from '../sfx.ts';
 
 const EQUIP_NAMES = ['头', '身体', '手', '饰品1', '饰品2', '腰带', '盾', '鞋', '手套'];
@@ -133,6 +134,8 @@ export class Panels {
   onMoveItem: (from: number, to: number) => void = () => {};
   onSelectPet: (no: number) => void = () => {};
   /** 骑上第 no 只宠物；-1 是下来 */
+  battleMount: (s: StatusStore) => { slot: number; hp: number } | undefined = () => undefined;
+  private get rideSlot() { return this.battleMount(this.status)?.slot ?? this.status.player.ridePetNo ?? -1; }
   onRide: (no: number) => void = () => {};
   onSkillUp: (stat: number) => void = () => {};
   /** 宠物改名（发 KN，空串恢复原名） */
@@ -270,6 +273,10 @@ export class Panels {
   /** 状态包到了要重画。from 是谁的包（'self' 或伙伴 id）：不是窗口正在看的人，只刷新状态条和成员牌 */
   render(kind: string, from = 'self') {
     if (kind === 'I') this.refreshBag?.();
+    if (kind === 'P' && from === 'self' && !this.inv.hidden) {
+      const gold = this.inv.querySelector('.bag-gold');
+      if (gold) gold.textContent = String(this.selfStatus.player.gold ?? 0);
+    }
     if (from !== this.viewing) {
       if (from === 'self' && kind === 'P') this.renderBar();
       if (kind === 'P' && !this.memberBar.hidden) this.renderMembers();
@@ -442,7 +449,7 @@ export class Panels {
       box.append(t);
     }
     // 石币：Stone 牌下面的框，右对齐（原版 %7d）
-    txt(p.gold ?? 0, 198, 88, 74, 'right');
+    txt(this.selfStatus.player.gold ?? 0, 198, 88, 74, 'right').classList.add('bag-gold');
     // 人物装备 / 宠物装备页签：宠物装备没做
     const petTab = pos(el('div', 'sk-hit'), 2, 98, 18, 52);
     petTab.title = '宠物装备';
@@ -475,38 +482,67 @@ export class Panels {
     // 最底下一条：原版右边是關閉钮（mx+60, y+422），左边那个“叠加”钮是私服加的（55246，高清包没有），不做
     box.append(imgButton(26042, null, 214, 421, 'abs', '关闭', '关闭道具窗', () => this.toggle(this.inv)));
   }
-  /**
-   * 给伙伴 / 收回的钮（道具窗底下、宠物状况页左下）。
-   * 看自己时是“给伙伴”：只有一个伙伴直接给他，几个伙伴就在鼠标旁边弹名单选；
-   * 看伙伴时是“取回道具 / 收回宠物”：拿回自己身上。没选中道具时钮是灰的。
-   */
+  onPass: (from: string, to: string, kind: 'item' | 'pet', slot: number) => void = () => {};
+  previewRiders: (source: number, slot: number, done: (mask: number) => void) => void = () => {};
+
+  /** 宠物始终显示接收人和骑乘资格。道具只有一名接收人时直接交给他。 */
   private transferBtn(box: HTMLElement, kind: 'item' | 'pet', slot: number, name: string) {
-    const others = this.members().filter((m) => m.id !== 'self');
+    if (slot < 0) return;
+    const from = this.viewing;
+    const others = this.members().filter(m => m.id !== from);
     if (!others.length) return;
     const comp = this.viewingCompanion;
-    // 12-16 老板：原来写「放宠物」像是丢掉，其实是交给伙伴，改叫「给伙伴」；真要丢用宠物状况页的「丢宠物」
-    const label = comp ? (kind === 'item' ? '取回道具' : '收回宠物') : '给伙伴';
-    // 12-16 老板：风格要统一——做成跟「關閉」同一块石板的图钮（tools/ui_d/text_plates.py）
-    const g = comp ? (kind === 'item' ? 99112 : 99113) : 99110;
+    const label = '给伙伴', g = 99110;
     // imgButton 以中心定位，宠物技能用的是左上角坐标。
     const [bx, by] = kind === 'item' ? [62, 421] : [52, PET_ACTION_Y - (meta(g)?.oy ?? 0)];
     const b = imgButton(g, null, bx, by, 'abs', label, '', () => {}) as HTMLButtonElement;
     b.classList.add('sk-transfer', `sk-transfer-${kind}`);
-    const who = comp ? this.members().find((m) => m.id === this.viewing)?.name ?? '伙伴' : others.length === 1 ? others[0].name : '伙伴';
-    b.title = comp ? `把「${name}」从${who}身上拿回来` : `把「${name}」交给${who}`;
-    if (kind === 'pet' && !comp && slot >= 0) {
-      const p = this.status.player;
-      if (p.ridePetNo === slot) { b.disabled = true; b.title = '骑着的宠物不能给，先下来'; }
+    b.title = `转交「${name}」`;
+    if (kind === 'pet' && !comp && this.status.player.ridePetNo === slot) {
+      b.disabled = true; b.title = '骑着的宠物不能给，先下来';
     }
-    if (slot < 0) return;   // 没选中道具时不出这颗钮
     b.onclick = (e) => {
       e.stopPropagation();
-      if (slot < 0 || b.disabled) return;
-      if (comp) { kind === 'item' ? this.onTakeItem(this.viewing, slot) : this.onTakePet(this.viewing, slot); return; }
-      const give = (to: string) => (kind === 'item' ? this.onGiveItem(slot, to) : this.onGivePet(slot, to));
-      if (others.length === 1) { give(others[0].id); return; }
+      if (b.disabled) return;
+      const current = () => kind === 'pet' ? this.status.pets[slot] : this.status.items[slot];
+      const selected = current();
+      const give = (to: string) => {
+        if (!selected || from !== this.viewing || current() !== selected) return showBottomLine('已变化，请重新选择。');
+        if (!comp) return kind === 'item' ? this.onGiveItem(slot, to) : this.onGivePet(slot, to);
+        if (to === 'self') return kind === 'item' ? this.onTakeItem(from, slot) : this.onTakePet(from, slot);
+        this.onPass(from, to, kind, slot);
+      };
+      if (kind === 'item' && others.length === 1) { give(others[0].id); return; }
       this.lastXY = [e.clientX, e.clientY];
-      this.popPick(`「${name}」给谁？`, others.map((m) => [m.name, () => give(m.id)]));
+      const pop = this.popPick(`「${name}」给谁？`, others.map(m => [m.id === 'self' ? '主角' : m.name, () => give(m.id)]));
+      if (kind !== 'pet') return;
+      // 先按原版骑乘图标出造型匹配者，队伍尚未同步时也能看见。实心勾只由服务端确认。
+      const buttons = pop.querySelectorAll('button');
+      const gfx = this.status.pets[slot]?.gfx;
+      buttons.forEach((button, i) => {
+        const m = others[i];
+        const base = (m.id === 'self' ? this.selfStatus : this.statusOf(m.id))?.player.baseGraNo;
+        if (!base || !RIDES.some(([, rider, mount]) => rider === base && mount === gfx)) return;
+        button.append(el('span', 'sk-can-ride pending'));
+        button.setAttribute('aria-label', button.textContent + '，造型匹配');
+        button.title = '造型匹配，尚未确认能骑';
+      });
+      const seat = (id: string, charName?: string) => id === 'self' ? 0 : this.selfStatus.party.findIndex(p => p && p.name === charName);
+      const source = seat(from, this.status.player.name);
+      if (source < 0) return;
+      const seats = others.map(m => seat(m.id, m.charName));
+      this.previewRiders(source, slot, mask => {
+        if (!pop.isConnected || current() !== selected || source !== seat(from, this.status.player.name)) return;
+        buttons.forEach((button, i) => {
+          const n = seats[i], m = others[i];
+          if (n < 0 || !(mask & (1 << n)) || n !== seat(m.id, m.charName)) return;
+          const mark = button.querySelector('.sk-can-ride');
+          if (mark) mark.classList.remove('pending');
+          else button.append(el('span', 'sk-can-ride'));
+          button.setAttribute('aria-label', button.textContent + '，可骑');
+          button.title = '符合骑乘条件，已有坐骑时需先下骑';
+        });
+      });
     };
     box.append(b);
   }
@@ -589,6 +625,7 @@ export class Panels {
     pop.style.left = `${Math.max(4, Math.min(x + 8, innerWidth - r.width - 4))}px`;
     pop.style.top = `${popTop(y, r.height)}px`;
     this.mountPopup(pop);
+    return pop;
   }
 
   /** 双击道具：装备位上的卸下，能装的装上，其他的使用 */
@@ -911,13 +948,14 @@ export class Panels {
   private petNo = 0;
   /** 宠物状态：0 休息 1 等待 4 邮件，另外出战、骑乘看 battlePet / ridePetNo */
   private petStateOf(no: number) {
-    if (this.status.player.ridePetNo === no) return 'ride';
+    if (this.rideSlot === no) return 'ride';
     if (this.status.battlePet === no) return 'battle';
     return ({ 1: 'standby', 4: 'mail' } as Record<number, string>)[this.status.petState[no]] ?? 'rest';
   }
   /** 点状态钮：照原版 menu.cpp 宠物一览窗的切换顺序
    *  休息 → 等待（最多 4 只）→ 出战（没有出战的、血大于 0）→ 邮件（还没有邮件宠物）→ 休息；回休息时能骑就骑上（原版 checkRidePet） */
   private cyclePet(no: number) {
+    if (this.battleMount(this.status)) { showBottomLine('战斗结束后才能调整宠物状态'); return; }
     const pet = this.status.pets[no]; if (!pet) return;
     const st = this.petStateOf(no), states = this.status.petState;
     const hasMail = states.some((v, i) => v === 4 && i !== no);
@@ -945,9 +983,15 @@ export class Panels {
     this.petPreview = undefined;
   }
 
+  private displayPets() {
+    const pets = this.status.pets, mount = this.battleMount(this.status);
+    if (!mount || mount.slot < 0) return pets;
+    return pets.map((pet, i) => pet && i === mount.slot ? { ...pet, hp: mount.hp } : pet);
+  }
+
   /** 宠物窗照原版（menu.cpp 宠物窗 case 0/1/2）：一览 26044、状况 26045、技能 26130，都是整张底图，窗口在 (4,4) */
   private renderPetsSkin() {
-    const box = this.petBox, pets = this.status.pets, p = this.status.player;
+    const box = this.petBox, pets = this.displayPets(), p = this.status.player;
     // 12-16 老板：正在看的那只给了伙伴 / 丢了，先退回一览再定底图（以前底图还是状况页，一览的字压在上面错位）
     if (this.petPage !== 'list' && !pets[this.petNo]) this.petPage = 'list';
     if (this.petPage !== 'status' || this.petPreview?.gfx !== pets[this.petNo]?.gfx) this.stopPetPreview();
@@ -1061,7 +1105,7 @@ export class Panels {
     if (document.documentElement.classList.contains('skin') && meta(26044)) return this.renderPetsSkin();
     const box = this.petBox;
     box.replaceChildren(el('div', 'title', '宠物'), this.closeBtn(this.petBox));
-    const pets = this.status.pets;
+    const pets = this.displayPets();
     if (!pets.some(Boolean)) box.append(el('div', '', '还没有宠物'));
     pets.forEach((pet, no) => {
       if (!pet) return;
@@ -1073,10 +1117,10 @@ export class Panels {
       row.append(iconImg(pet.gfx), petName, el('span', '', `  Lv${pet.level}`));
       const rb = el('button', '', '改名'); rb.onclick = () => this.onClickRenamePet(no); row.append(rb);
       if (this.status.battlePet === no) row.append(el('em', 'tag', '出战中'));
-      else if (this.status.player.ridePetNo !== no) { const b = el('button', '', '设为出战'); b.onclick = () => this.onSelectPet(no); row.append(b); }
+      else if (this.rideSlot !== no && !this.battleMount(this.status)) { const b = el('button', '', '设为出战'); b.onclick = () => this.onSelectPet(no); row.append(b); }
       // 骑宠：服务端只认学过骑乘（learnride ≥ 宠物等级）、忠诚 100、人物造型有对应骑乘图的宠物，不行会在聊天框说原因
-      if (this.status.player.ridePetNo === no) { row.append(el('em', 'tag', '骑乘中')); const b = el('button', '', '下来'); b.onclick = () => this.onRide(-1); row.append(b); }
-      else if (this.status.battlePet !== no && (this.status.player.ridePetNo ?? -1) < 0) { const b = el('button', '', '骑乘'); b.onclick = () => this.onRide(no); row.append(b); }
+      if (this.rideSlot === no) { row.append(el('em', 'tag', '骑乘中')); const b = el('button', '', '下来'); b.disabled = !!this.battleMount(this.status); b.onclick = () => this.onRide(-1); row.append(b); }
+      else if (this.status.battlePet !== no && this.rideSlot < 0 && !this.battleMount(this.status)) { const b = el('button', '', '骑乘'); b.onclick = () => this.onRide(no); row.append(b); }
       card.append(row);
       card.append(el('div', 'petstats', `血 ${pet.hp}/${pet.maxHp}　气 ${pet.mp}/${pet.maxMp}　经验 ${pet.exp < 0 ? "—" : pet.exp}/${pet.maxExp}`));
       card.append(el('div', 'petstats', `攻 ${pet.atk}　防 ${pet.def}　敏 ${pet.quick}`));
@@ -1341,25 +1385,29 @@ export function growthStrip(pet: import('../net/status.ts').Pet, again: () => vo
   const r = petGrowth(pet);
   if (!r.base && pet.petId) { loadPetBase().then(() => { if (petGrowth(pet).base) again(); }); }
   const head = el('div', 'pg-head');
-  head.append(el('span', 'pg-t', '成长率（每升一级）'));
+  head.append(el('span', 'pg-t', r.grade ? `同种均值 ${totalGrowth(r.ref!.avg).toFixed(2)}` : '成长率（每升一级）'));
   if (r.grade) {
-    const g = el('span', 'pg-grade', r.grade.name); g.style.color = r.grade.color; g.style.borderColor = r.grade.color;
+    const g = el('span', 'pg-grade', gradeLabel(r)); g.style.color = r.grade.color; g.style.borderColor = r.grade.color;
     g.title = gradeTip(r); head.append(g);
     g.onmouseenter = () => showBottomLine(gradeTip(r).split('\n')[0]);
   }
   wrap.append(head);
   const tb = el('div', 'pg-tab');
-  tb.append(...['', '这只', '同种下限', '平均', '上限'].map((x) => el('span', 'pg-h', x)));
-  const columns = [r.growth, r.ref?.min, r.ref?.avg, r.ref?.max];
+  tb.append(...['每级', '理论', r.from === 'estimate' ? '估算' : '实际', '最低', '平均', '最高'].map(x => el('span', 'pg-h', x)));
+  const columns = [r.theory, r.growth, r.ref?.min, r.ref?.avg, r.ref?.max];
   const row = (name: string, value: (g: number[]) => number) => {
-    tb.append(el('span', 'pg-h', name), ...columns.map((g, i) => el('span', i === 0 ? 'pg-v' : '', g ? value(g).toFixed(2) : '—')));
+    tb.append(el('span', 'pg-h', name), ...columns.map((g, i) => {
+      const score = i === 0 ? r.theoryScore : i === 1 ? r.score : undefined;
+      const n = g && (value === totalGrowth && score != null ? score : value(g));
+      return el('span', i === 0 ? 'pg-v' : '', n?.toFixed(2) ?? '—');
+    }));
   };
   ['血', '攻', '防', '敏'].forEach((name, i) => row(name, g => g[i]));
-  if (r.growth) {
-    tb.classList.add('pg-scored');
-    row('总成长', totalGrowth);
-    tb.title = '总成长 = 攻 + 防 + 敏，血量单列';
-  } else if (r.note) wrap.append(el('div', 'pg-note', r.note));
-  if (r.growth || r.ref) wrap.append(tb);
+  tb.classList.add('pg-scored');
+  row('总成长', totalGrowth);
+  tb.title = '理论成长决定先天资质，实际成长按升级记录计算。总成长 = 攻 + 防 + 敏，血量单列';
+  wrap.append(tb);
+  if (!r.theory) wrap.append(el('div', 'pg-note', '缺少成长点，无法评定先天资质'));
+  else if (!r.growth && r.note) wrap.append(el('div', 'pg-note', r.note));
   return wrap;
 }

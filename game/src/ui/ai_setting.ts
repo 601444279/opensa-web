@@ -255,7 +255,7 @@ export class AiSettingWindow {
     pair(2, 0, 0, (u) => stepCure(s, mg, u));
     pair(4, 1, 0, (u) => stepTarget(s, mg, 0, u));
     pair(6, 2, 0, (u) => stepLimit(s, 0, u));
-    pair(22, 0, 1, () => { s.bloodMp = !s.bloodMp; });
+    pair(22, 0, 1, () => { s.bloodMp = s.bloodMp === false; });
     pair(8, 2, 1, (u) => stepLimit(s, 1, u));
     pair(10, 0, 2, (u) => stepFirst(s, mg, u));
     pair(12, 1, 2, (u) => stepTarget(s, mg, 2, u));
@@ -267,7 +267,7 @@ export class AiSettingWindow {
     for (let i = 0, dy = 102; i < 5; i++, dy += 36) {
       let str: string | null = null;
       if (i === 4) str = '普通攻击';
-      else if (i === 1) str = s.bloodMp ? '嗜血成性' : '使用道具';
+      else if (i === 1) str = s.bloodMp === false ? '使用道具' : '嗜血优先';
       else if (s.method[i] >= 0 && s.method[i] < MAX_MAGIC) str = mg[s.method[i]]?.name ?? null;
       else if (s.method[i] === MAX_MAGIC) str = '使用道具';
       txt(str ?? '不能使用', 85, dy);

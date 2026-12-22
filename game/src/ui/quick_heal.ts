@@ -87,8 +87,33 @@ function refill(hs: Healer[], caster: Healer): boolean {
 }
 
 let running = false;
+let pending = false;
 /** 一键补血 / 战后自动补血正在进行（原地遇敌等它补完再开下一场） */
-export function healing(): boolean { return running; }
+export function healing(): boolean { return running || pending; }
+// 逃跑拆队后按实际归队情况重新取名单。正在补血时等上一轮结束，避免请求被吞。
+export function afterBattleHeal(valid: () => boolean, waiting: () => boolean, heal: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let deadline = 0;
+  function attempt() {
+    timer = undefined;
+    pending = false;
+    if (!valid()) return;
+    if (running || (waiting() && Date.now() < deadline)) {
+      pending = true;
+      timer = setTimeout(attempt, 250);
+      return;
+    }
+    heal();
+  }
+  return (initial: boolean) => {
+    if (timer && !initial) return;
+    if (timer) clearTimeout(timer);
+    pending = true;
+    if (initial) deadline = Date.now() + 6000;
+    timer = setTimeout(attempt, initial ? 1500 : 500);
+  };
+}
+
 export async function quickHeal(d: QuickHealDeps) {
   if (running) return;
   const upTo = d.upTo ?? 1, hs = d.healers;
@@ -143,5 +168,12 @@ export async function quickHeal(d: QuickHealDeps) {
       await new Promise(r => setTimeout(r, 250));
     }
   } finally { running = false; }
-  if (d.auto && healed) d.say('战后已自动补血');
+  if (d.auto && !d.inBattle()) {
+    const left = wounded(hs, upTo);
+    if (left.length) {
+      const u = left[0], s = hs[u.owner].status;
+      const name = u.pet < 0 ? s.player.name : s.pets[u.pet]?.freeName || s.pets[u.pet]?.name;
+      d.say(`战后还有 ${left.length} 个目标未补到${Math.round(upTo * 100)}%，${name}剩 ${u.hp}/${u.max}。请检查肉、补血精灵和气力，可按 B 用备用药。`);
+    } else if (healed) d.say('战后已自动补血');
+  }
 }

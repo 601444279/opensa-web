@@ -32,7 +32,7 @@ export interface PlayerStatus {
   earth: number; water: number; fire: number; wind: number;
   gold: number; name: string; freeName: string; dp: number; titleNo: number; transmigration: number;
   /** 正骑着的宠物格，-1 没骑；learnride 是学过的骑乘等级上限（0 没学） */
-  ridePetNo: number; learnride: number;
+  ridePetNo: number; learnride: number; baseGraNo: number;
 }
 export interface Item {
   slot: number; name: string; name2: string; color: number; memo: string; gfx: number;
@@ -62,7 +62,7 @@ export interface Pet {
   /** 抓到/得到时的 血/攻/防/敏/等级（服务端 _PETCOM_，补丁 0075 打开；老宠物是 0），算成长率用 */
   yhp?: number; yatk?: number; ydef?: number; yquick?: number; ylv?: number;
   /** 宠物模板号（enemybase）和成长档 0~5（补丁 0075 带在全量 K 末尾） */
-  petId?: number; petRank?: number;
+  petId?: number; petRank?: number; allocPoint?: number;
 }
 
 // P 消息按位掩码给出变化的字段，顺序从第 1 位开始（第 0 位为 1 表示全部字段都在）
@@ -213,10 +213,13 @@ export class StatusStore {
         while (k < t.length && /^-?\d+$/.test(t[k])) k++;
         pet.name = this.text(t[k] ?? ''); pet.freeName = this.text(t[k + 1] ?? '');
         // 名字后面：_PETCOM_ 的 抓到时 血|攻|防|敏|等级、_NEW_RIDEPETS 的能不能骑、补丁 0075 的 模板号|成长档（server char.c CHAR_makeStatusString 'K'）
+        // 0196 在成长档后追加四项成长点，旧服尾随的空字段不能当作 0。
+        delete pet.allocPoint;
         const tail = t.slice(k + 2).map(Number);
         if (tail.length >= 8 && tail.slice(0, 8).every(Number.isFinite)) {
           [pet.yhp, pet.yatk, pet.ydef, pet.yquick, pet.ylv] = tail.slice(0, 5);
           pet.petId = tail[6]; pet.petRank = tail[7];
+          if (Number.isInteger(tail[8]) && tail[8] > 0 && tail[8] <= 0xffffffff) pet.allocPoint = tail[8];
         }
       } else {
         let i = 1;

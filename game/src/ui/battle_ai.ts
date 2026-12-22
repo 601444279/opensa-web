@@ -5,7 +5,7 @@
 // 开关是 PageUp / PageDown（ai_mode.ts）；设定在「动作 → 自动战斗设定」，原版细项按账号存。
 // 设定照原版存成三排数：AI_method[5]、AI_target[5]、AI_limit[5]，五行依次是 补血、补气、首次、复活、攻击。
 
-import { bloodCommand, type Training } from './profession_training.ts';
+import { recoverMp, type Training } from './profession_training.ts';
 import type { Item, Magic, PetSkill, ProSkill } from '../net/status.ts';
 import { attackMagic, healClaimed, isMirrorMagic, mpCost, supportAction, sweepTarget } from './battle_support.ts';
 import { petCommand } from './pet_ai.ts';
@@ -162,13 +162,8 @@ export function chooseAction(ctx: AiContext, set: AiSetting): AiResult {
       if (s) { safety = true; player = s.cmd; label = s.label; }
     }
     if (!player && ctx.mp < ctx.maxMp * limit[1] / 100) {
-      if (set.bloodMp && ctx.proSkills?.some(k => k?.use && k.id === 11)) {
-        const cmd = bloodCommand(ctx.proSkills, me, ctx.mp, ctx.catching);
-        if (cmd) { player = cmd; label = '嗜血成性'; }
-      } else {
-        const it = ctx.items.find(i => i && has(i.memo, '气', '回复') && !i.memo.includes('气绝'));
-        if (it) { player = `I|${X(it.slot)}|${X(ctx.myNo)}`; label = '使用回复气力道具'; }
-      }
+      const cmd = recoverMp(ctx.proSkills, ctx.items, me, ctx.mp, ctx.catching, set.bloodMp);
+      if (cmd) { player = cmd; label = cmd.startsWith('P|') ? '嗜血成性' : '使用回复气力道具'; }
     }
     // 原版这里：人血低、或者宠物血低 / 倒了，又没设补血精灵（或气不够）就逃跑——包里没肉以后，宠物一掉到三成以下 AI 就回回逃。
     // 老板 12-10 嫌“AI 一直逃跑”，改成：

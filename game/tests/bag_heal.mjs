@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { quickHeal } from '../src/ui/quick_heal.ts';
+import { afterBattleHeal, healing, quickHeal } from '../src/ui/quick_heal.ts';
 import { planClean, dropConfirmed } from '../src/ui/bag_clean.ts';
 
 test('一键补血能从伙伴包里用药，战后自动补不动备用药', async () => {
@@ -103,4 +103,47 @@ test('海族精工的珊瑚和火山岩归素材，海水和碎片保留任务�
   }
   assert.equal(category(item('纯净的海水')), 0);
   assert.equal(category(item('火山岩碎片1')), 0);
+});
+
+test('逃跑等归队，超时先补在队成员，晚归队再补，开战取消旧请求', t => {
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  let active = false, count = 1;
+  const calls = [];
+  const schedule = afterBattleHeal(()=>!active, ()=>count<5, ()=>calls.push(count));
+  const tick = n => t.mock.timers.tick(n);
+  schedule(true);
+  tick(1500);
+  assert.equal(healing(),true);
+  count = 4;
+  schedule(false);
+  tick(4500);
+  assert.deepEqual(calls,[4]);
+  count = 5;
+  schedule(false);
+  tick(500);
+  assert.deepEqual(calls,[4,5]);
+  schedule(true);
+  active = true;
+  tick(1500);
+  assert.equal(healing(),false);
+  assert.deepEqual(calls,[4,5]);
+});
+
+test('补血期间归队会排队，部分回血不报已补完，保留备用药', async () => {
+  const messages = [], calls = [];
+  const player = {name:'阿石',hp:20,maxHp:100,mp:0};
+  const meat = {slot:9,name:'小块肉',memo:'耐久力20回复',field:0,target:1};
+  const items = [];
+  items[9]=meat;
+  items[10]={...meat,name:'耐久力回复药',slot:10};
+  const healer = {status:{player,items,party:[],pets:[],magics:[]},
+    useItem(slot) { assert.equal(slot,9); items[9]=null; player.hp=40; }};
+  const schedule = afterBattleHeal(()=>true,()=>false,()=>calls.push('归队'));
+  const run = quickHeal({auto:true,upTo:0.8,healers:[healer],inBattle:()=>false,say:s=>messages.push(s)});
+  schedule(false);
+  await run;
+  assert.match(messages.join(''),/阿石剩 40\/100/);
+  assert.doesNotMatch(messages.join(''),/已自动补血/);
+  await new Promise(resolve=>setTimeout(resolve,550));
+  assert.deepEqual(calls,['归队']);
 });

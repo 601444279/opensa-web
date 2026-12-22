@@ -1,12 +1,20 @@
 # OpenSA Web · 石器时代 8.0
 
-**[v8.0.16 累积补丁安装教程](docs/update.md)** · 已有 v8.0.3 至 v8.0.15 的玩家只需下载约 2.6 MB 补丁。新玩家先装下方完整包，再装补丁。 更新后在登录页右下角核对版本号。
+**[v8.0.17 累积补丁安装教程](docs/update.md)** · 已有 v8.0.3 至 v8.0.16 的玩家只需下载约 2.9 MB 补丁。新玩家先装下方完整包，再装补丁。 更新后在登录页右下角核对版本号。
 
 [📝 提交问题和建议](https://my.feishu.cn/share/base/shrcn0HR0n3sd3iPHy4bqZ7ZQ2e) · [📋 查看反馈处理进度](https://my.feishu.cn/base/NFRvbjU0taG5WcsFh75cZHUin7b) · QQ 交流群 **1128019690**
 
 反馈表免登录，可匿名提交、上传截图。只需选择类别，填写具体描述。
 
 ## 近期重要更新
+
+### 12 月 22 日 · [v8.0.17](https://github.com/601444279/opensa-web/releases/tag/v8.0.17) · [下载累积补丁](https://github.com/601444279/opensa-web/releases/download/v8.0.17/OpenSA-Update-8.0.17.zip)
+
+- **四村复原**　调整四个出生村、渔村室内、NPC 和传送点，保留后期任务入口和高清材质。虚空之界从迷宫入口开始，任务里有七段传送提示。
+- **满点主线**　打开任务面板，点「跟随主线」。依次查看 20 项计分、五块勾玉、英雄的祝福和泪之石，显示当前经验倍率和本机在线时间。同转伙伴跟队转生时共享队长本轮计分。更新不会补写旧档历史分数，也不会赠送道具。
+- **宠物养成**　1 级可看先天评级和理论成长，升级后另列实测成长。宠转资格按任务领取记录永久解锁。伙伴之间可直接转交宠物和道具，宠物店能选择在队伙伴的宠物。
+
+[查看战斗与数值改动](docs/update.md)
 
 ### 12 月 22 日 · [v8.0.16](https://github.com/601444279/opensa-web/releases/tag/v8.0.16) · [下载累积补丁](https://github.com/601444279/opensa-web/releases/download/v8.0.16/OpenSA-Update-8.0.16.zip)
 

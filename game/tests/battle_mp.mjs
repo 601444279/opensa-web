@@ -98,3 +98,25 @@ test('伙伴野战按本人的勾选出招，关掉练习保留勾选，主角�
   assert.deepEqual(trainingFor(status),{enabled:false,ids:[6]});
   assert.deepEqual(trainingFor({...status,player:{name:'乙'}}),{enabled:true,ids:[1]});
 });
+
+test('隔离服实战回放逐次显示职业技能、精灵与效果，旧服名字仍可读',async()=>{
+  const {Stage}=await import('../src/ui/battle_movie.ts');
+  const events=[];
+  const ui=Object.assign(Object.create(BattleUI.prototype),{
+    units:new Map([[0,{name:'队长'}],[15,{name:'凯比特'}]]),myNo:0,unitEls:new Map(),
+    addEntry:e=>events.push(e.text),
+  });
+  const stage=new Stage({sound(){},other:(tag,parts)=>ui.movie([tag,...parts].join('|')),loadSpr:async()=>null});
+  const line='Bz|a0|p:嗜血成性|B$|a0|i57264E|m32|18D41|18D3C|FFFFFFFF|s0|t0|l0|0|64|FFF8|FFCD|0|0|o0|o1|o0|s0|0|0|1|0|r0|FF|0|0|6|0|5711438|BD|r0|1|1|m2|'+
+    'Bz|a0|m:镜子的精灵 Lv1|BJ|a0|m20|e188F8|e18902|r0|FF|'+
+    'Bz|a0|p:火山泉|B$|a0|i57264E|m16|18D41|18D38|FFFFFFFF|s0|t0|l0|0|FFFFFFCE|FFF8|FFCD|0|0|o0|o1|o0|s0|0|0|1|0|rF|FF|F|F|6B|0|5711438|';
+  stage.play(line);
+  for(let i=0;stage.playing && i<500;i++) stage.tick();
+  assert.equal(stage.playing,false);
+  assert.deepEqual(events,['队长 释放职业技能 嗜血成性','队长 耐久力 -6','队长 气力 +2','队长 释放精灵 镜子的精灵 Lv1','队长 释放职业技能 火山泉','队长 造成伤害　凯比特 107']);
+  assert.equal(ui.mp,22);
+  ui.movie('Bz|aF|s:五段攻击|');
+  assert.equal(events.at(-1),'凯比特 释放技能 五段攻击');
+  ui.movie('BJ|a0|n:滋润的精灵 Lv2|m4|e1|e2|r0|FF|');
+  assert.equal(events.at(-1),'队长 释放精灵 滋润的精灵 Lv2');
+});

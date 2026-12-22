@@ -73,9 +73,13 @@ try { const v = Number(localStorage.getItem(skey(KEY))); if (LINES.includes(v)) 
 class Idle {
   on = false;
   private lastStay = 0;
-  /** 上一场打完的时间（0 = 这次开挂后还没打过） */
+  /** 由战斗退场事件记时，包括预约开启和两次轮询之间结束的战斗 */
   private lastEnd = 0;
-  private wasBattle = false;
+  private waitingForTeam: () => boolean = () => false;
+  onBattleEnd(waitingForTeam: () => boolean) {
+    this.lastEnd = Date.now();
+    this.waitingForTeam = waitingForTeam;
+  }
   battles = 0;
   exp = 0;
   /** 宠物拿到的经验（人物打低等级怪常常是 0，宠物有） */
@@ -232,19 +236,17 @@ class Idle {
   private step() {
     const w = this.w;
     if (!this.on || !w) return;
-    if (this.inBattle()) { this.wasBattle = true; return; }
-    if (this.wasBattle) { this.wasBattle = false; this.lastEnd = Date.now(); }
+    // 战斗中预约开启、刚开第一次轮询时也必须等归队和全队回血。
+    if (this.inBattle() || healing() || this.waitingForTeam()) return;
+    const now = Date.now();
+    if (this.lastEnd && now - this.lastEnd <= 4000) return;
     const me = w.tile();
     if (!me) return;
     if (me.floor !== this.origin.floor || Math.max(Math.abs(me.x - this.origin.x), Math.abs(me.y - this.origin.y)) > 3) { this.stop('原地遇敌停了：被传送到别处了'); return; }
     const why = this.unsafe();
     if (why) { this.stop(`原地遇敌停了：${why}`); return; }
     // 12-16 老板：别靠来回走撞遇敌（每步约 4%），每 1.5 秒请服务端直接开一场；来回走照旧，服务端没打补丁也不坏
-    const now = Date.now();
-    // 12-16 老板：留出补血时间——战后自动补血 1.5 秒后才开始（main.ts battle.onEnd），所以打完至少等 4 秒，补血进行中也等它补完
-    const restOk = !this.lastEnd || (now - this.lastEnd > 4000 && !healing());
-    if (restOk && now - this.lastStay > 1500) { this.lastStay = now; w.stayEncount(); }
-    if (!restOk) return;   // 补血期间站着别走，免得走路撞上遇敌把补血打断
+    if (now - this.lastStay > 1500) { this.lastStay = now; w.stayEncount(); }
     if (w.busy()) return;
     const t = this.toOther ? this.other! : this.origin;
     if (me.x === t.x && me.y === t.y) { this.toOther = !this.toOther; return; }

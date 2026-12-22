@@ -116,3 +116,102 @@ test('骑乘回力镖从两排边位起手，逐个命中后归位并继续下�
     assert.equal(stage.actors.get(10).life,495);
   }
 });
+
+test('缺少 100502 动作表时，回力镖飞出和回收都能看到旋转帧', async () => {
+  const ready = new Set();
+  const stage = new Stage({
+    sound(){}, other(){}, preloadImg: bmp => ready.add(bmp),
+    loadSpr: async no => no >= 25670 && no <= 25677
+      ? { still: { bmp: 8590 + no - 25670, w: 28, h: 66, ox: -10, oy: -52 } } : null,
+  });
+  const a = new Actor(0,540,352,3,500,500);
+  const target = new Actor(10,158,288,7,500,500);
+  stage.actors.set(0,a);
+  stage.actors.set(10,target);
+  stage.play('BO|a0|rA|f2|d66|p0|FF|');
+  const out = new Set(), back = new Set();
+  for (let i = 0; stage.playing && i < 400; i++) {
+    stage.tick();
+    await Promise.resolve();
+    const b = a.boom;
+    if (b && !b.e.hide && ready.has(b.an.frame?.bmp)) (b.back ? back : out).add(b.an.frame.bmp);
+  }
+  assert.equal(out.size,8);
+  assert.equal(back.size,8);
+  assert.equal(target.life,398);
+  assert.equal(stage.playing,false);
+});
+
+function replay(line, spr, actorSpr) {
+  const sounds = [], seen = new Map();
+  const stage = new Stage({sound:n=>sounds.push(n),other(){}});
+  stage.spr = spr;
+  for (const no of [0,1,10,15]) stage.actors.set(no,new Actor(no,no<10?540:158,no<10?352:288,no<10?3:7,500,500));
+  stage.actors.get(0).spr = actorSpr;
+  stage.play(line);
+  for (let i=0; i<600 && stage.playing; i++) {
+    stage.tick();
+    for (const e of stage.effects) {
+      if (e.anim?.frame && !e.hide && !seen.has(e.sprNo)) seen.set(e.sprNo,[e.x,e.y]);
+    }
+  }
+  assert.equal(stage.playing,false);
+  return {sounds,seen,target:stage.actors.get(10)};
+}
+const shortFx = (snd=0) => ({actions:{0:{0:{time:48,frames:[{bmp:1},{bmp:2,snd},{bmp:3}]}}}});
+
+test('召唤法术的16位和32位负偏移都在场内，保留非首帧原声', () => {
+  const line = 'B$|a0|i57264E|m16|18D41|18D38|FFFFFFFF|s0|t0|l0|0|FFFFFFCE|FFF8|FFCD|0|0|o0|o1|o0|s0|0|0|1|0|rF|FF|F|F|6B|0|5711438|';
+  const {seen,sounds} = replay(line,n=>shortFx(n===101697?304:397));
+  assert.deepEqual(seen.get(101697),[532,301]);
+  assert.deepEqual(seen.get(101688),[158,238]);
+  assert.deepEqual(sounds,[304,397]);
+});
+
+test('群体精灵的无声动画有施法和回复音，两个目标同拍只响一次', () => {
+  const {seen,sounds} = replay('BJ|a0|m20|e188F8|e188F9|r0|r1|FF|',()=>shortFx());
+  assert.deepEqual([...seen.keys()],[100600,100601]);
+  assert.deepEqual(sounds,[100,102]);
+});
+
+test('职业技能命中后特效和宠物属性攻击都播放，普通攻击不沿用上次特效', () => {
+  const {seen,sounds,target} = replay('B+|a0|rA|f800002|dA|p0|e1|s18D41|h18D36|FF|BH|a0|rA|f10002|dA|p0|g46|FF|',n=>shortFx(n===101686?395:100));
+  assert.deepEqual([...seen.keys()],[101697,101686,101403]);
+  assert.equal(sounds.filter(n=>n===395).length,1);
+  assert.equal(target.life,480);
+});
+
+test('造型缺投掷方向和命中标记时，普攻、弓、斧、石和回旋镖仍只命中一次', () => {
+  for (const cmd of ['BH|a0','BB|a0|w0','BB|a0|w1','BB|a0|w2','BO|a0']) {
+    const {target,seen,sounds} = replay(cmd+'|rA|f2|dA|p0|FF|',()=>shortFx(),shortFx());
+    assert.equal(target.life,490,cmd);
+    if (!cmd.startsWith('BH')) assert.ok(seen.size,cmd);
+    assert.ok(sounds.length,cmd);
+  }
+});
+
+test('短法术等首图解码，坏图不会无限卡住，常驻状态非首帧原声只响一次', () => {
+  const sounds = [];
+  const stage = new Stage({sound:n=>sounds.push(n),other(){},imgReady:()=>false});
+  stage.spr = () => shortFx(300);
+  const a = new Actor(0,540,352,3,500,500);
+  stage.animFx(100600,a,'magic',0);
+  for (let i=0;i<10;i++) stage.tick();
+  assert.deepEqual(sounds,[]);
+  for (let i=0;i<40;i++) stage.tick();
+  assert.equal(stage.effects.length,0);
+  stage.animFx(100551,a,'status',0);
+  for (let i=0;i<20;i++) stage.tick();
+  assert.deepEqual(sounds,[300,300]);
+});
+
+test('攻击帧引用缺失的宠物叫声时改用挥动声，正常音效不变', () => {
+  for (const n of [409,410,332,63]) {
+    const a = new Actor(0,540,352,0,500,500);
+    a.spr = shortFx(n);
+    a.act = 0;
+    a.pattern(false);
+    a.pattern(false);
+    assert.deepEqual(a.se,[n===63?63:5]);
+  }
+});

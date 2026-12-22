@@ -69,3 +69,29 @@ test('切回页面时恢复丢失的锁，停止后迟到的授权立即释放',
   assert.equal(held, 0);
   assert.equal(requests, 2);
 });
+
+test('首次开原地遇敌、等归队、晚归补血期间都不走动也不请求开战', async t => {
+  const { afterBattleHeal } = await import('../src/ui/quick_heal.ts');
+  t.mock.timers.enable({apis:['setTimeout','Date'],now:10000});
+  t.after(() => idle.stop(''));
+  const calls = [];
+  const w = {...world, prepareItems:async()=>true,busy:()=>false,stayEncount:()=>calls.push('开战'),walkTo:()=>calls.push('走动')};
+  idle.attach({world:w,status,say(){},inBattle:()=>false});
+  const schedule = afterBattleHeal(()=>true,()=>false,()=>calls.push('补血'));
+  schedule(true);
+  await idle.start();
+  idle.step();
+  assert.deepEqual(calls,[]);
+  let waiting = true;
+  idle.onBattleEnd(()=>waiting);
+  t.mock.timers.tick(6500);
+  idle.step();
+  assert.deepEqual(calls,['补血']);
+  waiting = false;
+  schedule(false);
+  idle.step();
+  assert.deepEqual(calls,['补血']);
+  t.mock.timers.tick(500);
+  idle.step();
+  assert.deepEqual(calls,['补血','补血','开战','走动']);
+});

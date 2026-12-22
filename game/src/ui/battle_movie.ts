@@ -9,7 +9,20 @@
 //
 // 这一版照做的：普通攻击整套（跑过去、出手、打中帧结算、定格、挨打后退和抖动、走回、连击换目标、Miss、闪避、防御、暴击星、
 // 打中火花、反击、倒下慢放和头上转圈的星星、打飞出画面）、伤害数字弹跳、不听指挥（BX）、捕捉（BT）、逃跑（BE）、换宠物（BS）、
-// 精灵特效（BJ）、回复和扣数值（BD）、异常状态图标（BM）。别的指令（技能战斗模组、偷窃、召唤……）只交回 battle.ts 写日志。
+// 精灵特效（BJ）、回复和扣数值（BD）、异常状态图标（BM）。职业技能（B+）、召唤（B$）和属性攻击也按战报播放。
+
+import { SE_TABLE } from '../se_table.ts';
+
+// 只有无配音的特效用这些现有音效。原帧有声音时保留原来的时机。
+function spellSound(no: number) {
+  if (no >= 101402 && no <= 101410 && no !== 101406) return [314, 302, 308, 320][(no - 101402) % 5];
+  if (no >= 100601 && no <= 100604 || no >= 100607 && no <= 100609) return 102;
+  if (no === 100611 || no === 100612) return 212;
+  if (no === 101631 || no === 101632) return 251;
+  if (no === 101769 || no === 101770 || no === 101773 || no === 101774) return 400;
+  if (no >= 101777 && no <= 101797) return [308, 314, 302, 320][Math.floor((no - 101777) / 6)];
+  return 100;
+}
 
 export type SprFrame = { bmp: number; w: number; h: number; ox: number; oy: number; dx?: number; dy?: number; snd?: number };
 export type SprJson = { still?: SprFrame; actions?: Record<string, Record<string, { time: number; frames: SprFrame[] }>> } | null;
@@ -97,7 +110,8 @@ const SPR_MIRROR = 100650, SPR_BARRIOR = 100651, SPR_KYUSYU = 100652;
 const ICON_CRUSH = 26515, ICON_GUARD_BREAK = 26514;
 const ATT_G_CRASH = 1 << 8;
 /** 职业技能打中（原版 ATT_ATTPREPROSKILL）：目标身上放 B+ 带来的后段动画 */
-const ATT_ATTPREPROSKILL = 1 << 22;
+const ATT_ATTPREPROSKILL = 1 << 22, ATT_ATTNEXTPROSKILL = 1 << 23;
+const ELEMENT_FX = [101403, 101404, 101402, 101405, 101408, 101409, 101407, 101410];
 const HIT_STOP_TIM = 8;
 const VCT_DIE = 250;
 const SCREEN_W = 720, SCREEN_H = 480, SCREEN_OUT = 106;
@@ -174,10 +188,10 @@ export class Cmd {
   /** 下一段开头是不是这个小写前缀（原版 BattleCmd[command_point] == 'p'） */
   next(prefix: string) { return (this.t[this.i] ?? '').startsWith(prefix); }
   /** 一段的 标志|伤害|骑宠伤害（p）；带属性强化、属性转换的还跟一个 g（技能号，原版 _ATTDOUBLE_ATTACK 读进 BATTLEGRANO），先读掉免得当成下一个目标 */
-  hit(): [number, number, number] {
+  hit(): [number, number, number, number] {
     const k = this.num(), pow = this.num(), pet = this.next('p') ? this.num() : 0;
-    if (this.next('g')) this.num();
-    return [k, pow, pet];
+    const skill = this.next('g') ? this.num() : -1;
+    return [k, pow, pet, skill];
   }
   /** 原版 get_next_flg：偷看下一段（目标|标志）的标志，不挪位置 */
   peekFlag(): number {
@@ -225,7 +239,7 @@ export class Actor {
   damageAng = 0;
   // 出手时用到的
   target: Actor | null = null;
-  kind = 0; pow = 0; petPow = 0;
+  kind = 0; pow = 0; petPow = 0; skill = -1;
   /** 原版 ATR_ATTACK_KIND(1, 被打的人)：这一下带不带“必死” */
   deathFlag = false;
   /** 这一下是自己打在镜子上挨的（原版看 ATTACK_KIND(0,自己) 的 REFLEX 位；我们单记一个，免得被打的人身上留着上回出手的位） */
@@ -275,9 +289,18 @@ export class Actor {
     if (this.frameTim > 0) { this.frameTim--; return false; }
     const acts = this.spr?.actions;
     let anim = acts?.[String(this.act)]?.[String(this.dir)];
+    // 骑乘造型常只有普通攻击。优先借同朝向的攻击，再找邻近方向，不能拿待机帧空挥。
+    const attacking = this.no >= 0 && !loop && (this.act === ANIM.ATTACK || this.act === ANIM.THROW);
+    if (attacking && !anim?.frames.length) {
+      for (const delta of [0, 1, -1, 2, -2, 3, -3, 4]) {
+        const dir = (this.dir + delta + 8) % 8;
+        anim = acts?.[this.act]?.[dir] ?? acts?.[ANIM.ATTACK]?.[dir];
+        if (anim?.frames.length) break;
+      }
+    }
     // 特效（编号 -1）只画了一个方向时，朝向设成别的也照放这一个（召唤咒术会给主特效设朝向）
     if (!anim && this.no === -1 && acts?.[String(this.act)]) anim = Object.values(acts[String(this.act)])[0];
-    if (!anim) {
+    if (!anim?.frames.length) {
       // 原版：没有这个动作时，攻击直接算打中（finishMissingAnimation），别的退回站着
       if ((this.act === ANIM.ATTACK || this.act === ANIM.THROW) && !loop) { if (this.frameI === 0) { this.frameI = 1; this.hit = 10000; return false; } return true; }
       anim = acts?.[String(ANIM.STAND)]?.[String(this.dir)] ?? (acts ? Object.values(acts[String(ANIM.STAND)] ?? {})[0] : undefined);
@@ -294,7 +317,17 @@ export class Actor {
     }
     const f = anim.frames[this.frameI];
     // 帧上带的号：小于 10000 是这一帧要放的音效（挥拳、叫声），10000 起是“打中”
-    if (f.snd) { if (f.snd >= 10000) this.hit = f.snd; else this.se.push(f.snd); }
+    if (f.snd) {
+      if (f.snd >= 10000) this.hit = f.snd;
+      // 素材包缺一角鲸、老鹰原声。其余无映射的攻击音用挥动声。
+      else if (f.snd === 409 || f.snd === 410 || (attacking && !SE_TABLE[f.snd])) this.se.push(5);
+      else this.se.push(f.snd);
+    }
+    // 没有收尾命中标记时只补一次。多段攻击保留前面的连击，最后一下负责结算。
+    if (attacking && !anim.frames.some(fr => fr.snd && fr.snd >= 10000 && fr.snd < 10100)) {
+      const last = anim.frames.reduce((i, fr, j) => (fr.snd ?? 0) >= 10100 ? j : i, -1);
+      if (this.frameI === (last < 0 ? Math.floor(anim.frames.length / 2) : last)) this.hit = 10000;
+    }
     this.frame = f;
     this.frameI++;
     this.frameTim = per - 1;
@@ -380,7 +413,7 @@ export interface Effect {
   mode?: 'magic' | 'status' | 'piyo' | 'fly' | 'mark';
   kill?: boolean;
   speed?: number; done?: () => void;
-  ready?: boolean;
+  ready?: boolean; sounded?: boolean;
 }
 
 export interface StageHooks {
@@ -393,6 +426,8 @@ export interface StageHooks {
   spawn: (no: number, u: { gfx: number; level: number; hp: number; name: string; maxHp: number }) => Actor | null;
   /** 取原版动画图号的动作帧（特效、星星） */
   loadSpr: (no: number) => Promise<SprJson>;
+  preloadImg?: (bmp: number) => void;
+  imgReady?: (bmp: number) => boolean;
   /** 换背景音乐（原版 play_bgm），返回换之前放的那首 */
   bgm: (no: number) => number;
   /** BK 画面右上的文字框：给几行字打开，null 关掉 */
@@ -407,6 +442,12 @@ export class Stage {
   effects: Effect[] = [];
   private slow = 0;
   private tickNo = 0;
+  private effectSounds = new Set<number>();
+  private effectSound(n: number, x: number) {
+    if (this.effectSounds.has(n)) return;
+    this.effectSounds.add(n);
+    this.hooks.sound(n, x);
+  }
   private cmd: Cmd | null = null;
   /** 原版 p_master：当前这条指令的状态 */
   private m = { busy: false, done: 0, cnt: 0, wait: 0, who: null as Actor | null };
@@ -432,9 +473,25 @@ export class Stage {
   get quaking() { return this.quake === 2; }
   constructor(hooks: StageHooks) { this.hooks = hooks; }
 
+  // 8.0 素材包没有 100502 的动作表，镖身和影子在连续的八张静态图里。
+  private async loadBoomerang(): Promise<SprJson> {
+    const pictures = await Promise.all(Array.from({ length: 8 }, (_, i) => this.hooks.loadSpr(25670 + i)));
+    const frames = pictures.flatMap(d => d?.still ? [d.still] : []);
+    return frames.length ? { actions: { 0: { 0: { time: 256, frames } } } } : null;
+  }
+
   /** 特效图的动作帧：第一次要的时候去拿，拿到之前返回 undefined（特效原地等着） */
   private spr(no: number): SprJson | undefined {
-    if (!this.sprs.has(no)) { this.sprs.set(no, undefined); void this.hooks.loadSpr(no).then((d) => this.sprs.set(no, d), () => this.sprs.set(no, null)); }
+    if (!this.sprs.has(no)) {
+      this.sprs.set(no, undefined);
+      const data = no === SPR_BOOMERANG ? this.loadBoomerang() : this.hooks.loadSpr(no);
+      void data.then(d => {
+        this.sprs.set(no, d);
+        if (d?.still) this.hooks.preloadImg?.(d.still.bmp);
+        for (const dir of Object.values(d?.actions?.[0] ?? {}))
+          for (const frame of dir.frames) this.hooks.preloadImg?.(frame.bmp);
+      }, () => this.sprs.set(no, null));
+    }
     return this.sprs.get(no);
   }
   private begin(a: Actor, cnt: number) { this.m = { busy: true, done: 0, cnt, wait: 0, who: a }; }
@@ -452,6 +509,7 @@ export class Stage {
   /** 推进一拍（原版 16 毫秒一拍；battle.ts 按战斗速度缩短） */
   tick() {
     this.tickNo++;
+    this.effectSounds.clear();
     // 原版 battle_proc：piyo_point 每 8 拍走一格（慢放时 32 拍）
     if (!(this.tickNo & (this.slow > 0 ? 31 : 7))) this.piyoPoint = (this.piyoPoint + 1) & 63;
     // 有人倒下时整场慢放：只在 4 拍里的 1 拍推进
@@ -504,7 +562,7 @@ export class Stage {
       // 一条演完：还要等所有活着的单位回到站着（原版 master case 1 的检查）
       for (const a of this.actors.values()) if (a.life > 0 && a.vct !== 0 && !a.dead && !a.hidden) return;
       this.actionTicks = 0;
-      m.busy = false;
+      m.busy = false; this.proNext = 0;
       if (m.who) m.who.isMaster = false;
       m.who = null;
       for (const a of this.actors.values()) { a.sync = 0; a.syncNext = null; a.syncFirst = null; }
@@ -514,6 +572,7 @@ export class Stage {
       const tag = c.command();
       if (!tag) { this.finishLine(); return; }
       if (tag !== 'BK' && tag !== 'BX') { const save = c.i; this.hooks.other(tag, tag === 'BJ' && c.peek(1) === 'iBC614E' ? c.until('12345678') : tag === 'B$' ? c.until('5711438') : c.chunk()); c.i = save; }   // 写战斗记录（攻击魔法里的数可能长得像指令名，按位置读到收尾）
+      if (tag === 'Bz') { c.chunk(); continue; }   // 施放名称和下一条动作同帧显示，不增加动画等待
       if (tag === 'BH') { if (this.startAttack(c)) return; continue; }
       if (tag === 'BI') {   // 从地底冒出来打（原版 ATT_IN：先摆到画面外的角上，再当普通攻击演）
         const save = c.i; const a = this.actors.get(c.num()); c.i = save;
@@ -633,7 +692,7 @@ export class Stage {
       case 'B+': {   // B+|a出手|r目标|f标志|d伤害|p骑宠|e效果|s前段|h后段|FF：职业技能（原版 ATT_PROSKILL、monster PROSKILL）
         const tgt = this.actors.get(c.num());
         if (!a || !tgt || a.hidden) return false;
-        [a.kind, a.pow, a.petPow] = c.hit();
+        [a.kind, a.pow, a.petPow, a.skill] = c.hit();
         const eff = c.num(), pre = c.num(), post = c.num();
         this.proNext = post > 0 && post < 0xffffffff ? post : 0;
         a.target = tgt; a.first = false; a.isMaster = true;
@@ -662,13 +721,15 @@ export class Stage {
         if (!a || a.hidden) { c.chunk(); return false; }
         a.wtype = w; a.vct = w === 0 ? 32 : 30; a.stimer = 0; a.arrows = 1; a.first = false;
         const t = this.actors.get(c.num());
-        [a.kind, a.pow, a.petPow] = c.hit();
+        [a.kind, a.pow, a.petPow, a.skill] = c.hit();
         if (!t) { c.chunk(); a.vct = 0; return false; }
         a.target = t;
         this.begin(a, 1); return true;
       }
       case 'BO': {   // BO|a出手|r目标|f标志|d伤害|p骑宠|…|FF：回力镖（70~73），目标在镖飞到的时候才读
         if (!a || a.hidden) { c.chunk(); return false; }
+        a.wtype = 0;
+        this.spr(SPR_BOOMERANG);
         a.vct = 70; a.first = false;
         this.begin(a, 1); return true;
       }
@@ -705,12 +766,12 @@ export class Stage {
       } else if (kind === 0 && up === 1) {  // 回血：绿字，音效 102
         this.num(t, 14, -64);
         t.life = Math.min(t.maxLife, t.life + t.damage);
-        this.hooks.sound(102, t.x);
+        this.effectSound(102, t.x);
       } else if (kind === 1 && up === 0) {  // 扣气：蓝字
         this.num(t, 16, -64);
       } else if (kind === 1 && up === 1) {  // 加气：黄字，音效 102
         this.num(t, 15, -64);
-        this.hooks.sound(102, t.x);
+        this.effectSound(102, t.x);
       } else if (kind === 0 && up >= 2 && up <= 6) {
         // 2 回合补血（绿字数字，带 m 时下面一行黄字加气）、3 回避、4 攻、5 防、6 敏 上升/下降：原版 set_damage_num 颜色 36~40，绿字
         if (up === 2) {
@@ -773,7 +834,7 @@ export class Stage {
     const atk = this.actors.get(c.num());
     const tgt = this.actors.get(c.num());
     if (!atk || !tgt || atk.hidden) { c.chunk(); return false; }   // 场上没有这个人：跳过这条
-    [atk.kind, atk.pow, atk.petPow] = c.hit();
+    [atk.kind, atk.pow, atk.petPow, atk.skill] = c.hit();
     atk.target = tgt;
     atk.vct = 1; atk.first = false;
     atk.isMaster = true;
@@ -792,9 +853,9 @@ export class Stage {
       const no = c.num();
       if (no === 255 || no < 0) break;
       const a = this.actors.get(no);
-      const [kind, pow, petPow] = c.hit();
+      const [kind, pow, petPow, skill] = c.hit();
       if (!a || !tgt || a.hidden) continue;   // 原版：场上没有这个人（我们这边离场的人只是藏起来），这一段跳过
-      a.kind = kind; a.pow = pow; a.petPow = petPow;
+      a.kind = kind; a.pow = pow; a.petPow = petPow; a.skill = skill;
       if (!(kind & (ATT_REFLEX | ATT_ABSORPTION | ATT_BALLIA))) { sum += pow; sumPet += petPow; }   // 反弹、吸收、护盾的不算进合计
       a.target = tgt; a.vct = 1; a.first = false; a.sync = 1;
       list.push(a);
@@ -851,7 +912,7 @@ export class Stage {
         const prev = a.target;
         const t = this.actors.get(no) ?? prev!;
         a.target = t;
-        [a.kind, a.pow, a.petPow] = c.hit();
+        [a.kind, a.pow, a.petPow, a.skill] = c.hit();
         a.vct = t === prev ? 5 : 1;
         a.faceTo(t.x, t.y);
         break;
@@ -881,7 +942,7 @@ export class Stage {
           if (!this.peekEnd()) {
             const c = this.cmd!;
             const t = this.actors.get(c.num());
-            [a.kind, a.pow, a.petPow] = c.hit();
+            [a.kind, a.pow, a.petPow, a.skill] = c.hit();
             if (t) a.target = t;
             a.hitStop = 0; a.vct = 2; a.first = false; a.restart();
             break;
@@ -960,7 +1021,7 @@ export class Stage {
         a.act = ANIM.ATTACK;
         if (a.pattern(false)) { a.vct = 37; a.first = false; a.stimer = 60; break; }
         if (a.hit && a.hit < 10100) {
-          this.hitSe(a.hit);
+          this.hooks.sound(this.hitSe(a.hit), a.x);
           this.icon(a, ICON.CAPTURE, -64);
           t.vct = 45; t.target = a;
           t.spd = a.spd = 8;
@@ -1215,7 +1276,7 @@ export class Stage {
         if (no === 255 || no < 0) { m.done = m.cnt; a.vct = 0; break; }
         a.vct = 30; a.first = false;
         a.target = this.actors.get(no) ?? a.target;
-        [a.kind, a.pow, a.petPow] = c.hit();
+        [a.kind, a.pow, a.petPow, a.skill] = c.hit();
         break;
       }
       case 32: {  // 弓：拉弓，每到打中帧射一支，马上读下一个目标、倒回三帧接着射
@@ -1232,7 +1293,7 @@ export class Stage {
             a.arrows++;
             a.first = false;
             a.target = this.actors.get(no) ?? a.target;
-            [a.kind, a.pow, a.petPow] = c.hit();
+            [a.kind, a.pow, a.petPow, a.skill] = c.hit();
           }
         }
         break;
@@ -1351,6 +1412,15 @@ export class Stage {
       // 下一段是反击：出手的人等着挨反击，不急着收
       const nf = a.isMaster && !a.sync ? this.cmd!.peekFlag() : 0;   // 合击不读反击
       if (nf & ATT_COUNTER) { a.counterFlg = true; t.counterFlg = true; a.stimer = 255; } else { a.counterFlg = false; t.counterFlg = false; a.stimer = 20; }
+      // 原版 oft.cpp 的宠技图和职业技能命中前图，每次出手只挂一次。
+      if (a.kind & (1 << 15)) this.animFx(101415, a, 'magic', -48);
+      if (a.kind & ((1 << 16) | (1 << 21))) {
+        const fx = ELEMENT_FX[a.skill - 70];
+        if (fx) this.animFx(fx, a, 'magic', -48);
+      }
+      if (a.kind & (1 << 17)) this.icon(a, 25869, -48);
+      if (a.kind & (1 << 18)) this.animFx(101418, a, 'magic', -48);
+      if (a.kind & ATT_ATTPREPROSKILL && this.proNext) this.animFx(this.proNext, t, 'magic', -39);
       if (a.kind & ATT_G_CRASH) this.icon(a, ICON_GUARD_BREAK, -64 + 16);   // 破除防御：出手的人头上冒“Guard Break”
       a.first = true;
     }
@@ -1406,10 +1476,14 @@ export class Stage {
     v.kaishin = !!(k & ATT_SATISFACTORY);
     v.damage = a.pow; v.petDamage = a.petPow;
     v.guard = !!(k & ATT_GUARD);
-    if (k & ATT_ATTPREPROSKILL && this.proNext) this.animFx(this.proNext, v, 'magic', -64 + 25);   // 原版 set_damage_num(41)
+    if (!v.combo) {
+      if (k & (1 << 19)) this.animFx(101411, v, 'magic', -64);
+      if (k & (1 << 20)) this.animFx(101416, v, 'magic', -64);
+      if (k & ATT_ATTNEXTPROSKILL && this.proNext) this.animFx(this.proNext, v, 'magic', -39);
+    }
     if ((v.life - v.damage <= 0 || (k & ATT_DEATH)) && !v.combo) v.kaishin = true;
     a.hitStop = v.kaishin ? HIT_STOP_TIM * 4 : HIT_STOP_TIM;
-    if (v.damage || k & (ATT_BALLIA | ATT_ABSORPTION)) {
+    if (v.damage || v.petDamage || k & (ATT_BALLIA | ATT_ABSORPTION)) {
       if (k & ATT_COUNTER && !v.combo) this.icon(a, 26507, -64 + 16);   // 反击的人头上冒“Counter!”
       this.hooks.sound(this.hitSe(a.hit), a.x);
       this.sparks(k, a.hitStop, v);
@@ -1469,7 +1543,7 @@ export class Stage {
     const c = this.cmd!;
     const no = c.num();
     const t = this.actors.get(no);
-    [a.kind, a.pow, a.petPow] = c.hit();
+    [a.kind, a.pow, a.petPow, a.skill] = c.hit();
     a.counterFlg = false;
     if (!t) { a.vct = 14; return; }
     a.target = t;
@@ -1519,6 +1593,7 @@ export class Stage {
   /** 出手的打中帧：扔出影子（贴地直线飞）和本体（在影子上方划弧线），本体飞的拍数先算好，弧顶在一半处 */
   private throwFly(a: Actor) {
     const t = a.target!, w = a.wtype;
+    this.hooks.sound(5, a.x);
     // 武器号不认识的按弓（原版 switch 的 default）
     const shadowKind: FlyKind = w === 1 ? 'axeShadow' : w === 2 ? 'stoneShadow' : w === 3 ? 'fireShadow' : 'bow';
     const shadowImg = w === 1 ? SPR_ONOKAGE : w === 2 || w === 3 ? 25786 : CG_ARROW_00 + (a.crs >> 1) + 20;
@@ -1551,10 +1626,11 @@ export class Stage {
     if (k & (ATT_REFLEX | ATT_ABSORPTION | ATT_BALLIA)) this.guardMark(k, t);   // 远程打在镜子上也只挂图，照样打目标（原版远程不换人）
     t.combo = false;
     if (k & ATT_DODGE) {
+      this.hooks.sound(8, f.x);
       t.vct = 16; t.crs = f.crs; t.damageAng = dmgAng; t.stimer = 0; t.first = false;
       return 'dodge';
     }
-    if (!(k & (ATT_BALLIA | ATT_ABSORPTION)) && !f.pow && !f.petPow) { this.num(t, 0, -64); return 'miss'; }
+    if (!(k & (ATT_BALLIA | ATT_ABSORPTION)) && !f.pow && !f.petPow) { this.hooks.sound(8, f.x); this.num(t, 0, -64); return 'miss'; }
     if (k & ATT_CRUSH) this.icon19(t);
     t.ako = k & ATT_AKO2 ? 2 : k & ATT_AKO1 ? 1 : 0;
     t.deathFlag = !!(k & ATT_DEATH);
@@ -1572,7 +1648,7 @@ export class Stage {
     t.guard = !!(k & ATT_GUARD);
     if (t.life - t.damage <= 0 || t.deathFlag) { f.died = true; t.kaishin = true; }
     f.hitStop = t.kaishin ? HIT_STOP_TIM * 4 : HIT_STOP_TIM;
-    if (t.damage || k & (ATT_BALLIA | ATT_ABSORPTION)) {
+    if (t.damage || t.petDamage || k & (ATT_BALLIA | ATT_ABSORPTION)) {
       if (k & ATT_COUNTER) this.effects.push({ kind: 'icon', img: 26507, x: f.x, y: f.y - 80, t: 0, life: 0, vct: 0, spd: DAMAGE_SPD, crs: 0, moves: false });
       this.hooks.sound(se, f.x);
       this.sparks(k, f.hitStop, t);
@@ -1838,6 +1914,7 @@ export class Stage {
 
   /** 回力镖扔出去（monster case 70 打中帧） */
   private throwBoomerang(a: Actor) {
+    this.hooks.sound(5, a.x);
     const b = this.mkFly('boomerang', SPR_BOOMERANG, a.x, a.y);
     a.boom = b;
     b.shooter = a; b.dir = a.dir; b.an.dir = a.dir;
@@ -1943,9 +2020,11 @@ export class Stage {
   /** tocall=true 是 B$：震止后面多“后段放完就消失”“召唤术编号”两段，收尾是 5711438 */
   private startAttMagic(a: Actor | undefined, c: Cmd, tocall = false): boolean {
     const v = () => c.word();
+    // 旧表用 16 位补码存偏移（FFF8、FFCD），也有 32 位的 FFFFFFCE。只对坐标取符号。
+    const offset = () => (v() << 16) >> 16;
     v();   // 出手的人剩的气
-    const pre = v(), cur = v(), post = v(), type = v(), slice = v(), show = v(), sx = v(), sy = v(),
-      psx = v(), psy = v(), qsx = v(), qsy = v(), preOn = v(), curOn = v(), postOn = v();
+    const pre = v(), cur = v(), post = v(), type = v(), slice = v(), show = v(), sx = offset(), sy = offset(),
+      psx = offset(), psy = offset(), qsx = offset(), qsy = offset(), preOn = v(), curOn = v(), postOn = v();
     v();   // 震不震（原版不看这个，只看起止时间）
     const qs = v(), qe = v();
     let callNo: number | undefined;
@@ -2102,11 +2181,14 @@ export class Stage {
     this.effects.push({ kind: 'spark', img: CG_HIT_MARK_32, imgStep: [CG_HIT_MARK_32, CG_HIT_MARK_32 - 1, CG_HIT_MARK_32 - 2], x: t.x, y: t.y - 32, t: 0, life: HIT_STOP_TIM, vct: 0, spd: 0, crs: 0, moves: false });
   }
   private stepAnim(e: Effect): boolean {
-    // 常驻状态和属性反转的首帧带音效，只在图加载好、首次挂上时播放。
-    const repeat = e.ready && (e.mode === 'status' || e.mode === 'mark');
+    const persistent = e.mode === 'status' || e.mode === 'mark';
     const r = this.stepAnim1(e);
     const an = e.anim!;
-    if (!repeat) for (const n of an.se) this.hooks.sound(n, e.x);
+    for (const n of an.se) {
+      if (!persistent) this.effectSound(n, e.x);
+      else if (!e.sounded) this.hooks.sound(n, e.x);
+    }
+    if (persistent && an.se.length) e.sounded = true;
     an.se.length = 0;
     return r;
   }
@@ -2121,6 +2203,12 @@ export class Stage {
       const d = this.spr(e.sprNo!);
       if (d === undefined) return true;
       if (!d) { if (e.mode === 'magic') e.done?.(); return false; }
+      if (e.mode === 'magic') {
+        const frames = d.actions?.[0]?.[0]?.frames ?? Object.values(d.actions?.[0] ?? {})[0]?.frames;
+        // 短特效在高速播放时可能早于首图解码结束。等首帧，但坏图不能卡住战斗。
+        if (frames?.length && this.hooks.imgReady && !this.hooks.imgReady(frames[0].bmp) && e.t < 30) return true;
+        if (!frames?.some(f => f.snd && SE_TABLE[f.snd])) this.effectSound(spellSound(e.sprNo!), e.x);
+      }
       an.spr = d; e.ready = true;
     }
     if (e.mode === 'piyo') {

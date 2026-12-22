@@ -1,3 +1,4 @@
+import { rebirthRoute, scoreEvents } from './rebirth_route.ts';
 import { HANDBOOK } from './quest_handbook.ts';
 import { ACTIVITY_QUESTS } from './quest_activities.ts';
 import { teamInventory, observeItems, neededAt } from './quest_inventory.ts';
@@ -15,16 +16,17 @@ import QUEST_LV from '../data/quest_levels.json' with { type: 'json' };
 import FLOOR_REGION from '../data/floor_region.json' with { type: 'json' };
 import FLOOR_ISLAND from '../data/floor_island.json' with { type: 'json' };
 import { LATE_ISLAND_QUESTS } from './quest_late_island.ts';
-import { documentTarget, falseSummit, LATE_REGION_QUESTS } from './quest_late_region.ts';
+import { zooPets, documentTarget, falseSummit, LATE_REGION_QUESTS } from './quest_late_region.ts';
 import { LATE_TRANS6_QUESTS } from './quest_late_trans6.ts';
 import { JOB_GUILDS, LATE_TRANS_QUESTS, lateGuides } from './quest_late_trans.ts';
 import { MISSING_QUESTS } from './quest_missing.ts';
 
 export interface Where { floor: number; x: number; y: number; who: string }
-interface Step { text: string; useCrystal?: boolean; requires?: string; petOwner?: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
+type PetWithHolder = NonNullable<StatusStore['pets'][number]> & { holder?: string };
+interface Step { subquest?: string; text: string; useCrystal?: boolean; requires?: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 export interface QState { kind: Kind; step?: Step; reward?: string }
-export interface Ctx { ownItems?: ReturnType<typeof teamInventory>; angel?: number[]; gear?: number; guildGear?: number; profLevel?: number; circuitGear?: number; petSpace?: boolean; gfx?: number; dragonGuard?: number; maleyHolder?: { id: string; name: string }; documentSpot?: Where; habitats?: number; equipped: (name: string) => boolean; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; ownPets?: Ctx['pets']; pets: { petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; ready: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string; /** 人物转数 0~6 */ trans?: number; /** 职业 1 白狼勇士 2 暗灵法师 3 追猎者，0 没就职 */ prof?: number }
+export interface Ctx { circuitGear?: number; ownItems?: ReturnType<typeof teamInventory>; angel?: number[]; gear?: number; guildGear?: number; profLevel?: number; petSpace?: boolean; gfx?: number; dragonGuard?: number; documentSpot?: Where; habitats?: number; equipped: (name: string) => boolean; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; ownPets?: Ctx['pets']; pets: { holder?: string; petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string; /** 人物转数 0~6 */ trans?: number; /** 职业 1 白狼勇士 2 暗灵法师 3 追猎者，0 没就职 */ prof?: number }
 export interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 
 const floorRegions = FLOOR_REGION as Record<string, string>;
@@ -63,7 +65,7 @@ export const QUESTS: QuestDef[] = [
     state: (c) => {
       const reverse = homeOf(c) === 1 || homeOf(c) === 2;
       if (c.end(2)) return { kind: 'done', reward: reverse ? '仙尼亚的花' : '不可思议的贝壳' };
-      const yumi = at(1000, 57, 124, '日美子'), yayoi = at(2000, 54, 97, '弥生');
+      const yumi = at(1000, 57, 124, '日美子'), yayoi = at(2000, 55, 92, '弥生');
       if (c.now(2)) {
         if (c.has('不可思议的贝壳') && !c.has('仙尼亚的花')) return { kind: 'doing', step: { text: '把贝壳交给日美子', where: yumi, tip: '带着不可思议的贝壳；别再点弥生，会丢贝壳' } };
         if (c.has('仙尼亚的花')) return { kind: 'doing', step: { text: '把仙尼亚的花交给弥生', where: yayoi, tip: '带着仙尼亚的花；别再点日美子，会丢花' } };
@@ -117,9 +119,7 @@ export const QUESTS: QuestDef[] = [
     id: 'e16', title: '恐龙博士的贝鲁卡（16 号）', level: 16,
     state: (c) => c.end(16) ? { kind: 'done', reward: '宠物布克布克' }
       : !c.end(15) ? { kind: 'locked', step: { text: '先完成恐龙博士的鲁尼帖斯（15 号）' } }
-        : c.companion && !c.companion.joined && !c.companion.ready
-          ? { kind: 'doing', step: { text: `${c.companion.name}尚未到广场，点左上「伙伴」重试` } }
-        : c.companion && !c.companion.joined ? { kind: 'doing', step: { text: `去萨姆吉尔村广场找${c.companion.name}`, where: at(c.companion.floor, c.companion.x, c.companion.y, c.companion.name), tip: '到存档点旁和他说话，或到附近点左上「伙伴」邀请入队' } }
+        : c.companion && !c.companion.joined ? { kind: 'doing', step: { text: `去萨姆吉尔村广场找${c.companion.name}`, where: at(c.companion.floor, c.companion.x, c.companion.y, c.companion.name), tip: '和他说话邀请入队，一起去抓 30 级贝鲁卡' } }
           : c.now(16) ? { kind: 'doing', step: { text: '交一只 30 级贝鲁卡', where: at(11006, 11, 11, '恐龙博士哈鲁'), tip: '贝鲁卡在加鲁卡南边野外' } }
             : { kind: 'todo', step: { text: '再找博士接委托', where: at(11006, 11, 11, '恐龙博士哈鲁') } },
   },
@@ -418,7 +418,7 @@ function guides(c: Ctx): Step[] {
 // ---- 新手指引：现在可以干嘛（12-11 老板：“不然不知道当前可以干嘛，也不知道推荐的任务”）----
 /** 医院护士（data/npc 里各村 *05 医院的护士，野外两岛各有几个） */
 const NURSE: Where[] = [
-  at(1005, 17, 13, '萨姆吉尔的护士'), at(1105, 18, 13, '柯奥的护士'), at(1205, 13, 7, '柯尔克的护士'), at(1405, 13, 13, '卡坦的护士'), at(2005, 23, 9, '玛丽娜丝的护士'),
+  at(1005, 17, 13, '萨姆吉尔的护士'), at(1105, 18, 13, '柯奥的护士'), at(1205, 13, 7, '柯尔克的护士'), at(1405, 13, 13, '卡坦的护士'), at(2005, 11, 8, '玛丽娜丝的护士'),
   at(100, 343, 464, '森林的护士'), at(100, 180, 339, '洞窟前的护士'),
   at(3005, 18, 17, '加加的护士'), at(3105, 12, 13, '塔姆塔姆的护士'), at(3205, 16, 13, '多多的护士'), at(3305, 21, 16, '乌鲁力的护士'), at(3405, 18, 12, '奇喀喀的护士'), at(4005, 18, 16, '卡鲁它那的护士'),
   at(200, 405, 374, '森林的护士'), at(200, 449, 985, '海岸的护士'),
@@ -433,7 +433,7 @@ function nearestNurse(c: Ctx): Where {
   return onIsland2(c.floor) ? NURSE[11] : NURSE[1];
 }
 /** 能反复做的、活动类的，不当主线推荐 */
-const SIDE = new Set(QUESTS.filter(q => q.id.startsWith('gear-') || q.id.startsWith('activity-') || circuits.has(q.id) || (q.id !== 'gjba' && q.id !== 'lsdia' && onceOnly(q)) || q.id === 'gwood').map(q => q.id));
+const SIDE = new Set(QUESTS.filter(q => q.id.startsWith('gear-') || q.id.startsWith('activity-') || (q.id !== 'gjba' && q.id !== 'lsdia' && onceOnly(q)) || q.id === 'gwood').map(q => q.id));
 interface Rec { title: string; step: Step; qid?: string }
 /** 一次只推荐一件事：先保命（血少回医院）→ 没宠物先抓 → 进行中的任务 → 等级够、在本岛、离得近的主线 → 练级点 */
 function recommend(rows: Row[], c: Ctx): Rec {
@@ -524,7 +524,7 @@ const minLevel: Record<string, number> = {
   twind: 70, twater: 65, tjob: 80, lf110: 91, lf111: 101, lf112: 90, lf113: 90, lf116: 90, lf171: 91,
 };
 
-interface Row { q: QuestDef; s: QState }
+interface Row { q: QuestDef; s: QState; collection?: string }
 
 export class QuestPanel {
   private box: HTMLDivElement;
@@ -537,6 +537,32 @@ export class QuestPanel {
   private gear = 0;
   private guildGear = 0;
   private circuitGear = 0;
+  private points?: number;
+  private rebirth?: number;
+  rate: () => number | null = () => null;
+  private paceKey = '';
+  private paceAt = 0;
+  private minutes = 0;
+
+  private tickPace() {
+    const player = this.status.player;
+    const now = performance.now();
+    if (!player.name || !this.got || this.rate() == null) { this.paceAt = 0; return; }
+    const key = 'sa.rebirth.time.' + player.name + '.' + player.transmigration;
+    try {
+      const saved = Number(localStorage.getItem(key)) || 0;
+      const elapsed = now - this.paceAt;
+      const ms = saved + (key === this.paceKey && this.paceAt && elapsed < 90000 ? elapsed : 0);
+      this.paceAt = now;
+      this.paceKey = key;
+      localStorage.setItem(key, String(Math.floor(ms)));
+      const minutes = Math.floor(ms / 60000);
+      if (this.minutes !== minutes) {
+        this.minutes = minutes;
+        if (this.open && this.tracked === 'perfect') this.render();
+      }
+    } catch { /* 无痕模式 */ }
+  }
   private daily = 0;
   private dailyDate = 0;
   private got = false;
@@ -547,6 +573,7 @@ export class QuestPanel {
   private get tracked(): string | null {
     const who = this.status.player.name ?? '';
     if (who !== this.trackedFor) { this.trackedFor = who; try { this.trackedId = localStorage.getItem(`${TRACK_KEY}.${who}`); } catch { this.trackedId = null; } }
+    if (this.trackedId === 'checkin' || this.trackedId === 'gear-bank') return null;
     return this.trackedId?.startsWith('tjob:') ? 'tjob' : this.trackedId;
   }
   private lastKey = '';
@@ -585,11 +612,9 @@ export class QuestPanel {
   /** 伙伴 1 信息（M9：在 e16 交 30 级贝鲁卡前插入“去萨姆吉尔村广场找伙伴”一步，入队后消失） */
   companionInfo: () => { name: string; joined: boolean; ready: boolean; floor: number; x: number; y: number } | null = () => null;
   /** 哪个伙伴身上有这件道具（给伙伴名字，没有给 ''） */
-  partyPets: () => StatusStore['pets'] = () => [];
+  partyPets: () => (PetWithHolder | null)[] = () => [];
   partyItems: () => StatusStore['items'] = () => [];
   companionHolding: (name: string) => string = () => '';
-  maleyHolder?: () => Ctx['maleyHolder'];
-  onShowMaley: (owner: string) => void = () => {};
 
   constructor(host: HTMLElement, status: StatusStore) {
     this.status = status;
@@ -611,9 +636,9 @@ export class QuestPanel {
       if (e.key === 'q' || e.key === 'Q') this.toggle();
     });
     // 进游戏后还没拿到标记就隔几秒要一次（追踪条不开面板也要有内容）
-    setInterval(() => { if ((!this.got || (this.daily && this.dailyDate !== this.chinaDay())) && this.currentFloor()) this.ask(); }, 4000);
+    setInterval(() => { if ((!this.got || (this.dailyDate !== this.chinaDay())) && this.currentFloor()) this.ask(); }, 4000);
     // 走动、换图以后“离得近”的推荐会变，隔几秒重算一次（不发包）
-    setInterval(() => { if (this.got) this.updateTracker(); }, 3000);
+    setInterval(() => { this.tickPace(); if (this.got) this.updateTracker(); }, 3000);
   }
   /** 追踪条的格子（挂在小地图下面） */
   get trackerEl() { return this.bar; }
@@ -629,13 +654,21 @@ export class QuestPanel {
   private ask() { const t = performance.now(); if (t - this.askedAt < 1200) return; this.askedAt = t; try { this.onRequest(); } catch { /* 还没连上 */ } }
   /** 服务端回了标记 */
   private chinaDay() { return Math.floor((Date.now() + 8 * 3600000) / 86400000); }
-  setFlags(end: number[], now: number[], habitats?: number, daily = 0, gear = 0, angel: number[] = [], circuitGear = 0, guildGear = 0) {
+  setFlags(end: number[], now: number[], habitats?: number, daily = 0, gear = 0, angel: number[] = [], circuitGear = 0, guildGear = 0, points?: number, rebirth?: number) {
+    this.rebirth = rebirth;
     this.angel = angel;
     this.gear = gear;
     this.guildGear = guildGear;
     this.circuitGear = circuitGear;
-    this.daily = daily;
-    this.dailyDate = this.chinaDay();
+    this.points = points;
+    // 旧三岛当天完成任意一岛也算已签到。
+    this.daily = daily & 7;
+    const today = this.chinaDay();
+    if (this.got && this.dailyDate !== today && !this.daily) {
+      if (this.book) this.taskScroll = 0;
+      else this.list.scrollTop = 0;
+    }
+    this.dailyDate = today;
     this.habitats = habitats; this.end = end; this.now = now; this.got = true; if (this.open) this.render(); this.updateTracker(); }
   /** 对话框关了、道具变了：任务可能有进展，重新要一次（追踪条一直要跟着走） */
   refresh(urgent = false) {
@@ -673,7 +706,7 @@ export class QuestPanel {
       const guard = (last?.guard ?? 0) + (retry && !last?.retry ? 1 : 0);
       this.dragonSearch = { player, guard, retry };
     }
-    const petList = (list: StatusStore['pets']) => list.filter(Boolean).map((p) => ({ name: p!.name, shown: p!.freeName || p!.name, petId: p!.petId, level: p!.level, trans: p!.transmigration ?? 0 }));
+    const petList = (list: (PetWithHolder | null)[]) => list.filter(Boolean).map((p) => ({ holder: p!.holder, name: p!.name, shown: p!.freeName || p!.name, petId: p!.petId, level: p!.level, trans: p!.transmigration ?? 0 }));
     const ownPets = petList(this.status.pets);
     const partnerPets = this.partyPets?.() ?? [];
     return {
@@ -688,7 +721,7 @@ export class QuestPanel {
       level: this.status.player.level ?? 1, floor, ...pos, seen: (who) => this.seen(who),
       hp: this.status.player.hp ?? 0, maxHp: this.status.player.maxHp ?? 0,
       learnride: this.status.player.learnride ?? 0, gold: this.status.player.gold ?? 0, name: player,
-      maleyHolder: this.maleyHolder?.(), companion: this.companionInfo(), compHas: (name) => this.companionHolding(name),
+      companion: this.companionInfo(), compHas: (name) => this.companionHolding(name),
       angel: this.angel, gear: this.gear, guildGear: this.guildGear, profLevel: this.status.prof?.level ?? 0, circuitGear: this.circuitGear, habitats: this.habitats, trans: this.status.player.transmigration ?? 0, prof: this.status.prof?.cls ?? 0,
     };
   }
@@ -721,7 +754,34 @@ export class QuestPanel {
   debugStates() { const c = this.ctx(); return this.rows(c).map(({ q, s }) => ({ id: q.id, ...s, lv: suggestLv(q) })); }
   debugTracked() { const c = this.ctx(); return this.current(this.rows(c), c); }
   /** 追踪条现在显示什么：玩家点了追踪的任务（还能做），没有就是“现在可以干嘛”的推荐 */
+  private routeTarget(rows: Row[], c: Ctx): Rec {
+    const plan = rebirthRoute(c);
+    const { id, level, label } = plan.current;
+    const row = rows.find(r => r.q.id === id)!;
+    const title = label || shortTitle(row.q.title);
+    const held = c.ownItems ?? c;
+    const hero = held.count('英雄的祝福'), tears = held.count('泪之石');
+    if ((c.trans ?? 0) >= 6) return { title: '六转养成', step: { text: hero + tears
+      ? '把上转保留的英雄祝福和泪之石用在主角身上' : '已到六转，可继续练到140级' } };
+    if (c.level < level) {
+      const train = c.level >= 90 && !c.end(81)
+        ? c.level >= 120 ? { text: '在泪之海海底南部练级', where: at(817, 189, 513, '洛林洞口附近') }
+          : { text: '去漆黑洞窟练级，顺手抓守护兽', where: at(32004, 42, 29, '漆黑的洞窟地下 4 楼') }
+        : guides(c)[0];
+      return { title, step: { ...train, text: train.text + '，到' + level + '级继续主线' } };
+    }
+    if (id === 'ttrans') {
+      if (this.rebirth == null) return { title, step: { text: '未收到转生记录，请检查服务端版本再转生' } };
+      if (hero < 5 || tears < 5) return { title, step: { text: '未带齐两种奖励各5个。请先检查伙伴和仓库，提前使用的点数会被折算。' } };
+      if (this.status.skillUpPoints > 0) return { title, step: { text: '先分配完剩余的' + this.status.skillUpPoints + '点，保留两种奖励到转生后使用' } };
+    }
+    if (id === 'lbJade' && c.end(63) && row.s.kind === 'done')
+      return { title, step: { text: '本轮没有完整的兑换记录。旧首饰不能证明本轮领齐，请核对勾玉和祝福。' } };
+    return { title, qid: id, step: row.s.step ?? { text: '未读到相应的计分记录，请先核对任务进度' } };
+  }
+
   private current(rows: Row[], c: Ctx): Rec {
+    if (this.tracked === 'perfect') return this.routeTarget(rows, c);
     const mine = rows.find((r) => r.q.id === this.tracked);
     if (mine?.q.id === 'tjob' && mine.s.kind === 'todo') {
       const guild = JOB_GUILDS.find(g => this.trackedId === 'tjob:' + g.where.floor);
@@ -746,6 +806,13 @@ export class QuestPanel {
     return QUESTS.map((q): Row => {
       if (this.daily & (circuits.get(q.id) ?? 0)) return { q, s: { kind: 'done', reward: '今日已完成' } };
       const s = questState(q, c);
+      if (q.id === 'ld82' && s.kind === 'doing' && c.now(82)) {
+        const pets = zooPets(c);
+        const labels = ['1 级雷尔胖', '1 级波波顿', '动物园养的拉斯基'];
+        const collection = labels.map((name, i) =>
+          name + '（' + (pets[i] ? pets[i]?.holder || '自己' : '缺') + '）').join('　');
+        return { q, s, collection };
+      }
       const min = minLevel[q.id];
       if (min && c.level < min && (s.kind === 'todo' || s.kind === 'locked')) {
         const other = s.kind === 'locked' && s.step ? '，' + s.step.text : '';
@@ -792,7 +859,7 @@ export class QuestPanel {
     const mine = !!r.qid && r.qid === this.tracked;
     // 状态包和定时检查常得到同一步。保留现有按钮和焦点，目标坐标、提示或追踪状态改变才重画。
     const hint = this.navText.startsWith('加美航空：') ? this.navText : step.text;
-    const view = JSON.stringify([key, r.title, mine, step.petOwner, w, w?.floor === c.floor, hint]);
+    const view = JSON.stringify([key, r.title, mine, w, w?.floor === c.floor, hint]);
     if (this.trackerView === view && !this.bar.hidden) return;
     this.trackerView = view;
     this.bar.replaceChildren();
@@ -815,8 +882,8 @@ export class QuestPanel {
   }
 
   private appendGuide(row: HTMLElement, step: Step, compact: boolean, id?: string) {
-    const { where: w, petOwner } = step;
-    if (!w && !petOwner && !step.useCrystal) return;
+    const { where: w } = step;
+    if (!w && !step.useCrystal) return;
     const go = el('button', compact ? '' : 'noskin', '前往');
     if (step.useCrystal) {
       go.title = '使用精神结晶回蒙达山';
@@ -824,9 +891,6 @@ export class QuestPanel {
     } else if (w) {
       go.title = w.floor === this.currentFloor() ? '在这张图上，直接走过去' : '跨地图：按传送门一段段走过去（中间有要道具或等级的关卡会停下来提示）';
       go.onclick = () => this.onGuide(w.floor, w.x, w.y, `${w.who}（${this.floorName(w.floor)}）`, id);
-    } else if (petOwner) {
-      go.title = '打开伙伴的玛蕾菲雅详情，点「收回宠物」';
-      go.onclick = () => this.onShowMaley(petOwner);
     }
     row.append(go);
   }
@@ -902,7 +966,8 @@ export class QuestPanel {
       this.appendGuide(line, { text: where.who, where }, false);
       list.append(line);
     }
-    if (!this.got && page.quests) list.append(el('div', 'note', '正在读取任务进度…'));
+    if (page.checkin && this.got) list.append(this.checkinCard());
+    if (!this.got && (page.quests || page.checkin)) list.append(el('div', 'note', '正在读取任务进度…'));
     for (const id of page.quests ?? []) {
       const r = rows.find(row => row.q.id === id);
       if (!r) continue;
@@ -919,6 +984,92 @@ export class QuestPanel {
     }
   }
 
+  private checkinCard() {
+    const card = el('div', 'qcard qcheckin');
+    const title = el('div', 'qtitle');
+    title.append(el('span', 'qname', '每日签到与换签'),
+      el('span', this.daily ? 'qkind doing' : 'qkind', this.daily ? '今日已签到' : '今日未签到'));
+    card.append(title);
+    if (!this.daily) card.append(el('div', 'qtext', questReward('checkin', this.status.player.transmigration ?? 0)!.label));
+    if (this.points != null) card.append(el('div', 'qtext', '当前积分 ' + this.points));
+    const pending = circuitSets.map((name,i) => name + ((this.circuitGear >>> (10*i)) & 1023) + '件');
+    if (this.circuitGear) card.append(el('div', 'qtext', '旧奖励待领 · ' + pending.join('、')));
+    const row = el('div', 'qact');
+    const open = this.tipOpen.has('checkin');
+    const tip = el('button', 'noskin qexchange', open ? '收起' : '换签说明');
+    tip.setAttribute('aria-expanded', String(open));
+    tip.onclick = () => {
+      if (open) this.tipOpen.delete('checkin'); else this.tipOpen.add('checkin');
+      this.render();
+    };
+    row.append(el('span', 'qplace', '萨姆吉尔村（110,28）'), tip);
+    this.appendGuide(row, {text:'每日签到', where:at(1000,110,28,'每日签到员')}, false);
+    card.append(row);
+    const shrine = el('div', 'qact');
+    shrine.append(el('span', 'qplace', '神社交换所（62,92）'));
+    this.appendGuide(shrine, {text:'带签抽奖', where:at(1000,62,92,'神社交换所')}, false);
+    card.append(shrine);
+    if (open) card.append(el('div', 'qtip', '北京时间零点刷新签到，积分可累积。在签到员处翻页，用10、25、50积分换三等、二等、一等签，再去神社交换所抽奖。二等签从1转开始，一等签从4转开始。'));
+    return card;
+  }
+
+  // 只合并当前共用的步骤，任务图鉴和存档仍保留两条独立事件。
+  private visibleRows(rows: Row[], currentId?: string | null) {
+    const zoo = rows.find(r => r.q.id === 'ld82');
+    if (zoo?.s.step?.subquest === 'ld83') rows = rows.filter(r => r.q.id !== 'ld83');
+    const shared = rows.filter(r => ['ttrans', 'tpet', 'tpet2'].includes(r.q.id) &&
+      r.s.kind === 'doing' && [32010, 32020, 32021].includes(r.s.step?.where?.floor ?? 0));
+    if (shared.length < 2) return rows;
+    const human = shared.find(r => r.q.id === 'ttrans');
+    const first = human ?? shared[0];
+    const step = first.s.step!;
+    const title = human ? '【转生】人物与宠物转生（精灵王）' : '【转生】宠物一转、二转（精灵王）';
+    const text = step.text.split('精灵王')[0] + '精灵王' + (human ? '，先转宠物，再转人物回村' : '，可连续转宠');
+    const tip = ['两代玛蕾菲雅各领一次即可，不用携带。先下骑，选主人和宠物，逐只确认。', human?.s.step?.tip].filter(Boolean).join(' ');
+    const subquest = shared.find(r => r !== first && r.q.id === currentId)?.q.id;
+    const merged = { ...first, q: { ...first.q, title }, s: { ...first.s, step: { ...step, text, tip, subquest } } };
+    return rows.filter(r => r === first || !shared.includes(r)).map(r => r === first ? merged : r);
+  }
+
+  private routeCard(list: HTMLElement, rows: Row[], c: Ctx) {
+    const active = this.tracked === 'perfect', turn = c.trans ?? 0;
+    const plan = rebirthRoute(c);
+    const header = el('div', 'qact');
+    const button = el('button', 'noskin qexchange', active ? '全部任务' : '跟随主线');
+    button.onclick = () => { this.track(active ? null : 'perfect'); this.list.scrollTop = 0; };
+    header.append(el('span', 'qname', turn >= 6 ? '已完成六转' :
+      '满点主线 · ' + turn + ' → ' + (turn + 1) + ' 转　' + plan.score + '/20'), button);
+    list.append(header);
+    if (!active) return;
+    const held = c.ownItems ?? c;
+    const previous = Number(localStorage.getItem('sa.rebirth.time.' + c.name + '.' + (turn - 1))) || 0;
+    const rate = this.rate();
+    list.append(el('div', 'qreward', [c.level + '/140级', rate == null ? '' : rate + '倍经验',
+      '本机在线 ' + this.minutes + ' 分钟', previous ? '上转 ' + Math.floor(previous / 60000) + ' 分钟' : ''].filter(Boolean).join(' · ')));
+    if (this.rebirth != null && turn) {
+      const count = this.rebirth >>> 16, lv = this.rebirth & 65535;
+      const full = count === turn * 20 && lv === turn * 130;
+      list.append(el('div', 'qreward' + (full ? ' unlocked' : ''), '历次计分 ' + count + '/' + turn * 20 +
+        '　等级累计 ' + lv + '/' + turn * 130 + (full ? '' : '　有历史缺口')));
+    }
+    const rec = this.routeTarget(rows, c);
+    list.append(el('div', 'qsec', turn >= 6 ? rec.title : '第 ' + (plan.next + 1) + ' 步 · ' + rec.title));
+    list.append(this.stepCard(null, rec.step, undefined, null, true, '', rec.qid));
+    if (turn >= 6) return;
+    list.append(el('div', 'qreward', '本轮已领　祝福 ' + plan.blessings + '/5　泪之石 ' + (c.end(136) ? 5 : 0) + '/5　下转红利 +' + (turn + 1) * 10));
+    list.append(el('div', 'note', '主角背包　祝福 ' + held.count('英雄的祝福') + '　泪之石 ' + held.count('泪之石') +
+      '。上转留下的现在用，本转各留5个到转后再用。交龙王前先拿齐五块勾玉。'));
+    list.append(el('div', 'qsec', '全程路线 · 同转伙伴共享本轮计分'));
+    for (const [i, part] of plan.steps.entries()) {
+      const line = el('div', 'qtitle');
+      const q = rows.find(r => r.q.id === part.id)!.q;
+      line.append(el('span', 'qkind' + (part.done ? ' doing' : ''), part.done ? '✓' : i === plan.next ? '▶' : String(i + 1)),
+        el('span', 'qname', part.label || shortTitle(q.title)),
+        el('span', 'qlv', scoreEvents[part.id] ? '计分' : ''));
+      list.append(line);
+    }
+  }
+
   private renderBody(list: HTMLDivElement) {
     const c = this.ctx();
     this.updateTracker();
@@ -928,14 +1079,23 @@ export class QuestPanel {
     }
     if (!this.got) { list.append(el('div', 'note', '正在读取任务进度…')); return; }
     const sec = (title: string) => { const h = el('div', 'qsec', title); list.append(h); return h; };
-    const rows = this.rows(c), rec = this.current(rows, c);
-    const cur = rows.find(r => r.q.id === rec.qid) ?? null;
+    const all = this.rows(c), rec = this.current(all, c);
+    if (!this.daily && this.tracked !== 'perfect') list.append(this.checkinCard());
+    if ((c.trans ?? 0) < 6 || this.tracked === 'perfect') this.routeCard(list, all, c);
+    if (this.tracked === 'perfect') return;
+    const rows = this.visibleRows(all, rec.qid);
+    const cur = rows.find(r => r.q.id === rec.qid || (rec.qid && r.s.step?.subquest === rec.qid)) ?? null;
     // 推荐和追踪只做定位。每张任务卡只在所属分组里计数一次。
     if (cur) {
       const bar = el('div', 'qtrackline');
-      bar.append(el('span', '', (this.tracked === cur.q.id ? '正在追踪　' : '推荐任务　') + shortTitle(rec.title)));
+      bar.append(el('span', '', (this.tracked && (this.tracked === cur.q.id || this.tracked === cur.s.step?.subquest) ? '正在追踪　' : '推荐任务　') + shortTitle(rec.title)));
       const b = el('button', 'qtrackbtn noskin', '定位任務');
-      b.onclick = () => this.box.querySelector('.qcard.cur')?.scrollIntoView({ block: 'center' });
+      b.onclick = () => {
+        const card = this.box.querySelector('.qcard.cur');
+        const group = card?.closest('details');
+        if (group) group.open = true;
+        card?.scrollIntoView({ block: 'center' });
+      };
       bar.append(b);
       list.append(bar);
     } else {
@@ -951,24 +1111,28 @@ export class QuestPanel {
     const ok = rows.filter(r => r.s.kind === 'todo');
     // 补领按钮不算独立任务。缺脚本或超出等级上限的旧线索单独注明。
     const locked = rows.filter(r => r.s.kind === 'locked' && r.q.id !== 'm170claim');
-    const done = rows.filter((r) => r.s.kind === 'done' && !circuits.has(r.q.id));
+    const done = rows.filter(r => r.s.kind === 'done');
     // 12-17 老板：能反复做的（进行中的也算）整段放到「现在能接」后面，主线按推荐等级从低到高一个个做
     const isRep = (r: Row) => r.q.id === 'tshards' || (r.q.id !== 'gwood' && !r.q.id.startsWith('gear-mastery-') && SIDE.has(r.q.id));
     const byLv = (a: Row, b: Row) => suggestLv(a.q) - suggestLv(b.q);
     const doingMain = doing.filter((r) => !isRep(r)), okMain = ok.filter((r) => !isRep(r));
-    const reps = [...doing.filter(isRep), ...ok.filter(isRep), ...rows.filter(r => circuits.has(r.q.id) && r.s.kind === 'done')];
-    const placeAt = (f: number) => {
-      const island = floorIslands[String(f)], region = floorRegions[String(f)] ?? this.floorName(f);
-      return { island: island ?? region, label: !island ? region : region === island ? `${island} · 野外` : `${island} · ${region}` };
-    };
-    const placeOf = (r: Row) => { const f = r.s.step?.where?.floor; return f === undefined ? null : placeAt(f); };
+    const reps = [...doing.filter(isRep), ...ok.filter(isRep)];
     for (const [title, main] of [['进行中', doingMain], ['可以接', okMain]] as const) {
       heading(title, main.length);
-      const groups = new Map<string, { island: string; rows: Row[] }>(), anytime: Row[] = [];
+      const pickup = title === '可以接';
+      const placeAt = (f: number) => {
+        const island = floorIslands[f], region = floorRegions[f] ?? this.floorName(f);
+        // 大野外相连的公会、庄园、战场各自接任务，村里的民家和店铺仍归同村。
+        const map = pickup && island === region ? this.floorName(f) : region;
+        const area = island === region ? (map === island || map.startsWith('地图 ') ? '野外' : map) : region;
+        return { island: island ?? (pickup ? '其他地区' : region), area, label: island ? island + ' · ' + area : area };
+      };
+      const placeOf = (r: Row) => { const f = r.s.step?.where?.floor; return f === undefined ? null : placeAt(f); };
+      const groups = new Map<string, { island: string; area: string; rows: Row[] }>(), anytime: Row[] = [];
       for (const r of main) {
         const pl = placeOf(r);
         if (!pl) { anytime.push(r); continue; }
-        if (!groups.has(pl.label)) groups.set(pl.label, { island: pl.island, rows: [] });
+        if (!groups.has(pl.label)) groups.set(pl.label, { ...pl, rows: [] });
         groups.get(pl.label)!.rows.push(r);
       }
       for (const g of groups.values()) g.rows.sort(byLv);
@@ -982,7 +1146,28 @@ export class QuestPanel {
         const a = rank(x), b = rank(y);
         return a[0] - b[0] || a[1] - b[1] || a[2].localeCompare(b[2]) || a[3] - b[3];
       });
+      let lastIsland = '';
       for (const [label, g] of sorted) {
+        if (pickup) {
+          if (g.island && g.island !== lastIsland) list.append(el('div', 'qisland', g.island));
+          lastIsland = g.island;
+          const hereNow = label === here.label;
+          const group = el('details', 'qarea' + (hereNow ? ' here' : ''));
+          const summary = el('summary', '', g.area);
+          if (hereNow) summary.append(el('span', 'qhere', '当前位置'));
+          summary.append(el('span', 'qcount', String(g.rows.length)));
+          group.append(summary);
+          const expanded = hereNow || g.rows.some(r => r === cur && this.tracked === r.q.id);
+          group.open = this.areaOpen.get(label) ?? expanded;
+          group.ontoggle = () => {
+            if (!group.isConnected) return;
+            if (group.open === expanded) this.areaOpen.delete(label);
+            else this.areaOpen.set(label, group.open);
+          };
+          for (const r of g.rows) group.append(this.stepCard(r, r.s.step, r.s.kind, cur, false, g.area));
+          list.append(group);
+          continue;
+        }
         const h = sec(label);
         h.classList.add('qregion');
         if (label === here?.label) { h.classList.add('here'); h.append(el('span', 'qhere', '你在这')); }
@@ -1006,19 +1191,13 @@ export class QuestPanel {
       }
     }
     heading('可重复', reps.length);
-    const category = (id: string) => id.startsWith('gear-') ? '魔王与积分兑换' : id.startsWith('activity-') ? '活动与委托'
-      : circuits.has(id) ? '每日签到' : '可重复委托';
-    for (const name of ['每日签到', '魔王与积分兑换', '活动与委托', '可重复委托']) {
+    if (this.daily) list.append(this.checkinCard());
+    const category = (id: string) => id.startsWith('gear-') ? '魔王挑战' : id.startsWith('activity-') ? '活动与委托' : '可重复委托';
+    for (const name of ['魔王挑战', '活动与委托', '可重复委托']) {
       const group = reps.filter(r => category(r.q.id) === name);
       if (!group.length) continue;
       sec(name).classList.add('qregion');
-      for (const r of group) {
-        if (r.s.kind === 'done') {
-          const card = el('div', 'qcard dim');
-          card.append(el('div', 'qtitle', shortTitle(r.q.title)), el('div', 'qtext', '今日已完成'));
-          list.append(card);
-        } else list.append(this.stepCard(r, r.s.step, r.s.kind, cur));
-      }
+      for (const r of group) list.append(this.stepCard(r, r.s.step, r.s.kind, cur));
     }
     if (done.length) {
       const h = heading(this.showDone ? '▾ 已完成' : '▸ 已完成', done.length);
@@ -1064,22 +1243,25 @@ export class QuestPanel {
     if (boss) title.append(el('span', 'qlv', `Boss 最高 ${boss} 级`));
   }
 
+  private areaOpen = new Map<string, boolean>();
   private tipOpen = new Set<string>();
-  private stepCard(r: Row | null, step?: Step, kind?: Kind, cur?: Row | null, showTip = false) {
+  private stepCard(r: Row | null, step?: Step, kind?: Kind, cur?: Row | null, showTip = false, area = '', guideId?: string) {
     const d = el('div', 'qcard');
-    const on = !!r && cur?.q.id === r.q.id && this.tracked === r.q.id;
+    const on = !!r && cur?.q.id === r.q.id && (this.tracked === r.q.id || !!step?.subquest && this.tracked === step.subquest);
     if (r) {
       const t = el('div', 'qtitle');
-      if (kind) t.append(el('span', 'qkind ' + kind, r.q.id === 'm170claim' ? '待领取' : kind === 'doing' ? '进行中' : '可接'));
+      if (kind && !area) t.append(el('span', 'qkind ' + kind, r.q.id === 'm170claim' ? '待领取' : kind === 'doing' ? '进行中' : '可接'));
       t.append(el('span', 'qname', shortTitle(r.q.title)));
       if (r.q.id !== 'm170claim') this.appendLevels(t, r.q);
+      if (step?.subquest === 'ld83') t.append(el('span', 'qlv', `Boss 最高 ${bossLevels.ld83} 级`));
       if (onceOnly(r.q)) t.append(this.historyButton(r.q.id, false));
       t.title = r.q.title;
       d.append(t);
       if (cur?.q.id === r.q.id) d.classList.add('cur');
     }
     if (step) {
-      d.append(el('div', 'qtext', step.text));
+      if (!area || r?.q.id === 'tjob') d.append(el('div', 'qtext', step.text));
+      if (r?.collection) d.append(el('div', 'qtip', r.collection));
       if (r?.q.id === 'tjob' && kind === 'todo') {
         const c = this.ctx();
         for (const { name, event, mentor, where } of JOB_GUILDS) {
@@ -1105,13 +1287,18 @@ export class QuestPanel {
         return d;
       }
       const reward = r ? this.appendReward(d, r.q.id) : '';
-      const tip = [step.tip, reward].filter(Boolean).join('\n');
+      const tip = [area ? step.text : '', step.tip, reward].filter(Boolean).join('\n');
       const row = el('div', 'qact');
       if (step.where) {
-        const pos = r && (r.q.id.startsWith('gear-') || r.q.id.startsWith('activity-')) ? '（' + step.where.x + ',' + step.where.y + '）' : '';
-        row.append(el('span', 'qplace', placeText(this.floorName(step.where.floor), step.where.who) + pos));
+        const { floor, who, x, y } = step.where;
+        const map = this.floorName(floor);
+        const local = area && (area === map || area === '野外' || map.startsWith('地图 '));
+        const target = local ? who.replace(/（([^（）]+)）$/, (suffix, name) =>
+          normPlace(name) === normPlace(map) ? '' : suffix) || map : placeText(map, who);
+        const pos = area || r?.q.id.startsWith('gear-') || r?.q.id.startsWith('activity-') ? '（' + x + ',' + y + '）' : '';
+        row.append(el('span', 'qplace', target + pos));
       } else row.append(el('span', 'qplace'));
-      const id = r?.q.id ?? '';
+      const id = r?.q.id ?? guideId ?? '';
       const open = showTip || on || this.tipOpen.has(id);
       if (tip && !showTip && !on) {
         const tb = el('button', 'qtipbtn noskin', open ? '收起' : '提示');
@@ -1133,11 +1320,12 @@ export class QuestPanel {
 
 }
 
+const normPlace = (x: string) => x.replace(/\s/g, '').replace(/[０-９]/g, d => String.fromCharCode(d.charCodeAt(0) - 0xfee0));
+
 /** 地点 · 人：去掉人名后面重复的「（地名）」，人名里已经带地名就只写人名（「漆黑的洞窟 地下4楼 · 漆黑的洞窟地下 4 楼」这种） */
 function placeText(place: string, who: string): string {
-  const norm = (x: string) => x.replace(/[\s　]/g, '').replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xfee0));
   const w = who.replace(/（[^（）]*）$/, '').trim() || who;
-  const P = norm(place), W = norm(w);
+  const P = normPlace(place), W = normPlace(w);
   if (W === P || P.includes(W)) return place;
   if (W.includes(P)) return w;
   return `${place} · ${w}`;

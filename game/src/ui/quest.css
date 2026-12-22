@@ -41,6 +41,30 @@ html.skin body #quests, #quests {
   font: 700 .96em/1.3 var(--plate-font); color: #f3ddb0; -webkit-text-stroke: 0;
 }
 #quests .qsec.qregion .qhere { margin-left: auto; flex: none; color: var(--gold); font-size: .9em; }
+/* 可以接：岛名只排一次，村庄可独立展开。 */
+#quests .qisland {
+  margin: .58em 0 .1em; padding: .25em .65em; color: #f5ddb0;
+  background: #503b29; border-left: .18em solid #c99a54;
+  font: 700 1.03em/1.4 var(--plate-font);
+}
+#quests .qarea { margin-left: .36em; border-bottom: 1px solid #66503b; }
+#quests .qarea > summary {
+  display: flex; align-items: center; gap: .6em; padding: .5em .62em;
+  cursor: pointer; color: #f5ddb0; font-weight: bold; line-height: 1.4;
+}
+#quests .qarea > summary::-webkit-details-marker { display: none; }
+#quests .qarea > summary::before {
+  content: ''; flex: none; border: .32em solid transparent; border-left: .46em solid #ceaa73;
+}
+#quests .qarea[open] > summary::before { transform: rotate(90deg); }
+#quests .qarea[open] > summary { border-bottom: 1px solid #896b48; }
+#quests .qarea.here > summary { color: var(--gold); }
+#quests .qarea > summary:hover { background: #493629; }
+#quests .qarea .qhere { background: none; padding: 0; color: #bee59b; font-size: .85em; }
+#quests .qcount { margin-left: auto; color: #e4cda3; font-variant-numeric: tabular-nums; }
+#quests .qarea .qcard { padding: .54em .45em .62em 1.1em; }
+#quests .qarea .qact .qplace { white-space: normal; overflow-wrap: anywhere; }
+#quests .qarea .qtitle .qname { flex: 1 1 8em; }
 #quests .qcard.locked .qtext { padding-left: .55em; border-left: 2px solid #af7751; color: #f2bc96; font-size: .94em; }
 #quests .qtitle .qname { white-space: normal; overflow-wrap: anywhere; }
 #quests .qtitle .qlv { white-space: nowrap; }
@@ -107,7 +131,10 @@ html.skin :is(#quests, #guide) button.noskin:not(.qclose)::before, html.skin :is
 }
 html.skin :is(#quests, #guide) button.noskin:not(.qclose)::before { left: 0; }
 html.skin :is(#quests, #guide) button.noskin:not(.qclose)::after { right: 0; background-position: right center; }
-html.skin #quests button.qtrackbtn.on, html.skin #quests .qtrackline button { width: 6.3em; }
+#quests .qcheckin .qkind:not(.doing) { color: var(--gold); }
+#quests .qcheckin .qact { flex-wrap: wrap; justify-content: flex-end; }
+#quests .qcheckin .qact .qplace { flex-basis: 10em; white-space: normal; }
+html.skin #quests button.qexchange, html.skin #quests button.qtrackbtn.on, html.skin #quests .qtrackline button { width: 6.3em; }
 html.skin #quests button.qclose {
   width: calc(var(--u) * 80); height: calc(var(--u) * 16);
   background: url(/api/ui/26042.png) center / contain no-repeat; color: transparent; text-shadow: none;

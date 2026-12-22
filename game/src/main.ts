@@ -20,11 +20,12 @@ import type { CharSlot } from './net/session.ts';
 import { CharScreen } from './ui/charmake.ts';
 import { PetSkillShopUI } from './ui/petskillshop.ts';
 import { World } from './world/world.ts';
+import { petCards, petShopRows } from './ui/pet_sale.ts';
 import { DialogUI } from './ui/dialog.ts';
 import { ChatUI } from './ui/chat.ts';
 import { skillMaster } from './ui/quest_handbook.ts';
 import { Panels, type PanelMember } from './ui/panels.ts';
-import { BattleUI } from './ui/battle.ts';
+import { BattleUI, battleMount } from './ui/battle.ts';
 import { ShopUI } from './ui/shop.ts';
 import { Sound } from './audio.ts';
 import { PartyUI } from './ui/party.ts';
@@ -44,7 +45,7 @@ import { openTactics } from './ui/tactics_window.ts';
 import './ui/tactics.css';
 import { ActionPanel } from './ui/action_panel.ts';
 import { AutoCatchWindow, autoCatch } from './ui/auto_catch.ts';
-import { quickHeal, type Healer } from './ui/quick_heal.ts';
+import { afterBattleHeal, quickHeal, type Healer } from './ui/quick_heal.ts';
 let doHeal: (opt?: { upTo?: number; auto?: boolean }) => void = () => {};
 import { aiSetting, AiSettingWindow, meatToDrop } from './ui/ai_setting.ts';
 import { CompanionManager } from './companion/manager.ts';
@@ -177,6 +178,7 @@ let tradeUI: TradeUI | null = null;
 let mailWin: MailWindow | null = null;
 /** M9 伙伴 1~4（12-16 老板：2~4 也做进游戏）。companionMgr 是伙伴 1（任务面板、旧的调试入口用） */
 let companionMgrs: CompanionManager[] = [];
+let checkReturning: (m: CompanionManager) => void = () => {};
 let companionMgr: CompanionManager | null = null;
 const cmOf = (id: string) => companionMgrs.find((m) => m.id === id) ?? null;
 const eachCm = (fn: (m: CompanionManager) => void) => { for (const m of companionMgrs) fn(m); };
@@ -245,7 +247,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     onWindow: (w) => {
       lastWindowAt = performance.now(); lastTalkNpc = null;
       // 带路时找传送员说话，弹「要不要去」：替老板答是（只认带「是」按钮的窗，world.navTalk 走法 2）
-      if ((w.buttons & BTN.YES) && world.navAutoYes()) { session.windowReply(w, BTN.YES, ''); return; }
+      if (![263, 264, 266, 268].includes(w.seqno) && (w.buttons & BTN.YES) && world.navAutoYes()) { session.windowReply(w, BTN.YES, ''); return; }
       dialog.show(w);
     },
     onLearningPoints: gain => learningTip('你', gain),
@@ -265,7 +267,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     onQuestFlags: (end, now, habitats, circuit) => {
       pokedexWin?.syncCollection(habitats, circuit);
       dialog.refreshExchange();
-      lastQuestFlags = [end, now]; questUI?.setFlags(end, now, habitats, circuit?.daily, circuit?.gear, circuit?.angel, circuit?.circuitGear, circuit?.guildGear); eachCm((m) => m.onQuestFlags(end, now)); },
+      lastQuestFlags = [end, now]; questUI?.setFlags(end, now, habitats, circuit?.daily, circuit?.gear, circuit?.angel, circuit?.circuitGear, circuit?.guildGear, circuit?.points, circuit?.rebirth); eachCm((m) => m.onQuestFlags(end, now)); },
     onStatus: (k) => {
       if (k === 'I') { pokedexWin?.refreshCollection(); dialog.refreshExchange(); }
       if (k === 'E') world.setEncounterRate(session.status.encounter.min, session.status.encounter.max);
@@ -292,7 +294,9 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       battleLog.push(`EN ${r} ${field}`);
       if (r > 0) travel.close();
       battleKind.fromOwner(r);
-      if (r > 0) { autoCatch.resetTries(); market.close(); world.frozen = true; world.stopWalking(); world.clearOthers(); battle.start(field, world.miniInfo()?.floor); eachCm((m) => m.setOwnerInBattle(true)); } else world.frozen = false;
+      if (r > 0) {
+        returning = new Set(companionMgrs.filter(m => m.state.inParty));
+        autoCatch.resetTries(); market.close(); world.frozen = true; world.stopWalking(); world.clearOthers(); battle.start(field, world.miniInfo()?.floor); eachCm((m) => m.setOwnerInBattle(true)); } else world.frozen = false;
     },
     onBattle: (line) => { battleLog.push(line); battle.handle(line); },
     onBattleResult: (r) => { battleLog.push('RS ' + JSON.stringify(r)); battle.result(r); idle.onResult(r); },
@@ -428,6 +432,20 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   battle.onCatchBlocked = msg => { chat.add(msg); showBottomLine(msg); };
   battle.onCommand = (c) => { battleLog.push('> ' + c); session.battleCommand(c); };
   let bagFullSaid = 0;
+  let returning = new Set<CompanionManager>();
+  const ready = (m: CompanionManager) => { const st = m.state; return st.inParty && !st.inBattle; };
+  const waitingForTeam = () => active() && [...returning].some(m => m.state.online && m.state.joined && !ready(m));
+  const scheduleHeal = afterBattleHeal(active, waitingForTeam,
+    () => {
+      for (const m of returning) if (ready(m)) returning.delete(m);
+      doHeal({ upTo: 0.8, auto: true });
+    });
+  checkReturning = m => {
+    if (active() && returning.has(m) && ready(m)) {
+      returning.delete(m);
+      scheduleHeal(false);
+    }
+  };
   battle.onEnd = () => {
     battleKind.end();
     autoCatch.resetTries();
@@ -435,7 +453,9 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     // 自动战斗“其它功能·自动丢肉”（原版 battle_proc.cpp：发完 EO 就把身上的肉丢在脚下，不管是不是 AI 模式）
     if (aiSetting().dropMeat) for (const slot of meatToDrop(session.status.items)) session.dropItem(slot);
     // 12-15 老板：战斗后自动一键补血，补到八成以上就停（等伙伴也退出战斗、服务端把新的耐久力发过来再补）
-    setTimeout(() => { if (!battle.active) doHeal({ upTo: 0.8, auto: true }); }, 1500);
+    idle.onBattleEnd(waitingForTeam);
+    scheduleHeal(true);
+    if (panels) panels.render('K', panels.viewing);
     // 12-17 老板：背包满了打到的东西会白丢（刚格的龙的玉）。服务端改成先给有空位的伙伴、全队满才丢并提示；这里背包满了提醒一句，10 分钟最多一次
     const used = session.status.items.filter((it, i) => i >= 9 && it).length;
     if (used >= 45 && Date.now() - bagFullSaid > 600_000) { bagFullSaid = Date.now(); chat.add('你的背包满了：打到的东西会先放伙伴身上，全队都满就拿不到了。卖掉多的肉腾几格吧'); }
@@ -451,7 +471,16 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   panels.onRenamePet = (no, name) => act().renamePet(no, name);
   panels.onSetTitle = (title) => session.setOwnTitle(title);
   panels.onPetSkill = (pet, skill, data) => { battleLog.push(`PS> ${pet}|${skill}|${data}`); act().petSkill(pet, skill, data); };
-  panels.onRide = (no) => act().ride(no);
+  panels.battleMount = s => {
+    if (!battle.active) return undefined;
+    const u = s === session.status ? battle.units.get(battle.myNo) :
+      [...battle.units.values()].find(v => Math.floor(v.no / 10) === Math.floor(battle.myNo / 10) && v.no % 10 < 5 && v.name === s.player.name);
+    return battleMount(s, u);
+  };
+  panels.onRide = no => {
+    if (battle.active) { showBottomLine('战斗结束后才能调整骑乘'); return; }
+    act().ride(no);
+  };
   panels.members = () => {
     const me = session.status.player;
     const out: PanelMember[] = [{ id: 'self', name: me.name ?? '', level: me.level ?? 0, inParty: true }];
@@ -465,6 +494,12 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   const say = (r: { ok: boolean; msg: string } | undefined) => { if (r?.msg) showBottomLine(r.msg); };
   panels.onGiveItem = (slot, to) => { void cmOf(to)?.giveItem(slot).then(say); };
   panels.onTakeItem = (id, slot) => { void cmOf(id)?.takeItem(slot).then(say); };
+  panels.previewRiders = (source, slot, done) => ownerSession.previewRiders(source, slot, done);
+  panels.onPass = (from, to, kind, slot) => {
+    const sender = cmOf(from), recipient = cmOf(to);
+    if (!sender || !recipient) return;
+    void (kind === 'pet' ? sender.takePet(slot, recipient) : sender.takeItem(slot, false, recipient)).then(say);
+  };
   panels.onGivePet = (no, to) => { void cmOf(to)?.givePet(no).then(say); };
   panels.onDropPet = (no) => { act().dropPet(no); };
   panels.onDropItem = (slot) => { act().dropItem(slot); };
@@ -504,9 +539,8 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     if (await cm.recruit()) panels?.openAs(cm.id);
   };
   loadPetBase();   // 宠物成长模板（/api/petbase.json）先拉好，宠物窗、选宠物窗打分要用
-  dialog.pets = () => session.status.pets.map((p, i) => p && { name: p.freeName || p.name, level: p.level, maxHp: p.maxHp, pet: p, riding: session.status.player.ridePetNo === i,
-    unavailable: session.status.player.ridePetNo === i ? '骑乘中' : session.status.battlePet === i ? '出战中'
-      : ({ 1: '待命中', 4: '邮件中' } as Record<number, string>)[session.status.petState[i]] });
+  dialog.pets = () => petCards(ownerSession.status);
+  dialog.shopRows = () => petShopRows(ownerSession.status, companionMgrs, world.miniInfo()?.floor);
   const toggleHd = () => {
     if (document.documentElement.classList.contains('original-ui')) {
       alert('当前使用原版素材。需要高清时，退出游戏后运行 HD-Windows.cmd 或「安装高清.command」。');
@@ -544,7 +578,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     const healers: Healer[] = [];
     for (const m of companionMgrs) {
       const cs = m.session, st = m.state;
-      if (cs && st.inParty) healers.push({ status: cs.status, useMagic: (slot, t) => cs.useMagic(slot, t), useItem: (slot, t) => cs.useItem(slot, t) });
+      if (cs && st.inParty && !st.inBattle) healers.push({ status: cs.status, useMagic: (slot, t) => cs.useMagic(slot, t), useItem: (slot, t) => cs.useItem(slot, t) });
     }
     healers.push({ status: session.status, useMagic: (slot, t) => session.useMagic(slot, t), useItem: (slot, t) => { sound.playNo(212); session.useItem(slot, t); } });
     void quickHeal({ healers, inBattle: () => battle.active, say: (t) => chat.add(t), ...opt });
@@ -614,7 +648,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   battle.onPokedex = () => pxWin.toggle();
   battle.onPets = () => panels?.togglePets();
   battle.onTactics = () => openAiWin();
-  battle.onSeen = (us) => pxWin.recordSeen(us);
+  battle.onSeen = us => { pxWin.recordSeen(us); if (panels) panels.render('K', panels.viewing); };
   autoCatch.setCaughtCheck((name, gfx) => pxWin.hasKey(name, gfx));
   eachCm((m) => { if (m.session) pxWin.recordPets(m.session.status.pets); });   // 伙伴的宠物也算你的
   aiMode.mount(document.body);   // 右下“玩家模式/ＡＩ模式”，PageUp/PageDown 切换（原版 AI 模式）
@@ -732,6 +766,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   partyUI = new PartyUI(document.body, session.status);
   // 任务面板（Q，M5-4）：进度向服务端要（补丁 0019），“带路”交给 world
   questUI = new QuestPanel(document.body, session.status);
+  questUI.rate = () => inGame ? expRate : null;
   questUI.onHandbookDex = source => pxWin.openGuide(source);
   questUI.onOpenChange = open => hudBar?.setOpen('quests', open);
   questUI.onRequest = () => session.requestQuestFlags();
@@ -740,10 +775,6 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   questUI.onGuide = (f, x, y, label, id) => {
     pendingAutoIdle = false;
     void prepare(questUI?.supplies(f, x, y, id), () => { void world.navigateTo(f, x, y, label); });
-  };
-  questUI.maleyHolder = () => {
-    const owner = companionMgrs.find(m => m.session?.status.pets.some(p => p?.name === '玛蕾菲雅' && p.level === 79));
-    return owner && { id: owner.id, name: owner.displayName };
   };
   questUI.onCrystal = async () => {
     const floor = world.miniInfo()?.floor;
@@ -756,17 +787,12 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       ownerSession.useItem(slot);
     });
   };
-  questUI.onShowMaley = id => {
-    const slot = cmOf(id)?.session?.status.pets.findIndex(p => p?.name === '玛蕾菲雅' && p.level === 79);
-    if (slot != null && slot >= 0) panels?.openPetAs(id, slot);
-    else questUI?.refresh();
-  };
   questUI.onGoal = (g) => world.setGoal(g);
   questUI.currentPos = () => { const s = world.miniInfo()?.self; return s ?? { x: 0, y: 0 }; };
   questUI.seen = (who) => !!world.miniInfo()?.actors.some((a) => a.name === who);
   questUI.companionInfo = () => companionMgr ? companionMgr.questStepInfo() : null;
   questUI.partyPets = () => petPartners().flatMap(s => s.pets.filter((p, i) =>
-    !p || (i !== s.battlePet && i !== s.player.ridePetNo)));
+    !p || (i !== s.battlePet && i !== s.player.ridePetNo)).map(p => p && { ...p, holder: s.player.name }));
   questUI.partyItems = () => partyBags().flatMap(b => b.items);
   questUI.companionHolding = (name) => companionMgrs.find((m) => !m.state.inParty && m.hasItem(name))?.displayName ?? '';
   guide.onGo = (f, x, y, label) => { pendingAutoIdle = false; void world.navigateTo(f, x, y, label); };
@@ -912,7 +938,10 @@ async function enterGame(charName: string, face = 0) {
       onQuestRefresh: () => { questUI?.updateTracker(); if (questUI?.open) questUI.render(); },
       onDoctorTip: (t, speaker, mgr) => companionUI?.showDoctorTip(t, speaker, mgr),
       onCompanionBattleResult: (gains) => battle.addCompanionResult(gains),
-      onChange: () => panels?.renderMembers(),
+      onChange: () => {
+        panels?.renderMembers();
+        checkReturning(cm);
+      },
       onCompStatus: (k) => { skillShop?.onStatus(k, cm.id); panels?.render(k, cm.id); if (k === 'I' || k === 'N' || k === 'K') questUI?.refresh(); if (k === 'K' && cm.session) pokedexWin?.recordPets(cm.session.status.pets); },   // 伙伴的宠物也记进图鉴
       onTip: (msg) => showBottomLine(msg),
     }, idx);

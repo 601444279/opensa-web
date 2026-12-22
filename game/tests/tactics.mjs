@@ -210,7 +210,7 @@ test('51 个职业主动技按全队设置分类，按施法者自己的技能�
   }
 });
 
-test('职业技能条件不符继续下条，换气只在指定时使用，驯服每场只用一次',()=>{
+test('职业技能条件不符继续下条，自动换气优先技能，驯服每场只用一次',()=>{
   const s=status('条件'), team=[unit(10),unit(0)];
   const run=(id,action='skill',capture)=>{
     s.proSkills=[{id,slot:3,use:1,mp:id===11?0:5,name:'招式'}];
@@ -223,7 +223,7 @@ test('职业技能条件不符继续下条，换气只在指定时使用，驯�
   assert.equal(run(57,'protect'),'H|0');
   assert.equal(run(11,'mp'),'P|3|A');
   configure('条件',[rule('mp',50)]);
-  assert.equal(tacticCommand(s,10,team,20,false),'H|0');
+  assert.equal(tacticCommand(s,10,team,20,false),'P|3|A');
   team[0].hp=55;
   assert.equal(run(11,'mp'),'H|0');
   const capture={trained:false};
@@ -251,13 +251,13 @@ test('两代旧策略把职业换气并入补气，保留开关、气线、概�
   }
 });
 
-test('指定嗜血成性失败时继续用道具，自动补气不扣血',()=>{
+test('自动补气优先嗜血，指定的后续道具规则仍生效',()=>{
   const s=status('换气兜底'),me=unit(0);
   s.proSkills=[{id:11,use:1,slot:3,mp:0,level:1}];
   s.items=[{slot:9,name:'气药',memo:'气回复50',target:0}];
   const run=()=>tacticCommand(s,0,[me,unit(10)],10,false);
   configure('换气兜底',[rule('mp',20)]);
-  assert.equal(run(),'I|9|0');
+  assert.equal(run(),'P|3|0');
   configure('换气兜底',[{...rule('mp',30),source:'P11'},{...rule('mp',20),source:'I气药'}]);
   assert.equal(run(),'P|3|0');
   me.hp=60;
@@ -360,4 +360,26 @@ test('旧选页不锁定策略，五人五宠连续三场按开战消息自动�
   units.get(0).hp=10;
   save(2);
   run(6,['H|A','W|0|A']);
+});
+
+test('日常、Boss、再切日常，自动补气按本人技能和物品决定，低血及抓宠不换血',()=>{
+  selectRole('test','全队自动补气');
+  const s=status('队长'), helper=status('伙伴');
+  const units=[unit(0,100,'队长'),unit(1,100,'伙伴'),unit(10)];
+  const potion={slot:12,name:'气力药',memo:'气力回复50',field:1,target:0};
+  s.items=helper.items=[{...potion,slot:9,field:2},{...potion,slot:10,memo:'气绝回复'},potion];
+  const learned={id:11,slot:3,name:'嗜血成性',level:1,mp:0,use:1};
+  for(const en of [1,6,1]){
+    battleKind.fromOwner(en);
+    s.proSkills=[learned]; helper.proSkills=[];
+    const run=(actor,no,hp=100,catching=false)=>tacticCommand(actor,no,units.map(u=>u.no===no?{...u,hp}:u),10,catching);
+    assert.equal(run(s,0),'P|3|0');
+    assert.equal(run(helper,1),'I|C|1');
+    s.proSkills=[]; helper.proSkills=[{...learned,slot:10}];
+    assert.equal(run(s,0),'I|C|0');
+    assert.equal(run(helper,1),'P|A|1');
+    assert.doesNotMatch(run(helper,1,60)??'',/^[PI]\|/);
+    assert.doesNotMatch(run(helper,1,100,true)??'',/^[PI]\|/);
+    battleKind.end();
+  }
 });

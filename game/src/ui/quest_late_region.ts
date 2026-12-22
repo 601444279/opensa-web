@@ -11,10 +11,10 @@ import { itemNeed, shellNeed } from './quest_item_need.ts';
 // id 都以 l 开头（lj 吉鲁、ls 沙姆、lq 猜谜、lb 波拉、ly/lh 伊甸支线和泪之海、ld 伊甸 eden1/2、lf 伊甸 eden3），不会撞上 quest.ts 里按 g 开头判断加鲁卡的排序。
 
 interface Where { floor: number; x: number; y: number; who: string }
-interface Step { text: string; useCrystal?: boolean; requires?: string; where?: Where; tip?: string; /** 练级点的短名 */ place?: string }
+interface Step { subquest?: string; text: string; useCrystal?: boolean; requires?: string; where?: Where; tip?: string; /** 练级点的短名 */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 interface QState { kind: Kind; step?: Step; reward?: string }
-interface Ctx { ownItems?: Pick<Ctx, 'has' | 'memo'>; petSpace?: boolean; gfx?: number; dragonGuard?: number; documentSpot?: Where; habitats?: number; trans?: number; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { name: string; shown: string; petId?: number; level: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string }
+interface Ctx { ownItems?: Pick<Ctx, 'has' | 'memo'>; petSpace?: boolean; gfx?: number; dragonGuard?: number; documentSpot?: Where; habitats?: number; trans?: number; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { holder?: string; name: string; shown: string; petId?: number; level: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string }
 interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 
 const at = (floor: number, x: number, y: number, who: string): Where => ({ floor, x, y, who });
@@ -83,6 +83,12 @@ function edenPrerequisite(c: Ctx): QState {
   return { kind: 'todo', step: { text: '先做完伊甸寻根', requires: c.end(4) ? 'ld81' : 'e4' } }
 }
 
+export function zooPets(c: Pick<Ctx, 'pets'>) {
+  const find = (id: number, name: string) => c.pets.find(p =>
+    (p.petId ? p.petId === id : p.name === name) && (id === 854 ? p.level > 0 : p.level === 1))
+  return [find(905, '雷尔胖'), find(786, '波波顿'), find(854, '动物园养的拉斯基')]
+}
+
 function laskiStep(c: Ctx): QState {
   if (!c.end(81)) return edenPrerequisite(c)
   if (!c.now(82)) return { kind: 'todo', step: { text: '先向沙利斯园长接动物园任务', where: at(7001, 29, 8, '沙利斯园长') } }
@@ -99,12 +105,17 @@ function laskiStep(c: Ctx): QState {
   const shell = shellNeed(c); if (shell) return shell;
   if (!c.now(83)) return { kind: 'todo', step: { text: '找伊甸园的里拉拉，说“啦啦”', where: at(7000, 83, 37, '里拉拉') } }
   const whites = c.memo('白萝卜')
-  const bite = whites.find(m => m.includes('咬过'))
-  const stage = Number(bite?.match(/[(](\d+)\/11[)]/)?.[1])
+  // 旧存档可能同时有几段，里拉拉按从后到前的顺序判断。
+  const bite = whites.some(m => m.includes('咬过'))
+  const stage = Math.max(0, ...whites.map(m => Number(m.match(/咬过的白萝卜 [(](\d+)\/11[)]/)?.[1] ?? 0)))
   const own = c.ownItems ?? c
+  const reds = ['普通的红萝卜','大的红萝卜','有光泽的红萝卜','柯奥产的红萝卜']
   if (c.has('上等白萝卜') || bite) {
-    if (own.memo('白萝卜').some(m => !m.includes('咬过')) || ['可以挖萝卜的铲子','伯特的铲子','普通的红萝卜','大的红萝卜','有光泽的红萝卜','柯奥产的红萝卜'].some(n => own.has(n)))
+    if (own.memo('白萝卜').some(m => !m.includes('咬过')) || ['可以挖萝卜的铲子','伯特的铲子', ...reds].some(n => own.has(n)))
       return { kind: 'doing', step: { text: '先存好铲子和多余的红、白萝卜，只留任务萝卜和贝壳，避免里拉拉收走任务物品' } }
+    if (stage >= 1 && stage < 7) return { kind: 'doing', step: {
+      text: `第 ${stage}/11 段，对里拉拉说“啦啦”，点“是”再确认，到第 7 段去打项圈`,
+      where: at(7000, 83, 37, '里拉拉'), tip: '每轮选“是”，点完最后的“确定”。出现“拿到白萝卜”才算推进，旧段会自动收回，不用丢。' } }
     if (stage === 7 && !c.has('格尔希洛的项圈'))
       return { kind: 'doing', step: { text: '带第 7 段白萝卜在伊甸园走动，打凶悍的格尔希洛拿项圈', where: at(7000, 25, 157, '格尔希洛出没处') } }
     if (stage === 9 && !c.has('黑色的服'))
@@ -112,14 +123,12 @@ function laskiStep(c: Ctx): QState {
     if (stage === 10) return { kind: 'doing', step: { text: '带第 10 段白萝卜，从伊甸园（21,63）进地下通道，单人找少年', where: at(60040, 21, 10, '少年') } }
     return { kind: 'doing', step: { text: '带' + (stage ? '第 ' + stage + ' 段白萝卜' : bite ? '咬过的白萝卜' : '上等白萝卜') + '和贝壳找里拉拉说“啦啦”', where: at(7000, 83, 37, '里拉拉') } }
   }
-  const field = at(7000, 176, 73, '白萝卜')
-  const usable = c.has('白萝卜') && (!whites.length || whites.some(m => m !== '普通白萝卜'))
-  if (!usable && !c.has('可以挖萝卜的铲子') && !c.has('伯特的铲子')) return { kind: 'doing', step: { text: '找园丁伯特借铲子（说“铲子”）', where: at(7000, 171, 72, '园丁伯特') } }
-  if (own.memo('白萝卜').includes('普通白萝卜') && !whites.includes('伯特需要的白萝卜'))
-    return { kind: 'doing', step: { text: '普通白萝卜不能交，先移出背包再挖白萝卜（176,73）', where: field } }
-  if (!usable) return { kind: 'doing', step: { text: '带铲子点白萝卜（176,73），田里的红萝卜不能交', where: field, tip: '挖到说明为“伯特需要的白萝卜”的那根再去买红萝卜。' } }
-  if (!c.has('柯奥产的红萝卜')) return { kind: 'doing', step: { text: '去塔耳塔商店买柯奥产的红萝卜，普通红萝卜不能代替', where: at(7118, 19, 24, '商店') } }
-  return { kind: 'doing', step: { text: '带白萝卜和柯奥产的红萝卜找伯特说“啦啦”，换上等白萝卜', where: at(7000, 171, 72, '园丁伯特') } }
+  const white = c.has('白萝卜')
+  const red = reds.some(n => c.has(n))
+  if (white && red) return { kind: 'doing', step: { text: '红白萝卜齐了，找园丁伯特说“啦啦”换上等白萝卜', where: at(7000, 171, 72, '园丁伯特'), tip: '每种只需一根，伯特会收回随身的铲子。' } }
+  if (!c.has('可以挖萝卜的铲子') && !c.has('伯特的铲子')) return { kind: 'doing', step: { text: '找园丁伯特借铲子（说“铲子”）', where: at(7000, 171, 72, '园丁伯特') } }
+  if (!white) return { kind: 'doing', step: { text: '点白萝卜（176,73），普通的也能交', where: at(7000, 176, 73, '白萝卜') } }
+  return { kind: 'doing', step: { text: '点旁边的红萝卜（176,71），任意品种都能交', where: at(7000, 176, 71, '红萝卜') } }
 }
 
 export const LATE_REGION_QUESTS: QuestDef[] = [
@@ -637,30 +646,27 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
 
   // 82 动物园跑掉的动物：npc/eden1/zoo1/manager82_01（园长 7001(29,8)、布伊太郎 7001(19,46)、饲料筒 7001(43~44,7~9)）；拉斯基只能从 83 号拿
   {
-    id: 'ld82', title: '【伊甸】动物园跑掉的动物', level: 90,
+    id: 'ld82', title: '【伊甸】动物园跑掉的动物', level: 140,
     state: (c) => {
       if (c.end(82)) return { kind: 'done', reward: '找动物园看守员（39,5）进入饲养丛林，不限时，转生后仍可进入' }
       if (!c.end(81)) return edenPrerequisite(c)
       if (!c.now(82)) return { kind: 'todo', step: { text: '找动物园的沙利斯园长', where: at(7001, 29, 8, '沙利斯园长') } }
-      const lack: string[] = []
-      if (!c.pets.some(p => p.level === 1 && (p.petId ? p.petId === 905 : p.name === '雷尔胖'))) lack.push('雷尔胖')
-      if (!c.pets.some(p => p.level === 1 && (p.petId ? p.petId === 786 : p.name === '波波顿'))) lack.push('1 级波波顿')
-      if (!c.pets.some(p => p.level > 0 && (p.petId ? p.petId === 854 : p.name === '动物园养的拉斯基'))) lack.push('拉斯基')
-      if (!lack.length) return { kind: 'doing', step: { text: '三只齐了，交给园长。想拿里拉拉铠，交宠前先跟踪「里拉拉和拉拉」', tip: '带动物园养的拉斯基、贝壳和咬过的白萝卜找里拉拉说“啦啦”，换完最后的白萝卜再交宠。', where: at(7001, 29, 8, '沙利斯园长') }, reward: '宠物布依胖' }
-      if (lack.includes('雷尔胖')) return { kind: 'doing', step: c.has('雷尔胖专用饲料')
+      const [lei, bo, laski] = zooPets(c)
+      if (lei && bo && laski) return { kind: 'doing', step: { text: '三只齐了，交给园长。想拿里拉拉铠，交宠前先跟踪「里拉拉和拉拉」', tip: '带动物园养的拉斯基、贝壳和咬过的白萝卜找里拉拉说“啦啦”，换完最后的白萝卜再交宠。', where: at(7001, 29, 8, '沙利斯园长') }, reward: '宠物布依胖' }
+      if (!lei) return { kind: 'doing', step: c.has('雷尔胖专用饲料')
         ? { text: '带雷尔胖专用饲料去伊甸园砂地（83,177）抓 1 级雷尔胖', where: at(7000, 83, 177, '雷尔胖出没处') }
         : { text: '找布伊太郎拿雷尔胖专用饲料', where: at(7001, 19, 46, '布伊太郎') } }
-      if (lack.includes('1 级波波顿')) return { kind: 'doing', step: c.has('肉食性饲料二号')
+      if (!bo) return { kind: 'doing', step: c.has('肉食性饲料二号')
         ? { text: '带肉食性饲料二号去伊甸园水边（165,173）抓 1 级波波顿', where: at(7000, 165, 173, '波波顿出没处') }
         : { text: '在动物园库房点（44,8）的饲料筒，拿肉食性饲料二号', where: at(7001, 44, 8, '饲料筒') } }
       if (c.end(83)) return { kind: 'doing', step: { text: '找回席格给的「动物园养的拉斯基」，野生拉斯基不能交' } }
       const { step } = laskiStep(c)
-      return { kind: 'doing', step: step && { ...step, text: '拉斯基·里拉拉和拉拉：' + step.text } }
+      return { kind: 'doing', step: step && { ...step, subquest: 'ld83', text: '拉斯基·里拉拉和拉拉：' + step.text } }
     },
   },
   // 83 里拉拉和拉拉：npc/eden1/zoo2/event83_1a（里拉拉）、event83_2a（伯特）、event83_17/18/19（地下通道少年、席格）
   {
-    id: 'ld83', title: '【伊甸】里拉拉和拉拉', level: 90,
+    id: 'ld83', title: '【伊甸】里拉拉和拉拉', level: 140,
     state: (c) => {
       if (c.end(83) && c.has('里拉拉铠')) return { kind: 'done' }
       if (c.end(83) && c.end(82)) {

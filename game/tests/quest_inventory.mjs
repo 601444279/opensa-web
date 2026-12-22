@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { QuestHistory } from '../src/ui/quest_history.ts';
 import { teamInventory, observeItems } from '../src/ui/quest_inventory.ts';
-import { retrieve, shrineNeed } from '../src/ui/quest_items_auto.ts';
+import { retrieve } from '../src/ui/quest_items_auto.ts';
 globalThis.window = {};
 const { QuestPanel, QUESTS } = await import('../src/ui/quest.ts');
 const item = (name, pile = 1, memo = '') => ({ name, pile, memo });
@@ -11,7 +11,7 @@ function panel(self, mates, now, end) {
   const flags = ns => ns.reduce((a,n) => { a[n>>5] |= 1 << (n&31); return a; }, []);
   return Object.assign(Object.create(QuestPanel.prototype), {
     status: { player: { level: 100 }, pets: [], items: self },
-    history: new QuestHistory(), now: flags(now), end: flags(end), got: true,
+    history: new QuestHistory(), areaOpen: new Map(), now: flags(now), end: flags(end), got: true,
     partyItems: () => mates.flat(), companionHolding: () => '', companionInfo: () => null,
     currentFloor: () => 31907, currentPos: () => ({x:30,y:25}), seen: () => false,
   });
@@ -143,49 +143,48 @@ test('五兄弟：结晶不等于接了31号，先接挑战，再找传送员，
   assert.equal(state().kind, 'done');
 });
 
-test('签到按服务器回传的当日状态停止追踪，跨日恢复且不写入永久历史', () => {
+test('签到独立于追踪，保留旧奖励，跨天恢复置顶且兑换导航始终可用', t => {
   const p = panel([], [], [], []);
   p.box = {hidden:true};
   p.updateTracker = () => {};
   p.trackedFor = '';
-  const ids = ['checkin'];
-  for (const mask of [1,2,4,7,0]) {
-    p.setFlags([], [], 0, mask);
-    const states = p.debugStates();
-    for (const [i,id] of ids.entries()) {
-      const s = states.find(r => r.id === id);
-      assert.equal(s.kind === 'done', !!mask);
-      if (s.kind === 'done') {
-        p.trackedId = id;
-        assert.notEqual(p.debugTracked().qid, id);
-        assert.equal(s.step, undefined);
-      }
-    }
+  p.tipOpen = new Set();
+  p.floorName = () => '萨姆吉尔村';
+  let target;
+  p.onGuide = (...args) => { target = args; };
+  const node = () => ({ children:[], classList:{add(){}}, setAttribute(){},
+    append(...items){ this.children.push(...items); } });
+  const previous = globalThis.document;
+  globalThis.document = {createElement:node};
+  t.after(() => { globalThis.document = previous; });
+  p.stepCard = node;
+  p.list = {scrollTop:0};
+  let repeat;
+  for (const mask of [0,1,2,4,7,0]) {
+    p.list.scrollTop = 123;
+    if (!mask) p.dailyDate = p.chinaDay()-1;
+    p.setFlags([], [], 0, mask, 0, [], 2+(3<<10)+(4<<20), 0, 120);
+    assert.equal(p.list.scrollTop, mask ? 123 : 0);
+    p.trackedId = mask ? 'gear-bank' : 'checkin';
+    assert.equal(p.tracked, null);
+    const list = node();
+    p.renderBody(list);
+    const cards = list.children.filter(n => n.className === 'qcard qcheckin');
+    assert.equal(cards.length,1);
+    const index = list.children.findIndex(n => n.textContent?.startsWith('可重复（'));
+    repeat ??= list.children[index].textContent;
+    assert.equal(list.children[index].textContent,repeat);
+    assert.equal(list.children[mask ? index+1 : 0],cards[0]);
+    const lines = cards[0].children;
+    assert.equal(lines[0].children[1].textContent, mask ? '今日已签到' : '今日未签到');
+    assert.ok(lines.some(n => n.textContent?.includes('当前积分 120')));
+    assert.ok(lines.some(n => n.textContent?.includes('星光2件、月光3件、白虎4件')));
+    target = null;
+    lines.at(-2).children.at(-1).onclick();
+    assert.deepEqual(target.slice(0,3),[1000,110,28]);
+    lines.at(-1).children.at(-1).onclick();
+    assert.deepEqual(target.slice(0,3),[1000,62,92]);
   }
-});
-
-test('神社按主角转数取伙伴的一张卡或签，自己能换时不取', async () => {
-  for (const [name, turn] of [['长毛象签·三等',0],['长毛象签·二等',1],['长毛象签·一等',4],
-    ['来吉卡（初代）',0],['来吉卡（马年）',1],['来吉卡（羊年）',2],['来吉卡（通用）',0]]) {
-    const owner = { items: bag() };
-    const mate = { items: bag(item(name),item(name)), ready: () => true, take: async i => {
-      owner.items.push(mate.items[i]); mate.items[i] = null; return {ok:true};
-    }};
-    if (turn) assert.equal(shrineNeed(turn-1, owner.items, [mate]), undefined);
-    const need = shrineNeed(turn, owner.items, [mate]);
-    assert.deepEqual([...need], [[name,1]]);
-    assert.equal(await retrieve(need, owner, [mate], () => true), '');
-    assert.equal(mate.items[10].name, name);
-    assert.equal(shrineNeed(turn, owner.items, [mate]), undefined);
-  }
-});
-
-test('神社跳过忙碌伙伴、未开放的签和空签，优先使用主角的通用卡', () => {
-  const mates = [{items:bag(item('长毛象签·三等')),ready:()=>false},
-    {items:bag(item('长毛象签·没中'),item('长毛象签·二等')),ready:()=>true}];
-  assert.equal(shrineNeed(0, bag(), mates), undefined);
-  assert.equal(shrineNeed(1, bag(item('来吉卡（通用）')), mates), undefined);
-  assert.deepEqual([...shrineNeed(1, bag(item('长毛象签·一等')), mates)], [['长毛象签·二等',1]]);
 });
 
 test('接取、追踪与建议等级分开，未解锁条目说明原因', () => {
@@ -397,30 +396,22 @@ test('伊甸寻根：有证明书先去飞龙洞，主角带任一指定飞龙�
   assert.equal(target().floor, 30701);
 });
 
-test('动物园保持追踪，从伙伴收回玛蕾菲雅，主角宠转后接回拉斯基', () => {
+test('动物园保持追踪，无需携带玛蕾菲雅，主角宠转后接回拉斯基', () => {
   const p = panel(bag(item('不可思议的贝壳')), [], [82], [4,39,40,42,46,69,70,81]);
   p.trackedId = 'ld82'; p.trackedFor = '';
   p.status.player.level = 119;
   p.status.pets = [{name:'雷尔胖',level:1}, {name:'波波顿',level:1}, {name:'摩娜西普',level:118}];
   p.currentFloor = () => 7000;
-  p.maleyHolder = () => ({ id:'c2', name:'阿石' });
   const step = () => {
     const r = p.debugTracked();
     assert.equal(r.qid, 'ld82');
     return r.step;
   };
-  assert.match(step().text, /阿石/);
-  assert.equal(step().petOwner, 'c2');
-  assert.equal(step().where, undefined);
-  p.maleyHolder = () => undefined;
-  assert.equal(step().where.who, '愿藏的祖母');
-  p.status.pets.push({name:'玛蕾菲雅',level:79});
   assert.equal(step().where.floor, 32010);
   p.currentFloor = () => 32011;
   assert.equal(step().where.floor, 32020);
   p.currentFloor = () => 32021;
   assert.equal(step().where.who, '精灵王');
-  p.status.pets.pop();
   p.now[2] |= 1 << 7;
   assert.deepEqual(step().where, {floor:7000,x:83,y:37,who:'里拉拉'});
   p.now[2] |= 1 << 19;
@@ -443,10 +434,12 @@ test('动物园缺少宠转前置时按任务进度切换，前置物品按原�
     assert.ok(next());
     p.end[1] |= 1 << (id - 32);
   }
-  assert.equal(next().who,'愿藏的祖母');
+  assert.match(p.debugTracked().step.text, /准备一只 80/);
+  p.status.pets.push({name:'乌力',level:80});
+  assert.equal(next().floor,32010);
 });
 
-test('取回玛蕾菲雅和地图导航共用前往按钮皮肤，点击各走自己的目标', () => {
+test('地图导航保留前往按钮皮肤和追踪目标', () => {
   const prev = globalThis.document;
   globalThis.document = { createElement: () => ({ className: '' }) };
   try {
@@ -454,19 +447,15 @@ test('取回玛蕾菲雅和地图导航共用前往按钮皮肤，点击各走�
     const buttons = [];
     const row = { append: b => buttons.push(b) };
     const calls = [];
-    p.onShowMaley = id => calls.push(id);
     p.floorName = () => '伊甸园';
     p.onGuide = (floor,x,y,label,id) => calls.push([floor,x,y,id]);
     for (const compact of [true,false]) {
-      p.appendGuide(row, {petOwner:'c2'}, compact, 'ld82');
       p.appendGuide(row, {where:{floor:7000,x:83,y:37,who:'里拉拉'}}, compact, 'ld82');
-      const [pet, map] = buttons.splice(0);
-      assert.equal(pet.className,map.className);
-      assert.equal(pet.className,compact ? '' : 'noskin');
-      pet.onclick();
+      const [map] = buttons.splice(0);
+      assert.equal(map.className,compact ? '' : 'noskin');
       map.onclick();
     }
-    assert.deepEqual(calls,['c2',[7000,83,37,'ld82'],'c2',[7000,83,37,'ld82']]);
+    assert.deepEqual(calls,[[7000,83,37,'ld82'],[7000,83,37,'ld82']]);
   } finally { globalThis.document = prev; }
 });
 
@@ -599,4 +588,85 @@ test('借铲后追踪条和任务列表的前往都改去白萝卜，伙伴持�
     assert.equal(p.debugTracked().step.where.who,'里拉拉');
     assert.equal(p.supplies(7000,83,37,'ld82').has('可以挖萝卜的铲子'),false);
   } finally { globalThis.document = prev; }
+});
+
+test('里拉拉旧存档按最高段数追踪，七段改去打项圈，九段改去打黑衣', () => {
+  const root = n => item('白萝卜',1,`咬过的白萝卜 (${n}/11)`);
+  const p = panel(bag(item('不可思议的贝壳'), item('上等白萝卜'), root(1), root(3), root(2)), [], [71,82,83], [4,81]);
+  p.status.pets = [{name:'雷尔胖',level:1},{name:'波波顿',level:1}];
+  p.currentFloor = () => 7000;
+  for (const id of ['ld82','ld83']) {
+    p.trackedFor = ''; p.trackedId = id;
+    const step = () => p.debugTracked().step;
+    assert.match(step().text,/第 3\/11 段/);
+    p.status.items.push(root(7));
+    assert.equal(step().where.who,'格尔希洛出没处');
+    p.status.items.push(root(9));
+    assert.equal(step().where.who,'不良少年出没处');
+    p.status.items.push(root(10));
+    assert.equal(step().where.who,'少年');
+    p.status.items.splice(-3);
+  }
+});
+
+test('动物园按持有人显示三宠，只在拉斯基共用步骤合并，分流后保留交宠与领铠', () => {
+  const p = panel(bag(item('不可思议的贝壳'), item('白萝卜',1,'咬过的白萝卜 (7/11)')), [], [71,82,83], [4,81]);
+  p.currentFloor = () => 7000;
+  const mates = [{name:'雷尔胖',level:1,holder:'青川'}, {name:'波波顿',level:1,holder:'青川'}];
+  p.partyPets = () => mates;
+  const zoo = () => p.visibleRows(p.rows(p.ctx())).filter(r => ['ld82','ld83'].includes(r.q.id));
+  assert.equal(zoo().length,1);
+  assert.match(zoo()[0].collection,/1 级雷尔胖（青川）.*1 级波波顿（青川）.*拉斯基（缺）/);
+  assert.equal(zoo()[0].s.step.where.who,'格尔希洛出没处');
+  mates[1].level = 2;
+  assert.equal(zoo().length,2);
+  assert.match(zoo()[0].collection,/波波顿（缺）/);
+  mates[1].level = 1;
+  p.status.pets.push({name:'动物园养的拉斯基',level:1});
+  assert.equal(zoo().length,2);
+  assert.match(zoo()[0].collection,/拉斯基（自己）/);
+});
+
+test('精灵王共用导航，领过两代后无须携带，缺守护兽时分开指引', () => {
+  const p = panel([], [], [71], [4,39,40,42,46,69,70,72,180]);
+  p.status.pets = [{name:'乌力', level:80}, {name:'凯比', level:100, transmigration:1}];
+  const rows = () => p.visibleRows(p.rows(p.ctx())).filter(r => ['ttrans','tpet','tpet2'].includes(r.q.id));
+  assert.equal(rows().length, 2);
+  p.status.pets.push({name:'大地守护兽', petId:693, level:1});
+  for (const floor of [32010,32020,32021]) {
+    p.currentFloor = () => floor;
+    assert.equal(rows().length, 1);
+    assert.match(rows()[0].s.step.text, /先转宠物，再转人物/);
+    assert.equal(rows()[0].s.step.where.floor, floor);
+    assert.equal(p.visibleRows(p.rows(p.ctx()), 'tpet2').find(r => r.q.id === 'ttrans').s.step.subquest, 'tpet2');
+  }
+  p.end[5] = 0;
+  assert.equal(rows().length, 2);
+  p.end[2] = 0;
+  assert.equal(p.debugStates().find(r => r.id === 'tpet').kind, 'locked');
+});
+
+test('可以接按接取地点汇总，室内归村，公会与战场不混进野外', t => {
+  const p = panel([], [], [], []);
+  const node = () => ({ children: [], classList: { add() {} }, append(...items) { this.children.push(...items); } });
+  const previous = globalThis.document;
+  globalThis.document = {createElement: node};
+  t.after(() => { globalThis.document = previous; });
+  p.updateTracker = () => {};
+  p.currentFloor = () => 1001;
+  p.floorName = f => ({100:'萨伊那斯', 1000:'萨姆吉尔村', 1001:'萨姆吉尔的武器店', 8200:'英雄战场', 8216:'白狼勇士公会'})[f];
+  p.current = () => ({qid:'test100', title:'测试'});
+  p.rows = () => [100,8200,8216,1001,1000].map(f => ({
+    q: {id:'test'+f, level:f}, s:{kind:'todo', step:{where:{floor:f}}}
+  }));
+  p.stepCard = r => r.q.id;
+  p.checkinCard = node;
+  const list = node();
+  p.renderBody(list);
+  const groups = list.children.filter(n => n.className?.startsWith('qarea'));
+  assert.equal(list.children.filter(n => n.className === 'qisland').length, 1);
+  assert.deepEqual(groups.map(g => g.children[0].textContent), ['萨姆吉尔村','野外','英雄战场','白狼勇士公会']);
+  assert.deepEqual(groups[0].children.slice(1), ['test1000','test1001']);
+  assert.equal(groups[0].children[0].children.at(-1).textContent, '2');
+  assert.deepEqual(groups.map(g => g.open), [true,false,false,false]);
 });

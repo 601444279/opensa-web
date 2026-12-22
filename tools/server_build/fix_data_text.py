@@ -500,6 +500,15 @@ def main(data_dir: str) -> None:
     changed += fix_rion(data_dir)
     changed += fix_errands(data_dir)
     changed += fix_samugiru_jade(data_dir)
+    changed += fix_blessing_receipts(data_dir)
+    # 13 可以被重接对话清掉，14 单独保留至人物转生。
+    sarton = Path(data_dir) / 'npc/sainasu/event/event13_1'
+    if sarton.exists():
+        raw = sarton.read_bytes()
+        fixed = re.sub(rb'(?m)^EndSetFlg:13(?=\r?$)', b'EndSetFlg:13,14', raw)
+        if fixed != raw:
+            sarton.write_bytes(fixed)
+            changed += 1
     changed += fix_stone_pets(data_dir)
     changed += fix_meat_shops(data_dir)
     changed += fix_pet_trans(data_dir)
@@ -509,6 +518,7 @@ def main(data_dir: str) -> None:
     changed += fix_pet_elements(data_dir)
     changed += fix_skapik_gate(data_dir)
     changed += fix_zoo_gosgos(data_dir)
+    changed += fix_zoo_radishes(data_dir)
     changed += fix_volcano_escape(data_dir)
     changed += fix_princess_level(data_dir)
     changed += fix_love_materials(data_dir)
@@ -659,6 +669,35 @@ def fix_zoo_gosgos(data_dir):
             open(path, 'wb').write(b'\n'.join(lines))
             n += hit
     return n
+
+
+def fix_zoo_radishes(data_dir):
+    """伯特收菜园里任意一红一白，保留原来的任务条件和商店红萝卜。"""
+    path = Path(data_dir) / 'npc/eden1/zoo2/event83_2a'
+    if not path.exists():
+        return 0
+    text = path.read_bytes().decode('gbk')
+    if 'DelItem:12090*1,19702*1,19701' in text:
+        return 0
+    start = text.index('EventNo:-1\nTYPE:ACCEPT\nEVENT:ITEM=12093&ITEM=19703')
+    end = text.index('EventEnd', start) + len('EventEnd')
+    # 每个组合只扣命中的两根。铲子若已归还，不要求再借一次。
+    blocks = []
+    for red in (12090, 12091, 12092, 12093):
+        for white in (19702, 19703):
+            pair = f'ITEM={red}&ITEM={white}'
+            blocks.append(f"""EventNo:-1
+TYPE:ACCEPT
+EVENT:{pair}&NOWEV=83&NOWEV=82&ENDEV=81&NOWEV=71,{pair}&ENDEV=83&NOWEV=82&ENDEV=81&NOWEV=71
+AcceptMsg1:一根红萝卜、一根白萝卜，正好！换一根拉拉最爱吃的上等白萝卜吧。借我的铲子也一起还给我。
+KeyWord:啦啦
+ThanksMsg1:拿好这根上等白萝卜，带上贝壳去找里拉拉吧！
+ItemFullMsg:先给上等白萝卜腾个空位吧。
+DelItem:{red}*1,{white}*1,19701
+GetItem:19704
+EventEnd""")
+    path.write_bytes((text[:start] + '\n\n'.join(blocks) + text[end:]).encode('gbk'))
+    return 1
 
 
 def fix_prince_letter(data_dir):
@@ -1109,6 +1148,28 @@ def fix_stone_pets(data_dir):
                 path.write_bytes(text.encode('gbk'))
                 changed += 1
     return changed
+
+
+def fix_blessing_receipts(data_dir):
+    """208~212 对应五块勾玉，随人物转生清空。只在真实交付后记账。"""
+    path = Path(data_dir) / 'npc/poru/girl'
+    if not path.exists():
+        return 0
+    original = path.read_bytes()
+    blocks = original.split(b'EventEnd')
+    for i, block in enumerate(blocks):
+        if b'GetItem:' not in block or b'18543' not in block or b'EndSetFlg:' in block:
+            continue
+        delivered = re.search(rb'(?m)^DelItem:([0-9,]+)', block)
+        if delivered:
+            flags = [str(n + 208).encode() for n in range(5) if str(n + 18538).encode() in delivered[1].split(b',')]
+            if flags:
+                blocks[i] = block.replace(b'GetItem:', b'EndSetFlg:' + b','.join(flags) + b'\nGetItem:')
+    updated = b'EventEnd'.join(blocks)
+    if updated == original:
+        return 0
+    path.write_bytes(updated)
+    return 1
 
 
 def fix_samugiru_jade(data_dir):

@@ -10,6 +10,7 @@
 """
 import os
 import struct
+import village_data
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -53,6 +54,11 @@ def _layers(raw: bytes, rel: str, official: dict, ranges: list):
     if not m:
         return None
     floor, w, h, tiles, objs = m
+    if floor in village_data.FLOORS:
+        source = parse((village_data.SOURCE / f"{floor}.map").read_bytes())
+        if not source or source[0] != floor:
+            raise ValueError(f"四村参考图不匹配 {floor}")
+        return source[1:], ["恢复四村常态地图"]
     notes = []
     src = official.get(rel)
     if src:
@@ -78,7 +84,10 @@ def fix(raw: bytes, rel: str, official: dict, ranges: list):
     result = _layers(raw, rel, official, ranges)
     if not result or not result[1]:
         return None
-    (_, _, tiles, objs), notes = result
+    (w, h, tiles, objs), notes = result
+    if (w, h) != struct.unpack_from(">HH", raw, 40):
+        # 玛丽娜丝医院的旧图是 50×50，恢复 30×30 时不能带回旧图尾部。
+        raw = raw[:40] + struct.pack(">HH", w, h)
     return build(raw, tiles, objs), "，".join(notes)
 
 

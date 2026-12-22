@@ -86,7 +86,7 @@ export function parseBC(line: string): BattleUnit[] {
     if (p[i] === '') break;
     out.push({
       no: hex(p[i]), name: p[i + 1], gfx: hex(p[i + 3]), level: hex(p[i + 4]), hp: hex(p[i + 5]), maxHp: hex(p[i + 6]),
-      flags: hex(p[i + 7]), ride: hex(p[i + 8]), petName: p[i + 9], petLevel: hex(p[i + 10]), petHp: hex(p[i + 11]), petMaxHp: hex(p[i + 12]),
+      flags: hex(p[i + 7]), ride: hex(p[i + 8]) | 0, petName: p[i + 9], petLevel: hex(p[i + 10]), petHp: hex(p[i + 11]), petMaxHp: hex(p[i + 12]),
     });
   }
   // 0160 在最后一个单位后另起空栏，旧服没有这段。
@@ -98,6 +98,17 @@ export function parseBC(line: string): BattleUnit[] {
     }
   }
   return out;
+}
+
+// 结算状态可能早于回放到达。只给宠物窗用，不能把回放中的旧血量写回存档状态。
+export function battleMount(s: StatusStore, u?: BattleUnit) {
+  if (!u) return undefined;
+  if (u.ride !== 1) return { slot: -1, hp: 0 };
+  const matches = s.pets.flatMap((p, i) => p && (p.freeName || p.name) === u.petName ? [i] : []);
+  const saved = s.player.ridePetNo ?? -1;
+  const exact = matches.filter(i => s.pets[i]?.level === u.petLevel && s.pets[i]?.maxHp === u.petMaxHp);
+  const slot = matches.includes(saved) ? saved : matches.length === 1 ? matches[0] : exact.length === 1 ? exact[0] : -1;
+  return slot >= 0 ? { slot, hp: u.petHp } : undefined;
 }
 
 // 主角和伙伴各自按收到的战斗串计数，避免主角还在播动画时伙伴已经开始下一回合。
@@ -696,7 +707,7 @@ export class BattleUI {
     this.stage = new Stage({
       sound: (n) => this.onSeNo(n),
       // 每条指令开演时才写战斗记录，不提前剧透后面的结果
-      other: (tag, parts) => { const l = [tag, ...parts].join('|'); if (tag === 'BH' || tag === 'BB' || tag === 'BO' || tag === 'BY' || tag === 'BI') this.logAttacks(l); else this.movie(l); },
+      other: (tag, parts) => { const l = [tag, ...parts].join('|'); if (tag === 'B+' || tag === 'BH' || tag === 'BB' || tag === 'BO' || tag === 'BY' || tag === 'BI') this.logAttacks(l); else this.movie(l); },
       gfx: (no, g) => {   // BN 换装备换了造型：直接换图，不重建单位
         const u = this.units.get(no); if (u) u.gfx = g;
         const ue = this.unitEls.get(no); if (!ue) return;
@@ -716,6 +727,8 @@ export class BattleUI {
         return ue.actor;
       },
       loadSpr: (no) => sprData(no),
+      preloadImg: loadImg,
+      imgReady: bmp => imgReady.has(bmp),
       bgm: (no) => this.onBgm(no),
     });
     this.queue = []; this.lastTick = 0; this.lastTextTick = 0;
@@ -823,7 +836,7 @@ export class BattleUI {
     } else if (tag === 'BC') {
       const prev = this.units;
       this.units = new Map(parseBC(line).map((u) => [u.no, u]));
-      this.onSeen([...this.units.values()]);
+
       // 自己的宠物不在场上了（被打飞、跑掉、被偷走，或开战时耐久力 0 没上场）：服务端已经把出战取消了（CHAR_DEFAULTPET = -1）
       // 但不另外通知客户端。原版在宠物离场的演出里自己把 pc.battlePetNo 改成 -1（oft.cpp monster() case 11/89/96），这里照样改，
       // 不然宠物窗还写“出战中”，下一场宠物却不出来。
@@ -849,6 +862,7 @@ export class BattleUI {
           }
         }
       }
+      this.onSeen([...this.units.values()]);
       this.render();
       this.checkEnd();
     } else if (tag === 'BA') {
@@ -1198,12 +1212,22 @@ export class BattleUI {
       if (p[i] === 'BL' && p[i + 1]?.[0] === 'r') { this.log(`${this.name(hex(p[i + 1].slice(1)))} 复活了`); continue; }
       // 文字：BK|一行\t一行…（“装备受到损伤”“使用××不成功”这类，画面右上也开框）
       if (p[i] === 'BK') { this.log((p[i + 1] ?? '').split('\t').filter((x) => x).join(' ')); continue; }
-      // 服务端给的是施放后的余额，不能再减一次耗气。攻击魔法带编号，精灵名可省略。
+      // 0189 按实际出手发一次名字，后面的特效可能有多段，也可能由道具触发。
+      if (p[i] === 'Bz' && /^a[0-9A-F]+$/.test(p[i + 1]) && /^[pms]:./.test(p[i + 2])) {
+        const label = p[i + 2], spell = label.slice(2);
+        const kind = label.startsWith('p:') ? '职业技能' : label.startsWith('s:') ? '技能' : '精灵';
+        this.addEntry({ kind: 'text', text: `${this.name(hex(p[i + 1].slice(1)))} 释放${kind} ${spell}`, spell });
+        continue;
+      }
       if ((p[i] === 'BJ' || p[i] === 'B$') && p[i + 1]?.startsWith('a')) {
         const no = hex(p[i + 1].slice(1));
         let j = i + 2;
         if (p[j]?.startsWith('i')) j++;
-        if (p[j]?.startsWith('n:')) j++;
+        // 兼容旧服直接写在精灵演出里的名字。
+        if (p[j]?.startsWith('n:')) {
+          const spell = p[j++].slice(2);
+          if (spell) this.addEntry({ kind: 'text', text: `${this.name(no)} 释放精灵 ${spell}`, spell });
+        }
         if (/^m[0-9A-F]+$/.test(p[j])) {
           const mp = hex(p[j].slice(1));
           const u = this.units.get(no);
@@ -1212,23 +1236,21 @@ export class BattleUI {
           const el = this.unitEls.get(no);
           if (u && el) this.drawMeters(u, el);
         }
-      }
-      // 精灵、道具：BJ|a出手|m气|e效果|e效果|r目标…|FF|，后面跟着结果段（BD 回复/扣血，BM 状态）
-      // 攻击魔法：BJ|a出手|i12345678|…|r目标…|FF|特效目标|挨打的人|伤害|骑宠伤害|…|12345678|（battle_magic.c BATTLE_MultiAttMagic）
-      if (p[i] === 'BJ' && p[i + 1]?.[0] === 'a' && p[i + 2] === 'iBC614E') {
-        const who = this.name(hex(p[i + 1].slice(1)));
-        let j = p.indexOf('FF', i + 3);
-        const hits: string[] = [];
-        if (j > 0) for (j++; j + 3 < p.length && p[j] !== '12345678'; j += 4) hits.push(`${this.name(hex(p[j + 1]))} ${hex(p[j + 2]) | 0}`);
-        const spell = p[i + 3]?.startsWith('n:') ? p[i + 3].slice(2) : '';
-        const cast = spell ? `${who} 施放 ${spell}` : `${who} 施展攻击魔法`;
-        this.addEntry({ kind: 'text', text: cast + (hits.length ? `，伤害 ${hits.join('、')}` : ''), short: cast, spell });
-        continue;
-      }
-      if (p[i] === 'BJ' && p[i + 1]?.[0] === 'a') {
-        const who = this.name(hex(p[i + 1].slice(1)));
-        const spell = p[i + 2]?.startsWith('n:') ? p[i + 2].slice(2) : '';
-        this.addEntry({ kind: 'text', text: spell ? `${who} 施放 ${spell}` : `${who} 施展了效果`, spell });
+        if (p[i] === 'B$' || p[i + 2] === 'iBC614E') {
+          // 数值本身也可能是 BE、BD、FF，跳过固定头部后按四个一组读伤害。
+          const summon = p[i] === 'B$', end = summon ? '5711438' : '12345678';
+          const first = p.indexOf('FF', j + (summon ? 21 : 19));
+          const hits: string[] = [];
+          if (first >= 0) for (let k = first + 1; k + 3 < p.length && p[k] !== end; k += 4) {
+            const damage = hex(p[k + 2]) | 0, mount = hex(p[k + 3]) | 0;
+            const target = hex(p[k + 1]);
+            if (target === no && damage > 0 && !mount) this.log(`${this.name(no)} 耐久力 -${damage}`);
+            else hits.push(`${this.name(target)} ${damage}${mount ? '（骑宠 ' + mount + '）' : ''}`);
+          }
+          if (hits.length) this.log(`${this.name(no)} 造成伤害　${hits.join('、')}`);
+          const last = p.indexOf(end, j);
+          if (last >= 0) i = last;
+        }
         continue;
       }
       // 回复或扣数值：BD|r目标|种类(0 耐久力 1 气力)|方向(1 加 0 减)|d数值|p..
@@ -1280,9 +1302,9 @@ export class BattleUI {
         this.logHit(who, '合击', this.name(tgt), sum, dead);
         continue;
       }
-      if ((tag !== 'BH' && tag !== 'BB' && tag !== 'BO' && tag !== 'BI') || p[i][0] !== 'a') continue;
+      if ((tag !== 'B+' && tag !== 'BH' && tag !== 'BB' && tag !== 'BO' && tag !== 'BI') || p[i][0] !== 'a') continue;
       const atk = hex(p[i].slice(1));
-      const verb = tag === 'BH' ? '攻击' : tag === 'BI' ? '从地底冒出来攻击' : tag === 'BO' ? '用回力镖打' : ['射', '扔斧头打', '扔石头打', '扔鞭炮吓'][hex(p[i + 1]?.slice(1) ?? '0')] ?? '攻击';
+      const verb = tag === 'B+' ? '技能攻击' : tag === 'BH' ? '攻击' : tag === 'BI' ? '从地底冒出来攻击' : tag === 'BO' ? '用回力镖打' : ['射', '扔斧头打', '扔石头打', '扔鞭炮吓'][hex(p[i + 1]?.slice(1) ?? '0')] ?? '攻击';
       let last = atk;
       for (let j = i + (tag === 'BB' ? 2 : 1); j < p.length && p[j] !== 'FF' && p[j] !== tag; j++) {
         if (p[j][0] !== 'r') { if (/^[a-z]/.test(p[j])) continue; break; }   // p、g（属性强化带的技能号）这些跳过

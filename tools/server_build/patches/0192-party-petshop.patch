@@ -1,0 +1,394 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -1577,6 +1577,7 @@
+   CHAR_WORKTRANS_TARGET, CHAR_WORKMOON_ON,
+   CHAR_WORKCARD_SEQ, CHAR_WORKCARD_SLOT, CHAR_WORKCARD_ITEM,
+   CHAR_WORKCARD_OPT0, CHAR_WORKCARD_OPT1, CHAR_WORKCARD_OPT2, CHAR_WORKCARD_OPT3, CHAR_WORKCARD_OPT4, CHAR_WORKCARD_OPT5,
++  CHAR_WORKPETSHOP_ACTION, CHAR_WORKPETSHOP_OWNER, CHAR_WORKPETSHOP_PET, CHAR_WORKPETSHOP_POS,
+   CHAR_WORKDATAINTNUM,
+   CHAR_WORKENCOUNTPROBABILITY_MIN = CHAR_NPCWORKINT1,
+   CHAR_WORKENCOUNTPROBABILITY_MAX = CHAR_NPCWORKINT2,
+--- a/server/gmsv/npc/npc_petshop.c
++++ b/server/gmsv/npc/npc_petshop.c
+@@ -13,6 +13,47 @@
+ #include "pet_skill.h"
+ #include "readmap.h"
+ #include <string.h>
++#include "quest_pet.h"
++
++// Position = party index * 5 + actual slot. Only the leader talks to the NPC.
++static int shopOwner(int leader, int pos) {
++  if (pos < 0 || pos >= QUEST_SLOTS ||
++      CHAR_getWorkInt(leader, CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_NONE ||
++      CHAR_getWorkInt(leader, CHAR_WORKTRADEMODE) != CHAR_TRADE_FREE) return -1;
++  return questOwner(leader, pos);
++}
++
++static int shopSpace(int leader) {
++  for (int pos = 0; pos < QUEST_SLOTS; pos += CHAR_MAXPETHAVE) {
++    int owner = shopOwner(leader, pos);
++    if (owner < 0) continue;
++    int slot = CHAR_getCharPetElement(owner);
++    if (slot >= 0) return pos + slot;
++  }
++  return -1;
++}
++
++static int shopPet(int owner, int slot) {
++  if (owner < 0 || CHAR_getInt(owner, CHAR_RIDEPET) == slot ||
++      CHAR_getInt(owner, CHAR_DEFAULTPET) == slot ||
++      CHAR_getWorkInt(owner, CHAR_WORK_PET0_STAT + slot) != PET_STAT_NONE) return -1;
++  return CHAR_getCharPet(owner, slot);
++}
++
++static void shopTransfer(int pet, int owner) {
++  CHAR_setWorkInt(pet, CHAR_WORKPLAYERINDEX, owner);
++  CHAR_setChar(pet, CHAR_OWNERCDKEY, CHAR_getChar(owner, CHAR_CDKEY));
++  CHAR_setChar(pet, CHAR_OWNERCHARANAME, CHAR_getChar(owner, CHAR_NAME));
++  CHAR_complianceParameter(pet);
++  CHAR_setInt(pet, CHAR_PUTPETTIME, 0);
++}
++
++static void shopSave(int leader, int owner) {
++#ifdef _SAMETHING_SAVEPOINT
++  if (owner != leader) CHAR_charSaveFromConnect(owner, FALSE);
++  CHAR_charSaveFromConnect(leader, FALSE);
++#endif
++}
+ 
+ // 这个ENUM是干什么的？
+ 
+@@ -161,6 +202,47 @@
+     return;  // 返回，禁止在交易中操作
+   }  // 结束交易校验 if
+   token[0] = '\0';  // 清空 token 缓冲区
++  // Pin owner and pet through confirmation, including the overflow prompt.
++  int pending = CHAR_getWorkInt(toindex, CHAR_WORKPETSHOP_ACTION);
++  CHAR_setWorkInt(toindex, CHAR_WORKPETSHOP_ACTION, 0);
++  if (page_no == 2 || page_no == 6 || page_no == 10) {
++    int pos = shopMsgIdx - 1, pet = -1;
++    if (page_no == 10) {
++      // A legacy page row alone defaults to the first free team slot.
++      pos = shopMsgIdx < 100 ? shopSpace(toindex) : shopMsgIdx / 100 - 1;
++      shopMsgIdx %= 100;
++      int page = CHAR_getWorkInt(toindex, CHAR_WORKSHOPRELEVANT);
++      if (page < 0 || page >= 5 || shopMsgIdx < 1 || shopMsgIdx > 20) goto changed;
++      pet = CHAR_getCharPoolPet(toindex, page * 20 + shopMsgIdx - 1);
++    }
++    int owner = shopOwner(toindex, pos), slot = pos % CHAR_MAXPETHAVE;
++    if (owner < 0) goto changed;
++    if (page_no != 10) pet = shopPet(owner, slot);
++    else if (CHAR_getCharPet(owner, slot) != -1 || CHAR_getCharPetElement(owner) < 0) goto changed;
++    if (!CHAR_CHECKINDEX(pet)) goto changed;
++    CHAR_setWorkInt(toindex, CHAR_WORKPETSHOP_OWNER, owner);
++    CHAR_setWorkInt(toindex, CHAR_WORKPETSHOP_PET, pet);
++    CHAR_setWorkInt(toindex, CHAR_WORKPETSHOP_POS, pos);
++    CHAR_setWorkInt(toindex, CHAR_WORKPETSHOP_ACTION, page_no);
++  } else if (page_no == 3 || page_no == 4 || page_no == 7 || page_no == 11) {
++    int pos = CHAR_getWorkInt(toindex, CHAR_WORKPETSHOP_POS);
++    int owner = shopOwner(toindex, pos), slot = pos % CHAR_MAXPETHAVE;
++    int pet = CHAR_getWorkInt(toindex, CHAR_WORKPETSHOP_PET);
++    if (pending != (page_no == 4 ? 3 : page_no - 1) || owner < 0 ||
++        owner != CHAR_getWorkInt(toindex, CHAR_WORKPETSHOP_OWNER) || !CHAR_CHECKINDEX(pet)) goto changed;
++    if (page_no == 11) {
++      int pool = CHAR_getWorkInt(toindex, CHAR_WORKSHOPRELEVANT);
++      if (pool < 0 || pool >= CHAR_MAXPOOLPETHAVE || CHAR_getCharPoolPet(toindex, pool) != pet ||
++          CHAR_getCharPet(owner, slot) != -1 || CHAR_getCharPetElement(owner) < 0) goto changed;
++    } else {
++      if (shopPet(owner, slot) != pet) goto changed;
++      if (page_no == 7 && CHAR_getCharPoolPetElement(toindex) < 0) goto changed;
++      if (page_no == 3 || page_no == 4) {
++        int quoted = CHAR_getWorkInt(toindex, CHAR_WORKSHOPRELEVANTSEC);
++        if (NPC_GetCost(npc_index, toindex, pet) != quoted) goto changed;
++      }
++    }
++  }
+   switch (page_no) {  // 按界面编号分发到对应 case
+   case 0:  // case 0：主菜单（寄放/领取/卖掉/使用仓库/离开）
+     NPC_MaxGoldOver(npc_index, toindex, NPC_PETSHOP_MSG_MAIN, buf);
+@@ -252,6 +334,7 @@
+     if ((CHAR_getInt(toindex, CHAR_GOLD) +  // 玩家当前金币
+          CHAR_getWorkInt(toindex, CHAR_WORKSHOPRELEVANTSEC)) >  // 加上本次卖宠将获得的金币
+         CHAR_getMaxHaveGold(toindex)) {  // 是否超过持有金币上限
++      CHAR_setWorkInt(toindex, CHAR_WORKPETSHOP_ACTION, 3);
+       NPC_MaxGoldOver(npc_index, toindex, NPC_PETSHOP_MSG_OVER, token);  // 超上限：提示金币将溢出
+       windowno = CHAR_WINDOWTYPE_WINDOWPETSHOP_GOLDOVER;  // 窗口编号：金币溢出 GOLDOVER
+       buttontype = WINDOW_BUTTONTYPE_YESNO;  // 是否继续
+@@ -326,7 +409,7 @@
+     windowno = CHAR_WINDOWTYPE_WINDOWPETSHOP_END;  // 结束窗口
+     break;  // 跳出 switch
+   case 12:  // case 12：身上宠物栏已满
+-    NPC_MaxGoldOver(npc_index, toindex, NPC_PETSHOP_MSG_GETFULL, token);  // 提示身上宠物栏已满，无法领回
++    strcpy(token, "全队宠物栏已满，请先腾出一个空位。");  // 提示身上宠物栏已满，无法领回
+     buttontype = WINDOW_BUTTONTYPE_OK;  // 确定
+     windowtype = WINDOW_MESSAGETYPE_MESSAGE;  // 消息窗口
+     windowno = CHAR_WINDOWTYPE_WINDOWPETSHOP_END;  // 结束窗口
+@@ -398,10 +481,25 @@
+   default:
+     break;
+   }
++  if (page_no == 6 && buttontype != WINDOW_BUTTONTYPE_YESNO)
++    CHAR_setWorkInt(toindex, CHAR_WORKPETSHOP_ACTION, 0);
++  if (page_no == 2 || (page_no == 6 && buttontype == WINDOW_BUTTONTYPE_YESNO)) {
++    int owner = CHAR_getWorkInt(toindex, CHAR_WORKPETSHOP_OWNER);
++    char prompt[4096];
++    snprintf(prompt, sizeof prompt, "%s · 第%d格（主角%s）%s",
++             CHAR_getChar(owner, CHAR_NAME), CHAR_getWorkInt(toindex, CHAR_WORKPETSHOP_POS) % CHAR_MAXPETHAVE + 1,
++             page_no == 2 ? "收款" : "付款", token);
++    strcpy(token, prompt);
++  }
+   // 将 window_type, button_type, window_no 发给 npc_index
+   GmsvServer_WN_send(fd, windowtype, buttontype, windowno,
+                      CHAR_getWorkInt(npc_index, CHAR_WORKOBJINDEX), token);
+-}  // 函数结束
++  return;
++changed:
++  GmsvServer_WN_send(fd, WINDOW_MESSAGETYPE_MESSAGE, WINDOW_BUTTONTYPE_OK,
++                     CHAR_WINDOWTYPE_WINDOWPETSHOP_END, CHAR_getWorkInt(npc_index, CHAR_WORKOBJINDEX),
++                     "队伍或宠物状态已变化，请重新选择。");
++}
+ 
+ void NPC_PetShopWindowTalked(int npc_index, int talkerindex, int seqno,
+                              int shopMsgIdx, char *data) {
+@@ -420,7 +518,7 @@
+         NPC_PetShop_selectWindow(npc_index, talkerindex, 8, -1);
+       }
+     } else if (datanum == 2 && poolflg) { // 领取宠物
+-      if (CHAR_getCharPetElement(talkerindex) != -1) {
++      if (shopSpace(talkerindex) >= 0) {
+         CHAR_setWorkInt(talkerindex, CHAR_WORKSHOPRELEVANT, 0);
+         NPC_PetShop_selectWindow(npc_index, talkerindex, 9, 0);
+       } else {
+@@ -471,7 +569,7 @@
+     break;
+   case CHAR_WINDOWTYPE_WINDOWPETSHOP_ASKDRAW:
+     if (shopMsgIdx == WINDOW_BUTTONTYPE_YES) {
+-      if (CHAR_getCharPetElement(talkerindex) != -1) {
++      if (shopSpace(talkerindex) >= 0) {
+         NPC_PetShop_selectWindow(npc_index, talkerindex, 11, -1);
+       } else {
+         NPC_PetShop_selectWindow(npc_index, talkerindex, 12, -1);
+@@ -494,7 +592,7 @@
+     } else if (shopMsgIdx == WINDOW_BUTTONTYPE_NEXT) {
+       NPC_PetShop_selectWindow(npc_index, talkerindex, 9, 1);
+     } else if (shopMsgIdx != WINDOW_BUTTONTYPE_CANCEL) {
+-      if (CHAR_getCharPetElement(talkerindex) != -1) {
++      if (shopSpace(talkerindex) >= 0) {
+         NPC_PetShop_selectWindow(npc_index, talkerindex, 10, datanum);
+       } else {
+         NPC_PetShop_selectWindow(npc_index, talkerindex, 12, -1);
+@@ -593,7 +691,7 @@
+   char *petname;
+   char buf[1024];
+   CHAR_setWorkInt(talker, CHAR_WORKSHOPRELEVANT, shopMsgIdx);
+-  int petindex = CHAR_getCharPet(talker, shopMsgIdx - 1);
++  int petindex = CHAR_getWorkInt(talker, CHAR_WORKPETSHOP_PET);
+   if (!CHAR_CHECKINDEX(petindex))
+     return;
+   NPC_MaxGoldOver(npc_index, talker, NPC_PETSHOP_MSG_REALY, buf);
+@@ -612,7 +710,7 @@
+   char *petname;
+   CHAR_setWorkInt(talker, CHAR_WORKSHOPRELEVANT, shopMsgIdx);
+ 
+-  petindex = CHAR_getCharPet(talker, shopMsgIdx - 1);
++  petindex = CHAR_getWorkInt(talker, CHAR_WORKPETSHOP_PET);
+   if (!CHAR_CHECKINDEX(petindex))
+     return;
+   petname = CHAR_getUseName(petindex);
+@@ -632,7 +730,9 @@
+   if (!CHAR_CHECKINDEX(petindex))
+     return;
+   petname = CHAR_getUseName(petindex);
+-  sprintf(token, "\n领回[%s]", petname);
++  sprintf(token, "领回[%s]给%s（第%d格）？", petname,
++          CHAR_getChar(CHAR_getWorkInt(talker, CHAR_WORKPETSHOP_OWNER), CHAR_NAME),
++          CHAR_getWorkInt(talker, CHAR_WORKPETSHOP_POS) % CHAR_MAXPETHAVE + 1);
+ }
+ 
+ int NPC_GetCost(int npc_index, int talker, int petindex) {
+@@ -751,42 +851,23 @@
+   int petsel;
+   char szPet[128];
+   int cost;
+-  int defpet;
+-  int fd = getfdFromCharaIndex(talker);
++  int owner = CHAR_getWorkInt(talker, CHAR_WORKPETSHOP_OWNER);
+ 
+   NPC_MaxGoldOver(npc_index, talker, NPC_PETSHOP_MSG_THANKS, token);
+-  petsel = (CHAR_getWorkInt(talker, CHAR_WORKSHOPRELEVANT) - 1);
+-  petindex = CHAR_getCharPet(talker, petsel);
+-
+-  if (!CHAR_CHECKINDEX(petindex))
+-    return;
+-
+-  // CoolFish: Family 2001/6/14
++  petsel = CHAR_getWorkInt(talker, CHAR_WORKPETSHOP_POS) % CHAR_MAXPETHAVE;
++  petindex = CHAR_getCharPet(owner, petsel);
++
+   if (CHAR_getInt(petindex, CHAR_PETFAMILY) == 1) {
+     sprintf(token, "\n\n很抱歉～守护兽无法贩卖喔！\n请自己好好照顾！");
+     return;
+   }
+ 
+   // Robin 0725
+-  if (CHAR_getInt(talker, CHAR_RIDEPET) == petsel) {
+-    sprintf(token, "\n\n骑乘中的宠物无法贩卖喔！");
+-    return;
+-  }
+-
+-  if (CHAR_getWorkInt(CONNECT_getCharaindex(fd), CHAR_WORKBATTLEMODE) !=
+-      BATTLE_CHARMODE_NONE)
+-    return;
+-  defpet = CHAR_getInt(talker, CHAR_DEFAULTPET);
+-  if (defpet == petsel) {
+-    CHAR_setInt(talker, CHAR_DEFAULTPET, -1);
+-    GmsvServer_KS_send(fd, -1, TRUE);
+-  }
+-
+ #ifdef _PET_ITEM
+-  CHAR_sendPetItemEmpty(talker, petsel);
+-#endif
+-
+-  CHAR_setCharPet(talker, petsel, -1);
++  CHAR_sendPetItemEmpty(owner, petsel);
++#endif
++
++  CHAR_setCharPet(owner, petsel, -1);
+   LogPet(CHAR_getChar(talker, CHAR_NAME),
+          CHAR_getChar(talker, CHAR_CDKEY), CHAR_getChar(petindex, CHAR_NAME),
+          CHAR_getInt(petindex, CHAR_LV), "sell(卖宠)",
+@@ -796,10 +877,11 @@
+   );
+ 
+   snprintf(szPet, sizeof(szPet), "K%d", petsel);
+-  CHAR_sendStatusString(talker, szPet);
++  CHAR_sendStatusString(owner, szPet);
+   cost = NPC_GetCost(npc_index, talker, petindex);
+   CHAR_AddGold(talker, cost);
+   CHAR_endCharOneArray(petindex);
++  shopSave(talker, owner);
+ }
+ #endif
+ void NPC_PetDel2(int npc_index, int talker, int shopMsgIdx, char *token) {
+@@ -807,40 +889,18 @@
+   int selectpet;
+   int emptyindex;
+   char szPet[128];
+-  int fd = getfdFromCharaIndex(talker);
+-
+-  if (fd == -1) {
+-    printEx("err\n");
+-    return;
+-  }
+-  selectpet = CHAR_getWorkInt(talker, CHAR_WORKSHOPRELEVANT) - 1;
+-  petindex = CHAR_getCharPet(talker, selectpet);
+-
+-  if (!CHAR_CHECKINDEX(petindex))
+-    return;
+-  // Robin 0725
+-  if (CHAR_getInt(talker, CHAR_RIDEPET) == selectpet) {
+-    sprintf(token, "\n\n骑乘中的宠物无法寄放喔！");
+-    return;
+-  }
+-
++  int owner = CHAR_getWorkInt(talker, CHAR_WORKPETSHOP_OWNER);
++  selectpet = CHAR_getWorkInt(talker, CHAR_WORKPETSHOP_POS) % CHAR_MAXPETHAVE;
++  petindex = CHAR_getCharPet(owner, selectpet);
+   emptyindex = CHAR_getCharPoolPetElement(talker);
+-  if (emptyindex == -1) {
+-    printEx("err\n");
+-    return;
+-  }
+-
+-  // 爵  赏  迕矢永玄卅日］公木及瓒  毛壅允［
+-  if (CHAR_getInt(talker, CHAR_DEFAULTPET) == selectpet) {
+-    CHAR_setInt(talker, CHAR_DEFAULTPET, -1);
+-    GmsvServer_KS_send(fd, -1, TRUE);
+-  }
++  CHAR_setCharPet(owner, selectpet, -1);
++  if (owner != talker) shopTransfer(petindex, talker);
+   CHAR_setCharPoolPet(talker, emptyindex, petindex);
+   // 矢永玄  井日壅允
+ #ifdef _PET_ITEM
+-  CHAR_sendPetItemEmpty(talker, selectpet);
+-#endif
+-  CHAR_setCharPet(talker, selectpet, -1);
++  CHAR_sendPetItemEmpty(owner, selectpet);
++#endif
++
+ 
+   // 丢永本□斥潸
+   NPC_MaxGoldOver(npc_index, talker, NPC_PETSHOP_MSG_POOLTHANKS, token);
+@@ -851,7 +911,7 @@
+   CHAR_send_P_StatusString(talker, CHAR_P_STRING_GOLD);
+ 
+   snprintf(szPet, sizeof(szPet), "K%d", selectpet);
+-  CHAR_sendStatusString(talker, szPet);
++  CHAR_sendStatusString(owner, szPet);
+   LogPet(CHAR_getChar(talker, CHAR_NAME), /* 平乓仿   */
+          CHAR_getChar(talker, CHAR_CDKEY), CHAR_getChar(petindex, CHAR_NAME),
+          CHAR_getInt(petindex, CHAR_LV), "pool(寄放宠物店)",
+@@ -860,11 +920,7 @@
+          CHAR_getChar(petindex, CHAR_UNIQUECODE) // shan 2001/12/14
+   );
+ 
+-#ifdef _SAMETHING_SAVEPOINT
+-  if (CHAR_charSaveFromConnect(talker, FALSE)) {
+-    CHAR_talkToCli(talker, -1, "系统自动为您存档!", CHAR_COLORRED);
+-  }
+-#endif
++  shopSave(talker, owner);
+ }
+ 
+ void NPC_PetDel3(int npc_index, int talker, int shopMsgIdx, char *token) {
+@@ -878,29 +934,26 @@
+ 
+   if (!CHAR_CHECKINDEX(petindex))
+     return;
+-  emptyindex = CHAR_getCharPetElement(talker);
+-  if (emptyindex == -1) {
+-    printEx("err\n");
+-    return;
+-  }
+-
+-  // 如果是守护兽改为普通兽
++  int owner = CHAR_getWorkInt(talker, CHAR_WORKPETSHOP_OWNER);
++  emptyindex = CHAR_getWorkInt(talker, CHAR_WORKPETSHOP_POS) % CHAR_MAXPETHAVE;
++
+   if (CHAR_getInt(petindex, CHAR_PETFAMILY) == 1 &&
+       CHAR_getInt(talker, CHAR_FMLEADERFLAG) != FMMEMBER_LEADER) {
+     CHAR_setInt(petindex, CHAR_PETFAMILY, 0);
+     CHAR_talkToCli(talker, -1, "守护兽改为普通兽", CHAR_COLORYELLOW);
+   }
+ 
+-  CHAR_setCharPet(talker, emptyindex, petindex);
++  if (owner != talker) shopTransfer(petindex, owner);
++  CHAR_setCharPet(owner, emptyindex, petindex);
+   CHAR_setCharPoolPet(talker, selectpet, -1);
+   NPC_MaxGoldOver(npc_index, talker, NPC_PETSHOP_MSG_POOLTHANKS, token);
+ #ifdef _PET_ITEM
+-  CHAR_sendPetItemData(talker, emptyindex);
++  CHAR_sendPetItemData(owner, emptyindex);
+ #endif
+   snprintf(szPet, sizeof(szPet), "K%d", emptyindex);
+-  CHAR_sendStatusString(talker, szPet);
++  CHAR_sendStatusString(owner, szPet);
+   snprintf(szPet, sizeof(szPet), "W%d", emptyindex);
+-  CHAR_sendStatusString(talker, szPet);
++  CHAR_sendStatusString(owner, szPet);
+   for (i = 0; i < CHAR_MAXPOOLPETHAVE; i++) {
+     workindex[i] = -1;
+   }
+@@ -926,11 +979,7 @@
+     CHAR_setInt(petindex, CHAR_FUSIONTIMELIMIT, (int)time(NULL));
+   }
+ #endif
+-#ifdef _SAMETHING_SAVEPOINT
+-  if (CHAR_charSaveFromConnect(talker, FALSE)) {
+-    CHAR_talkToCli(talker, -1, "系统自动为您存档!", CHAR_COLORRED);
+-  }
+-#endif
++  shopSave(talker, owner);
+ }
+ 
+ void NPC_getDrawPet(int npc_index, int toindex, char *token, int *buttontype,

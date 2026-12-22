@@ -6,6 +6,7 @@ interface Chapter {
   places?: Where[];
   title: string;
   guide: string;
+  checkin?: boolean;
   quests?: string[];
   dex?: string[];
 }
@@ -41,6 +42,6 @@ export const HANDBOOK: Record<string, Chapter[]> = {
     { title:'泪之海 · 碧绿海藻与阻路战', guide:'带不可思议的贝壳下海，找皮尔克借鱼鳞，打漩涡取污水后交回。宫本蚊帐是另一场阻路战。', quests:activities('seaweed','ocean') },
     { title:'英雄战场 · 1至132层', guide:'萨伊那斯（396,186）入场，先打过第60层。后半段跟着所在房间的守卫走，132层胜后找路普勒斯领流星手套。', quests:['ly151',...activities('hero')] },
     { title:'四圣石与黑暗精灵王', guide:'按任务卡核对前置和缺少的圣石，再前往对应地点。', quests:['lb64','ld84'] },
-    { title:'人物转生与宠物一转、二转', guide:'先选人物或宠物路线，按卡片检查前置任务、携带宠物和当前阶段。', quests:['ttrans','tpet','tpet2'] },
+    { title:'人物转生与宠物一转、二转', guide:'两代玛蕾菲雅各领一次，永久解锁对应宠转，不用随身带。在精灵王处先逐只转宠，再全队转生回村。', quests:['ttrans','tpet','tpet2'] },
   ],
 };

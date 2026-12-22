@@ -1,0 +1,17 @@
+--- a/server/gmsv/npc/npc_exchangeman.c
++++ b/server/gmsv/npc/npc_exchangeman.c
+@@ -4533,10 +4533,11 @@
+       }
+     } else {
+       char buff3[128];
+-      i = 1;
+-      while (getStringFromIndexWithDelim(buff2, ",", i, buff3, sizeof(buff3)) !=
++      // Keep the DelItem cursor separate from the inventory slot scan.
++      int entry = 1;
++      while (getStringFromIndexWithDelim(buff2, ",", entry, buff3, sizeof(buff3)) !=
+              FALSE) {
+-        i++;
++        entry++;
+         if (strstr(buff3, "*") != NULL) {
+           getStringFromIndexWithDelim(buff3, "*", 2, buf3, sizeof(buf3));
+           maxitem -= atoi(buf3);

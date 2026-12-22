@@ -22,7 +22,7 @@ export const COMPANION_DEFS: CompanionDef[] = [
   { idx: 1, home: COMPANION1_HOME, hometown: 0,
     unlock: (e, n) => bit(e, 15) || bit(n, 16),
     intro: { speaker: '恐龙博士哈鲁', text: '30 级的贝鲁卡不好对付，一个人去太危险，萨姆吉尔村广场有个想出去闯闯的年轻人，去找他帮忙吧。' } },
-  { idx: 2, home: { floor: 2000, x: 87, y: 51, place: '玛丽娜丝渔村广场' }, hometown: 1,
+  { idx: 2, home: { floor: 2000, x: 63, y: 58, place: '玛丽娜丝渔村广场' }, hometown: 1,
     unlock: (e) => bit(e, 13),
     intro: { speaker: '老人萨顿', text: '你连盗贼三兄弟都对付得了！玛丽娜丝渔村广场有个年轻人一直想找人一起冒险，去看看吧。' } },
   { idx: 3, home: { floor: 3000, x: 92, y: 97, place: '加加村广场' }, hometown: 2,

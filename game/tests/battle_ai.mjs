@@ -287,14 +287,16 @@ test('练习校验敌我阵营、排号、控制和危险技能，低熟练度�
 
 test('原版细项可切换补气方式，学会换气后低血不消耗气瓶',()=>{
   const me=unit(0), ctx={myNo:0,units:new Map([[0,me],[10,unit(10)]]),mp:0,maxMp:100,
-    items:[{slot:8,memo:'气力回复100'}],magics:[],hasBattlePet:false,petSkills:[],first:false,
+    items:[{slot:9,name:'气力回复药',memo:'气力回复100',target:0}],magics:[],hasBattlePet:false,petSkills:[],first:false,
     proSkills:[{slot:1,id:11,mp:0,use:1,level:1}]};
   const set={method:[],target:[],limit:[30,30]};
-  assert.equal(chooseAction(ctx,set).player,'I|8|0');
+  assert.equal(chooseAction(ctx,set).player,'P|1|0');
+  set.bloodMp=false;
+  assert.equal(chooseAction(ctx,set).player,'I|9|0');
   set.bloodMp=true;
   assert.equal(chooseAction(ctx,set).player,'P|1|0');
   me.hp=55;
   assert.equal(chooseAction(ctx,set).player,'H|A');
   ctx.proSkills=[];
-  assert.equal(chooseAction(ctx,set).player,'I|8|0');
+  assert.equal(chooseAction(ctx,set).player,'I|9|0');
 });

@@ -1,0 +1,14 @@
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -3300,8 +3300,9 @@
+        客户端拿模板的基础成长给老宠物（没有 ylv 的）算成长率、给同种宠物打分。原版客户端不读这两项 */
+     strlength = strlen(CHAR_statusSendBuffer);
+     snprintf(CHAR_statusSendBuffer + strlength,
+-             sizeof(CHAR_statusSendBuffer) - strlength - 1, "%d|%d|",
+-             CHAR_getInt(pindex, CHAR_PETID), CHAR_getInt(pindex, CHAR_PETRANK));
++             sizeof(CHAR_statusSendBuffer) - strlength - 1, "%d|%d|%u|",
++             CHAR_getInt(pindex, CHAR_PETID), CHAR_getInt(pindex, CHAR_PETRANK),
++             (unsigned int)CHAR_getInt(pindex, CHAR_ALLOCPOINT));
+     return CHAR_statusSendBuffer;
+     break;
+   }

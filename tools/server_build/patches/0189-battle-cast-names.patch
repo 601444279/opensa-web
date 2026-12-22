@@ -1,0 +1,110 @@
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -7930,4 +7930,26 @@
+ }
+ 
++/* Insert metadata only after an action produced a movie. Never replace
++   the actor, damage or MP fields used by existing numeric readers. */
++void BATTLE_CastName(char *start, int no, char kind, const char *name) {
++  char label[160];
++  if (!start || pszBattleTop <= start || no < 0 || no >= SIDE_OFFSET * 2 ||
++      !name || !*name || strchr(name, '|') || !strncmp(start, "BK|", 3))
++    return;
++  int n = snprintf(label, sizeof(label), "Bz|a%X|%c:%s|", no, kind, name);
++  if (n <= 0 || (size_t)n >= sizeof(label) || pszBattleLast - pszBattleTop <= n + 1)
++    return;
++  memmove(start + n, start, (size_t)(pszBattleTop - start) + 1);
++  memcpy(start, label, n);
++  pszBattleTop += n;
++}
++
++#ifdef _PROFESSION_SKILL
++static void professionCast(char *start, int no, int skill) {
++  if (PROFESSION_SKILL_CHECKINDEX(skill))
++    BATTLE_CastName(start, no, 'p', PROFESSION_SKILL_getChar(skill, PROFESSION_SKILL_NAME));
++}
++#endif
++
+ int BATTLE_PetRandomSkill(int battle_index, int char_index) {
+ #define PETSKILLSERCHTIME 50
+@@ -8599,5 +8621,8 @@
+       CHAR_setFlg(char_index, CHAR_ISATTACKED, 1);
+       defNo = CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM2);
++      char *skillStart = pszBattleTop;
++      int castSkill = CHAR_GETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3);
+       battle_profession_attack_fun(battle_index, attackNo, defNo, char_index);
++      professionCast(skillStart, attackNo, castSkill);
+       // change fix 修正使用职业得不到道具
+       // BATTLE_AddProfit( battle_index, aAttackList);
+@@ -8670,12 +8695,17 @@
+         pBattle->ice_char_index[pBattle->ice_count] = char_index;
+         pBattle->ice_attackNo[pBattle->ice_count] = attackNo;
++        char *iceStart = pszBattleTop;
+         ++pBattle->ice_count;
+         BATTLE_NoAction(battle_index, attackNo);
++        professionCast(iceStart, attackNo, pBattle->ice_array[pBattle->ice_count - 1]);
+         print("\n进入冰爆");
+         break;
+       }
+ #endif
++      char *skillStart = pszBattleTop;
++      int castSkill = CHAR_GETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3);
+       battle_profession_attack_magic_fun(battle_index, attackNo, defNo,
+                                          char_index);
++      professionCast(skillStart, attackNo, castSkill);
+       // change fix 修正使用职业得不到道具
+       // BATTLE_AddProfit( battle_index, aAttackList);
+@@ -8699,5 +8729,8 @@
+       CHAR_setFlg(char_index, CHAR_ISATTACKED, 1);
+       defNo = CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM2);
++      char *skillStart = pszBattleTop;
++      int castSkill = CHAR_GETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3);
+       battle_profession_assist_fun(battle_index, attackNo, defNo, char_index);
++      professionCast(skillStart, attackNo, castSkill);
+       break;
+     }
+@@ -8736,6 +8769,9 @@
+       CHAR_setFlg(char_index, CHAR_ISATTACKED, 1);
+       defNo = CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM2);
++      char *skillStart = pszBattleTop;
++      int castSkill = CHAR_GETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3);
+       battle_profession_status_chang_fun(battle_index, attackNo, defNo,
+                                          char_index);
++      professionCast(skillStart, attackNo, castSkill);
+ 
+       break;
+--- a/server/gmsv/include/battle.h
++++ b/server/gmsv/include/battle.h
+@@ -659,4 +659,5 @@
+ int BATTLE_No2Index(int battle_index, int No);
+ 
++void BATTLE_CastName(char *start, int no, char kind, const char *name);
+ int BATTLE_Index2No(int battle_index, int char_index);
+ 
+--- a/server/gmsv/magic/magic.c
++++ b/server/gmsv/magic/magic.c
+@@ -151,19 +151,9 @@
+     char *start = pszBattleTop;
+     ret = func(from_char_index, to_char_index, marray, mp);
+-    /* Only annotate the BJ actually emitted by this cast. Leave item effects
+-       and failed casts alone. Numeric movie readers skip the optional name. */
+-    if (start && pszBattleTop > start) {
+-      char *cast = strstr(start, "BJ|a");
+-      char *mpField = cast ? strstr(cast, "|m") : NULL;
+-      const char *name = MAGIC_getChar(marray, MAGIC_NAME);
+-      if (mpField && name && *name && !strchr(name, '|')) {
+-        size_t len = strlen(name) + 3;
+-        if (len + 1 < (size_t)(pszBattleLast - pszBattleTop)) {
+-          memmove(mpField + len, mpField, (size_t)(pszBattleTop - mpField) + 1);
+-          memcpy(mpField, "|n:", 3);
+-          memcpy(mpField + 3, name, len - 3);
+-          pszBattleTop += len;
+-        }
+-      }
++    if (start && pszBattleTop > start && (ret || strstr(start, "BJ|a") || strstr(start, "B$|a"))) {
++      int bi = CHAR_getWorkInt(from_char_index, CHAR_WORKBATTLEINDEX);
++      if (BATTLE_CHECKINDEX(bi))
++        BATTLE_CastName(start, BATTLE_Index2No(bi, from_char_index), 'm',
++                        MAGIC_getChar(marray, MAGIC_NAME));
+     }
+   } else {

@@ -42,9 +42,11 @@ test('动物园和里拉拉按背包显示名、白萝卜品质及咬痕同步�
       memo: () => memo ? [memo] : [], compHas: () => '' }).step;
     const bag = ['可以挖萝卜的铲子','普通的红萝卜'];
     check(next(bag),7000,176,73);
-    assert.match(next(bag,'普通白萝卜').text,/移出背包/);
-    check(next(bag,'伯特需要的白萝卜'),7118,19,24);
-    check(next([...bag,'柯奥产的红萝卜'],'伯特需要的白萝卜'),7000,171,72);
+    for (const white of ['普通白萝卜','伯特需要的白萝卜']) {
+      check(next([bag[0]],white),7000,176,71);
+      for (const red of ['普通的红萝卜','大的红萝卜','有光泽的红萝卜','柯奥产的红萝卜'])
+        check(next([red],white),7000,171,72);
+    }
     assert.equal(next([...bag,'上等白萝卜']).where,undefined);
     check(next(['上等白萝卜']),7000,83,37);
     const bite = n => '咬过的白萝卜 (' + n + '/11)';

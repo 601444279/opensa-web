@@ -1,0 +1,102 @@
+--- a/server/gmsv/include/npc_transmigration.h
++++ b/server/gmsv/include/npc_transmigration.h
+@@ -6,5 +6,5 @@
+ BOOL NPC_TransmigrationInit( int meindex );
+ void NPC_TransmigrationWindowTalked( int meindex, int talkerindex, int seqno, int select, char *data);
+-BOOL NPC_TransmigrationStatus(int meindex, int toindex,int *work);
++BOOL NPC_TransmigrationStatus(int meindex, int toindex,int *work, int score);
+ int NPC_TransmigrationFlg_CLS(int meindex, int toindex);
+ #endif 
+--- a/server/gmsv/npc/npc_transmigration.c
++++ b/server/gmsv/npc/npc_transmigration.c
+@@ -65,4 +65,5 @@
+ }
+ 
++int NPC_TransmigrationQuestCheck(int toindex);
+ static void NPC_Transmigration_selectWindow(int meindex, int toindex, int num) {
+ 
+@@ -161,4 +162,20 @@
+       return;
+     }
++    // Show the actual party score and carried items without changing the original eligibility rules.
++    {
++      int hero = 0, tear = 0;
++      for (int j = CHAR_STARTITEMARRAY; j < CheckCharMaxItem(toindex); j++) {
++        int it = CHAR_getItemIndex(toindex, j);
++        if (!ITEM_CHECKINDEX(it)) continue;
++        int id = ITEM_getInt(it, ITEM_ID);
++        hero += id == 18543;
++        tear += id == 1680;
++      }
++      int lv = CHAR_getInt(toindex, CHAR_LV), score = NPC_TransmigrationQuestCheck(toindex);
++      snprintf(token, sizeof(token),
++               "全队计分 %d/20，主角 %d/140 级，红利 +%d。\n主角携带祝福 %d、泪之石 %d。\n%s确定转生吗？",
++               score, lv, tenseiNo * 10, hero, tear,
++               lv < 140 || score < 20 || hero < 5 || tear < 5 ? "未达满点目标，建议先取消。" : "保留到转后再吃。");
++    }
+     buttontype = WINDOW_BUTTONTYPE_OKCANCEL;
+     windowno = CHAR_WINDOWTYPE_TRANSMIGRATION_MAIN;
+@@ -835,9 +852,10 @@
+ }
+ 
+-static void finishRebirth(int meindex, int toindex, int item, int pet) {
++static void finishRebirth(int meindex, int toindex, int item, int pet, int score) {
+   int work[10];
+   int fd = getfdFromCharaIndex(toindex);
+   CHAR_setInt(toindex, CHAR_TRANSMIGRATION, CHAR_getInt(toindex, CHAR_TRANSMIGRATION) + 1);
+-  NPC_TransmigrationStatus(meindex, toindex, work);
++  NPC_TransmigrationStatus(meindex, toindex, work, score);
++  CHAR_logPace(toindex, "rebirth", work[1], work[0], 0);
+   NPC_TransmigrationFlg_CLS(meindex, toindex);
+   CHAR_setInt(toindex, CHAR_LV, 1);
+@@ -914,5 +932,7 @@
+ 
+   for (i = 0; i < 20; i++) {
+-    if (NPC_EventCheckFlg(toindex, questTbl[i]) == TRUE) {
++    // Existing saves may have completed Sarton before event 14 was restored.
++    if (NPC_EventCheckFlg(toindex, questTbl[i]) == TRUE ||
++        (questTbl[i] == 14 && NPC_EventCheckFlg(toindex, 13))) {
+       num++;
+     }
+@@ -966,5 +986,5 @@
+ //
+ //*******************************************************
+-BOOL NPC_TransmigrationStatus(int meindex, int toindex, int work[10]) {
++BOOL NPC_TransmigrationStatus(int meindex, int toindex, int work[10], int score) {
+   int vital, str, tgh, dex;
+   int quest, level, equ;
+@@ -979,5 +999,5 @@
+ 
+   // 弁巨旦玄白仿弘毛民尼永弁
+-  quest = NPC_TransmigrationQuestCheck(toindex);
++  quest = score;
+   // 伊矛伙
+   level = CHAR_getInt(toindex, CHAR_LV);
+@@ -1403,8 +1423,10 @@
+     }
+   }
++  // Snapshot before the leader resets quest flags. Levels and stats remain individual.
++  const int score = NPC_TransmigrationQuestCheck(leader);
+   // Deliver all primary pets before the optional fifth-turn white tiger.
+   for (int n = 0; n < count; n++) deliverGift(members[n], gifts[n]);
+   for (int n = 0; n < count; n++) {
+-    finishRebirth(npc, members[n], items[n], pets[n]);
++    finishRebirth(npc, members[n], items[n], pets[n], score);
+     if (n) {
+       snprintf(msg, sizeof msg, "%s 已完成%d转。", CHAR_getChar(members[n], CHAR_NAME), before + 1);
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -1186,5 +1186,5 @@
+     }
+     cardHasAxe(index);
+-    snprintf(qbuf + qlen, sizeof(qbuf) - qlen, " h=%x a=%x c=%x,%x,%x,%x d=%x r=%x x=%d t=%d g=%d u=%x j=%x k=%x",
++    snprintf(qbuf + qlen, sizeof(qbuf) - qlen, " h=%x a=%x c=%x,%x,%x,%x d=%x r=%x x=%d t=%d g=%d u=%x j=%x k=%x b=%x",
+              (unsigned)habitats, (unsigned)CHAR_getInt(index, CHAR_CARD_STATE), (unsigned)seen,
+              (unsigned)CHAR_getInt(index, CHAR_CIRCUIT_PITY),
+@@ -1194,5 +1194,5 @@
+              (unsigned)CHAR_circuitToday(index) & 7, CHAR_adventureRate(index), gameDaySeconds(), canSetClock(index),
+              (unsigned)CHAR_getInt(index, CHAR_GEAR_TRIAL), (unsigned)CHAR_getInt(index, CHAR_CIRCUIT_GEAR),
+-             (unsigned)CHAR_getInt(index, CHAR_GUILD_GEAR));
++             (unsigned)CHAR_getInt(index, CHAR_GUILD_GEAR), (unsigned)CHAR_getInt(index, CHAR_TRANSEQUATION));
+ #ifdef _ANGEL_SUMMON
+     // Send only the hero's branch and state.

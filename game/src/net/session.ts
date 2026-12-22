@@ -42,7 +42,7 @@ export const ADDRESS_MAX = 80;
 /** 战斗结算（原版 netproc.cpp lssproto_RS_recv）：pet 为 -2 是人物自己，0~4 是宠物格 */
 export interface BattleResult { gains: { pet: number; levelUp: boolean; exp: number }[]; items: string[] }
 
-export type Circuit = { seen: number; pity: number; points: number; village: number; cardState?: number; daily?: number; gear?: number; circuitGear?: number; guildGear?: number; angel?: number[]; dexAwards?: number };
+export type Circuit = { rebirth?: number; seen: number; pity: number; points: number; village: number; cardState?: number; daily?: number; gear?: number; circuitGear?: number; guildGear?: number; angel?: number[]; dexAwards?: number };
 
 export interface SessionEvents {
   onLearningPoints?: (gain: number) => void;
@@ -299,7 +299,7 @@ export class Session {
       const word = (k: string) => (unescapeStr(text).match(new RegExp(` ${k}=([0-9a-f,]+)`))?.[1] ?? '').split(',').map((h) => parseInt(h, 16) >>> 0);
       const habitats = unescapeStr(text).match(/ h=([0-9a-f]+)/)?.[1];
       const c = word('c');
-      const circuit = c.length === 4 ? { seen: c[0], pity: c[1], points: c[2], village: c[3], cardState: word('a')[0], dexAwards: word('d')[0], daily: word('r')[0], gear: word('u')[0], circuitGear: word('j')[0], guildGear: word('k')[0], angel: word('m') } : undefined;
+      const circuit = c.length === 4 ? { rebirth: unescapeStr(text).includes(' b=') ? word('b')[0] : undefined, seen: c[0], pity: c[1], points: c[2], village: c[3], cardState: word('a')[0], dexAwards: word('d')[0], daily: word('r')[0], gear: word('u')[0], circuitGear: word('j')[0], guildGear: word('k')[0], angel: word('m') } : undefined;
       this.events.onQuestFlags?.(word('e'), word('n'), habitats == null ? undefined : parseInt(habitats, 16), circuit);
       return;
     }
@@ -307,6 +307,15 @@ export class Session {
     // 补丁 0115 的回复：精灵召唤发起结果（ok 使者名字 / no 原因），不进聊天框
     if (index < 0 && text.startsWith('@MK ')) { this.events.onMarket?.(readable(text).slice(4)); return; }
     if (index < 0 && text.startsWith('@AG ')) { this.events.onAngelReply?.(unescapeStr(text).slice(4).trim()); return; }
+    if (index < 0 && text.startsWith('@RF ')) {
+      const [, request, mask] = text.trim().split(' ');
+      if (Number(request) === this.rideRequest) {
+        const done = this.rideReply;
+        this.rideReply = undefined;
+        done?.(Number(mask));
+      }
+      return;
+    }
     if (index < 0 && text.startsWith('@GV ')) { const f = this.gvWait; this.gvWait = null; f?.(unescapeStr(text).slice(4).trim()); return; }
     const shown = readable(text);
     // 服务端 char_talk.c:1155 会把 GM 指令原文回显给玩家，过滤掉伙伴自动执行的 GM 回显，避免聊天栏露出口令或刷屏
@@ -522,15 +531,30 @@ export class Session {
    *  不走交易、不离队。回 "ok 到了第几格" 或 "no 原因"（party 不是队长/不在队里，slot，item，full 背包满，timeout 没回）。
    *  givepet/takepet 是补丁 0088：整只宠物挪，slot 是宠物栏 0~4（多一个 ride 骑着的不挪）。 */
   partyMoveItem(kind: 'give' | 'take' | 'givepet' | 'takepet', who: number, slot: number): Promise<string> {
+    return this.moveReply(`@${kind} ${who} ${slot}`);
+  }
+
+  passBetween(pet: boolean, from: number, to: number, slot: number) {
+    return this.moveReply(`@${pet ? 'passpet' : 'passitem'} ${from} ${to} ${slot}`);
+  }
+
+  private moveReply(command: string): Promise<string> {
+    if (this.gvWait) return Promise.resolve('no busy');
     return new Promise((res) => {
-      const prev = this.gvWait; if (prev) prev('no busy');
       const timer = setTimeout(() => { if (this.gvWait === done) this.gvWait = null; res('no timeout'); }, 4000);
       const done = (t: string) => { clearTimeout(timer); res(t); };
       this.gvWait = done;
-      this.talk(`@${kind} ${who} ${slot}`);
+      this.talk(command);
     });
   }
   private gvWait: ((t: string) => void) | null = null;
+
+  private rideRequest = 0;
+  private rideReply?: (mask: number) => void;
+  previewRiders(source: number, slot: number, done: (mask: number) => void) {
+    this.rideReply = done;
+    this.talk(`@ridefit ${source} ${slot} ${++this.rideRequest}`);
+  }
 
   /** 精灵召唤：自己当勇者、队里合格的伙伴当使者（服务端补丁 0115），结果走 onAngelReply */
   angelCall() { this.talk('@angel'); }
@@ -554,8 +578,8 @@ export class Session {
   }
 
   /** 回复服务端弹窗。select 是按下的按钮（BTN 里的值，选列表项时为 0），data 是选中的行号或输入的文字 */
-  windowReply(w: ServerWindow, select: number, data: string) {
-    this.send(MSG.WN, [['i', this.pos.x], ['i', this.pos.y], ['i', w.seqno], ['i', w.objindex], ['i', select], ['s', escapeStr(toGbk(data))]]);
+  windowReply(w: ServerWindow, select: number, data: string, pos = this.pos) {
+    this.send(MSG.WN, [['i', pos.x], ['i', pos.y], ['i', w.seqno], ['i', w.objindex], ['i', select], ['s', escapeStr(toGbk(data))]]);
   }
 
   /** 组队：request=1 加入面前（朝向那一格）玩家的队伍，0 离队（队长离队就散队）。原版 field.cpp 组队按钮 */

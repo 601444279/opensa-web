@@ -1,0 +1,5 @@
+--- a/server/gmsv/include/config_file.h
++++ b/server/gmsv/include/config_file.h
+@@ -21 +21 @@
+-#define PETTALK_MAXID 8
++#define PETTALK_MAXID 16

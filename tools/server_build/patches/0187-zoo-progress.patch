@@ -1,0 +1,8 @@
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -1075,2 +1075,5 @@
+ static int bagMaterial(int id, int type, int ingredient) {
++  // Eden zoo: DelItem lists every possible stage. Missing stages are optional,
++  // so they must not stop removal of the remaining quest props.
++  if (id >= 19702 && id <= 19715) return 0;
+   switch (id) {

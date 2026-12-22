@@ -5,7 +5,7 @@
 //   3. 再不然普通攻击打血最少的敌人（H|目标）；
 //   宠物：和主角共用分类选招，抓宠时只普攻，打血最少的敌人；没宠物或不能动发 W|FF|FF；
 //   4. 战斗结束（一方全倒、收到 BU 或 XYD）后发 EO（battleOut）退出战斗。
-import { bloodCommand } from '../ui/profession_training.ts';
+import { recoverMp } from '../ui/profession_training.ts';
 import { aiSetting } from '../ui/ai_setting.ts';
 import { tacticCommand } from '../ui/tactics.ts';
 import { trainingFor } from '../ui/training_store.ts';
@@ -30,6 +30,9 @@ export class CompanionBrain {
   private ownerName: () => string;
   private inBattle = false;
   private myNo = 0;
+  private hasPosition = false;
+  private missingPet?: { slot: number; name: string; gfx: number };
+  onPetMissing: (name: string) => void = () => {};
   private bpFlag = 0;
   private mp = 0;
   private turn = -1;
@@ -56,6 +59,8 @@ export class CompanionBrain {
     battleKind.fromCompanion(result);
     if (result > 0) {
       this.inBattle = true;
+      this.hasPosition = false;
+      this.missingPet = undefined;
       this.mp = this.session.status?.player?.mp ?? 0;
       this.turn = -1;
       this.sawOwner = false;
@@ -74,12 +79,23 @@ export class CompanionBrain {
     if (tag === 'BP') {
       const p = line.split('|');
       this.myNo = hex(p[1]);
+      this.hasPosition = true;
       this.bpFlag = hex(p[2]);
       this.mp = hex(p[3]);
       this.inBattle = true;
     } else if (tag === 'BC') {
       this.inBattle = true;
       this.units = new Map(parseBC(line).map((u) => [u.no, u]));
+      // 逃跑后本人也会从名单移除，不能把那一帧当作宠物缺席。
+      const s = this.session.status;
+      if (this.hasPosition && this.units.has(this.myNo) && s?.battlePet >= 0 && !this.units.has(this.myNo + 5)) {
+        const pet = s.pets?.[s.battlePet];
+        if (pet) {
+          this.missingPet = { slot: s.battlePet, name: pet.name, gfx: pet.gfx };
+          s.battlePet = -1;
+          this.onPetMissing(pet.freeName || pet.name);
+        }
+      }
       if (this.findOwnerUnit()) this.sawOwner = true;
       this.checkBattleEnd();
     } else if (tag === 'BA') {
@@ -168,9 +184,9 @@ export class CompanionBrain {
       if (!cmd && !plan?.blocked) cmd = tacticCommand(this.session.status, this.myNo, this.units.values(), this.mp, !!plan, plan?.helper?.no === this.myNo ? this.catches : undefined) ?? null;
       // 复活、补血、解异常（跟你的自动战斗同一套，同一回合别人管了的不重复）
       if (!cmd) cmd = supportAction({ myNo: this.myNo, units: this.units.values(), mp: this.mp, magics: this.session.status.magics, items: this.session.status.items, healBelow: 0.4 })?.cmd ?? null;
-      if (!cmd && !plan && aiSetting().bloodMp &&
+      if (!cmd && !plan &&
           this.mp < (this.session.status.player.maxMp ?? 0) * aiSetting().limit[1] / 100) {
-        cmd = bloodCommand(this.session.status.proSkills, me, this.mp) ?? null;
+        cmd = recoverMp(this.session.status.proSkills, this.session.status.items, me, this.mp, false, aiSetting().bloodMp) ?? null;
       }
       if (!cmd && plan?.helper?.no === this.myNo && !plan.hold && !plan.blocked) {
         cmd = `T|${X(plan.target.no)}|FIX`;
@@ -232,6 +248,13 @@ export class CompanionBrain {
     this.turn = -1;
     this.sawOwner = false;
     try { this.session.battleOut(); } catch { /* 断开忽略 */ }
+    // EO 后请求重新出战，只有服务端 KS 成功回包才能恢复面板的战斗标记。
+    const old = this.missingPet, s = this.session.status;
+    this.missingPet = undefined;
+    if (old && s.battlePet < 0 && s.player.ridePetNo !== old.slot && !s.petState[old.slot]) {
+      const pet = s.pets[old.slot];
+      if (pet && pet.hp > 0 && pet.name === old.name && pet.gfx === old.gfx) this.session.selectPet(old.slot);
+    }
     this.onBattleEnd();
   }
 

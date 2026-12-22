@@ -35,6 +35,7 @@ sys.path.insert(0, str(ROOT / "tools" / "extractor"))
 from sa_unpack import StoneAgeArchive  # noqa: E402
 sys.path.insert(0, str(ROOT / "tools" / "server_build"))
 import map_fix  # noqa: E402
+import village_data  # noqa: E402
 
 import original_ui
 
@@ -79,7 +80,8 @@ del _raw
 # 所以这里直接从服务端数据里把起点标成传送格（事件 3），踩上去发 EV，去哪由服务端决定。
 WARPS = {}
 try:
-    for _line in (SERVER_DATA / "map" / "mapwarp.txt").read_bytes().decode("gbk", "replace").splitlines():
+    _routes = village_data.warp_table((SERVER_DATA / "map" / "mapwarp.txt").read_bytes())
+    for _line in _routes.decode("gbk", "replace").splitlines():
         _p = _line.split(":")
         if len(_p) >= 4:
             _src = _p[2].split(",")
@@ -207,7 +209,7 @@ def _floors():
         warp_file = GMSV_DIR / "data" / "map" / "mapwarp.txt"
         if not warp_file.is_file():
             warp_file = SERVER_DATA / "map" / "mapwarp.txt"
-        for line in warp_file.read_bytes().decode("gbk", "replace").splitlines():
+        for line in village_data.warp_table(warp_file.read_bytes()).decode("gbk", "replace").splitlines():
             p = line.strip().split(":")
             if len(p) < 4 or (p[0], p[1]) != ("NONE", "NULL"):
                 continue
@@ -362,6 +364,10 @@ def map_json(floor: int):
         # 第三层是事件层（原版 system/map.cpp 的 readMap），低 12 位：1=NPC 2=遇敌 3=传送 4=门 6/7/8=早/午/晚才开的传送
         if len(raw) >= 8 + n * 6 and (not srv or (srv[0], srv[1]) == (w, h)):
             for i, e in enumerate(struct.unpack_from(f"<{n}H", raw, 8 + n * 4)):
+                # 渔村旧 .dat 的门会覆盖新布局，传送格统一按服务端表补回。
+                if floor in (1997, 2000, 2005, 2006) and (e & 0x0FFF) in (3, 6, 7, 8):
+                    if (i % w, i // w) not in WARPS.get(floor, ()):
+                        continue
                 if e & 0x0FFF:
                     events.append([i % w, i // w, e & 0x0FFF])
     if srv:
@@ -400,6 +406,8 @@ def map_response(floor: int):
         src = official.get(server.relative_to(SERVER_DATA).as_posix())
         if src:
             override = map_fix.OFF80 / src
+    if floor in village_data.FLOORS:
+        override = village_data.SOURCE / f"{floor}.map"
     files = (_client_map(floor), server, map_fix.LIST, override)
     return _map_bytes(floor, tuple(_stamp(f) for f in files))
 
