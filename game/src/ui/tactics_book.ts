@@ -1,7 +1,7 @@
 import { dexKey, mainRoleName } from '../store.ts';
 export const actions = {
   heal: '单体补血', group: '全体补血', revive: '复活', cure: '净化', mirror: '镜子',
-  mp: '补气', guard: '防御', skill: '职业攻击', protect: '职业辅助', ailment: '异常精灵', magic: '攻击精灵', attack: '普通攻击', auto: '默认策略',
+  mp: '补气', blood: '职业换气', guard: '防御', skill: '职业攻击', protect: '职业辅助', ailment: '异常精灵', magic: '攻击精灵', attack: '普通攻击', auto: '默认策略',
 };
 export const petActions = {
   治疗:'治疗', 净化:'净化', 防护:'防护', 吸血:'吸血', 群攻:'群攻', 单体:'单体', 强攻:'强攻',
@@ -24,7 +24,7 @@ export function presets(pet = false): Rule[][] {
   ];
   return [
     [],
-    [rule('revive'), rule('heal', 45, 'all'), rule('mp', 20), rule('skill',100,'strong',1,30), rule('magic',100,'strong',1,21), rule('attack',100,'weak')],
+    [rule('revive'), rule('heal', 45, 'all'), rule('blood', 30, 'self'), rule('mp', 20), rule('skill',100,'strong',1,30), rule('magic',100,'strong',1,21), rule('attack',100,'weak')],
     [rule('revive'), rule('heal', 45), rule('group', 80, 'people', 3), rule('heal'), rule('cure', 100, 'all'),
       rule('mp', 25), rule('mirror'), rule('ailment',100,'strong',1,15), rule('auto')],
   ];

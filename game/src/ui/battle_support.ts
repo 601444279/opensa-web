@@ -6,10 +6,12 @@
 // 几个人同一回合下指令时会“登记”给谁补了多少、复活了谁、解了谁，后面的人看到已经有人管了就不重复（老板：几个队友一起给我加血浪费）。
 import { practiceTarget, type Training } from './profession_training.ts';
 import type { Item, Magic, ProSkill } from '../net/status.ts';
+import { loadBook } from './tactics_book.ts';
 import { trialMeat } from './meat_keep.ts';
 import { has, MT } from './battle_ai.ts';
 
 const X = (n: number) => n.toString(16).toUpperCase();
+export const isMirrorMagic = (m: Magic) => /^(全体)?镜子的精灵/.test(m.name);
 /** 单机普通角色按装备标注耗气，不能预设有家族折扣 */
 export const mpCost = (m: Magic) => m.mp;
 
@@ -34,6 +36,9 @@ export interface SupUnit { no: number; hp: number; maxHp: number; flags: number 
 let boss = false, wild = false;
 export const battleKind = {
   get boss() { return boss; },
+  // 只临时替换日常页，不改角色保存的方案。
+  plan(active: number) { return boss && active === 1 ? 2 : active; },
+  end() { boss = wild = false; claims.clear(); },
   /** 你自己的 EN 回复：以它为准 */
   fromOwner(result: number) { if (result > 0) { wild = result === 1; boss = result === 6; claims.clear(); } },
   /** 伙伴的 EN 回复：只认 boss（队员收到的类型不一定准） */
@@ -273,8 +278,9 @@ export function attackMagic(o: { myNo: number; units: Iterable<SupUnit>; mp: num
   const units = [...o.units];
   const alive = units.filter(u => u.no >= enemyLo && u.no < enemyLo + 10 && u.hp > 0 && !(u.flags & F.DEAD));
   // 先取人、宠各自当前 HP 最低的一位，再检查镜子，避免给全队逐个套镜。
-  const mirrors = affordable.filter(m => /^(全体)?镜子的精灵/.test(m.name) && (m.target === MT.OTHER || isWhole(m.target)));
-  if (boss && mirrors.length && alive.length) {
+  const mirrors = affordable.filter(m => isMirrorMagic(m) && (m.target === MT.OTHER || isWhole(m.target)));
+  // 自定义方案只允许镜子规则主动施放，避免默认策略绕过停用、目标或概率。
+  if (boss && mirrors.length && alive.length && !loadBook().active) {
     const lo = enemyLo === 10 ? 0 : 10;
     const allies = units.filter(u => u.no >= lo && u.no < lo + 10 && u.maxHp > 0);
     syncRound(allies);

@@ -27,11 +27,16 @@ def main(data_dir):
     n = 0
     for i, l in enumerate(lines):
         k = _key(l)
-        if k in official:
-            new = official[k] + (b'\r' if l.endswith(b'\r') else b'')
-            if new != l:
-                lines[i] = new
-                n += 1
+        if k not in official and k not in (18546, 18547):
+            continue
+        new = official.get(k, l.rstrip(b'\r')) + (b'\r' if l.endswith(b'\r') else b'')
+        if k in (18546, 18547, 18548, 20128):
+            fields = new.split(b',')
+            fields[2] = ('随身携带可开关不遇敌' if k == 20128 else '装备后可开关不遇敌').encode('gbk')
+            new = b','.join(fields)
+        if new != l:
+            lines[i] = new
+            n += 1
     if n:
         open(path, 'wb').write(b'\n'.join(lines))
     print(f'精灵召唤奖品照官服改回：{n} 行')

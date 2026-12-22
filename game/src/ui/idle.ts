@@ -13,6 +13,42 @@ import { healing } from './quick_heal.ts';
 import type { StatusStore } from '../net/status.ts';
 import type { BattleResult } from '../net/session.ts';
 
+// 前台用浏览器屏幕锁。本机 Mac 还由页面服务持锁，切到后台也能继续挂机。
+function keepDisplayAwake() {
+  let active = true, requesting = false;
+  let screen: WakeLockSentinel | undefined;
+  let stream: EventSource | undefined;
+  let lastPulse = 0;
+  const localMac = navigator.platform.startsWith('Mac') && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+
+  const check = () => {
+    if (!active) return;
+    if (localMac && (!stream || stream.readyState === EventSource.CLOSED || Date.now() - lastPulse > 45000)) {
+      stream?.close();
+      lastPulse = Date.now();
+      stream = new EventSource('/idle-display');
+      stream.onmessage = () => { lastPulse = Date.now(); };
+    }
+    if (!navigator.wakeLock || document.hidden || requesting || (screen && !screen.released)) return;
+    requesting = true;
+    navigator.wakeLock.request('screen').then(lock => {
+      if (!active) void lock.release();
+      else screen = lock;
+    }).catch(() => { /* 浏览器可暂时拒绝，下一次检查再申请 */ })
+      .finally(() => { requesting = false; });
+  };
+  check();
+  const timer = window.setInterval(check, 15000);
+  document.addEventListener('visibilitychange', check);
+  return () => {
+    active = false;
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', check);
+    stream?.close();
+    if (screen && !screen.released) void screen.release();
+  };
+}
+
 /** 挂机要用的世界那边的几样东西（world.ts 提供） */
 export interface IdleWorld {
   /** 自己站在哪一格、哪张图 */
@@ -53,7 +89,7 @@ class Idle {
   private other: { x: number; y: number } | null = null;
   private toOther = true;
   private timer = 0;
-  private display: EventSource | null = null;
+  private releaseDisplay?: () => void;
   private startId = 0;
   private aiWas = false;
   private listeners: (() => void)[] = [];
@@ -131,9 +167,7 @@ class Idle {
     this.aiWas = aiMode.on;
     if (!aiMode.on) aiMode.set(true);
     this.on = true;
-    if (navigator.platform.startsWith('Mac') && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) {
-      this.display = new EventSource('/idle-display');
-    }
+    this.releaseDisplay = keepDisplayAwake();
     this.paint();
     this.timer = window.setInterval(() => this.step(), 250);
     for (const f of this.listeners) f();
@@ -144,8 +178,8 @@ class Idle {
     ++this.startId;
     if (this.pendingStart) this.cancelPending();
     if (!this.on) return;
-    this.display?.close();
-    this.display = null;
+    this.releaseDisplay?.();
+    this.releaseDisplay = undefined;
     this.on = false;
     clearInterval(this.timer);
     if (!this.aiWas && aiMode.on) aiMode.set(false);

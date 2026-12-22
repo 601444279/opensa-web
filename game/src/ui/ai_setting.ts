@@ -1,6 +1,6 @@
 // “自动战斗设定”窗（原版 system/ai_setting.cpp AI_SettingProc，8.0 打开了 _ATTACK_AI、_AI_OTHER）。
 // 从「默认策略 → 原版战斗细项」打开，画在画面正中：底图 35225（413×302），五行三列
-//   补血：精灵（或使用道具）/ 先补谁 / 低于百分之几      补气：使用道具 / 自己 / 低于百分之几
+//   补血：精灵（或使用道具）/ 先补谁 / 低于百分之几      补气：使用道具或嗜血成性 / 自己 / 低于百分之几
 //   首次：第一回合放的精灵 / 给谁                      复活：精灵（或使用道具）/ 复活谁
 //   攻击：普通攻击 / 敌人（原版还能挑职业技能，这边没有职业）
 // 每格右边一对上下箭头（26064 上、26066 下）换选项，“确定”(26262) 存、“取消”(26264) 不存；右边“其它功能”小窗只有“自动丢肉”。
@@ -255,7 +255,7 @@ export class AiSettingWindow {
     pair(2, 0, 0, (u) => stepCure(s, mg, u));
     pair(4, 1, 0, (u) => stepTarget(s, mg, 0, u));
     pair(6, 2, 0, (u) => stepLimit(s, 0, u));
-    pair(22, 0, 1, () => {});   // 补气方式：原版只有学了“嗜血成性”才能换，这边没有职业
+    pair(22, 0, 1, () => { s.bloodMp = !s.bloodMp; });
     pair(8, 2, 1, (u) => stepLimit(s, 1, u));
     pair(10, 0, 2, (u) => stepFirst(s, mg, u));
     pair(12, 1, 2, (u) => stepTarget(s, mg, 2, u));
@@ -267,7 +267,7 @@ export class AiSettingWindow {
     for (let i = 0, dy = 102; i < 5; i++, dy += 36) {
       let str: string | null = null;
       if (i === 4) str = '普通攻击';
-      else if (i === 1) str = '使用道具';
+      else if (i === 1) str = s.bloodMp ? '嗜血成性' : '使用道具';
       else if (s.method[i] >= 0 && s.method[i] < MAX_MAGIC) str = mg[s.method[i]]?.name ?? null;
       else if (s.method[i] === MAX_MAGIC) str = '使用道具';
       txt(str ?? '不能使用', 85, dy);

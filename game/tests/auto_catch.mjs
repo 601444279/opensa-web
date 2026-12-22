@@ -336,3 +336,54 @@ test('伊甸园选宠包含饲料怪，波波顿默认只抓 1 级并保留手�
   autoCatch.toggleTarget(pet.name, pet.gfx, 7000);
   assert.equal(autoCatch.hasTarget(pet.name, pet.gfx), false);
 });
+
+test('点亮图鉴只放本场新抓的高等级非任务宠，特殊地图不豁免，已点亮不追抓 1 级', () => {
+  autoCatch.clearTargets();
+  autoCatch.setDex(true);
+  autoCatch.resetTries();
+  autoCatch.setCaughtCheck(() => false);
+  for (const [name, gfx, lv] of [['蓝宝', 100864, 93], ['比特', 100858, 82], ['麦丁布斯', 100875, 98]]) {
+    assert.equal(autoCatch.shouldFree(name, gfx, lv), false);
+    autoCatch.noteTry(name, gfx, lv);
+    assert.equal(autoCatch.shouldFree(name, gfx, lv), true);
+    assert.equal(autoCatch.shouldFree(name, gfx, lv - 1), false);
+    autoCatch.resetTries();
+    assert.equal(autoCatch.shouldFree(name, gfx, lv), false);
+  }
+  autoCatch.noteTry('雷尔胖', 100825, 80);
+  assert.equal(autoCatch.shouldFree('雷尔胖', 100825, 80), false);
+  autoCatch.noteTry('蓝宝', 100864, 1);
+  assert.equal(autoCatch.shouldFree('蓝宝', 100864, 1), false);
+  autoCatch.setCaughtCheck(() => true);
+  assert.equal(autoCatch.wants('蓝宝', 100864, 1), false);
+  autoCatch.setCaughtCheck(() => false);
+  autoCatch.noteTry('蓝宝', 100864, 93);
+  autoCatch.addTarget('蓝宝', 100864);
+  assert.equal(autoCatch.shouldFree('蓝宝', 100864, 93), false);
+  autoCatch.resetTries();
+  autoCatch.clearTargets();
+  autoCatch.setDex(false);
+});
+
+test('三维分转后，定向抓和点亮图鉴都服从新门槛', async () => {
+  const { POKEDEX_PETS } = await import('../src/ui/auto_catch.ts');
+  const old = autoCatch.getTrans;
+  autoCatch.setCaughtCheck(() => false);
+  autoCatch.setDex(true);
+  try {
+    for (const [id, turn] of [[742,0],[969,1],[122,1],[766,2],[1117,2],[1065,2],[1052,3],[1055,3],[1096,3],[134,4]]) {
+      const {name,gfx} = POKEDEX_PETS.find(p => p.no === id);
+      for (let t = 0; t <= 6; t++) {
+        autoCatch.getTrans = () => t;
+        autoCatch.clearTargets();
+        assert.equal(autoCatch.wants(name,gfx,1), t >= turn, name);
+        autoCatch.addTarget(name,gfx);
+        assert.equal(autoCatch.wants(name,gfx,1), t >= turn, name);
+      }
+    }
+  } finally {
+    autoCatch.clearTargets();
+    autoCatch.setDex(false);
+    autoCatch.getTrans = old;
+  }
+});

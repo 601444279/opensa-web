@@ -143,18 +143,18 @@ test('五兄弟：结晶不等于接了31号，先接挑战，再找传送员，
   assert.equal(state().kind, 'done');
 });
 
-test('环岛按服务器回传的各岛状态停止追踪，跨日恢复且不写入永久历史', () => {
+test('签到按服务器回传的当日状态停止追踪，跨日恢复且不写入永久历史', () => {
   const p = panel([], [], [], []);
   p.box = {hidden:true};
   p.updateTracker = () => {};
   p.trackedFor = '';
-  const ids = ['sot', 'ljot', 'lfeot'];
+  const ids = ['checkin'];
   for (const mask of [1,2,4,7,0]) {
     p.setFlags([], [], 0, mask);
     const states = p.debugStates();
     for (const [i,id] of ids.entries()) {
       const s = states.find(r => r.id === id);
-      assert.equal(s.kind === 'done', !!(mask & (1 << i)));
+      assert.equal(s.kind === 'done', !!mask);
       if (s.kind === 'done') {
         p.trackedId = id;
         assert.notEqual(p.debugTracked().qid, id);
@@ -468,4 +468,106 @@ test('取回玛蕾菲雅和地图导航共用前往按钮皮肤，点击各走�
     }
     assert.deepEqual(calls,['c2',[7000,83,37,'ld82'],'c2',[7000,83,37,'ld82']]);
   } finally { globalThis.document = prev; }
+});
+
+test('卡罗的回忆凑齐咒语后从试炼洞窟用结晶，落地再进伊塔工作室', () => {
+  const p = panel(bag(item('神圣驱魔咒语')), [bag(item('精神结晶'))], [112], [4,81]);
+  const step = floor => {
+    p.currentFloor = () => floor;
+    return p.debugStates().find(q => q.id === 'lf112').step;
+  };
+  for (const floor of [60308, 60311, 7351]) {
+    assert.equal(step(floor).useCrystal, true);
+    assert.equal(step(floor).where, undefined);
+  }
+  p.partyItems = () => [];
+  assert.equal(step(60308).useCrystal, undefined);
+  assert.deepEqual(step(7352).where, { floor: 7352, x: 86, y: 36, who: '伊塔工作室门口（蒙达山）' });
+  assert.equal(step(60312).where.who, '萨登');
+  assert.equal(step(60343).where.who, '卡罗');
+});
+
+test('卡罗旧存档丢失两件道具时，不从试炼洞窟寻路到蒙达山', () => {
+  const p = panel(bag(), [], [112], [4,81]);
+  p.currentFloor = () => 60308;
+  const step = p.debugStates().find(q => q.id === 'lf112').step;
+  assert.match(step.text, /缺少精神结晶/);
+  assert.equal(step.where, undefined);
+});
+
+test('火灵祭按缺肉楼层带路，在对应楼层提示遇敌，火把熄灭回祭坛', async () => {
+  const { meatToDrop } = await import('../src/ui/ai_setting.ts');
+  const torch = item('圣火火把',1,'燃烧着圣火的火把');
+  const mates = [bag(torch)];
+  const p = panel([],mates,[110],[4,81]);
+  p.trackedFor = ''; p.trackedId = 'lf110';
+  let floor = 7302;
+  p.currentFloor = () => floor;
+  const step = () => p.debugTracked().step;
+  const names = ['火山拉斯基','火山瑞德宝','火山耶普鲁','火山贝洛波波'];
+  for (const [i,name] of names.entries()) {
+    const w = step().where;
+    assert.equal(w.floor,60338+i);
+    assert.ok(step().text.includes(name));
+    floor = w.floor;
+    assert.match(step().text,/原地遇敌/);
+    assert.deepEqual([...p.supplies(floor,w.x,w.y,undefined,true)], [['圣火火把',1]]);
+    torch.memo='已经熄灭的火把';
+    assert.equal(step().where.who,'拉法特');
+    torch.memo='燃烧着圣火的火把';
+    mates[0].push({...item(name+'的肉'),slot:10+i,gfx:24042});
+  }
+  assert.deepEqual(meatToDrop(mates[0]),[]);
+  assert.equal(step().where.who,'拉法特');
+  mates[0][9]=null;
+  assert.equal(step().where.who,'德夫');
+});
+
+test('寻找王子保留裘恩斯的信，出门补血后能再进房，王宫领奖优先于交信', () => {
+  const p = panel(bag(item('裘恩斯的信')), [], [114], [4,81,112,113]);
+  p.trackedFor = ''; p.trackedId = 'lf114';
+  for (const [floor, target] of [[7000,7000],[7020,7020],[7011,7000],[7000,7000],[7020,7020],[7411,7411]]) {
+    p.currentFloor = () => floor;
+    const w = p.debugTracked().step.where;
+    assert.equal(w.floor,target);
+    assert.equal(w.who, target === 7000 ? '守卫比凯' : '福列克斯');
+  }
+  p.status.items = [];
+  assert.equal(p.debugTracked().step.where.floor,7411);
+  p.currentFloor = () => 7000;
+  assert.equal(p.debugTracked().step.where.who,'布列克');
+});
+
+test('尼克斯的恋爱两条线逐项找材料，再回各自的收件人',()=>{
+  for (const [stage,x] of [[93,55],[95,83]]) {
+    const items=bag(item('花贝项链制作元件表'));
+    const p=panel(items,[],[stage],[81,92]);
+    p.trackedFor=''; p.trackedId='ld92';
+    for (const [name,floor] of [['千年花',300],['草的蔓',1009],['柔软的黏土',1009],['圣兽之鳞',31203]]) {
+      const step=p.debugTracked().step;
+      assert.ok(step.text.includes(name),step.text);
+      assert.equal(step.where.floor,floor);
+      items.push(item(name));
+    }
+    assert.equal(p.debugTracked().step.where.x,x);
+  }
+});
+
+test('巴克两间战后仓库再次对话领宠，带升级过的莫拉司去还给克拉肯',()=>{
+  for(const [room,now,end] of [[60212,[88],[81]],[60210,[],[81,88]]]){
+    let floor=room;
+    const p=panel(bag(item('不可思议的贝壳')),[],now,end);
+    p.currentFloor=()=>floor;
+    p.trackedFor=''; p.trackedId='ld88';
+    const step=()=>p.debugTracked().step;
+    assert.deepEqual([step().where.floor,step().where.x,step().where.y],[room,7,11]);
+    p.status.pets=Array(5).fill({name:'乌力',level:1});
+    assert.match(step().text,/空宠位/);
+    p.now[2]|=1<<(89-64);
+    assert.match(step().text,/已领过/);
+    p.status.pets=[{name:'莫拉司',petId:908,level:5}];
+    assert.equal(step().where.floor,7200);
+    floor=60201; assert.equal(step().where.floor,60207);
+    floor=60213; assert.equal(step().where.who,'水怪克拉肯');
+  }
 });

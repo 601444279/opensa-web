@@ -1,9 +1,10 @@
-// 12-16 老板：肉也整理，进道具店自动卖。原来每人留 3 块补血肉，同天老板说「不需要留肉，卖空好了」，KEEP_MEAT 改 0：普通肉全卖，带治愈之水时保留迪克配方。
-// 用的地方：ui/shop.ts（进道具店自动卖）、ui/bag_clean.ts（整理背包清单里提一句）。
+// 背包整理和任务腾位用的普通肉清单。进店不出售任何物品。
 export const KEEP_MEAT = 0;
 /** 名字以“肉”结尾的都算肉（同 shop.ts 一键卖肉） */
 // 白狼（2085）和追猎者（2074、2076、2078）的试炼用肉，图号和回复说明与普通肉相同。
-export const trialMeat = (name?: string) => name === '人龙的肉' || name === '羊的肉' || name === '鸟的肉' || name === '猴子的肉';
+// 火灵祭的四种祭品也能回血，不能让补血、丢肉或卖肉消耗它们。
+const offerings = new Set(['火山拉斯基的肉', '火山瑞德宝的肉', '火山耶普鲁的肉', '火山贝洛波波的肉']);
+export const trialMeat = (name?: string) => offerings.has(name ?? '') || name === '人龙的肉' || name === '羊的肉' || name === '鸟的肉' || name === '猴子的肉';
 export const isMeat = (name: string) => name.endsWith('肉') && !trialMeat(name);
 const healsHp = (memo: string) => memo.includes('耐久力') && memo.includes('回复');
 

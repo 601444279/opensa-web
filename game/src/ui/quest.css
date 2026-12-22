@@ -122,3 +122,14 @@ html.skin #guide button.noskin { width: 5.5em; height: max(34px, 1.9em); font-si
   #quests .qact .qplace:empty { display: none; }
   html.skin #quests button.noskin { min-height: 27px; }
 }
+
+#quests .qfoot { gap: 1em; }
+#quests .qbooknav {
+  position: sticky; top: 0; z-index: 2; background: #39291e;
+  display: flex; align-items: center; gap: .24em; padding: .38em 0;
+  border-bottom: 1px solid #997045; margin-bottom: .45em;
+}
+#quests .qbooknav .qname, #quests .qact .qname { flex: 1; color: #ffe8b3; }
+#quests .qdexlinks { flex-wrap: wrap; }
+html.skin #quests :is(.qbooknav, .qdexlinks) button.noskin, html.skin #quests button.qmanual { width: 5.8em; }
+html.skin #quests .qbooknav button.noskin[aria-pressed=true] { filter: brightness(1.26); text-decoration: underline; }

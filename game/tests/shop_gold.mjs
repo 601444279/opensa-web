@@ -10,14 +10,14 @@ function shop(gold) {
   return Object.assign(Object.create(ShopUI.prototype), { mode: 'sell', buyers: () => [], gold: () => gold, goods, render() {} });
 }
 
-test('主角和伙伴一起卖肉可以跨过旧的百万限制，自动售卖也能排队', () => {
+test('主角和伙伴一起卖肉可以跨过旧的百万限制，手动确认后才排队', () => {
   const s = shop(993226);
   s.askSellMeat();
   assert.equal(s.sub, 'meat');
   s.sellNextMeat = () => {};
-  s.startAutoSell();
+  s.startSellMeat();
   assert.deepEqual(s.meatQ.map(g => g.key), [9, 112]);
-  assert.deepEqual(s.autoGot, { n: 20, gold: 10000 });
+  assert.equal(s.meatTotal(), 10000);
 });
 
 test('卖完刚好一亿允许，超过一亿时限制整批和单格数量', () => {
@@ -34,12 +34,23 @@ test('卖完刚好一亿允许，超过一亿时限制整批和单格数量', ()
   assert.equal(full.sub, 'rich');
 });
 
-test('自动卖肉按持有治愈之水的角色保留配方，同队其他角色照常卖', () => {
-  const s = shop(0);
-  s.buyers = () => [{idx: 0, status: {items: [{name: '治愈之水'}]}}, {idx: 1, status: {items: []}}];
-  s.goods.forEach(g => { g.name = '奇宝的肉'; g.info = '耐久力15前後回复'; });
-  s.sellNextMeat = () => {};
-  s.goods.unshift({ ...s.goods[0], key: 10, info: '耐久力40前後回复' });
-  s.startAutoSell();
-  assert.deepEqual(s.meatQ.map(g => [g.key, g.count]), [[10,10],[9,9],[112,10]]);
+test('对话只开菜单或售卖列表，主角与伙伴的肉都等玩家选择', () => {
+  const s = shop(0), replies = [];
+  const items = [];
+  items[9] = { name: '乌力的肉', memo: '', pile: 10 };
+  Object.assign(s, { box: {}, onOpenChange() {}, memberName: () => '队友',
+    status: {items}, onReply: (_, __, data) => replies.push(data) });
+  const text = '1|1|0|肉店|你好|卖什么|钱满|确定|乌力的肉|0|500|1||9|10|奇宝的肉|0|50|2||112|7|';
+  for (const type of [6, 7, 8]) {
+    s.handle({ type, text: type === 6 ? '道具店|你好' : text });
+    assert.deepEqual(replies, []);
+    assert.deepEqual(s.meatQ, []);
+  }
+  s.pick(s.goods[1]);
+  assert.equal(s.sub, 'qty');
+  assert.deepEqual(replies, []);
+  s.cnt = 2;
+  s.commit();
+  assert.deepEqual(replies, ['112|2']);
+  assert.deepEqual(s.goods.map(g => g.count), [10,5]);
 });

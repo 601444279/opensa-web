@@ -1,5 +1,5 @@
 import { petElements } from './pet_elements.ts';
-// 战斗界面：双方单位（照原版站位表站在画面上，血条框在头上）、指令石板、战斗记录、结算。
+// 战斗界面：双方单位（按原版编号分两排站位，血条框在头上）、指令石板、战斗记录、结算。
 // M6-3 换成方向 D：指令石板（PLAYER 26369 + 9 个钮、PET 25140）、选技能窗 26389、血条框 26014/26019/26020、30 秒倒计时石头数字，
 // 位置照原版 battle_menu.cpp。按钮里的字（攻击、逃跑…）还在，只是看不见，自动化脚本照旧按字找。
 // 协议照服务端 battle/battle_command.c 和原版客户端 game/battle_menu.cpp、game/battle_proc.cpp、system/netproc.cpp：
@@ -21,12 +21,12 @@ import { chooseAction, type AiUnit } from './battle_ai.ts';
 import { aiSetting } from './ai_setting.ts';
 import { imgButton, LH, LW, meta, pic, place, showBottomLine, U, uiUrl } from './skin.ts';
 import type { ImgButton } from './skin.ts';
-import type { PetSkill, StatusStore } from '../net/status.ts';
+import type { Item, PetSkill, StatusStore } from '../net/status.ts';
 import { tacticCommand } from './tactics.ts';
 import { trainingFor } from './training_store.ts';
 import type { ProfessionUI } from './profession.ts';
 import type { BattleResult } from '../net/session.ts';
-import { Actor, RASTER_TBL, Stage } from './battle_movie.ts';
+import { Actor, ANIM, RASTER_TBL, Stage } from './battle_movie.ts';
 import { kit, FONT_PAL } from './panels.ts';
 import type { Effect, SprJson } from './battle_movie.ts';
 
@@ -101,6 +101,7 @@ export function parseBC(line: string): BattleUnit[] {
 
 // 主角和伙伴各自按收到的战斗串计数，避免主角还在播动画时伙伴已经开始下一回合。
 export class CatchHistory {
+  trained = false;
   failures = new Map<number, number>();
   setup = new Map<number, number>();
   sleeps = new Map<number, number>();
@@ -251,14 +252,12 @@ const NIX_SPIN: number[] = (() => {
   return steps.flatMap(([d, n]) => Array<number>(n).fill(d));
 })();
 const NIX_ICON_FRAMES = 84;
-// 站位（原版 oft.cpp 开战时的站位表，640×480 坐标，0~9 号这一边整体右移 DISPLACEMENT_X = 80）：
-//   0~9 号：人一排从 (453, 432) 起每格 (+32, −24)，宠物一排从 (293, 408) 起每格 (+64, −48)
-//   10~19 号：人一排从 (37, 198) 起每格 (+32, −24)，宠物一排从 (69, 298) 起每格 (+64, −48)
+// 720×480 逻辑画面。保留原版格子顺序，拉开后排骑宠，和前排错位。
 //   单位编号先查 monster_place_no 换成格子号（0 号站中间格，1、2 号在两边，3、4 号在最外）
 const PLACE_NO = [2, 1, 3, 0, 4, 7, 6, 8, 5, 9, 12, 11, 13, 10, 14, 17, 16, 18, 15, 19];
-function battlePos(no: number): [number, number] {
+export function battlePos(no: number): [number, number] {
   const s = PLACE_NO[no] ?? no, row = Math.floor(s / 5), k = s % 5;
-  const [x0, y0, dx, dy] = ([[453 + 80, 432, 32, -24], [293 + 80, 408, 64, -48], [37, 198, 32, -24], [69, 298, 64, -48]] as const)[row] ?? [360, 240, 0, 0];
+  const [x0, y0, dx, dy] = ([[410, 432, 65, -40], [302, 388, 65, -40], [50, 244, 65, -36], [158, 288, 65, -36]] as const)[row] ?? [360, 240, 0, 0];
   return [x0 + dx * k, y0 + dy * k];
 }
 /** 战斗背景画布盖住的逻辑画面范围（宽屏也够），画布 2 倍像素 */
@@ -297,7 +296,7 @@ interface Pending { cmd: 'H' | 'T' | 'J' | 'I' | 'W' | 'P'; arg?: number; target
 
 export class BattleUI {
   private root: HTMLDivElement;
-  /** 战场：单位直接站在上面，位置照原版站位表 */
+  /** 战场：单位直接站在上面，沿用原版前后排编号 */
   private fieldBox: HTMLDivElement;
   private ground!: HTMLCanvasElement;
   private quakeCv!: HTMLCanvasElement;
@@ -768,7 +767,8 @@ export class BattleUI {
   private get player() { return this.s.player; }
 
   /** 进战斗（EN 回复 result>0，field 是战场编号，决定背景） */
-  start(field = -1) {
+  start(field = -1, floor = 0) {
+    this.battleFloor = floor;
     this.catches = new CatchHistory();
 
     this.drawGround(field);
@@ -1154,6 +1154,11 @@ export class BattleUI {
     void sprData(gfx).then((d) => {
       if (keep.gfx !== gfx || this.unitEls.get(u.no) !== keep) return;
       keep.actor.spr = d; preloadUnit(d, keep.actor.baseDir);
+      // 高坐骑的框抬到头顶。取整组站立帧的最高点，避免随呼吸抖动。
+      const frames = d?.actions?.[ANIM.STAND]?.[keep.actor.baseDir]?.frames ?? [];
+      const top = Math.min(-80, ...frames.map(f => f.oy + (f.dy ?? 0) - 10));
+      const lift = Math.min(40, -top - 80, Math.max(0, keep.actor.homeY - 98));
+      hp.style.transform = rhp.style.transform = `translateY(calc(var(--u, 1px) * ${-lift}))`;
     });
     this.unitEls.set(u.no, ue);
     return ue;
@@ -1314,7 +1319,7 @@ export class BattleUI {
       this.catches ??= new CatchHistory(), msg => this.log(msg)) : undefined;
     const r = chooseAction({
       actorName: this.s.player.name,
-      tactic: playerOff || plan?.blocked ? undefined : tacticCommand(this.s, this.myNo, this.units.values(), this.mp, !!plan),
+      tactic: playerOff || plan?.blocked ? undefined : tacticCommand(this.s, this.myNo, this.units.values(), this.mp, !!plan, plan && !plan.helper ? this.catches : undefined),
       myNo: this.myNo, units,
       training: trainingFor(this.s), proSkills: this.s.proSkills, playerAtk: this.player.atk, petAtk: this.s.pets[pet]?.atk,
       playerMenuOff: playerOff, petMenuOff: !!(this.bpFlag & BP_PET_MENU_OFF),
@@ -1346,7 +1351,7 @@ export class BattleUI {
           if (normal) r.pet = `W|${X(normal.slot)}|${id}|FIX`;
         } else {
           r.player = `T|${id}|FIX`;
-          autoCatch.noteTry(target.name, target.gfx);
+          autoCatch.noteTry(target.name, target.gfx, target.level);
         }
       }
     }
@@ -1450,6 +1455,7 @@ export class BattleUI {
   private canTarget(p: Pending, u: BattleUnit): boolean {
     const enemy = (u.no >= SIDE_OFFSET) !== (this.myNo >= SIDE_OFFSET);
     const self = p.cmd === 'W' ? this.myPetNo : this.myNo;
+    if (p.kind === 'item' && p.label === '神圣驱魔咒语') return this.isSardon(u);
     if (p.cmd === 'T') return enemy && !(u.flags & BC_NO_CAPTURE);
     if (p.kind === 'magic' && (p.target === MAGIC_SINGLE || p.target === MAGIC_ONE_ROW)) return enemy;
     if (p.target === T.OTHER_NOT_ME) return u.no !== self;
@@ -1502,18 +1508,35 @@ export class BattleUI {
     })), true, `现在的气 ${this.mp}`);
   }
 
+  private battleFloor = 0;
+  private chooseItem(it: Item) {
+    if (this.phase !== 'player' || this.s.items[it.slot] !== it) return;
+    if (it.field === 2) return showBottomLine('这个只能在地图上用');
+    if (!this.player.transmigration && (this.player.level ?? 0) < it.level) return showBottomLine(`要 ${it.level} 级才能用`);
+    // 两场敌人都叫萨登，只有第二场的模板 963 能被咒语驱散。错用也会消耗。
+    if (it.name === '神圣驱魔咒语' && (this.battleFloor !== 60312 ||
+        ![...this.units.values()].some(u => this.isSardon(u)))) {
+      return showBottomLine('神圣驱魔咒语只能在第二次进入伊塔工作室时对萨登使用');
+    }
+    this.choose({ cmd: 'I', arg: it.slot, target: it.target % 100, kind: 'item', label: it.name });
+  }
+
+  private isSardon(u: BattleUnit) {
+    return u.name === '萨登' && (u.no >= SIDE_OFFSET) !== (this.myNo >= SIDE_OFFSET) && !(u.flags & BC_FLG_DEAD);
+  }
+
   private itemMenu() {
     if (document.documentElement.classList.contains('skin') && meta(26061)) return this.itemWin();
     const items = this.s.items.filter((it, slot): it is NonNullable<typeof it> => !!it && slot >= 9 && (it.field === 0 || it.field === 1));
     this.menu('道具', items.map((it) => ({
       label: it.name + (it.pile > 1 ? ` ×${it.pile}` : ''), note: it.memo,
-      fn: () => this.choose({ cmd: 'I', arg: it.slot, target: it.target % 100, kind: 'item', label: it.name }),
+      fn: () => this.chooseItem(it),
     })));
   }
 
   /** 原版战斗道具窗（battle_menu.cpp BattleButtonItem）：26061 底图 + 26072「ITEM」木牌，在画面右边 (W-280, 160)。
    *  背包 5×3 一页（InitItem2：格子中心 x 32+51 列、y 41+48 行），指着写名字（16,173）和说明（16,199 起一行 24、28 字），
-   *  双击使用（只能在地图上用的、等级不够的不让用），下面「關閉」 */
+   *  单击选择，需要目标的道具再点战场单位，下面「關閉」 */
   private itemPage = 0;
   private itemWin() {
     this.pending = null;
@@ -1544,10 +1567,7 @@ export class BattleUI {
       if (it.pile > 1) c.append(k.pos(Object.assign(document.createElement('span'), { className: 'sv pile', textContent: String(it.pile) }), 34, 18, 20));
       c.onpointerenter = () => show(it);
       c.onpointerleave = () => show(null);
-      c.ondblclick = () => {
-        if (it.field === 2 || (!Number((this.s.player as Record<string, unknown>).transmigration ?? 0) && lv < it.level)) { showBottomLine(it.field === 2 ? '这个只能在地图上用' : `要 ${it.level} 级才能用`); return; }
-        this.choose({ cmd: 'I', arg: it.slot, target: it.target % 100, kind: 'item', label: it.name });
-      };
+      c.onclick = () => this.chooseItem(it);
       box.append(c);
     }
     if (pages > 1) for (let i = 0; i < pages; i++) {
@@ -2004,6 +2024,7 @@ export class BattleUI {
 
     const turn = `第 ${this.turn + 1} 回合`;
     this.tip.textContent = this.ending ? '战斗结束'
+      : this.pending?.kind === 'item' && this.pending.label === '神圣驱魔咒语' ? '已选神圣驱魔咒语，请点敌方萨登'
       : this.pending ? `${turn}：${this.phase === 'pet' ? '宠物' : ''}「${this.pending.label}」点一个目标`
       : this.phase === 'player' ? `${turn}：选择指令`
       : this.phase === 'pet' ? `${turn}：给宠物下指令`

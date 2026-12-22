@@ -154,8 +154,14 @@ def fight_edges(npc: Path):
         if not all(g.values()):
             continue
         tf, tx, ty = (int(g[k].group(1)) for k in ("warpfl", "warpx", "warpy"))
+        # 英雄战场的段末守卫在 NEWEVENT1 中指定胜后落点，同图也有隔墙房间。
+        heroic = m.group(1).startswith("heroic/heroic")
+        if heroic and not tf:
+            target = re.search(r"^WARP:(\d+),(\d+),(\d+)", arg, re.M)
+            if target:
+                tf, tx, ty = map(int, target.groups())
         # 碧青 8 楼打赢守护兽才会传到另一侧，不能沿原路下楼。
-        if tf and (tf != fl or fl == 21208):
+        if tf and (tf != fl or fl == 21208 or heroic):
             out.append([fl, sp[0], sp[1], tf, tx, ty, 3, 1])
     return out
 

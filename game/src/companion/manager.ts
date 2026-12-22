@@ -581,7 +581,7 @@ export class CompanionManager {
   }
 
   private lastPoints = 0;
-  /** 伙伴属性/等级变动：自动加点 + 等级不超过老板 */
+  /** 伙伴自动加点。转生时只有服务端可以重置等级和属性。 */
   private onCompPlayerStatus() {
     if (!this.comp) return;
     // 建角、定级和升级沿用同一套 20 点顺序（体、腕、耐、速）。连续状态包不重复发。
@@ -593,10 +593,6 @@ export class CompanionManager {
       this.comp.skillUp(order[start % order.length]);
     }
     this.lastPoints = player.vital == null ? 0 : skillUpPoints;
-    const ownerLv = this.host.ownerSession.status.player.level ?? 0;
-    if (ownerLv > 0 && compLv > ownerLv) {
-      void this.callGm('level', { level: ownerLv });
-    }
   }
 
   /** 让伙伴上线并站到自己村子广场 */
@@ -672,7 +668,7 @@ export class CompanionManager {
       const targetLv = Math.max(1, ownerLv - 2);
       const curLv = this.comp.status.player.level ?? 1;
       const met = !!this.save.levelInited;   // 召回（招募过）用回队台词
-      if (!this.save.levelInited || curLv < targetLv) {
+      if (!this.comp.status.player.transmigration && curLv <= targetLv && (!met || curLv < targetLv)) {
         await this.callGm('level', { level: targetLv });
         await sleep(150);
         await this.callGm('stats', { level: targetLv });
@@ -1084,19 +1080,28 @@ export class CompanionManager {
     }
   }
 
-  /** 从伙伴身上收回一只宠物到老板身上 */
-  /** 伙伴的宠物转生（12-17 老板：伙伴的宠也照老板的方案）。服务端补丁 0109 pettransparty：
-   *  条件看老板（80 级、做完 4/69/70），伙伴要在队里；不用玛蕾菲雅，加成按喂满算。成没成服务端说在老板聊天栏 */
+  // 是否同场打赢守卫由服务端核对，窗口只提示当前队伍和位置。
+  petTransHint(): string {
+    if (!this.online || !this.isInOwnerParty()) return '请先让这位伙伴加入队伍。';
+    if (this.host.ownerFloor() !== 32021) return '请和伙伴一起打赢漆黑洞窟地下20楼的帖拉所伊朵。';
+    const { x, y } = this.host.ownerPos();
+    if (Math.max(Math.abs(x-31), Math.abs(y-28)) > 2) return '请带伙伴走到精灵王（31，28）身边。';
+    return '';
+  }
+
   async petTrans(compSlot: number): Promise<{ ok: boolean; msg: string }> {
     if (!this.comp || !this.online) return { ok: false, msg: '伙伴尚未上线。' };
     const pet = this.comp.status.pets[compSlot];
     if (!pet) return { ok: false, msg: '伙伴身上没有这只宠物。' };
     if (pet.level < 80) return { ok: false, msg: '宠物要 80 级以上才能转生。' };
     if ((pet.transmigration ?? 0) > 1) return { ok: false, msg: "这只已经二转过了。" };   // 二转要老板做过 180 号，服务端会说
+    const hint = this.petTransHint();
+    if (hint) return { ok: false, msg: hint };
     const ok = await this.callGm('pettrans', { slot: compSlot });
-    return ok ? { ok: true, msg: '已请精灵王祝福，结果看聊天栏。' } : { ok: false, msg: '转生没发出去（要 GM 号、老板在线）。' };
+    return ok ? { ok: true, msg: '已申请转生，结果请看聊天栏。' } : { ok: false, msg: '转生没发出去（要 GM 号、老板在线）。' };
   }
 
+  /** 从伙伴身上收回一只宠物到老板身上 */
   async takePet(compSlot: number): Promise<{ ok: boolean; msg: string }> {
     if (this.busy) return { ok: false, msg: '伙伴正忙，请稍候。' };
     if (!this.comp || !this.online) return { ok: false, msg: '伙伴尚未上线。' };

@@ -118,7 +118,7 @@ test('没见过的蓝暴保留剪影和未点亮状态，带路去认定场交�
   const old = globalThis.document;
   const elements = [];
   globalThis.document = { createElement(tag) {
-    const node = {tag, children:[], append(...xs){this.children.push(...xs);}, appendChild(x){this.append(x);}};
+    const node = {tag, dataset:{}, setAttribute(k,v){this[k]=v;}, children:[], append(...xs){this.children.push(...xs);}, appendChild(x){this.append(x);}};
     elements.push(node);
     return node;
   }};
@@ -126,9 +126,10 @@ test('没见过的蓝暴保留剪影和未点亮状态，带路去认定场交�
     let goal;
     w.close = ()=>{};
     w.onGoPlace = h=>{goal=h;};
-    w.detailEl = {replaceChildren(...nodes){assert.equal(nodes.length,2);}};
+    w.io = {observe(slot){assert.equal(slot.dataset.preview, String(p.gfx));}};
+    w.detailEl = {querySelectorAll:()=>[],replaceChildren(...nodes){assert.equal(nodes.length,2);}};
     w.renderDetail(p);
-    assert.ok(elements.some(e=>e.tag==='img' && e.className.includes('silhouette')));
+    assert.ok(elements.some(e=>e.role==='img' && e.className.includes('silhouette') && e['aria-label']===p.name));
     const go = elements.find(e=>e.tag==='button' && e.textContent==='带路');
     go.onclick();
     assert.deepEqual([goal.fl,goal.x,goal.y],[812,32,24]);

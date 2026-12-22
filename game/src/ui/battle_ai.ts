@@ -5,9 +5,10 @@
 // 开关是 PageUp / PageDown（ai_mode.ts）；设定在「动作 → 自动战斗设定」，原版细项按账号存。
 // 设定照原版存成三排数：AI_method[5]、AI_target[5]、AI_limit[5]，五行依次是 补血、补气、首次、复活、攻击。
 
-import type { Training } from './profession_training.ts';
+import { bloodCommand, type Training } from './profession_training.ts';
 import type { Item, Magic, PetSkill, ProSkill } from '../net/status.ts';
-import { attackMagic, healClaimed, mpCost, supportAction, sweepTarget } from './battle_support.ts';
+import { attackMagic, healClaimed, isMirrorMagic, mpCost, supportAction, sweepTarget } from './battle_support.ts';
+import { loadBook } from './tactics_book.ts';
 import { petCommand } from './pet_ai.ts';
 
 /** 原版 AI_target 的取值（ai_setting.cpp TARGET_*） */
@@ -26,6 +27,7 @@ export interface AiSetting {
   limit: number[];
   /** 其它功能“自动丢肉”：战斗结束把身上的肉丢掉（原版 AI_OtherSetting[0]） */
   dropMeat: boolean;
+  bloodMp?: boolean;
   /** 其它功能“宠物自动”（我们加的，原版没有）：手动打时宠物的回合自动用第一个技能打第一个敌人，不出 PET 石板 */
   petAuto?: boolean;
 }
@@ -135,7 +137,7 @@ export function chooseAction(ctx: AiContext, set: AiSetting): AiResult {
       usedFirst = true;
       const m = magic(method[2]);
       // 回复类交给下面的辅助判断，避免开场强制给满血或倒下的目标补血。
-      if (m && !has(m.memo, '耐久力', '回复') && !has(m.memo, '气绝', '回复')) {
+      if (m && !(isMirrorMagic(m) && loadBook().active) && !has(m.memo, '耐久力', '回复') && !has(m.memo, '气绝', '回复')) {
         if (enoughMp(m, ctx.mp)) {
           let t = -1;
           switch (tgt[2]) {
@@ -160,10 +162,14 @@ export function chooseAction(ctx: AiContext, set: AiSetting): AiResult {
         mp: ctx.mp, magics: ctx.magics, items: ctx.items, healBelow: (limit[0] || 30) / 100 });
       if (s) { safety = true; player = s.cmd; label = s.label; }
     }
-    // 补气只用道具，不自动扣血换气
-    if (!player && Math.floor(ctx.maxMp * limit[1] / 100) > ctx.mp) {
-      const it = ctx.items.find((i) => i && has(i.memo, '气', '回复'));
-      if (it) { player = `I|${X(it.slot)}|${X(ctx.myNo)}`; label = '使用回复气力道具'; }
+    if (!player && ctx.mp < ctx.maxMp * limit[1] / 100) {
+      if (set.bloodMp && !loadBook().active && ctx.proSkills?.some(k => k?.use && k.id === 11)) {
+        const cmd = bloodCommand(ctx.proSkills, me, ctx.mp, ctx.catching);
+        if (cmd) { player = cmd; label = '嗜血成性'; }
+      } else {
+        const it = ctx.items.find(i => i && has(i.memo, '气', '回复') && !i.memo.includes('气绝'));
+        if (it) { player = `I|${X(it.slot)}|${X(ctx.myNo)}`; label = '使用回复气力道具'; }
+      }
     }
     // 原版这里：人血低、或者宠物血低 / 倒了，又没设补血精灵（或气不够）就逃跑——包里没肉以后，宠物一掉到三成以下 AI 就回回逃。
     // 老板 12-10 嫌“AI 一直逃跑”，改成：

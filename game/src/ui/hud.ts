@@ -13,8 +13,9 @@ export interface HudActions {
   quests: () => void; menu: () => void; party: () => void; trade: () => void;
   /** 左上原语音图标（26454/26453）改为伙伴入口；原聊天直接回车或点左下输入框即可 */
   companion: () => void;
-  /** 左上「家族」钮：没家族说“请先加入家族。”，有家族开家族菜单（原版 field.cpp FIELD_FUNC_CHANNEL） */
   travel: () => void;
+  setTime: (phase: 'day' | 'night') => void;
+  /** 左上「家族」钮：没家族说“请先加入家族。”，有家族开家族菜单（原版 field.cpp FIELD_FUNC_CHANNEL） */
   family: () => void;
   /** 右上「精灵召唤」：自己当勇者、队里伙伴当使者（服务端补丁 0115） */
   angel: () => void;
@@ -48,9 +49,13 @@ const SUN_R = 15;
 export class Hud {
   private root = document.createElement('div');
   private clock: HTMLDivElement;
+  private clockHit = document.createElement('button');
+  private clockMenu = document.createElement('dialog');
   private clockImgs: HTMLImageElement[] = [];
   private btn: Record<string, ImgButton> = {};
   private clockTimer = 0;
+  // 旧服没有 t 字段时沿用 handletime.c 的默认纪元。
+  private dayStart = 912771809000;
   private lamp: HTMLImageElement;
   /** 左上、右上两组（原版 field.cpp drawFieldButtonFlag：开着任何菜单窗口时这两组都不画） */
   private field: HTMLElement[] = [];
@@ -97,7 +102,7 @@ export class Hud {
     mailHit.onpointerleave = () => showBottomLine('');
 
     // ---- 右上：石板中间有个洞，昼夜钟画在石板下面，从洞里透出来 ----
-    // 昼夜钟（原版 field.cpp drawTimeAnimeFlag）：四张 64×32 的天色图首尾相接成一条，按时间往左滑，
+    // 昼夜钟（原版 field.cpp drawTimeAnimeFlag）：四张 64×32 的天色图按昼夜配对，按时间往左滑，
     // 原版画两张（rightUpPanelX+104-X 和 +168-X），右边出了屏幕就看不见。太阳、月亮画在两张图的接缝上。
     // 12-11 老板：“?”钮把钟挡了一半——原来这边只放一张不滑，太阳正好卡在“?”钮底下。现在照原版滑，
     // 并且只在“?”钮右边那块窗里露出来（原版的条往左滑时会钻到按钮底下，高清按钮不透，看着像被挡）
@@ -117,6 +122,34 @@ export class Hud {
     // 12-11 老板：天色图不能是直角一块硬贴在石板上。照原版：天色画在石板“下面”，只从石板的洞里透出来，
     // 石框（圆角）盖在天色边上。所以石板放在钟后面加（同一层，后加的在上）
     add(pic(26260, RX + 54, 33, 'tr', 'sk-pic hud-tr'));
+    const hit = this.clockHit, menu = this.clockMenu;
+    hit.className = 'noskin clock-hit hud-tr';
+    hit.disabled = true;
+    hit.title = '切换昼夜';
+    hit.setAttribute('aria-label', hit.title);
+    hit.setAttribute('aria-haspopup', 'dialog');
+    add(hit);
+    touchTap(hit);
+    menu.className = 'clock-menu';
+    menu.dataset.popup = '';
+    menu.setAttribute('aria-label', '切换全服时间');
+    menu.addEventListener('dismiss', () => menu.close());
+    menu.onkeydown = e => e.stopPropagation();
+    menu.onclick = e => { if (e.target === menu) menu.close(); };
+    this.root.append(menu);
+    for (const phase of ['day', 'night'] as const) {
+      const option = document.createElement('button');
+      option.className = 'noskin';
+      option.textContent = phase === 'day' ? '白天' : '夜晚';
+      option.onclick = () => { menu.close(); a.setTime(phase); };
+      touchTap(option);
+      menu.append(option);
+    }
+    hit.onclick = () => {
+      menu.style.top = hit.getBoundingClientRect().bottom + 4 + 'px';
+      menu.showModal();
+      this.drawClock();
+    };
     // 12-17 老板：参战、决斗单机用不到，「?」任务挪到底栏；三格换成不遇敌、原地遇敌、自动战斗（开着发金光）
     const travelArt = meta(99145) && meta(99146);
     b('travel', travelArt ? 99145 : 99135, travelArt ? 99146 : 99136, RX - 16, 5, 'tr', '快速旅行', '快速旅行：前往已探索的村庄和伊甸。', a.travel);
@@ -150,21 +183,30 @@ export class Hud {
       this.setOpen(k, false);
       if (k === 'quests' || k === 'album' || k === 'system') this.btn['tb_' + k].classList.add('bar-r2');
     }
-    this.clockTimer = window.setInterval(() => this.drawClock(), 20_000);
+    this.clockTimer = window.setInterval(() => this.drawClock(), 1_000);
   }
 
-  /** 昼夜钟：原版按服务端游戏时间 SaTime.hour（一天 0~1023）算 amPmAnimeTime = (hour + 832) % 1024，
-   *  第几张 = /256，往左滑 X = (% 256) / 4。我们没有服务端游戏时间，先把本机一天折成 0~1023 */
+  syncClock(seconds: number, canSet?: boolean) {
+    if (canSet !== undefined) this.clockHit.disabled = !canSet;
+    this.dayStart = Date.now() - seconds * 1000;
+    this.drawClock();
+  }
+
   private drawClock() {
-    const d = new Date();
-    const hour = Math.floor(((d.getHours() * 60 + d.getMinutes()) / 1440) * 1024);
-    const t = (hour + 832) % 1024;
-    const i0 = Math.floor(t / 256), i1 = (i0 + 1) % 4, x = (t % 256) / 4;
+    // 服务器一天 5400 秒。查拉等定时 NPC 在 300~701 出现，太阳和月亮各用一对原图。
+    const hour = Math.floor(((Date.now() - this.dayStart) % 5400000) * 1024 / 5400000);
+    const night = hour >= 300 && hour < 702;
+    if (this.clockMenu.open) {
+      this.clockMenu.children[0].setAttribute('aria-pressed', String(!night));
+      this.clockMenu.children[1].setAttribute('aria-pressed', String(night));
+    }
+    const i0 = night ? 2 : 0, i1 = i0 + 1;
+    const progress = night ? (hour - 300) / 402 : ((hour + 322) % 1024) / 622;
     const G = [26117, 26118, 26119, 26120];
     // 原版：两张的接缝（太阳/月亮就画在接缝上）从画面右边 720 滑到 657，一头一尾时太阳只露一半，
     // 贴在“?”钮边上像被挡住。这边让接缝只在窗中间那段滑（离两边各留 SUN_R），太阳、月亮任何时候都整个露出来
     // 天色在石板底下，只有洞（665~715）里看得见：接缝在洞里滑，离洞两边各留 SUN_R
-    const seam = HOLE_R - SUN_R - (x / 64) * (HOLE_R - HOLE_L - 2 * SUN_R);
+    const seam = HOLE_R - SUN_R - progress * (HOLE_R - HOLE_L - 2 * SUN_R);
     const left0 = seam - 64 - CLOCK_L;
     // 右边那张往左压 0.5：屏幕缩放倍数不是整数时，两张并排会露出不到 1 像素的缝（透出后面的黑底，看着像太阳上一道线）
     [[G[i0], left0], [G[i1], left0 + 64 - 0.5]].forEach(([g, l], k) => {
@@ -176,12 +218,12 @@ export class Hud {
   }
 
   show() { this.root.hidden = false; }
-  hide() { this.root.hidden = true; }
+  hide() { this.clockMenu.close(); this.root.hidden = true; }
   /** 开关状态用亮度，按下图仅在按住时使用。 */
   setRewardReady(ready: boolean) { this.btn.tb_album.classList.toggle('reward-ready', ready); }
   setOpen(key: string, on: boolean) { this.btn['tb_' + key]?.setOn(on); }
   /** 开着菜单窗口时收起左上、右上两组（原版就是这样，窗口开在左上角也不会压着按钮） */
-  setFieldVisible(v: boolean) { for (const e of this.field) e.hidden = !v; }
+  setFieldVisible(v: boolean) { if (!v) this.clockMenu.close(); for (const e of this.field) e.hidden = !v; }
   /** 左上、右上的钮按下/弹起（开关窗开着时“菜单”保持按下） */
   setBtnOn(key: string, on: boolean) { this.btn[key]?.setOn(on); }
   /** 有没读的信：左上信灯闪，底部「郵件」钮也跟着闪 */

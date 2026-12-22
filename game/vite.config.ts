@@ -21,12 +21,19 @@ export default defineConfig({
           return;
         }
         // 每个挂机页面只持有自己的临时锁，页面或服务退出就释放。
-        const lock = spawn('/usr/bin/caffeinate', ['-d', '-w', String(process.pid)], { stdio: 'ignore' });
-        res.once('close', () => lock.kill());
+        const lock = spawn('/usr/bin/caffeinate', ['-di', '-w', String(process.pid)], { stdio: 'ignore' });
+        let heartbeat: ReturnType<typeof setInterval>;
+        res.once('close', () => {
+          clearInterval(heartbeat);
+          lock.kill();
+        });
         lock.once('error', () => res.writeHead(204).end());
         lock.once('spawn', () => {
+          if (res.destroyed) { lock.kill(); return; }
           res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
-          res.write(': awake\n\n');
+          const pulse = () => res.write('data: awake\n\n');
+          pulse();
+          heartbeat = setInterval(pulse, 15000);
         });
         lock.once('exit', () => res.end());
       });

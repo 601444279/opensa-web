@@ -19,7 +19,7 @@ function button(text: string, fn: () => void, cls = '', title = text) {
   return b;
 }
 const offensive = ['magic','ailment','skill','attack','群攻','单体','强攻','蓄力','魔法','异常','普攻'];
-const threshold = ['protect','heal','group','mp','guard','治疗','吸血','防护'];
+const threshold = ['protect','heal','group','mp','blood','guard','治疗','吸血','防护'];
 const friendly = ['protect','heal','group','mirror','revive','cure','治疗','净化'];
 
 export function openTactics(roles: Role[], aiWin: AiSettingWindow) {
@@ -45,7 +45,7 @@ export function openTactics(roles: Role[], aiWin: AiSettingWindow) {
   win.append(el('h2','','自动战斗设定'),body,foot);
   plans.forEach((p,i)=>tabs.append(button(p,()=>{ book.active=i; render(); list.scrollTop=0; })));
   function explain() {
-    hint.textContent = book.active ? '全队共用 · 从上往下判断，未命中用默认策略。' : '系统推荐 · 人物和战宠根据战况自动出招。';
+    hint.textContent = book.active === 1 ? '全队共用 · 遇 Boss 自动切攻坚，战后恢复日常。' : book.active ? '全队共用 · 从上往下判断，未命中用默认策略。' : '系统推荐 · 人物和战宠根据战况自动出招。';
   }
   function render() {
     const page = book.active, scroll = list.scrollTop;
@@ -111,10 +111,14 @@ export function openTactics(roles: Role[], aiWin: AiSettingWindow) {
       }
       select('行动',names,a,v=>{
         const action=v as Action;
-        rows[i]={...rule(action,70,offensive.includes(action)?'weak':pet?'all':'people',action==='群攻'?2:1),
+        rows[i]={...rule(action,action==='blood'?30:70,offensive.includes(action)?'weak':pet?'all':'people',action==='群攻'?2:1),
           enabled:r.enabled,chance:action==='auto'?100:r.chance};
       });
-      if (friendly.includes(a) || offensive.includes(a)) select('目标',friendly.includes(a)?friends:enemies,r.target,v=>r.target=v);
+      const capture = a === 'protect' && r.source === 'P56';
+      const boostPet = a === 'protect' && r.source === 'P57';
+      if (capture) li.append(el('span','ta-target','捕捉者'));
+      else if (boostPet) select('目标',{pets:'我方宠物',pet:'出战宠'},r.target,v=>r.target=v);
+      else if (friendly.includes(a) || offensive.includes(a)) select('目标',friendly.includes(a)?friends:enemies,r.target,v=>r.target=v);
       else li.append(el('span','ta-target',a==='auto'?'其余情况':a==='wait'?'任意情况':a==='吸血'?'出战宠':a==='防护'?'保护对象':'自己'));
       const cond = el('div','ta-cond'), chance = el('div','ta-chance');
       li.append(cond,chance);
@@ -127,18 +131,28 @@ export function openTactics(roles: Role[], aiWin: AiSettingWindow) {
         label.append(input,max===100?'%':'');
         (key==='chance'?chance:cond).append(label);
       }
-      if (threshold.includes(a)) number(a==='mp'?'气低于':a==='guard'?'血低于（100 常驻）':'血低于',a==='mp'?'气<':'血<','percent',1,100);
+      const mana = a==='mp' || a==='blood';
+      if (capture) cond.textContent='抓宠一次';
+      else if (a === 'protect' && r.source) number('血低于（100 常驻）',r.percent===100?'常驻':'血<','percent',1,100);
+      else if (threshold.includes(a)) number(mana?'气低于':a==='guard'?'血低于（100 常驻）':'血低于',mana?'气<':'血<','percent',1,100);
       if (offensive.includes(a) || a==='group') number(a==='group'?'至少伤员数':'至少敌人数',a==='group'?'伤≥':'敌≥','count',a==='群攻'?2:1,10);
       if (!cond.childNodes.length) cond.textContent=a==='revive'?'倒地':a==='mirror'?'缺镜子':friendly.includes(a)?'异常':'—';
       if (a!=='auto') number('触发概率','概率','chance',0,100);
-      if (!['auto','wait','guard','attack'].includes(a)) {
+      if (a==='blood') {
+        const skill = el('span','ta-target','嗜血成性');
+        skill.title = '血量高于60%且预计换气后至少剩35%才使用，抓宠时跳过';
+        li.append(skill);
+      } else if (!['auto','wait','guard','attack'].includes(a)) {
         const opts = new Map<string,string>();
         for (const {status:s} of roles) {
           if (!s) continue;
           const available=pet?petSources(s.petSkills[s.battlePet]??[],a):sources(s,a);
           for (const [id,name] of available) opts.set(id,name);
         }
-        select('招式或道具',{'':opts.size?'自动选择':'暂无可用',...Object.fromEntries(opts)},r.source,v=>r.source=v);
+        select('招式或道具',{'':opts.size?'自动选择':'暂无可用',...Object.fromEntries(opts)},r.source,v=>{
+          r.source=v;
+          if (a==='protect' && v==='P57' && !['pet','pets'].includes(r.target)) r.target='pet';
+        });
       } else li.append(el('span'));
       const ops=el('div','ta-ops');
       function move(to:number) {

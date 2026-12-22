@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import builds from '../src/companion/builds.json' with {type:'json'};
+globalThis.location = { port:'5280' };
+globalThis.window = {};
+const store = new Map();
+globalThis.localStorage = { getItem:k=>store.get(k), setItem:(k,v)=>store.set(k,v) };
+const { loadCompanionSave } = await import('../src/companion/types.ts');
+const { CompanionManager } = await import('../src/companion/manager.ts');
+
+test('四名伙伴性格各异，重读不变，升级接着原顺序加点', () => {
+  const team = () => [1,2,3,4].map(i => loadCompanionSave('test','队长',i).personality);
+  const first = team();
+  assert.equal(new Set(first).size, 4);
+  assert.deepEqual(team(), first);
+  for (const personality of first) {
+    const order = builds[personality];
+    assert.equal(order.length,20);
+    const sent = [];
+    const status = { player:{ level:62, vital:80 }, skillUpPoints:3 };
+    const cm = Object.assign(Object.create(CompanionManager.prototype), {
+      save:{personality}, comp:{status,skillUp:i=>sent.push(i)}, host:{ownerSession:{status:{player:{level:65}}}},
+    });
+    for (const pts of [3,3,2,2,1,1,0]) {
+      status.skillUpPoints = pts;
+      cm.onCompPlayerStatus();
+    }
+    assert.deepEqual(sent,order.slice(0,3));
+  }
+});
+
+test('队长刚转生，第二个伙伴仍是131级时不发单独降级指令', () => {
+  const calls = [];
+  const cm = Object.assign(Object.create(CompanionManager.prototype), {
+    comp:{status:{player:{level:131,transmigration:0,ridePetNo:1},skillUpPoints:0}},
+    host:{ownerSession:{status:{player:{level:1,transmigration:1}}}},
+    callGm:(...args)=>calls.push(args),
+  });
+  cm.onCompPlayerStatus();
+  assert.deepEqual(calls, []);
+});
+
+test('伙伴转宠要求在队，队长进入精灵王两格内才发送申请', async () => {
+  const party = [], pos = { x: 29, y: 57 }, sent = [];
+  let floor = 32020;
+  const cm = Object.assign(Object.create(CompanionManager.prototype), {
+    online: true, save: { charName: '伙伴' }, comp: { status: { pets: [{ level: 80 }] } },
+    host: { ownerSession: { status: { party } }, ownerPos: () => pos, ownerFloor: () => floor },
+    callGm: async (action, args) => { sent.push([action, args]); return true; },
+  });
+  assert.match((await cm.petTrans(0)).msg, /加入队伍/);
+  party.push({ name: '伙伴' });
+  assert.match((await cm.petTrans(0)).msg, /地下20楼/);
+  floor = 32021;
+  assert.match((await cm.petTrans(0)).msg, /精灵王/);
+  pos.y = 31;
+  assert.equal((await cm.petTrans(0)).ok, false);
+  assert.deepEqual(sent, []);
+  pos.y = 30;
+  assert.equal((await cm.petTrans(0)).ok, true);
+  assert.deepEqual(sent, [['pettrans', { slot: 0 }]]);
+});

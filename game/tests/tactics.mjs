@@ -5,11 +5,11 @@ globalThis.location = { port:'5280' };
 globalThis.window = {};
 const data = new Map();
 globalThis.localStorage = { getItem:k=>data.get(k)??null, setItem:(k,v)=>data.set(k,v) };
-const { BattleUI } = await import('../src/ui/battle.ts');
+const { BattleUI, battlePos } = await import('../src/ui/battle.ts');
 const { CompanionBrain } = await import('../src/companion/brain.ts');
 const { selectRole, dexKey } = await import('../src/store.ts');
 const { loadBook, saveBook, rule } = await import('../src/ui/tactics_book.ts');
-const { tacticCommand } = await import('../src/ui/tactics.ts');
+const { tacticCommand, sources } = await import('../src/ui/tactics.ts');
 const { F, beginSupportTurn } = await import('../src/ui/battle_support.ts');
 const { petCommand } = await import('../src/ui/pet_ai.ts');
 const unit = (no,hp=100,name='甲')=>({no,hp,maxHp:100,flags:0,name});
@@ -136,4 +136,126 @@ test('旧主角方案合并，废弃页回默认，按主角隔离且保留原�
   assert.equal(loadBook().active,0);
   selectRole('test','旧档');
   assert.deepEqual(loadBook(),b);
+});
+
+test('日常练级和攻坚未命中时，主角和伙伴不能绕过镜子规则', async () => {
+  const { battleKind } = await import('../src/ui/battle_support.ts');
+  const { aiSetting } = await import('../src/ui/ai_setting.ts');
+  selectRole('test','镜子检查');
+  const book = loadBook(), setting = aiSetting(), old = setting.method[2];
+  const run = (active,rows,first=-1) => {
+    book.active=active;
+    book.people[active]=rows;
+    saveBook(book);
+    setting.method[2]=first;
+    battleKind.fromOwner(active===1 ? 1 : 6);
+    const units=new Map([unit(0,100,'镜子检查'),unit(1,100,'伙伴'),unit(5),unit(6),unit(10)].map(u=>[u.no,{...u,flags:F.MIRROR_READY}]));
+    const sent=[];
+    const ui=Object.assign(Object.create(BattleUI.prototype),{status:status('镜子检查'),units,myNo:0,bpFlag:0,
+      aiFirst:true,mp:50,needPet:true,onCommand:c=>sent.push(c),sub:{replaceChildren(){}},stopCountdown(){},log(){}});
+    ui.runAi(false);
+    const brain=new CompanionBrain({status:status('伙伴'),battleCommand:c=>sent.push(c)},()=> '镜子检查');
+    Object.assign(brain,{myNo:1,units,mp:50});
+    brain.actTurn(0);
+    return sent.filter(c=>!c.startsWith('W|'));
+  };
+  try {
+    assert.deepEqual(run(1,[rule('attack',100,'weak')]),['H|A','H|A']);
+    assert.deepEqual(run(1,[rule('heal',45)]),['H|A','H|A']);
+    assert.deepEqual(run(1,[{...rule('mirror'),enabled:false}],0),['H|A','H|A']);
+    assert.deepEqual(run(2,[rule('mirror',100,'people',1,0),rule('auto')]),['H|A','H|A']);
+    assert.equal(run(1,[rule('mirror')])[0],'J|0|0');
+    assert.equal(run(0,[])[0],'J|0|0');
+  } finally { setting.method[2]=old; battleKind.fromOwner(1); }
+});
+
+test('日常人物和战宠仅在 Boss 战临时切攻坚',async()=>{
+  const { battleKind } = await import('../src/ui/battle_support.ts');
+  selectRole('test','切换');
+  const b=loadBook(),team=[unit(0),unit(5),unit(10)];
+  b.active=1;
+  b.people[1]=[rule('attack',100,'weak')]; b.people[2]=[rule('guard',100)];
+  b.pets[1]=[rule('普攻',100,'weak')]; b.pets[2]=[rule('wait')];
+  assert.ok(saveBook(b));
+  const run=()=>[tacticCommand(status('切换'),0,team,50,false),petCommand(skills,0,team,10,false,100,'切换')];
+  battleKind.fromOwner(1);
+  assert.deepEqual(run(),['H|A','W|0|A']);
+  battleKind.fromOwner(6);
+  assert.deepEqual(run(),['G','W|FF|FF']);
+  assert.equal(loadBook().active,1);
+  assert.equal(battleKind.plan(0),0);
+  battleKind.end();
+  assert.deepEqual(run(),['H|A','W|0|A']);
+});
+
+test('51 个职业主动技按全队设置分类，按施法者自己的技能格和合法目标出招',()=>{
+  const s=status('职业全表');
+  const skill=[1,2,3,4,5,6,7,8,9,10,12,13,14,22,23,24,38,39,40,41,42,46,48,49,50,51,52,54,62,72];
+  const protect=[15,16,17,21,34,35,36,37,47,56,57,59,60,61,66,67,68,69,70,71];
+  const table={skill,protect,mp:[11]};
+  const all=Object.values(table).flat();
+  assert.equal(new Set(all).size,51);
+  s.proSkills=Array.from({length:72},(_,i)=>({id:i+1,name:String(i+1),use:1,level:70,
+    slot:10,mp:i===10?0:5}));
+  s.items[6]={slot:6,type:25};
+  for(const [action,ids] of Object.entries(table)){
+    assert.deepEqual([...sources(s,action).keys()].filter(x=>x.startsWith('P')),ids.map(id=>'P'+id));
+    for(const id of ids){
+      beginSupportTurn(500+id);
+      const team=[unit(0,id===40?10:85),unit(5,35),{...unit(10),ride:1,petHp:30},unit(11,0)];
+      configure('职业全表',[{...rule(action,100,action==='skill'?'weak':'all'),source:'P'+id}]);
+      const expected=id===49?11:id===57?5:[9,41].includes(id)?23:
+        [2,3,4,7,8,72].includes(id)?21:id>=67&&id<=71?20:action==='skill'?10:0;
+      assert.equal(tacticCommand(s,0,team,30,id===56,{trained:false}),
+        'P|A|'+expected.toString(16).toUpperCase(),'技能 '+id);
+    }
+  }
+});
+
+test('职业技能条件不符继续下条，换气只在指定时使用，驯服每场只用一次',()=>{
+  const s=status('条件'), team=[unit(10),unit(0)];
+  const run=(id,action='skill',capture)=>{
+    s.proSkills=[{id,slot:3,use:1,mp:id===11?0:5,name:'招式'}];
+    configure('条件',[{...rule(action,100,'all'),source:'P'+id},rule('attack')]);
+    return tacticCommand(s,10,team,20,!!capture,capture);
+  };
+  for(const id of [38,40,49,54]) assert.equal(run(id),'H|0');
+  team[1].flags=1<<2;
+  assert.equal(run(52),'H|0');
+  assert.equal(run(57,'protect'),'H|0');
+  assert.equal(run(11,'mp'),'P|3|A');
+  configure('条件',[rule('mp',50)]);
+  assert.equal(tacticCommand(s,10,team,20,false),undefined);
+  team[0].hp=55;
+  assert.equal(run(11,'mp'),'H|0');
+  const capture={trained:false};
+  assert.equal(run(56,'protect',capture),'P|3|A');
+  assert.equal(run(56,'protect',capture),undefined);
+});
+
+test('职业换气使用本人技能格和气线，兼容旧指定，抓宠和扣血过多时跳过',()=>{
+  const s=status('换气'), me=unit(2), skill={id:11,use:1,slot:12,mp:0,level:1};
+  s.proSkills=[skill];
+  const run=(mp=0,catching=false)=>tacticCommand(s,2,[me,unit(10)],mp,catching);
+  for(const row of [rule('blood',30),{...rule('mp',30),source:'P11'}]){
+    configure('换气',[row]);
+    me.hp=100; skill.level=1;
+    assert.equal(run(30),undefined);
+    assert.equal(run(29),'P|C|2');
+    assert.equal(run(0,true),undefined);
+    me.hp=60; assert.equal(run(),undefined);
+    me.hp=80; assert.equal(run(),'P|C|2');
+    skill.level=100; assert.equal(run(),undefined);
+    me.hp=100; assert.equal(run(),'P|C|2');
+    skill.use=0; assert.equal(run(),undefined); skill.use=1;
+  }
+});
+
+test('战斗两边五人五宠保留中间队长，二十个位置均在画面内且相互错开',()=>{
+  const points=Array.from({length:20},(_,i)=>battlePos(i));
+  for(const [i,[x,y]] of points.entries()){
+    assert.ok(x>=45 && x<=675 && y>=100 && y<=432);
+    for(const [a,b] of points.slice(0,i)) assert.ok(Math.hypot(a-x,b-y)>=72);
+  }
+  for(const i of [0,5,10,15]) assert.equal(points[i][0]*2,points[i+3][0]+points[i+4][0]);
 });

@@ -18,7 +18,7 @@ interface QState { kind: Kind; step?: Step; reward?: string }
 interface Ctx {
   maleyHolder?: { id: string; name: string };
   end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number;
-  pets: { name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[];
+  ownPets?: Ctx['pets']; pets: { petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[];
   level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string;
   companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean;
   compHas: (name: string) => string;
@@ -149,10 +149,10 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
         if (evs.length) return { kind: 'locked', step: { text: `还差：${evs.join('、')}`, tip: '五转以后这几件要（重新）做完，精灵王才肯转第六次' }, reward: reward6 };
         const shards = c.count('魔界之门的碎片');
         if (shards < 15) return { kind: 'doing', step: { text: `调查魔界之门拿碎片（${shards}/15）`, tip: '硬仗：200 级魔界之门、成长 8；先满级并准备转生强宠。做完雷尔以后反复去打，一次掉一个，要 15 个' }, reward: reward6 };
-        if (!c.pets.some((p) => ['乌力乌力', '凯比', '克克尔', '威伯'].includes(p.name) && (p.trans ?? 0) >= 2)) {
+        if (!(c.ownPets ?? c.pets).some((p) => ['乌力乌力', '凯比', '克克尔', '威伯'].includes(p.name) && (p.trans ?? 0) >= 2)) {
           return { kind: 'doing', step: { text: '身上带一只二转过的出生宠（乌力乌力、凯比、克克尔或威伯）', tip: '出生村村长给的那只，做两次宠物转生。不会被收走' }, reward: reward6 };
         }
-        return { kind: 'doing', step: { ...toSpiritKing(c, '第六次转生'), tip: '精灵王会收走 15 个魔界之门的碎片，出生宠不收' }, reward: reward6 };
+        return { kind: 'doing', step: { ...toSpiritKing(c, '第六次转生'), tip: '全队下骑、卸装，留好宠物位。精灵王会收走 15 个魔界之门的碎片，出生宠不收' }, reward: reward6 };
       }
       const gift = n === 4 ? '机暴帖拉所伊朵和白虎佩露夏（宠栏满可找精灵王的使者补领白虎）' : '一只转生宠物（乌力斯坦/奇娜/多鲁宝/诺加洛之一，按出生村轮）';
       const reward = `第 ${n + 1} 转：回 1 级、属性点按历次等级和做过的事件重算，送${gift}，转完送回出生村`;
@@ -160,9 +160,9 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       const miss = [[39, '大地'], [40, '火'], [42, '风'], [46, '水']].filter(([f]) => !c.end(f as number)).map(([, s]) => s);
       if (miss.length) return { kind: 'locked', step: { text: `还差${miss.join('、')}的精灵任务`, tip: '这一转的四个精灵任务都要做完，漆黑的洞窟才放你进、精灵王才肯转' }, reward };
       const need = n < 4 ? [GUARD[n]] : GUARD;
-      const lack = need.filter((g) => !c.pets.some((p) => p.name === g));
-      if (lack.length) return { kind: 'doing', step: { text: `去漆黑的洞窟抓${lack.join('、')}`, where: at(32004, 42, 29, '漆黑的洞窟地下 4 楼'), tip: '50 级四种守护兽在地下 4、6、8、12 楼出现（很少见，这几层本身是 99~111 级的怪）。入口吉鲁岛 (108,225) 守门人；转生时会把它收走' }, reward };
-      return { kind: 'doing', step: { ...toSpiritKing(c, '转生'), tip: (toSpiritKing(c, '').tip ?? '') + '。转完所有事件记录清空：成人仪式和四个精灵任务下一转重做，职业及已通过的试炼保留' }, reward };
+      const lack = need.filter((g) => !c.pets.some((p) => p.petId ? p.petId === 693 + GUARD.indexOf(g) : p.name === g));
+      if (lack.length) return { kind: 'doing', step: { text: `去漆黑的洞窟抓${lack.join('、')}`, where: at(32004, 42, 29, '漆黑的洞窟地下 4 楼'), tip: '交宠不限等级，四种守护兽在地下 4、6、8、12 楼出现（很少见，这几层本身是 99~111 级的怪）。入口吉鲁岛 (108,225) 守门人；转生时会把它收走' }, reward };
+      return { kind: 'doing', step: { ...toSpiritKing(c, '转生'), tip: (toSpiritKing(c, '').tip ?? '') + '。全队先下骑、卸装，伙伴须同转且至少78级，每人交宠后要有空位。交守护兽不限等级，先收主角的，再收在队伙伴未骑乘、未出战的。转完所有事件记录清空：成人仪式和四个精灵任务下一转重做，职业及已通过的试炼保留' }, reward };
     },
   },
 
@@ -183,28 +183,28 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       if (c.has('黑玉')) return { kind: 'doing', step: { text: '黑玉交给新藏', where: shin } };
       if (c.has('黑蛙王的金珠')) return { kind: 'doing', step: { text: '蛙洞地下 5 楼打赢里昂蛙王，拿金珠换黑玉', where: at(30605, 7, 9, '里昂蛙王（蛙洞地下 5 楼）'), tip: '硬仗：90 级黑蛙王带 9 只 50 级黑蛙，黑蛙比同级宠强近一倍，建议 90 级以上全队去' } };
       // 12-17 老板：卡卡金宝看了护身符会收走、直接送你进蛙洞地下 1 楼（event69_2 DelItem:19621 + WARP 30601）。人在洞里就别再叫回去找老爷爷
-      if (c.floor >= 30601 && c.floor <= 30607) return { kind: 'doing', step: { text: '在蛙洞里找新藏（地下 2 楼）', where: shin, tip: '洞里的黑蛙很强，开着不遇敌走过去' } };
+      if (c.floor >= 30601 && c.floor <= 30607) return { kind: 'doing', step: { text: '在蛙洞里找新藏（地下 2 楼）', where: shin, tip: '洞里的黑蛙很强，准备好补给再进去' } };
       if (c.has('库伊的闪亮护身符')) return { kind: 'doing', step: { text: '进蛙洞找新藏', where: shin, tip: '吉鲁岛 (266,284) 进蛙洞通道，卡卡金宝 (29,9) 看到护身符才放你进蛙洞' } };
       return { kind: 'doing', step: { text: '找库伊老爷爷拿护身符', where: at(30600, 15, 10, '库伊老爷爷'), tip: '库伊爷的家在吉鲁岛 (266,294)' } };
     },
   },
   {
     // 精灵王身上带着 79 级玛蕾菲雅时进宠物转生（npc_transmigration.c NPC_PetTransManCheck / selectWindow case 4）：
-    // 人物 80 级、做完 4/69/70 号；玛蕾菲雅必须刚好 79 级、是自己领的（超过 79 级跟精灵王说话会被当非法直接清掉）；
+    // 人物 80 级、做完 4/69/70 号；玛蕾菲雅必须刚好 79 级、是自己领的；
     // 要转的宠物 80 级以上、没在骑、没转过（二转要另一只玛蕾菲雅，见文档）
     id: 'tpet', title: T + '宠物转生（玛蕾菲雅 + 精灵王）', level: 80,
     state: (c) => {
       if (!c.end(70)) return { kind: 'locked', step: { text: '先领到玛蕾菲雅（69、70 号）' } };
-      const m = c.pets.find((p) => p.name === '玛蕾菲雅');
+      const m = (c.ownPets ?? c.pets).find((p) => p.name === '玛蕾菲雅');
       if (!m && c.maleyHolder) return { kind: 'doing', step: {
-        text: (c.pets.length >= 5 ? '主角先空出一个宠物位，再' : '') + '从' + c.maleyHolder.name + '身上收回 79 级玛蕾菲雅',
+        text: ((c.ownPets ?? c.pets).length >= 5 ? '主角先空出一个宠物位，再' : '') + '从' + c.maleyHolder.name + '身上收回 79 级玛蕾菲雅',
         petOwner: c.maleyHolder.id, tip: '点「前往」打开宠物详情，再点「收回宠物」。伙伴快捷转生不能开启里拉拉任务。' } };
       if (!m) return { kind: 'doing', step: { text: '回愿藏的祖母那再领一只玛蕾菲雅', where: at(2000, 49, 47, '愿藏的祖母'), tip: '12-17 起祖母直接给 79 级的，按喂满算；每转一只宠收走一只，用掉了再来领。伙伴的宠物在宠物窗点「寵物轉生」，不用玛蕾' } };
-      if (m.level < 79) return { kind: 'doing', step: { text: `把玛蕾菲雅练到 79 级（现在 ${m.level} 级）`, tip: '必须刚好 79 级：到 80 级跟精灵王一说话就被当非法清掉。78 级以后小心，别让她拿最后一击' } };
-      if (m.level > 79) return { kind: 'locked', step: { text: '玛蕾菲雅超过 79 级了，别带她去见精灵王', tip: '服务端会把 80 级以上的玛蕾菲雅当非法直接删掉' } };
+      if (m.level < 79) return { kind: 'doing', step: { text: `把玛蕾菲雅练到 79 级（现在 ${m.level} 级）`, tip: '必须刚好 79 级，达标后请让她休息，避免继续获得经验' } };
+      if (m.level > 79) return { kind: 'locked', step: { text: '玛蕾菲雅超过 79 级，不能用于转生', tip: '请先寄存，再准备一只自己领取的 79 级玛蕾菲雅' } };
       if (c.level < 80) return { kind: 'locked', step: { text: '人物 80 级才能帮宠物转生' } };
-      const ok = c.pets.some((p) => p !== m && p.level >= 80 && (p.trans ?? 0) < 1);
-      if (!ok && c.pets.some((p) => p.level >= 80 && (p.trans ?? 0) === 1)) return { kind: 'done', reward: '身上 80 级以上的宠都转过一次了；二转看「宠物二转」那条' };
+      const ok = (c.ownPets ?? c.pets).some((p) => p !== m && p.level >= 80 && (p.trans ?? 0) < 1);
+      if (!ok && (c.ownPets ?? c.pets).some((p) => p.level >= 80 && (p.trans ?? 0) === 1)) return { kind: 'done', reward: '身上 80 级以上的宠都转过一次了；二转看「宠物二转」那条' };
       if (!ok) return { kind: 'doing', step: { text: '准备一只 80 级以上、没转过的宠物', tip: '骑着的宠物不能转，先下来' } };
       return { kind: 'doing', step: { ...toSpiritKing(c, '，选宠物转生'), tip: '硬仗：去精灵王必过 124 级头目加 9 只随从。确认窗会写现在转能加几点、练到 140 级能加几点，看了再定转不转' } };
     },
@@ -217,9 +217,9 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       const reward = '第二只玛蕾菲雅（79 级，按喂满算），带去精灵王给一转过的宠物二转（加成上限 200）';
       if (!c.end(70)) return { kind: 'locked', step: { text: '先领到玛蕾菲雅、做过一次宠物转生' }, reward };
       if (c.end(180)) {
-        const m2 = c.pets.find((p) => p.name === '玛蕾菲雅' && p.level === 79);
+        const m2 = (c.ownPets ?? c.pets).find((p) => p.name === '玛蕾菲雅' && p.level === 79);
         if (!m2) return { kind: 'doing', step: { text: '找老学者再领一只第二代玛蕾菲雅', where: at(31201, 41, 6, '老学者（没落矿坑）'), tip: '领过一次以后他直接给 79 级的；伙伴的宠物在宠物窗点「寵物轉生」二转，不用玛蕾' }, reward };
-        if (!c.pets.some((p) => p.level >= 80 && (p.trans ?? 0) === 1)) return { kind: 'doing', step: { text: '准备一只 80 级以上、转过一次的宠物' }, reward };
+        if (!(c.ownPets ?? c.pets).some((p) => p.level >= 80 && (p.trans ?? 0) === 1)) return { kind: 'doing', step: { text: '准备一只 80 级以上、转过一次的宠物' }, reward };
         return { kind: 'doing', step: { ...toSpiritKing(c, '，选宠物转生（二转）'), tip: '身上只带一只玛蕾菲雅（一代二代合计一只）' }, reward };
       }
       if (c.level < 80) return { kind: 'locked', step: { text: '人物 80 级才能接' }, reward };

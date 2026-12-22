@@ -42,13 +42,14 @@ export const ADDRESS_MAX = 80;
 /** 战斗结算（原版 netproc.cpp lssproto_RS_recv）：pet 为 -2 是人物自己，0~4 是宠物格 */
 export interface BattleResult { gains: { pet: number; levelUp: boolean; exp: number }[]; items: string[] }
 
-export type Circuit = { seen: number; pity: number; points: number; village: number; cardState?: number; daily?: number; dexAwards?: number };
+export type Circuit = { seen: number; pity: number; points: number; village: number; cardState?: number; daily?: number; gear?: number; circuitGear?: number; guildGear?: number; angel?: number[]; dexAwards?: number };
 
 export interface SessionEvents {
   onSelf?: (pos: SelfPos) => void;            // 自己的位置（登录、切地图、被服务端纠正时）
   onObjects?: (objs: WorldObject[]) => void;  // 视野里出现或更新的对象
   /** 事件标记：end[i]/now[i] 是第 i 组 32 个事件（事件 n 在第 n>>5 组第 n&31 位），来自补丁 0019 */
   onTravel?: (data: number[]) => void;
+  onGameTime?: (seconds: number, canSet?: boolean) => void;
   onNoEnemy?: (enabled: boolean) => void;
   onExpRate?: (percent: number, accepted?: boolean) => void;
   onQuestFlags?: (end: number[], now: number[], habitats?: number, circuit?: Circuit) => void;
@@ -271,6 +272,10 @@ export class Session {
     let channel = '', text: string;
     if (p.length >= 4 && /^[A-Z]{1,2}$/.test(p[1])) { channel = p[1]; text = p[2]; } else text = p[1] ?? '';
     if (channel === 'TK' || channel === 'TE') return;
+    if (index < 0 && /^@CLOCK [0-9]+$/.test(text)) {
+      this.events.onGameTime?.(Number(text.slice(7)));
+      return;
+    }
     if (index < 0 && text.startsWith('@TR ')) {
       this.events.onTravel?.(text.slice(4).split(' ').map(Number));
       return;
@@ -286,12 +291,14 @@ export class Session {
       return;
     }
     if (index < 0 && text.startsWith('@QS ')) {
+      const seconds = unescapeStr(text).match(/ t=(\d+)/);
+      if (seconds) this.events.onGameTime?.(Number(seconds[1]), unescapeStr(text).includes(" g=1"));
       const rate = unescapeStr(text).match(/ x=(\d+)/);
       if (rate) this.events.onExpRate?.(Number(rate[1]));
       const word = (k: string) => (unescapeStr(text).match(new RegExp(` ${k}=([0-9a-f,]+)`))?.[1] ?? '').split(',').map((h) => parseInt(h, 16) >>> 0);
       const habitats = unescapeStr(text).match(/ h=([0-9a-f]+)/)?.[1];
       const c = word('c');
-      const circuit = c.length === 4 ? { seen: c[0], pity: c[1], points: c[2], village: c[3], cardState: word('a')[0], dexAwards: word('d')[0], daily: word('r')[0] } : undefined;
+      const circuit = c.length === 4 ? { seen: c[0], pity: c[1], points: c[2], village: c[3], cardState: word('a')[0], dexAwards: word('d')[0], daily: word('r')[0], gear: word('u')[0], circuitGear: word('j')[0], guildGear: word('k')[0], angel: word('m') } : undefined;
       this.events.onQuestFlags?.(word('e'), word('n'), habitats == null ? undefined : parseInt(habitats, 16), circuit);
       return;
     }

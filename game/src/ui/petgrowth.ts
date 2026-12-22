@@ -48,8 +48,8 @@ export function refGrowth(b: PetBase, rank = b.rank) {
   return { min: at(-2), avg: at(0), max: at(2) };
 }
 
-// 打分用的总分：原版宠算的总评 血×0.25 + 攻 + 防 + 敏
-export const totalGrowth = (g: number[]) => g[0] * 0.25 + g[1] + g[2] + g[3];
+// 三维成长用于同种排名和图鉴均评，血量单独展示。
+export const totalGrowth = (g: number[]) => g[1] + g[2] + g[3];
 
 /** 可重复的随机数（同一种宠物、同样等级差每次模拟结果一样） */
 function rng(seed: number) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
@@ -136,7 +136,7 @@ export function gradeTip(r: GrowthResult): string {
   if (!r.grade || r.pct === undefined) return r.note ?? '';
   const lines = [
     `${r.grade.name}：${r.grade.memo}（模拟 2000 只同种宠物，这只的成长胜过 ${r.pct >= 0.995 ? '99% 以上' : Math.round(r.pct * 100) + '%'}）`,
-    '总分 = 每级 血×0.25 + 攻 + 防 + 敏。同种宠物生下来四项成长各随机 -2~+2，终身不变，好坏主要看这个。',
+    '总分 = 每级 攻 + 防 + 敏，血量单列。同种宠物生下来四项成长各随机 -2~+2，终身不变，好坏主要看这个。',
     r.from === 'capture' ? `成长率 = (现在 - 抓到时) ÷ (现在等级 - ${r.fromLv} 级)` : '老宠物没记抓到时的数值，用模板估的 1 级值起算，只供参考',
     '档次：极品 前 10%，稀有 前 10%~30%，优秀 前 30%~60%，其余普通',
   ];

@@ -505,10 +505,15 @@ def main(data_dir: str) -> None:
     changed += fix_pet_elements(data_dir)
     changed += fix_skapik_gate(data_dir)
     changed += fix_zoo_gosgos(data_dir)
+    changed += fix_volcano_escape(data_dir)
+    changed += fix_princess_level(data_dir)
+    changed += fix_love_materials(data_dir)
     changed += boost_zoo_bobodun(data_dir)
     changed += fix_trans6_msg(data_dir)
     changed += fix_eden_plane(data_dir)
+    changed += fix_mammoth(data_dir)
     changed += fix_eden_guards(data_dir)
+    changed += fix_prince_letter(data_dir)
     changed += fix_tiger_all(data_dir)
     changed += fix_xinglong_all(data_dir)
     print(f'数据乱码修正：改了 {changed} 行' if changed else '数据乱码修正：已是最新')
@@ -524,6 +529,8 @@ def main(data_dir: str) -> None:
     special_pets.main(data_dir)
     import pet_access
     pet_access.main(Path(data_dir))
+    import gear_trials
+    gear_trials.main(Path(data_dir))
     print(f'任务对白修正：改了 {fix_quest_dialogue(data_dir)} 行')
 
 
@@ -650,6 +657,109 @@ def fix_zoo_gosgos(data_dir):
     return n
 
 
+def fix_prince_letter(data_dir):
+    """114 号：比凯只验信，出门补血或战败可以再进，领奖才收信。"""
+    folder = Path(data_dir) / 'npc/eden3/prince'
+    changed = 0
+    for name in ('bekai', 'king'):
+        path = folder / name
+        if not path.exists():
+            continue
+        raw = path.read_bytes()
+        if name == 'bekai':
+            out = re.sub(rb'(?m)^DelItem:20575\r?\n', b'', raw)
+        else:
+            out = re.sub(rb'(?m)^GetItem:20184(\r?\n)EndSetFlg:114\b',
+                         rb'GetItem:20184\g<1>DelItem:20575\g<1>EndSetFlg:114', raw)
+        if out != raw:
+            path.write_bytes(out)
+            changed += 1
+    return changed
+
+
+def fix_love_materials(data_dir):
+    # 只在莉娜开启 93、95 时发材料。喀尔斯给表、莉娜补表都不重复发。
+    folder = Path(data_dir) / 'npc/eden2/love'
+    changed = 0
+    for npc in ('love-lina', 'love-kurs'):
+        path = folder / npc
+        if not path.exists():
+            continue
+        raw = path.read_bytes()
+        out = raw
+        for target, event, changes in (
+            ('love-lina', b'EventNo:93', {
+                'ThanksMsg4': '四种材料我都给你了。去找喀尔斯说“花贝项炼”，拿到元件表再跟他说话吧！',
+                'ItemFullMsg': '请先在背包留出四个空位，我才能把材料交给你。',
+                'GetItem': '11899,11881,11903,13085',
+            }),
+            ('love-lina', b'EventNo:95', {
+                'ThanksMsg2': '元件表和四种材料都交给你了。再跟我说话，我就能帮你做花贝项炼。',
+                'ItemFullMsg': '请先在背包留出五个空位，装下元件表和四种材料。',
+                'GetItem': '20135,11899,11881,11903,13085',
+            }),
+            ('love-kurs', b'EVENT:ITEM!=20135&NOWEV=93', {
+                'AcceptMsg5': '莉娜交给你的四种材料都带来了吗？',
+                'ThanksMsg1': '这是元件表，带着它和四种材料再和我说话吧。',
+            }),
+        ):
+            if target != npc:
+                continue
+            nl = b'\r\n' if b'\r\n' in out else b'\n'
+            start = out.find(event + nl + b'TYPE:REQUEST' if npc == 'love-lina' else event + nl)
+            if start < 0:
+                continue
+            end = out.index(b'EventEnd', start)
+            block = out[start:end]
+            nl = b'\r\n' if b'\r\n' in block else b'\n'
+            for key, value in changes.items():
+                prefix = key.encode() + b':'
+                line = prefix + value.encode('gbk')
+                if prefix in block:
+                    block = re.sub(rb'(?m)^' + prefix + rb'[^\r\n]*', lambda _: line, block)
+                else:
+                    block += line + nl
+            out = out[:start] + block + out[end:]
+        if out != raw:
+            path.write_bytes(out)
+            changed += 1
+    return changed
+
+
+def fix_princess_level(data_dir):
+    # 多莉给的任务宠，吉德要求至少 50 级。
+    path = Path(data_dir) / 'enemy1.txt'
+    if not path.exists():
+        return 0
+    raw = path.read_bytes()
+    updated = raw.replace(b',,1893,946,1,1,', b',,1893,946,50,50,')
+    if updated == raw:
+        return 0
+    path.write_bytes(updated)
+    return 1
+
+
+def fix_volcano_escape(data_dir):
+    # 火灵祭的四只 120 级祭品怪不逃跑，普通同名怪保留原行动。
+    path = Path(data_dir) / 'enemy1.txt'
+    if not path.exists():
+        return 0
+    lines = path.read_bytes().split(b'\n')
+    changed = 0
+    for i, line in enumerate(lines):
+        fields = line.split(b',')
+        if len(fields) < 7 or fields[3] not in (b'1849', b'1850', b'1851', b'1852') or fields[5:7] != [b'120', b'120']:
+            continue
+        actions = re.sub(rb'\|es:[1-9]\d*(?=\||$)', b'|es:0', fields[1])
+        if actions != fields[1]:
+            fields[1] = actions
+            lines[i] = b','.join(fields)
+            changed += 1
+    if changed:
+        path.write_bytes(b'\n'.join(lines))
+    return changed
+
+
 # 12-17 开六转（补丁 0076 撤掉关六转的一半）：精灵王 ten.arg 的 TENSEI:6 原来 nonemsg 写的是「已经把最强的力量激发出来」，
 # 条件没齐的人看了以为到顶了。改成把条件说清楚（npc_transmigration.c num==5 段；碎片照原版 15 个，老板 12-17 定不缩）
 TRANS6_NONE = ('nonemsg:\\n第六次转生要的条件你还没齐：\\n80 级以上；带一只二转过的出生宠（乌力乌力、凯比、克克尔或威伯）；'
@@ -694,6 +804,43 @@ def fix_eden_guards(data_dir):
                               '第二层也被你们攻破了！前面还有第三层！'.encode('gbk'))
         if new != raw:
             path.write_bytes(new)
+            changed += 1
+    return changed
+
+
+def fix_mammoth(data_dir):
+    # 0165：每站留一辆，萨姆吉尔和加加的第二辆分别移到柯奥和塔姆塔姆。
+    npc = Path(data_dir) / 'npc'
+    template = npc / 'chatroom/bus.template'
+    create = npc / 'chatroom/bus.create'
+    if not template.exists() or not create.exists():
+        return 0
+    changed = 0
+    raw = template.read_bytes()
+    if b'templatename=mammoth' not in raw:
+        block = raw[raw.index(b'{'):].replace(b'templatename=bus', b'templatename=mammoth').replace(b'functionset=Bus', b'functionset=Mammoth')
+        template.write_bytes(raw + b'\n' + block)
+        changed += 1
+    raw = create.read_bytes()
+    new = raw.replace(b'enemy=bus|', b'enemy=mammoth|')
+    for old, dest in [(b'631,485', b'464,628'), (b'566,389', b'424,101')]:
+        new = new.replace(old, dest)
+    if new != raw:
+        create.write_bytes(new)
+        changed += 1
+    # 萨村原始文件把 2403 写成了 403，统一六个站的禁带物品。
+    arg = npc / 'chatroom/bus.arg'
+    if arg.exists():
+        raw = arg.read_bytes()
+        new = raw.replace(b'denieditem:2402,403,2404,', b'denieditem:2402,2403,2404,')
+        if new != raw:
+            arg.write_bytes(new)
+            changed += 1
+    for station in ('100_635_487', '100_114_658', '100_469_629', '200_568_382', '200_307_600', '200_426_98'):
+        path = npc / 'genout' / ('signb_' + station)
+        text = '请队长点长毛象公车，选择目的地。\\n车费按人数计算，由队长支付。\\n确认后全队直接到站，不用等车。\n'.encode('gbk')
+        if path.exists() and path.read_bytes() != text:
+            path.write_bytes(text)
             changed += 1
     return changed
 
@@ -772,7 +919,7 @@ def fix_tiger_all(data_dir):
 
 
 # 12-17 老板：单机单存档要能集齐所有宠物。醒龙守护人（189 号）原来交五只 77 级人龙，随机给五只醒龙里的一只，其余四只这个存档再也拿不到。
-# 改成：189 做完以后，交一只 77 级的某种人龙，换同种的醒龙，每种一次（事件结束标记 196~199、201，扫过全部 NPC 数据没人用）。
+# 改成：189 做完以后，交一只任意等级的某种人龙，换同种的醒龙，每种一次（事件结束标记 196~199、201，扫过全部 NPC 数据没人用）。
 # 第一次随机给的那只没记标记，所以那一种还会再问一次，玩家答「否」就行。新块要插在「189完成」那块前面（按顺序匹配）。
 XL_MARK = '#### 12-17 单机：醒龙五只都能换'
 XL_PETS = [('利则诺顿', 91, 5156, 196), ('扬奇洛斯', 92, 5157, 197), ('邦奇诺', 94, 5158, 198), ('布鲁顿', 95, 5159, 199), ('邦浦洛斯', 93, 5160, 201)]
@@ -783,16 +930,24 @@ def fix_xinglong_all(data_dir):
     if not os.path.exists(path):
         return 0
     txt = open(path, 'rb').read().decode('gbk')
+    original = txt
+    txt = (txt.replace('PET=77-', 'PET>0-').replace('这只 77 级的', '这只')
+           .replace('５色７７级人龙', '五色人龙各一只')
+           .replace('。。让我看看！确实都是77级的！呵呵', '交出研究报告和五色人龙各一只，换一只随机醒龙吗？会先收你身上的，再收在队伙伴的。')
+           .replace('帮我找５色人龙来吧！不过等级不能超过７７级噢！！', '请带五色人龙各一只，等级不限。在队伙伴也可以帮你带。'))
     if XL_MARK in txt:
-        return 0
+        if txt == original:
+            return 0
+        Path(path).write_bytes(txt.encode('gbk'))
+        return 1
     nl = '\r\n' if '\r\n' in txt else '\n'
     i = txt.index('####189完成####')
     add = [XL_MARK + ' ####']
     for name, base, pet, flag in XL_PETS:
         add += [f'#### 12-17 单机：换醒龙{name} ####', 'EventNo:-1', 'TYPE:ACCEPT',
-                f'EVENT:LV>79&TRANS>4&ENDEV=184&ENDEV=189&ENDEV!={flag}&PET=77-{base}',
-                f'AcceptMsg:醒龙家族一共有五支。你身上这只 77 级的{name}，要换成醒龙的{name}吗？',
-                f'ThanksMsg:拿去吧，好好对待醒龙{name}！', f'GetPet:{pet}', f'DelPet:PET=77-{base}*1',
+                f'EVENT:LV>79&TRANS>4&ENDEV=184&ENDEV=189&ENDEV!={flag}&PET>0-{base}',
+                f'AcceptMsg:醒龙家族一共有五支。队伍中的这只{name}，要换成醒龙的{name}吗？',
+                f'ThanksMsg:拿去吧，好好对待醒龙{name}！', f'GetPet:{pet}', f'DelPet:PET>0-{base}*1',
                 'PetFullMsg:你身上宠物太多了！', f'EndSetFlg:{flag}', 'EventEnd', '']
     txt = txt[:i] + nl.join(add) + nl + txt[i:]
     open(path, 'wb').write(txt.encode('gbk'))
@@ -1148,7 +1303,9 @@ def fix_pet_trans(data_dir):
 #    身上有就只说一句——原版重复领要整条线再跑一遍，火的使者那边也回不去（红岩石要 177 号）。四项按喂满算由补丁 0109 管。
 MAREY2_ENEMY = 16901
 DROP_SURE = {1669: 19633, 1670: 19634, 1671: 19635, 1672: 19636, 1673: 19637, 1674: 19638, 1675: 19639, 1676: 19640,
-             2548: 19305, 2549: 19306, 2550: 19307, 2551: 19308}
+             2548: 19305, 2549: 19306, 2550: 19307, 2551: 19308,
+             # 卡罗的回忆：四层神圣怪各掉一段咒语，保留上一段触发下一层的条件。
+             1879: 20192, 1880: 20193, 1881: 20194, 1882: 20195}
 
 
 def fix_pet_trans2(data_dir):

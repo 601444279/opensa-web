@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 
 globalThis.location = { hostname: '127.0.0.1', port: '5180' };
 globalThis.window = { setInterval, addEventListener() {} };
-globalThis.document = { createElement: () => ({}), body: { appendChild() {} } };
+globalThis.document = Object.assign(new EventTarget(), { createElement: () => ({}), body: { appendChild() {} } });
 Object.defineProperty(globalThis, 'navigator', { value: { platform: 'MacIntel' }, configurable: true });
-let held = 0;
+let held = 0, stream;
 globalThis.EventSource = class {
-  constructor(url) { assert.equal(url, '/idle-display'); held++; }
+  static CLOSED = 2;
+  readyState = 1;
+  constructor(url) { stream = this; assert.equal(url, '/idle-display'); held++; }
   close() { held--; }
 };
 const { idle } = await import('../src/ui/idle.ts');
@@ -36,4 +38,34 @@ test('原地遇敌成功后才常亮，反复开关、自动停手和断线只�
   await starting;
   assert.equal(idle.on, false);
   assert.equal(held, 0);
+});
+
+test('切回页面时恢复丢失的锁，停止后迟到的授权立即释放', async t => {
+  t.after(() => { idle.stop(''); delete navigator.wakeLock; });
+  let grant, requests = 0, released = 0;
+  navigator.wakeLock = { request: () => { requests++; return new Promise(r => { grant = r; }); } };
+  const change = () => document.dispatchEvent(new Event('visibilitychange'));
+  idle.attach({ world: {...world, prepareItems: async () => true}, status, say() {}, inBattle: () => false });
+  await idle.start();
+  const lock = {released:false, release(){ this.released = true; released++; }};
+  grant(lock);
+  await new Promise(r => setImmediate(r));
+  document.hidden = true;
+  lock.released = true;
+  const old = stream;
+  old.readyState = EventSource.CLOSED;
+  change();
+  assert.notEqual(stream, old);
+  assert.equal(held, 1);
+  assert.equal(requests, 1);
+  document.hidden = false;
+  change(); change();
+  assert.equal(requests, 2);
+  idle.stop('');
+  grant({...lock, released:false});
+  await new Promise(r => setImmediate(r));
+  change();
+  assert.equal(released, 1);
+  assert.equal(held, 0);
+  assert.equal(requests, 2);
 });

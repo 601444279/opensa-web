@@ -1,28 +1,47 @@
 import { loadBook, triggered, type Action } from './tactics_book.ts';
-import type { Magic, StatusStore } from '../net/status.ts';
-import { ailments, CURES, cureMatches, F, healAmount, isHealMagic, isReviveMagic, isWhole, petAidClaims, type SupUnit } from './battle_support.ts';
-import { practiceTarget } from './profession_training.ts';
+import type { Magic, ProSkill, StatusStore } from '../net/status.ts';
+import { battleKind, ailments, CURES, cureMatches, F, healAmount, isHealMagic, isMirrorMagic, isReviveMagic, isWhole, petAidClaims, type SupUnit } from './battle_support.ts';
+import { bloodCommand, practiceTarget } from './profession_training.ts';
 import { trialMeat } from './meat_keep.ts';
 
-const mirror = (m: Magic) => /^(全体)?镜子的精灵/.test(m.name);
 const statusMagic = (m: Magic) => /状态/.test(m.memo) && /回复|解除/.test(m.memo) && !isReviveMagic(m) && !isHealMagic(m);
 const X = (n: number) => n.toString(16).toUpperCase();
-type Fighter = SupUnit & { name?: string };
+type Fighter = SupUnit & { name?: string; ride?: number; petHp?: number };
 type Status = Pick<StatusStore, 'items' | 'magics' | 'proSkills' | 'player'>;
+
+// 定向战术可使用有特殊前提的技能，不把它们加入野战随机练习。
+function tacticTarget(k: ProSkill) {
+  if (!k.use || (k.mp <= 0 && k.id !== 11)) return null;
+  switch (k.id) {
+    case 11: return 'mp';
+    case 21: return 'self';
+    case 38: return 'shield';
+    case 40: return 'dying';
+    case 49: return 'corpse';
+    case 52: case 62: return 'disrupt';
+    case 54: return 'mount';
+    case 56: return 'capture';
+    case 57: return 'allyPet';
+    // 55 加工、58 自给自足在现服误绑连环攻击、激化攻击。
+    default: return practiceTarget(k);
+  }
+}
 
 export function sources(s: Status, a: Action) {
   const names = new Map<string, string>();
-  if (a === 'skill' || a === 'protect') {
+  if (a === 'skill' || a === 'protect' || a === 'mp') {
     for (const k of s.proSkills ?? []) {
       if (!k) continue;
-      const kind = practiceTarget(k);
-      if (kind && (a === 'protect') === (kind === 'self' || kind === 'allies')) names.set('P'+k.id, k.name);
+      const kind = tacticTarget(k);
+      if (!kind) continue;
+      const action = kind === 'mp' ? 'mp' : ['self','allies','allyPet','capture'].includes(kind) ? 'protect' : 'skill';
+      if (a === action) names.set('P'+k.id, k.name);
     }
-    return names;
+    if (a !== 'mp') return names;
   }
   for (const m of s.magics ?? []) {
     if (!m || m.field === 2) continue;
-    const ok = a === 'mirror' ? mirror(m) : a === 'revive' ? isReviveMagic(m) : a === 'cure' ? statusMagic(m)
+    const ok = a === 'mirror' ? isMirrorMagic(m) : a === 'revive' ? isReviveMagic(m) : a === 'cure' ? statusMagic(m)
       : a === 'ailment' ? [1,8].includes(m.target) && !!ailments[m.name.split('的精灵')[0]]
       : a === 'magic' ? [9,10,11].includes(m.target)
       : (a === 'heal' || a === 'group') && isHealMagic(m) && !isReviveMagic(m) && (a === 'group') === isWhole(m.target);
@@ -36,7 +55,7 @@ export function sources(s: Status, a: Action) {
   return names;
 }
 
-export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, mp: number, catching: boolean) {
+export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, mp: number, catching: boolean, capture?: { trained: boolean }) {
   if (!s.player?.name || no < 0 || no >= 20) return;
   const book = loadBook();
   if (!book.active) return;
@@ -48,7 +67,7 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
   const claim = petAidClaims(ours);
   const enemies = units.filter(u => u.no < 20 && (u.no < 10) !== (no < 10) && alive(u));
   const living = ours.filter(alive);
-  for (const r of book.people[book.active]) {
+  for (const r of book.people[battleKind.plan(book.active)]) {
     if (!triggered(r)) continue;
     const a = r.action;
     if (a === 'auto') return;
@@ -59,6 +78,13 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
     }
     const valid = sources(s, a);
     const allow = (id: string) => valid.has(id) && (!r.source || r.source === id);
+    if (a === 'protect' && r.source === 'P56') {
+      if (!catching || !capture || capture.trained) continue;
+      const k = s.proSkills.find(k => k && k.id === 56 && allow('P56') && k.mp <= mp);
+      if (!k) continue;
+      capture.trained = true;
+      return 'P|'+X(k.slot)+'|'+X(no);
+    }
     const spells = (s.magics ?? []).filter((m): m is Magic => !!m && m.field !== 2 && m.mp <= mp && allow('J'+m.name));
     if (a === 'attack' || a === 'skill' || a === 'magic' || a === 'ailment') {
       if (catching || enemies.length < r.count) continue;
@@ -78,8 +104,29 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
       } else {
         for (const k of s.proSkills ?? []) {
           if (!k || k.mp > mp || !allow('P'+k.id)) continue;
-          const kind = practiceTarget(k);
+          const kind = tacticTarget(k);
           if (!kind) continue;
+          if (kind === 'shield' && s.items[6]?.type !== 25) continue;
+          if (kind === 'dying' && me.hp > 10) continue;
+          if (kind === 'corpse') {
+            if (!r.source) continue;
+            const dead = units.find(u => u.no >= 0 && u.no < 20 && (u.no < 10) !== (no < 10) && u.maxHp > 0 && !(u.flags & (1 << 2)) && !alive(u));
+            if (dead) return 'P|'+X(k.slot)+'|'+X(dead.no);
+            continue;
+          }
+          if (kind === 'mount') {
+            const rider = enemies.find(u => (u.ride ?? 0) > 0 && (u.petHp ?? 0) > 0);
+            if (rider) return 'P|'+X(k.slot)+'|'+X(rider.no);
+            continue;
+          }
+          if (kind === 'disrupt') {
+            const flag = k.id === 52 ? 1 << 24 : 1 << 20;
+            const hit = enemies.find(u => !(u.flags & flag) && !claim(u.no).controlled &&
+              (k.id !== 52 || !(u.flags & (1 << 2))));
+            if (!hit) continue;
+            claim(hit.no).controlled = true;
+            return 'P|'+X(k.slot)+'|'+X(hit.no);
+          }
           if (kind === 'control') {
             const free = enemies.find(u => !(u.flags & (F.SLEEP | F.STONE | F.PARALYSIS | (1<<17) | (1<<18))) && !claim(u.no).controlled);
             if (!free) continue;
@@ -92,7 +139,13 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
       }
       continue;
     }
-    if (a === 'mp' && !(mp < (s.player.maxMp ?? 0)*r.percent/100)) continue;
+    if ((a === 'mp' || a === 'blood') && !(mp < (s.player.maxMp ?? 0)*r.percent/100)) continue;
+    // 兼容旧策略在补气里指定嗜血成性。
+    if (a === 'blood' || (a === 'mp' && r.source === 'P11')) {
+      const cmd = bloodCommand(s.proSkills, me, mp, catching);
+      if (cmd) return cmd;
+      continue;
+    }
     const targets = ours.filter(u => {
       if (a === 'mp') return u.no === no;
       if (r.target === 'people' && u.no >= lo+5 || r.target === 'pets' && u.no < lo+5 ||
@@ -103,6 +156,7 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
       if (!alive(u)) return false;
       if (a === 'mirror') return !!(u.flags & F.MIRROR_READY) && !c.mirror;
       if (a === 'cure') return CURES.some(f => u.flags & f.flag && !(c.cure & f.flag));
+      if (a === 'protect' && r.source && r.percent === 100) return true;
       return u.hp+c.heal < u.maxHp*r.percent/100;
     }).sort((u,v) => a === 'mirror' ? u.hp-v.hp : u.hp/u.maxHp-v.hp/v.maxHp);
     if (targets.length < (a === 'group' ? r.count : 1)) continue;
@@ -110,10 +164,17 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
       if (catching) continue;
       for (const k of s.proSkills ?? []) {
         if (!k || k.mp > mp || !allow('P'+k.id)) continue;
+        const kind = tacticTarget(k);
+        if (kind === 'capture') continue;
+        if (kind === 'allyPet') {
+          const pet = targets.find(u => u.no >= lo+5);
+          if (pet) return 'P|'+X(k.slot)+'|'+X(pet.no);
+          continue;
+        }
         if ((k.id === 34 || k.id === 35) && me.hp <= me.maxHp * .6) continue;
         if (k.id === 34 && !targets.some(u => u !== me && (k.level >= 100 ||
           (k.level > 50 ? u.no >= lo+5 : u.no === no+5)))) continue;
-        return 'P|'+X(k.slot)+'|'+X(practiceTarget(k) === 'allies' ? side : no);
+        return 'P|'+X(k.slot)+'|'+X(kind === 'allies' ? side : no);
       }
       continue;
     }

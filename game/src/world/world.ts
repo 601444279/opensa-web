@@ -65,6 +65,10 @@ const KEY_DIRS: Record<string, [number, number]> = {
 const WASD: Record<string, string> = { KeyW: 'ArrowUp', KeyS: 'ArrowDown', KeyA: 'ArrowLeft', KeyD: 'ArrowRight' };
 const SCREEN_TO_DIR: Record<string, number> = { '0,-1': 1, '1,-1': 2, '1,0': 3, '1,1': 4, '0,1': 5, '-1,1': 6, '-1,0': 7, '-1,-1': 0 };
 
+// 相对自己的候选站位。上下排错开半格，给坐骑和名字留空间。
+const partyOffsets = [[-96,0], [96,0], [-192,0], [192,0], [-48,120], [48,120], [-144,120], [144,120],
+  [-48,-120], [48,-120], [-144,-120], [144,-120]];
+
 const iso = (gx: number, gy: number) => ({ x: (gx + gy) * 32, y: (gy - gx) * 24 });
 const depth = (gx: number, gy: number) => (gy - gx) * 10;
 const PART_BEHIND = -1e7;   // 不盖任何人的地图物件统一排在所有人后面（它们之间再按格子深度）
@@ -383,7 +387,25 @@ class Actor {
   }
 
   // 人按脚下的屏幕 y 排（原版 setCharPrio），地图物件的前后由 World.sortParts 每帧按它排好的人插进去
-  private place(x: number, y: number) { this.root.position.set(x, y); this.root.zIndex = y; this.invalidate(); }
+  private offsetX = 0;
+  private offsetY = 0;
+  private place(x: number, y: number) {
+    this.root.position.set(x + this.offsetX, y + this.offsetY);
+    this.root.zIndex = this.root.y;
+    this.invalidate();
+  }
+
+  get nameHeight() { return 18 - this.label.y; }
+
+  // 只移动显示容器，名字、气泡和点击区域一起走。下一步仍从真实位置出发。
+  spread(dx: number, dy: number, dt: number) {
+    if (dx === this.offsetX && dy === this.offsetY) return;
+    const x = this.root.x - this.offsetX, y = this.root.y - this.offsetY;
+    const approach = (a: number, b: number) => Math.abs(b-a) < .5 ? b : a + (b-a) * (1 - Math.exp(-dt / 65));
+    this.offsetX = approach(this.offsetX, dx);
+    this.offsetY = approach(this.offsetY, dy);
+    this.place(x, y);
+  }
 
   /** 换成当前动作、朝向、时间对应的那一帧 */
   private refresh() {
@@ -497,7 +519,7 @@ class Actor {
     this.actionNo = ACT_STAND;
     this.clearEmotion();
     // 从画面上现在的位置出发（别人的上一步可能还没走完），不会突然跳一下
-    this.fromX = this.root.x; this.fromY = this.root.y;
+    this.fromX = this.root.x - this.offsetX; this.fromY = this.root.y - this.offsetY;
     const to = iso(gx, gy);
     this.toX = to.x; this.toY = to.y;
     this.stepDur = stepMs(gx - this.gx, gy - this.gy);
@@ -817,6 +839,7 @@ export class World {
       for (const a of old) a.root.destroy({ children: true });
       if (token !== this.mapToken) return;   // 又换了一次图，以后面那次为准
       this.map = data ?? { floor: pos.floor, w: pos.mapW, h: pos.mapH, tiles: [], objs: [], block: [], gfx: {} };
+      this.doors = null;
       this.switching = false; this.loadingFloor = -1;
       this.ensureSelfSoon(token);
       this.drawnAt = null;
@@ -959,7 +982,39 @@ export class World {
 
   // ---------- 组队 ----------
   /** 服务端的队伍名单变了（对象编号，队长在前） */
-  setParty(ids: string[]) { this.party = ids; if (this.isFollower) { this.path = []; this.marker.visible = false; this.pendingTalk = null; } }
+  setParty(ids: string[]) {
+    for (const id of this.party) if (ids.length < 2 || !ids.includes(id)) this.actors.get(id)?.spread(0, 0, Infinity);
+    this.party = ids;
+    if (this.isFollower) { this.path = []; this.marker.visible = false; this.pendingTalk = null; }
+  }
+
+  private spreadParty(dt: number) {
+    const me = this.self;
+    if (!me || this.party.length < 2) return;
+    const center = iso(me.gx, me.gy), taken = [center];
+    const halfW = this.app.screen.width / (2 * this.zoom), halfH = this.app.screen.height / (2 * this.zoom);
+    for (const id of this.party) {
+      const a = this.actors.get(id);
+      if (!a || a === me || !a.root.visible) continue;
+      const p = iso(a.gx, a.gy);
+      // 按落脚格挑最近的空位，行走插值期间不反复换边。
+      const free = (x: number, y: number) => !taken.some(t => ((x-t.x)/92)**2 + ((y-t.y)/136)**2 < 1);
+      const top = center.y + Math.max(110, a.nameHeight) - halfH;
+      const clip = (x: number, y: number) => Math.max(0, Math.abs(x-center.x)+44-halfW, top-y, y-center.y+32-halfH);
+      let ox = 0, oy = 0;
+      let best = free(p.x, p.y) ? 36 * clip(p.x, p.y)**2 : Infinity;
+      if (best && Math.max(Math.abs(a.gx-me.gx), Math.abs(a.gy-me.gy)) <= 4) {
+        for (const [dx, dy] of partyOffsets) {
+          const x = center.x + dx, y = Math.max(center.y + dy, top);
+          if (!free(x, y)) continue;
+          const score = (x-p.x)**2 + (y-p.y)**2 + 36 * clip(x, y)**2;
+          if (score < best) { best = score; ox = x-p.x; oy = y-p.y; }
+        }
+      }
+      taken.push({ x: p.x + ox, y: p.y + oy });
+      a.spread(ox, oy, dt);
+    }
+  }
   get selfId(): string { for (const [id, a] of this.actors) if (a === this.self) return id; return ''; }
   /** 组队里不是队长：自己不能走，跟着队长 */
   get isFollower(): boolean { return this.party.length > 1 && !!this.self && this.party[0] !== this.selfId; }
@@ -1335,6 +1390,7 @@ export class World {
   private tick(dtMs: number) {
     const { x, y } = this.scene, zoom = this.scene.scale.x;
     for (const a of this.actors.values()) a.update(dtMs);
+    this.spreadParty(dtMs);
     const me = this.self;
     if (me) {
       this.stepClock += dtMs;
@@ -1566,12 +1622,18 @@ export class World {
         this.navSays.set(`${e[0]},${e[1]},${e[2]}`, e[6]);
         return [...e.slice(0, 6), 1, 0];
       });
-      // 白狼、暗灵试炼末战的失败分支写着 60312，正常通关回公会（0159），不能借道去蒙达。
+      // 白狼、暗灵试炼末战旧字段写着 60312，实际按事件回公会或留在试炼内，不能借道去蒙达。
       d.warps = d.warps.filter((e: number[]) => !((e[0] === 8219 || e[0] === 8221) && e[3] === 60312));
       // 旧表漏了萨伊洛三楼守门兽。带飞龙蛋时进入另一张四楼，放行条件由守门兽检查。
       for (const dest of [60066, 60069]) {
         if (d.names[dest] && !d.warps.some((e: number[]) => e[0] === 60065 && e[3] === dest))
           d.warps.push([60065, 74, 57, dest, 32, 38, 3, 1]);
+      }
+      // 漆黑洞窟三位守门人只送过同图隔墙，旧传送表漏掉这些门。genout/wpm_<图>_<x>_<y>
+      for (const [floor, x, y, tx, ty] of [[300,103,228,105,228], [32016,31,39,31,37], [32021,31,51,32,47]]) {
+        if (d.warps.some((e: number[]) => e[0] === floor && e[1] === x && e[2] === y && e[3] === floor)) continue;
+        if (d.warps.some((e: number[]) => e[3] === (floor === 300 ? 32001 : floor)))
+          d.warps.push([floor, x, y, floor, tx, ty, 3, 1]);
       }
       // 300/sb_hpa.arg：深红九楼打赢火的守护兽后传到同层门内。旧传送表只收跨层守卫。
       if (d.names[30016] && !d.warps.some((e: number[]) => e[0] === 30016 && e[1] === 26 && e[2] === 66))
@@ -1618,6 +1680,11 @@ export class World {
       return false;
     });
   }
+  // 山顶只通飞龙迷宫。普通四楼的三楼出口在另一块，不能沿楼梯走出去。
+  private needsMazeExit(from: number, to: number) {
+    if (to === 60066 || to === 60067 || to === 60068) return false;
+    return from === 60068 || from === 60067 || (from === 60066 && !this.floodRegion().has('32,38'));
+  }
   private doors: { from: number; to: number; value: { next: number; tiles: [number, number][] } | null } | null = null;
   /** 目标不在这张图：下一张该去哪张图、这张图上通往它的门 */
   private goalDoors(): { next: number; tiles: [number, number][] } | null {
@@ -1625,7 +1692,8 @@ export class World {
     if (!g || !m || g.floor === m.floor || !this.floors) return null;
     const from = m.floor, to = g.floor;
     if (this.doors?.from === from && this.doors.to === to) return this.doors.value;
-    const next = this.nextFloor(from, this.danaPass(from, to) ?? to);
+    if (from === 60066 && !this.self) return null;
+    const next = this.needsMazeExit(from, to) ? null : this.nextFloor(from, this.danaPass(from, to) ?? to);
     const tiles: [number, number][] = [];
     if (next != null) for (const e of this.warpsFrom(from)) if (e[3] === next) tiles.push([e[1], e[2]]);
     this.doors = { from, to, value: next == null ? null : { next, tiles } };
@@ -1896,9 +1964,7 @@ export class World {
     const now = performance.now();
     if (now - this.navAt < 600) return;
     this.navAt = now;
-    // 山顶只通飞龙迷宫。普通四楼的三楼出口在另一块，不能沿楼梯走出去。
-    if ((m.floor === 60068 || m.floor === 60067 || (m.floor === 60066 && !this.floodRegion().has('32,38')))
-        && ![60066, 60067, 60068].includes(n.floor)) {
+    if (this.needsMazeExit(m.floor, n.floor)) {
       if (!n.returnBy) {
         n.returnBy = Infinity;
         void this.onMazeExit(n.label).then(sent => {
@@ -1912,6 +1978,7 @@ export class World {
       }
       return;
     }
+    n.returnBy = undefined;
     if (++this.navTries > 400) { this.nav = null; this.onNav(`带路停了：走了很久还没到 ${n.label}`, true); return; }
     const summit = n.floor === 60067 && n.label.startsWith('布兰恩') && (m.floor === 60066 || m.floor === 60067);
     const dragon = n.floor === 60072 && n.x === 44 && n.y === 48 && [60072, 60073, 60074].includes(m.floor);
@@ -1974,10 +2041,16 @@ export class World {
       ? this.routeStep(30304, region) : null;
     const pass = this.danaPass(m.floor, n.floor);
     const fire = this.fireExit(m.floor, n.floor);
+    // 漆黑九楼选守护兽一侧，十一楼选通往十三楼的区域，其他楼梯会落到隔间。
+    const darkExit = m.floor === 32009 && ((n.floor === 32010 && n.x === 54 && n.y === 30) ||
+      (n.floor >= 32011 && n.floor <= 32021)) ? '22,5'
+      : m.floor === 32011 && n.floor >= 32013 && n.floor <= 32021 ? '29,16' : null;
+    const dark = darkExit && region.has(darkExit)
+      ? this.warpsFrom(m.floor).find(e => e[3] === m.floor + 1 && `${e[1]},${e[2]}` === darkExit) : null;
     // 泰坦驻地的传送格在守卫身后。先走可达的通行证入口，避免绕去岛西的同图传送点。
     const titan = m.floor === 500 && n.floor === 5532
       ? this.warpsFrom(500).find(e => e[3] === 5532 && e[6] === 3 && region.has(`${e[1]},${e[2]}`)) : null;
-    const step = summit ? this.summitExit(m.floor, region) : dragon ? this.dragonExit(m.floor, region) : titan ?? (fire && region.has(`${fire[1]},${fire[2]}`) ? fire : null)
+    const step = summit ? this.summitExit(m.floor, region) : dragon ? this.dragonExit(m.floor, region) : dark ?? titan ?? (fire && region.has(`${fire[1]},${fire[2]}`) ? fire : null)
       ?? returnSouth ?? (pass && this.routeStep(pass, region))
       ?? this.routeStep(n.floor, region) ?? this.routeStep(n.floor, region, false)
       ?? this.routeStep(n.floor, region, true, true) ?? this.routeStep(n.floor, region, false, true);
@@ -2016,7 +2089,7 @@ export class World {
     if (!m) return null;
     return {
       floor: m.floor, w: m.w, h: m.h, tiles: m.tiles, objs: m.objs, block: m.block,
-      self: this.self ? { x: this.self.gx, y: this.self.gy } : this.selfPos ? { x: this.selfPos.x, y: this.selfPos.y } : null,
+      self: this.self ? { x: this.self.gx, y: this.self.gy, gfx: this.self.data.gfx } : this.selfPos ? { x: this.selfPos.x, y: this.selfPos.y } : null,
       actors: [...this.actors.values()].filter((a) => a !== this.self).map((a) => ({ x: a.gx, y: a.gy, kind: a.data.kind, name: a.data.name })),
       warps: [...this.eventAt].filter(([, ev]) => WARP_EVENTS.has(ev)).map(([k]) => [k % m.w, Math.floor(k / m.w)]),
       nav: this.nav, pathLeft: this.path.length,

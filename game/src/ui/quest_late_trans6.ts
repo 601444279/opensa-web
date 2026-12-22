@@ -166,7 +166,15 @@ export const LATE_TRANS6_QUESTS: QuestDef[] = [
       const lock = prerequisiteLock(c, [31, 184], 5); if (lock) return lock;
       if (!c.now(189)) return { kind: 'todo', step: { text: '向醒龙宣传员拿宣传文件', where: at(40, 15, 13, '醒龙宣传员'), tip: '宣传员会移动，完整地点见攻略' } };
       const beilisi = at(1209, 24, 21, '浿莉丝');
-      if (c.has('醒龙奥义的研究报告')) return { kind: 'doing', step: { text: '研究报告和五只 77 级以上的人龙交醒龙守护人', where: at(1215, 26, 22, '醒龙守护人'), tip: '模板 91~95 各一只，77 级以上就行，全部收走；交的时候收走第一只够级的同种宠，练好的别带在身上。吉鲁岛 300(115,136) 守门人传进普拓洞穴 1214' } };
+      if (c.has('醒龙奥义的研究报告')) {
+        const missing = ['利则诺顿', '扬奇洛斯', '邦浦洛斯', '邦奇诺', '布鲁顿'].filter((name, i) =>
+          !c.pets.some(p => p.petId ? p.petId === 91 + i : p.name === name));
+        return { kind: 'doing', step: {
+          text: missing.length ? `五色人龙还缺${missing.join('、')}（不限等级）` : '带研究报告和五色人龙交给醒龙守护人',
+          where: at(1215, 26, 22, '醒龙守护人'),
+          tip: '五色人龙各交一只，等级不限。先收主角的，再收在队伙伴未骑乘、未出战的。要留的请先寄存。吉鲁岛 (115,136) 守门人传进普拓洞穴',
+        } };
+      }
       if (c.has('醒龙奥义的翻译') && c.count('醒龙奥义的片段') >= 5) return { kind: 'doing', step: { text: '翻译和五种片段交浿莉丝换研究报告', where: beilisi, tip: '须 19422~19426 各一片；同名数量不能确认种类' } };
       if (c.has('醒龙奥义的翻译')) return { kind: 'doing', step: { text: `收集五种醒龙奥义片段（${c.count('醒龙奥义的片段')}/5）`, tip: '浿莉丝台词说沙姆岛有带片段的魔兽；片段 19422~19426 的获取脚本未找到，具体掉落地点和条件不确定' } };
       return { kind: 'doing', step: { text: '宣传文件交浿莉丝换翻译', where: beilisi } };

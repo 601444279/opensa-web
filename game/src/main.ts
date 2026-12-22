@@ -124,16 +124,19 @@ function checkDexFree() {
   const pets = session.status.pets;
   const now = pets.map((p) => (p ? `${p.name}|${p.gfx}|${p.level}` : ''));
   const fresh: number[] = [];
-  if (dexPrev.length) now.forEach((k, i) => { if (k && k !== dexPrev[i] && !dexPrev.includes(k)) fresh.push(i); });
+  if (dexPrev.length) now.forEach((k, i) => { if (k && !dexPrev[i] && !dexPrev.includes(k)) fresh.push(i); });
   dexPrev = now;
   for (const i of fresh) {
     const p = pets[i];
     if (!p || !autoCatch.shouldFree(p.name, p.gfx, p.level)) continue;
-    autoCatch.forgetTry(p.name, p.gfx);
+    autoCatch.forgetTry(p.name, p.gfx, p.level);
+    const owner = session;
+    if (!pokedexWin?.hasKey(p.name, p.gfx)) continue;
     const key = now[i];
     const tryDrop = (left: number) => {
+      if (session !== owner || !autoCatch.dex || autoCatch.hasTarget(p.name, p.gfx)) return;
       const cur = session.status.pets[i];
-      if (!cur || `${cur.name}|${cur.gfx}|${cur.level}` !== key) return;
+      if (cur !== p || `${cur.name}|${cur.gfx}|${cur.level}` !== key) return;
       if (battle.active || session.status.player.ridePetNo === i || session.status.battlePet === i) {
         if (left > 0) window.setTimeout(() => tryDrop(left - 1), 1000);
         return;
@@ -198,6 +201,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   expRate = null;
   session = new Session({
     onTravel: travel.reply,
+    onGameTime: (seconds, canSet) => hudBar?.syncClock(seconds, canSet),
     onNoEnemy: noEnemy.confirm,
     onExpRate: (percent, accepted) => {
       const changed = expRate !== percent / 100;
@@ -245,7 +249,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     onQuestFlags: (end, now, habitats, circuit) => {
       pokedexWin?.syncCollection(habitats, circuit);
       dialog.refreshExchange();
-      lastQuestFlags = [end, now]; questUI?.setFlags(end, now, habitats, circuit?.daily); eachCm((m) => m.onQuestFlags(end, now)); },
+      lastQuestFlags = [end, now]; questUI?.setFlags(end, now, habitats, circuit?.daily, circuit?.gear, circuit?.angel, circuit?.circuitGear, circuit?.guildGear); eachCm((m) => m.onQuestFlags(end, now)); },
     onStatus: (k) => {
       if (k === 'I') { pokedexWin?.refreshCollection(); dialog.refreshExchange(); }
       if (k === 'E') world.setEncounterRate(session.status.encounter.min, session.status.encounter.max);
@@ -268,12 +272,12 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     },
     onPetSkillResult: (ok) => { battleLog.push(`PS< ${ok}`); panels?.petSkillResult(ok); },
     onEncounterResult: (r, field) => {
-      if (r > 0) travel.close();
       // 连续挂机只保留最近的调试报文，游戏内战斗记录、聊天和存档各自独立。
       if (battleLog.length > 2000) battleLog.splice(0, battleLog.length - 1000);
       battleLog.push(`EN ${r} ${field}`);
+      if (r > 0) travel.close();
       battleKind.fromOwner(r);
-      if (r > 0) { market.close(); world.frozen = true; world.stopWalking(); world.clearOthers(); battle.start(field); eachCm((m) => m.setOwnerInBattle(true)); } else world.frozen = false;
+      if (r > 0) { autoCatch.resetTries(); market.close(); world.frozen = true; world.stopWalking(); world.clearOthers(); battle.start(field, world.miniInfo()?.floor); eachCm((m) => m.setOwnerInBattle(true)); } else world.frozen = false;
     },
     onBattle: (line) => { battleLog.push(line); battle.handle(line); },
     onBattleResult: (r) => { battleLog.push('RS ' + JSON.stringify(r)); battle.result(r); idle.onResult(r); },
@@ -308,6 +312,10 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   // 只允许当前登录角色的在线在队伙伴参与。背包可能被整包刷新，每次取最新数组。
   const ownerSession = session;
   const owner: BagHolder = { name: '你', get items() { return ownerSession.status.items; }, drop: slot => ownerSession.dropItem(slot) };
+  const petPartners = () => companionMgrs.flatMap(m => {
+    const cs = m.session, st = m.state;
+    return cs && st.inParty && st.floor === world.miniInfo()?.floor && !st.busy && !st.inBattle ? [cs.status] : [];
+  });
   const partyBags = (): QuestBag[] => companionMgrs.flatMap(m => {
     const cs = m.session;
     if (!cs || !m.state.inParty) return [];
@@ -374,7 +382,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     const need = shrine ? shrineNeed(ownerSession.status.player.transmigration ?? 0, owner.items, partyBags())
       : start ? questUI?.supplies(start.floor, x, y) : undefined;
     if (shrine && need) {
-      if (ownerSession.status.pets.every(Boolean)) { showBottomLine('请先空出一个宠物位'); return; }
+      if (ownerSession.status.pets.every(Boolean) && !petPartners().some(s => s.pets.filter(Boolean).length < 5)) { showBottomLine('请先空出一个宠物位'); return; }
       if (!hasFreeSlot(owner.items)) { showBottomLine('请先空出一格背包，才能取回伙伴的卡或签'); return; }
     }
     void prepare(need, () => {
@@ -406,6 +414,8 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   battle.onCommand = (c) => { battleLog.push('> ' + c); session.battleCommand(c); };
   let bagFullSaid = 0;
   battle.onEnd = () => {
+    battleKind.end();
+    autoCatch.resetTries();
     session.battleOut(); world.frozen = false; sound.battleEnd(); eachCm((m) => m.setOwnerInBattle(false)); questUI?.refresh(true);   // 打完头目任务标记会变，追踪条马上跟上
     // 自动战斗“其它功能·自动丢肉”（原版 battle_proc.cpp：发完 EO 就把身上的肉丢在脚下，不管是不是 AI 模式）
     if (aiSetting().dropMeat) for (const slot of meatToDrop(session.status.items)) session.dropItem(slot);
@@ -460,6 +470,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     confirmClean(holders, (t) => chat.add(t), panels?.mineComplete() ?? false);
   };
   panels.onTakePet = (id, no) => { void cmOf(id)?.takePet(no).then(say); };
+  panels.companionPetTransHint = id => cmOf(id)?.petTransHint() ?? '伙伴尚未上线。';
   panels.onCompanionPetTrans = (id, no) => { void cmOf(id)?.petTrans(no).then(say); };
   panels.onMemberAction = async (id) => {
     const cm = cmOf(id); if (!cm) return;
@@ -676,6 +687,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       });
     },
     travel: travel.open,
+    setTime: phase => session.talk('@clock ' + phase),
     family: () => fam.toggleMenu(),
     angel: () => session.angelCall(),
     action: () => actionWin?.toggle(),
@@ -704,6 +716,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   partyUI = new PartyUI(document.body, session.status);
   // 任务面板（Q，M5-4）：进度向服务端要（补丁 0019），“带路”交给 world
   questUI = new QuestPanel(document.body, session.status);
+  questUI.onHandbookDex = source => pxWin.openGuide(source);
   questUI.onOpenChange = open => hudBar?.setOpen('quests', open);
   questUI.onRequest = () => session.requestQuestFlags();
   questUI.floorName = (f) => world.floorName(f);
@@ -716,15 +729,28 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     const owner = companionMgrs.find(m => m.session?.status.pets.some(p => p?.name === '玛蕾菲雅' && p.level === 79));
     return owner && { id: owner.id, name: owner.displayName };
   };
+  questUI.onCrystal = async () => {
+    const floor = world.miniInfo()?.floor;
+    if (!active() || !await ask('使用一颗精神结晶，返回蒙达山？组队时由队长带全队返回。')) return;
+    if (!active() || world.miniInfo()?.floor !== floor) return;
+    await prepare(new Map([['精神结晶', 1], ['神圣驱魔咒语', 1]]), () => {
+      const slot = owner.items.findIndex(i => i?.name === '精神结晶');
+      if (slot < 0 || !active() || world.miniInfo()?.floor !== floor) return;
+      world.navCancel();
+      ownerSession.useItem(slot);
+    });
+  };
   questUI.onShowMaley = id => {
     const slot = cmOf(id)?.session?.status.pets.findIndex(p => p?.name === '玛蕾菲雅' && p.level === 79);
     if (slot != null && slot >= 0) panels?.openPetAs(id, slot);
     else questUI?.refresh();
   };
   questUI.onGoal = (g) => world.setGoal(g);
-  questUI.currentPos = () => { const s = world.miniInfo()?.self; return s ? { x: s.x, y: s.y } : { x: 0, y: 0 }; };
+  questUI.currentPos = () => { const s = world.miniInfo()?.self; return s ?? { x: 0, y: 0 }; };
   questUI.seen = (who) => !!world.miniInfo()?.actors.some((a) => a.name === who);
   questUI.companionInfo = () => companionMgr ? companionMgr.questStepInfo() : null;
+  questUI.partyPets = () => petPartners().flatMap(s => s.pets.filter((p, i) =>
+    !p || (i !== s.battlePet && i !== s.player.ridePetNo)));
   questUI.partyItems = () => partyBags().flatMap(b => b.items);
   questUI.companionHolding = (name) => companionMgrs.find((m) => !m.state.inParty && m.hasItem(name))?.displayName ?? '';
   guide.onGo = (f, x, y, label) => { pendingAutoIdle = false; void world.navigateTo(f, x, y, label); };
@@ -768,7 +794,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     { name: '动作', isOpen: () => !!actionWin?.isOpen, esc: () => actionWin?.close() },
     { name: '自动战斗设定', isOpen: () => aiWin.isOpen, esc: () => aiWin.close() },
     { name: '选要抓的宠', isOpen: () => !!autoCatchWin?.isOpen, esc: () => autoCatchWin?.close() },
-    { name: '任务', isOpen: () => !!questUI?.open, esc: () => { if (questUI?.open) questUI.toggle(); } },
+    { name: '任务', isOpen: () => !!questUI?.open, esc: () => { if (questUI?.open) questUI.escape(); } },
     { name: '整张地图', isOpen: () => miniMap.bigOpen, esc: () => miniMap.toggleBig() },
     { name: '升级提示', isOpen: () => guide.isOpen, esc: () => guide.hide() },
     { name: '人物', isOpen: () => pn.boxOpen('status'), esc: () => pn.closeBox('status') },
@@ -823,7 +849,7 @@ async function enterGame(charName: string, face = 0) {
   inGame = true;
   charScreen.hide();
   sound.enterWorld();
-  login.hidden = true; login.style.display = 'none'; hud.hidden = false; chat.show(); panels!.show(); hudBar?.show();
+  login.hidden = true; login.style.display = 'none'; hud.hidden = false; chat.show(); panels!.show(); hudBar?.show(); session.requestQuestFlags();
   pokedexWin?.refreshRewards();
   const link = linkRole;
   linkRole = undefined;

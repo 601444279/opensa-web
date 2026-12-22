@@ -26,6 +26,7 @@ interface Landmark {
 }
 /** 露天 NPC 地标：[地图, 名字, x, y] */
 const NPC_MARKS: [number, string, number, number][] = [
+  [1000, '每日签到员', 110, 28],
   [1000, '神社交换所', 62, 92],
   [32021, '精灵王的使者', 35, 13],
 ];

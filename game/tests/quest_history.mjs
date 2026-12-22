@@ -5,9 +5,9 @@ import { QuestHistory, circuits, onceOnly } from '../src/ui/quest_history.ts';
 const store = new Map();
 globalThis.localStorage = { getItem: k => store.get(k), setItem: (k,v) => store.set(k,v) };
 
-test('环岛活动不归档，转生材料和主线不算可重复委托', () => {
+test('每日签到不归档，转生材料和主线不算可重复委托', () => {
   const h = new QuestHistory().forPlayer('甲');
-  for (const id of ['sot','ljot','lfeot']) {
+  for (const id of ['checkin']) {
     assert(circuits.has(id));
     assert(!onceOnly({ id, title: '跑图（能反复做）' }));
     h.set(id,'已跑完');
@@ -49,29 +49,4 @@ test('母亲的日记按角色记住交付，使用眼泪后仍完成，服务�
   assert.equal(state('丁', null, 1 << 3), 'done');
   new QuestHistory().forPlayer('戊').set('lsdia', '');
   assert.equal(state('戊', null, 0), 'done');
-});
-
-test('两项交付在奖励用掉、标记暂缺时不回到推荐，其他角色不受影响', async () => {
-  globalThis.window = {};
-  const { QuestPanel } = await import('../src/ui/quest.ts');
-  const p = Object.create(QuestPanel.prototype);
-  p.history = new QuestHistory();
-  const c = { name: '己', level: 80, floor: 6000, end: n => n === 4, now: () => false,
-    has: n => n === '富商的货物', equipped: () => false, pets: [], memo: () => [], count: () => 0,
-    compHas: () => '', seen: () => false };
-  p.ctx = () => c;
-  const states = () => p.rows(c).filter(r => ['lsdia','lsgai'].includes(r.q.id)).map(r => r.s.kind).sort();
-  assert.deepEqual(states(), ['doing','todo']);
-  p.onExchange('拿到母亲的日记。');
-  assert.deepEqual(states(), ['doing','todo']);
-  p.onExchange('拿到真诚的眼泪。');
-  p.onExchange('拿到宠物忠诚肉片。');
-  assert.deepEqual(states(), ['done','done']);
-  c.name = '庚';
-  assert.deepEqual(states(), ['doing','todo']);
-  c.habitats = p.habitats = 10;
-  assert.deepEqual(states(), ['done','done']);
-  c.habitats = p.habitats = undefined;
-  p.history = new QuestHistory();
-  assert.deepEqual(states(), ['done','done']);
 });

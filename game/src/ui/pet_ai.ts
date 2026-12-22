@@ -98,7 +98,7 @@ export function petCommand(skills: PetSkill[], myNo: number, units: Iterable<Uni
   };
   // 全队共用规则，换宠后只用当前出战宠已学的招式。抓捕时上面已直接返回。
   const book = name && loadBook();
-  if (book && book.active) for (const r of book.pets[book.active]) {
+  if (book && book.active) for (const r of book.pets[battleKind.plan(book.active)]) {
     if (!triggered(r)) continue;
     if (r.action === 'auto') break;
     if (r.action === 'wait') return 'W|FF|FF';

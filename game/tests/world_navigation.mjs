@@ -273,18 +273,92 @@ test('萨伊洛飞龙迷宫连续换层十二次，四楼 43,32 续走选 41,35'
   }
 });
 
-test('精灵王之弓从福村走西吉鲁，九楼选通向守护兽的落点', async () => {
+test('萨伊洛山顶去蒙达只确认一次回记录点，换图后继续带路，取消则留在山顶', async () => {
   const w = new World();
-  w.floors = { names: {}, warps: [
-    [5000, 43, 59, 300, 166, 94, 3, 1], [5000, 45, 60, 300, 159, 296, 3, 1],
-    [300, 103, 228, 300, 105, 228, 3, 1], [300, 108, 225, 32001, 29, 3, 3, 1],
-    [32009, 10, 5, 32010, 10, 4], [32009, 22, 5, 32010, 6, 57],
-  ] };
-  w.map = { floor: 5000 };
-  w.self = { gx: 43, gy: 56 };
-  await w.navigateTo(32001, 29, 3);
-  assert.equal(w.routeStep(32001, new Set(['43,59', '45,60']), true, true)[1], 45);
-  w.map.floor = 32009;
-  await w.navigateTo(32010, 54, 30);
-  assert.equal(w.routeStep(32010, new Set(['10,5', '22,5']))[1], 22);
+  w.floors = { names: {}, warps: [[60068,25,33,60067,87,109], [705,82,364,60300,7,29], [60300,55,13,60302,1,16]] };
+  w.loadFloors = async () => {};
+  w.map = { floor: 60068, w: 60, h: 60, block: [] };
+  w.self = { gx: 26, gy: 35 };
+  w.goal = { floor: 60302, x: 15, y: 15, label: '葳娜' };
+  const run = () => { w.navAt = -1000; w.navStep(); };
+  let asks = 0;
+  w.onMazeExit = async () => ++asks > 1;
+  assert.equal(w.goalDoors(), null);
+  await w.navigateTo(60302, 15, 15, '葳娜');
+  run();
+  await Promise.resolve();
+  assert.equal(w.nav, null);
+  await w.navigateTo(60302, 15, 15, '葳娜');
+  run(); run();
+  await Promise.resolve();
+  run();
+  assert.equal(asks, 2);
+  assert.deepEqual(w.path, []);
+  w.map = { floor: 705, w: 100, h: 400, block: [] };
+  w.self = { gx: 82, gy: 363 };
+  run();
+  assert.equal(w.nav.floor, 60302);
+  assert.equal(w.path.length, 1);
 });
+
+test('蒙达导航不借道白狼和暗灵试炼，仍能进入职业试炼', async t => {
+  t.mock.method(globalThis, 'fetch', async () => ({ json: async () => ({ names: {}, warps: [
+    [8216,28,23,8219,153,5,3,1], [8219,40,74,60312,22,24,3,1],
+    [8218,17,21,8221,6,27,3,1], [8221,120,85,60312,22,24,3,1],
+  ] }) }));
+  const w = new World();
+  await w.loadFloors();
+  assert.equal(w.nextFloor(8216, 60312), null);
+  assert.equal(w.nextFloor(8218, 60312), null);
+  assert.equal(w.nextFloor(8216, 8219), 8219);
+  assert.equal(w.nextFloor(8218, 8221), 8221);
+});
+
+test('漆黑入口先过吉鲁岛同图守卫，再找第二位守门人', async t => {
+  const w = new World();
+  t.mock.method(globalThis,'fetch',async()=>({json:async()=>({names:{},warps:[
+    [300,108,225,32001,29,3,3,1],[32001,38,12,32010,6,57],
+  ]})}));
+  await w.loadFloors();
+  w.map={floor:300,w:600,h:600,block:[]};
+  w.self={gx:544,gy:162};
+  assert.deepEqual(w.routeStep(32010,new Set(['103,228']),true,true),[300,103,228,300,105,228,3,1]);
+  w.self={gx:105,gy:228};
+  assert.equal(w.routeStep(32010,new Set(['108,225']),true,true)[3],32001);
+});
+
+test('漆黑三四楼按落点判绕圈，九楼和十一楼选通往任务区的楼梯',()=>{
+  const w=new World();
+  w.floors={names:{},warps:[
+    [32009,10,5,32010,10,4],[32009,22,5,32010,6,57],
+    [32011,12,16,32012,10,9],[32011,29,16,32012,27,9],[32012,33,9,32016,54,42],
+  ]};
+  w.nav={floor:32010,x:54,y:30,label:'守护兽'};
+  const step=(floor,gx)=>{
+    w.map={floor,w:100,h:100,block:[]};
+    w.self={gx,gy:1};w.path=[];w.navAt=-1000;
+    w.navStep();
+    return w.path.reduce(([x,y],d)=>[x+DIRS[d][0],y+DIRS[d][1]],[gx,1]);
+  };
+  for(let i=0;i<8;i++)w.floors.warps.push([32003+i%2,i+1,2,i===7?32009:32004-i%2,i+2,1]);
+  for(let i=0;i<8;i++){step(32003+i%2,i+1);assert.ok(w.nav);}
+  assert.deepEqual(step(32009,4),[22,5]);
+  w.nav={floor:32016,x:31,y:43,label:'考古家'};
+  assert.deepEqual(step(32011,10),[29,16]);
+});
+
+test('漆黑十六楼和精灵王房间都能通过同图守门人', async t => {
+  const w = new World();
+  t.mock.method(globalThis, 'fetch', async () => ({ json: async () => ({ names: {}, warps: [
+    [32015,54,42,32016,54,42], [32016,31,35,32017,31,35], [32020,20,9,32021,29,57,3,1],
+  ] }) }));
+  await w.loadFloors();
+  w.map = { floor: 32016 };
+  w.self = { gx: 30, gy: 44 };
+  assert.deepEqual(w.routeStep(32017, new Set(['31,39']), true, true), [32016,31,39,32016,31,37,3,1]);
+  w.map = { floor: 32021 };
+  w.self = { gx: 29, gy: 57 };
+  w.navGoalRegion = new Set(['32,47']);
+  assert.deepEqual(w.routeStep(32021, new Set(['31,51']), true, true), [32021,31,51,32021,32,47,3,1]);
+});
+

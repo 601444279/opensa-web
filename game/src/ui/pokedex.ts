@@ -2,7 +2,7 @@
 // 功能：
 //   - 分类页签（全部 / 地水火风 / 可骑 / 野外可抓 / 特殊宠（老板个人设置，开关关着就没有）/ 已获取）+ 名字搜索；
 //   - 未见过的宠物保留剪影和名字，见过解锁资料，获得过才点亮；
-//   - 详情：站立大图、名字、地水火风属性条、可否骑乘和怎么骑（tools/encounter_table.mjs rideHow）、捕捉难度（enemybase E_T_GET / battle_event.c:3718）、
+//   - 详情：动态大图、名字、地水火风属性条、可否骑乘和怎么骑（tools/encounter_table.mjs rideHow）、捕捉难度（enemybase E_T_GET / battle_event.c:3718）、
 //     模板参考成长（复用 ui/petgrowth.ts refGrowth）、出现地区列表（区域名、等级、机率、「前往」钮）；
 //   - 一键去抓：点「前往」用任务引导同套自动走路走到区域中心，同时自动把这只宠加进定向捉宠名单（ui/auto_catch.ts），
 //     可选勾选「到了自动开原地遇敌」（默认关）。
@@ -13,8 +13,10 @@ import type { Circuit } from '../net/session.ts';
 import type { Item, Pet } from '../net/status.ts';
 import { claimSlot, showBottomLine } from './skin.ts';
 import { attrBars, ATTR_COLORS } from './bars.ts';
+import { SpritePreview } from './charmake.ts';
+import { loadSpr } from '../sprites.ts';
 import { iconUrl } from './panels.ts';
-import { refGrowth, type PetBase } from './petgrowth.ts';
+import { refGrowth, totalGrowth, type PetBase } from './petgrowth.ts';
 import { autoCatch, targetKey, POKEDEX_PETS, specialKind, SPECIAL_KIND_NAMES, type PokedexPet, type PokedexZone, type PokedexHow } from './auto_catch.ts';
 
 type TabKey = 'all' | 'earth' | 'water' | 'fire' | 'wind' | 'ride' | 'wild' | 'special' | 'caught';
@@ -70,13 +72,13 @@ function matchesAttr(attr: [number, number, number, number], idx: number): boole
   return v >= 50 || v === max;
 }
 
-/** 每级平均成长和总评（复用 petgrowth.ts refGrowth 与总评公式 血×0.25 + 攻 + 防 + 敏） */
+/** 每级平均成长和总评（复用 petgrowth.ts refGrowth 与总评公式 攻 + 防 + 敏，血量单列） */
 function growthSummary(p: PokedexPet): { avg: number[]; score: number } | null {
   if (!p.init || !p.base.some((x) => x > 0)) return null;
   const b: PetBase = { no: p.no, name: p.name, gfx: p.gfx, init: p.init, lvup: p.lvup, base: p.base, rank: p.rank };
   const ref = refGrowth(b, p.rank);
   const avg = ref.avg;
-  const score = avg[0] * 0.25 + avg[1] + avg[2] + avg[3];
+  const score = totalGrowth(avg);
   return { avg, score };
 }
 
@@ -116,7 +118,8 @@ export class PokedexWindow {
   private caught = new Set<string>();
   private seen = new Set<string>();
   private io: IntersectionObserver | null = null;
-  private rowByKey = new Map<string, { row: HTMLElement; img: HTMLImageElement; got: boolean; known: boolean }>();
+  private previews = new Map<HTMLElement, SpritePreview>();
+  private rowByKey = new Map<string, { row: HTMLElement; img: HTMLElement; got: boolean; known: boolean }>();
 
   onOpenChange: (open: boolean) => void = () => {};
   /** 一键去抓回调：走到区域中心，autoIdle 为 true 时到了自动开原地遇敌 */
@@ -183,13 +186,7 @@ export class PokedexWindow {
       this.query = this.searchInput.value.trim().toLowerCase();
       this.renderList();
     };
-    this.progressEl.onclick = () => {
-      this.source = '全部缺宠';
-      this.sources.scrollTop = this.missing.scrollTop = 0;
-      this.box.classList.add('progress-page');
-      this.showRewards(true);
-      this.requestCollection();
-    };
+    this.progressEl.onclick = () => this.showProgress('全部缺宠');
     this.rewardToggle.type = 'button';
     this.rewardToggle.onclick = () => this.showRewards(!this.box.classList.contains('reward-page'));
     bar.append(this.searchInput, this.rewardTitle, this.progressEl, this.rewardToggle);
@@ -221,17 +218,15 @@ export class PokedexWindow {
     this.box.append(title, this.body, foot);
     host.appendChild(this.box);
 
-    // 只加载列表可见区域及附近的缩略图
+    // 列表、详情和奖励页共用可见性判断，滚出视口就释放动画。
     if (typeof IntersectionObserver !== 'undefined') {
-      this.io = new IntersectionObserver((entries) => {
-        for (const ent of entries) {
-          if (!ent.isIntersecting) continue;
-          const img = ent.target as HTMLImageElement;
-          this.io?.unobserve(img);
-          const gfx = Number(img.dataset.gfx);
-          if (gfx) iconUrl(gfx).then((u) => { if (u) img.src = u; });
+      this.io = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          const slot = entry.target as HTMLElement;
+          if (entry.isIntersecting && this.isOpen && slot.isConnected) this.playIcon(slot);
+          else this.stopIcon(slot);
         }
-      }, { root: this.listEl, rootMargin: '80px' });
+      });
     }
   }
 
@@ -306,6 +301,20 @@ export class PokedexWindow {
   }
 
   get isOpen() { return !this.box.hidden; }
+  private showProgress(source: string) {
+    this.source = source;
+    this.sources.scrollTop = this.missing.scrollTop = 0;
+    this.box.classList.add('progress-page');
+    this.showRewards(true);
+    this.sources.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+  }
+  openGuide(source: string) {
+    this.query = this.searchInput.value = '';
+    this.tab = source === '野外' ? 'wild' : 'all';
+    this.open();
+    if (source === '图鉴奖励') this.showRewards(true);
+    else if (source !== '野外') this.showProgress(source);
+  }
   open() {
     claimSlot('left', this.box, () => this.close());
     this.box.classList.remove('reward-page', 'progress-page');
@@ -320,6 +329,8 @@ export class PokedexWindow {
   close() {
     if (this.box.hidden) return;
     this.box.hidden = true;
+    this.io?.disconnect();
+    for (const slot of this.previews.keys()) this.stopIcon(slot);
     showBottomLine('');
     this.onOpenChange(false);
   }
@@ -451,7 +462,7 @@ export class PokedexWindow {
     detail.replaceChildren(el('b', 'px-sec-t', current.name + ' · ' + (current.missing.length ? '还缺 ' + current.missing.length + ' 种' : current.status)));
     if (current.name === '来吉卡') {
       const state = this.circuit?.cardState;
-      detail.append(el('div', 'px-grow', (this.getTrans() ? '通用卡本转 70%、往转 30%。' : '零转通用卡只抽本转。') +
+      detail.append(el('div', 'px-grow', '普通抽取七成宠物、三成装备，各留一个空位。装备不重置宠物保底。' + (this.getTrans() ? '抽到宠物时，通用卡本转 70%、往转 30%。' : '零转宠物只抽本转。') +
         '本角色连重 4 次，有缺宠时下张优先补本转。' +
         (state == null ? '' : '已连重 ' + ((state >> 9) & 7) + ' 次。')));
       if (this.getTrans() >= 6 && state != null && !(state & 4096))
@@ -550,17 +561,16 @@ export class PokedexWindow {
     }
     this.rewardHint.textContent = hint;
     this.rewardTitle.textContent = `图鉴奖励 · ${this.claimedTiers(got)}/${DEX_REWARDS.length} 已领`;
+    this.releaseIcons(this.rewardEl);
     this.rewardEl.replaceChildren();
     for (const r of DEX_REWARDS) {
       const done = this.received(r.name, got), ok = ready.includes(r), makeup = this.makeup(r.name, got);
       const b = el('button', 'px-rw noskin' + (done ? ' done' : ok ? ' ok' : r === next ? ' next' : ''));
       b.type = 'button';
       if (done) {
-        const img = document.createElement('img');
-        img.alt = '';
-        img.draggable = false;
         const actual = got.includes(r.name) ? r : POKEDEX_PETS.find(p => p.name === (oldReward.get(r.name) ?? replacement.get(r.name))) ?? r;
-        iconUrl(actual.gfx).then(u => { if (u) img.src = u; });
+        const img = el('span', 'px-prize');
+        this.observeIcon(img, actual.gfx);
         b.append(img, el('b', '', actual.name));
       } else {
         b.append(el('span', 'px-mystery', '？'), el('b', '', makeup ? r.name : '神秘宠物'));
@@ -588,6 +598,7 @@ export class PokedexWindow {
     const list = this.filtered();
 
     if (!list.length) {
+      this.releaseIcons(this.detailEl);
       this.listEl.replaceChildren(el('div', 'px-empty', '没有符合条件的宠物'));
       this.detailEl.replaceChildren(el('div', 'px-empty', '请调整分类或搜索词'));
       return;
@@ -606,18 +617,13 @@ export class PokedexWindow {
       const prior = this.rowByKey.get(k);
       if (prior && prior.got === got && prior.known === known) {
         prior.row.classList.toggle('on', k === this.selectedKey);
-        if (!prior.img.src) this.observeIcon(prior.img, p.gfx);
+        this.io?.observe(prior.img);
         return prior.row;
       }
-      if (prior) this.io?.unobserve(prior.img);
+      if (prior) this.releaseIcons(prior.row);
       const row = el('div', 'px-item' + (k === this.selectedKey ? ' on' : '') + (got ? ' got' : ''));
       const thumbWrap = el('span', 'px-thumb-wrap');
-      const img = document.createElement('img');
-      img.className = 'px-thumb' + (known ? '' : ' silhouette');
-      img.alt = '';
-      img.draggable = false;
-      img.dataset.gfx = String(p.gfx);
-      img.onerror = () => img.removeAttribute('src'); // 下次打开或搜索时可重试
+      const img = el('span', 'px-thumb' + (known ? '' : ' silhouette'));
       this.observeIcon(img, p.gfx);
       thumbWrap.appendChild(img);
 
@@ -651,9 +657,55 @@ export class PokedexWindow {
     this.renderDetail(selected);
   }
 
-  private observeIcon(img: HTMLImageElement, gfx: number) {
-    if (this.io) this.io.observe(img);
-    else iconUrl(gfx).then(u => { if (u) img.src = u; });
+  private observeIcon(slot: HTMLElement, gfx: number) {
+    slot.dataset.preview = String(gfx);
+    if (this.io) this.io.observe(slot);
+    else this.staticIcon(slot, gfx);
+  }
+
+  private staticIcon(slot: HTMLElement, gfx: number) {
+    void iconUrl(gfx).then(url => {
+      if (!url) return;
+      const img = new Image();
+      img.alt = '';
+      img.draggable = false;
+      img.src = url;
+      slot.replaceChildren(img);
+    });
+  }
+
+  private async playIcon(slot: HTMLElement) {
+    if (this.previews.has(slot) || slot.firstChild) return;
+    const gfx = Number(slot.dataset.preview);
+    const size = slot.classList.contains('px-big') ? 84 : 48;
+    const view = new SpritePreview(size, size, 3);
+    this.previews.set(slot, view);
+    const spr = await loadSpr(gfx);
+    if (this.previews.get(slot) !== view) return;
+    const idle = spr?.actions?.[3]?.[0]?.frames;
+    view.action = idle?.some(f => f.bmp !== idle[0].bmp) ? 3 : 4;
+    if (!spr?.actions?.[view.action] && !spr?.actions?.[3]) {
+      this.stopIcon(slot);
+      this.staticIcon(slot, gfx);
+      return;
+    }
+    slot.append(view.canvas);
+    void view.set(gfx);
+  }
+
+  private stopIcon(slot: HTMLElement) {
+    const view = this.previews.get(slot);
+    if (!view) return;
+    view.stop();
+    view.canvas.remove();
+    this.previews.delete(slot);
+  }
+
+  private releaseIcons(parent: HTMLElement) {
+    parent.querySelectorAll<HTMLElement>('[data-preview]').forEach(slot => {
+      this.io?.unobserve(slot);
+      this.stopIcon(slot);
+    });
   }
 
   private catchTag(p: PokedexPet, known: boolean) {
@@ -675,11 +727,11 @@ export class PokedexWindow {
     // 头部：大图 + 基本信息
     const head = el('div', 'px-dhead');
     const stage = el('div', 'px-stage');
-    const big = document.createElement('img');
-    big.className = 'px-big' + (known ? '' : ' silhouette');
-    big.alt = p.name;
-    big.draggable = false;
-    iconUrl(p.gfx).then((u) => { if (u) big.src = u; });
+    this.releaseIcons(this.detailEl);
+    const big = el('span', 'px-big' + (known ? '' : ' silhouette'));
+    big.setAttribute('role', 'img');
+    big.setAttribute('aria-label', p.name);
+    this.observeIcon(big, p.gfx);
     stage.append(big, el('span', 'px-status ' + (got ? 'got' : 'miss'), got ? '已点亮' : known ? '见过未获得' : '没见过'));
 
     const info = el('div', 'px-info');
@@ -730,7 +782,7 @@ export class PokedexWindow {
     if (gs) {
       const f = (n: number) => n.toFixed(2);
       const gHead = el('div', 'px-sec-t', `成长参考（${p.rank} 档 · 均评 ${f(gs.score)}）`);
-      gHead.title = '按服务端 enemybase 模板与 petgrowth.ts 公式估算每升一级平均成长（血×0.25 + 攻 + 防 + 敏）';
+      gHead.title = '按服务端 enemybase 模板与 petgrowth.ts 公式估算每升一级平均成长（攻 + 防 + 敏，血量单列）';
       const gRow = el('div', 'px-grow', `每级均长：血 ${f(gs.avg[0])}　攻 ${f(gs.avg[1])}　防 ${f(gs.avg[2])}　敏 ${f(gs.avg[3])}`);
       grow.append(gHead, gRow);
     } else {

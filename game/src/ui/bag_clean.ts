@@ -39,9 +39,8 @@ export function planClean(holders: BagHolder[], mineComplete = false) {
 export function confirmClean(holders: BagHolder[], say: (t: string) => void, mineComplete: boolean) {
   const { lines, drops } = planClean(holders, mineComplete);
   document.querySelector('.sk-cleanpop')?.remove();
-  // 12-16 老板：肉不丢，每人留几块补血，多的下次进道具店自动卖（ui/shop.ts）
   const extraMeat = holders.reduce((a, h) => a + meatToSell(h.items.flatMap((it, i) => it && i >= EQUIP_SLOTS ? [{ key: i, name: it.name, memo: it.memo, price: 0, count: it.pile || 1 }] : [])).reduce((x, m) => x + m.n, 0), 0);
-  const meatNote = extraMeat ? `身上的肉 ${extraMeat} 块：不丢，下次进道具店自动卖掉` : '';
+  const meatNote = extraMeat ? `身上的肉 ${extraMeat} 块：整理时保留，可做料理或到店手动出售` : '';
   if (!drops.length) { say(`整理背包：没有可以丢的杂物（任务要用的都留着）${meatNote ? '。' + meatNote : ''}`); return; }
   const pop = document.createElement('div');
   pop.className = 'sk-win sk-targetpop sk-cleanpop';

@@ -119,6 +119,7 @@ export class Panels {
   onTakeItem: (from: string, slot: number) => void = () => {};
   onGivePet: (no: number, to: string) => void = () => {};
   onTakePet: (from: string, no: number) => void = () => {};
+  companionPetTransHint: (id: string) => string = () => '';
   onCompanionPetTrans: (from: string, no: number) => void = () => {};
   /** 人物窗看伙伴时左下那颗钮：在队里是“离队”，不在队里是“带路”去找他 */
   onMemberAction: (id: string) => void = () => {};
@@ -513,11 +514,17 @@ export class Panels {
     const name = pet.freeName || pet.name;
     const b = imgButton(99116, null, 200, 69, 'abs', '宠物转生', '', () => {}) as HTMLButtonElement;
     b.classList.add('sk-trans-pet');
-    b.title = `让精灵王祝福「${name}」（跟你自己转宠一样算满加成，不用玛蕾菲雅）`;
+    b.title = `和伙伴一起打赢地下20楼守卫，到精灵王身边为「${name}」转生，免交玛蕾菲雅`;
     b.onclick = (e) => {
       e.stopPropagation();
       this.lastXY = [e.clientX, e.clientY];
-      this.popPick(`让「${name}」${(pet.transmigration ?? 0) ? '二转' : '转生'}？（转完变 1 级，能力加成按满算）`, [['转生', () => this.onCompanionPetTrans(this.viewing, slot)], ['算了', () => {}]]);
+      const member = this.viewing;
+      const hint = this.companionPetTransHint(member);
+      if (hint) {
+        this.popPick(hint, [['知道了', () => {}]]);
+        return;
+      }
+      this.popPick(`让「${name}」${(pet.transmigration ?? 0) ? '二转' : '转生'}？（变 1 级，满加成，免交玛蕾菲雅）`, [['转生', () => this.onCompanionPetTrans(member, slot)], ['算了', () => {}]]);
     };
     box.append(b);
   }
@@ -1348,7 +1355,7 @@ export function growthStrip(pet: import('../net/status.ts').Pet, again: () => vo
   if (r.growth) {
     tb.classList.add('pg-scored');
     row('总成长', totalGrowth);
-    tb.title = '总成长 = 血 ÷ 4 + 攻 + 防 + 敏';
+    tb.title = '总成长 = 攻 + 防 + 敏，血量单列';
   } else if (r.note) wrap.append(el('div', 'pg-note', r.note));
   if (r.growth || r.ref) wrap.append(tb);
   return wrap;
