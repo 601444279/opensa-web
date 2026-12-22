@@ -325,3 +325,14 @@ test('五人连续转向保持路线，步间不散开，停稳后错开',()=>{
   w.spreadParty(Infinity);
   assert.ok(actors.some(a=>a.offsetX || a.offsetY));
 });
+
+test('队长碰墙被拉回时，队友退回预测前的位置',()=>{
+  const w=scene(501,120);
+  w.selfName='a';
+  w.setObjects(['a','b','c'].map((id,i)=>({id,name:id,kind:1,x:92-i,y:99,dir:2,gfx:0})));
+  w.setParty(['a','b','c']);
+  w.self.stepTo(93,99,2);
+  w.followChain(92,99);
+  w.applyAction({id:'a',action:31,x:92,y:99,dir:2});
+  assert.deepEqual([...w.actors.values()].map(a=>a.gx),[92,91,90]);
+});
