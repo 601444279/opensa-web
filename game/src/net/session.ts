@@ -59,6 +59,7 @@ export interface SessionEvents {
   onWindow?: (w: ServerWindow) => void;       // 服务端弹窗
   /** 精灵召唤发起结果（补丁 0115 回的 "@AG ok 名字" / "@AG no 原因"） */
   onMarket?: (text: string) => void;
+  onDexFailure?: (reason: string) => void;
   onAngelReply?: (text: string) => void;
   onMapEvents?: (m: MapEvents) => void;
   onEncounterResult?: (result: number, field: number) => void;   // EN 的回复：result>0 表示进战斗，field 是战斗背景
@@ -306,6 +307,7 @@ export class Session {
     // 补丁 0087 的回复：队友间直接挪道具的结果，不进聊天框
     // 补丁 0115 的回复：精灵召唤发起结果（ok 使者名字 / no 原因），不进聊天框
     if (index < 0 && text.startsWith('@MK ')) { this.events.onMarket?.(readable(text).slice(4)); return; }
+    if (index < 0 && text.startsWith('@DX ')) { this.events.onDexFailure?.(unescapeStr(text).slice(4).trim()); return; }
     if (index < 0 && text.startsWith('@AG ')) { this.events.onAngelReply?.(unescapeStr(text).slice(4).trim()); return; }
     if (index < 0 && text.startsWith('@RF ')) {
       const [, request, mask] = text.trim().split(' ');

@@ -230,6 +230,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     onMapEvents: (m) => world.setMapEvents(m),
     // 精灵召唤（补丁 0115）的发起结果
     onMarket: t => market.receive(t),
+    onDexFailure: reason => pokedexWin?.claimFailed(reason),
     onAngelReply: (t) => {
       const [k, ...rest] = t.split(' ');
       const why: Record<string, string> = {
@@ -640,7 +641,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   autoCatch.getTrans = pxWin.getTrans;
   pxWin.onClaim = (enemy) => {
     if (session.status.pets.filter(Boolean).length >= 5) { showBottomLine('宠物栏满了，空出一格再来领'); return false; }
-    session.talk(`[gm petmake ${enemy}]`);
+    session.talk(`@dex ${enemy}`);
     return true;
   };
   pxWin.onGoPlace = (h) => { void world.navigateTo(h.fl, h.x, h.y, h.text.slice(0, 24)); };

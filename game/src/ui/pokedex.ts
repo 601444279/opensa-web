@@ -91,8 +91,10 @@ const replacement = new Map([['特洛可斯', '奇卡洛斯'], ['艾斯坦', '�
 // 旧档按原档位抵扣，保留实际领到的宠物名和头像。
 const oldReward = new Map([['鲁贝莱欧', '布伊酷'], ['贝里莱欧', '布里萨尔'], ['多帕莱欧', '怀沃夫']]);
 
+// 0198 的档位按存档位序排列，前四位兼容 0137。
+const awardIds = [15478,15479,15480,15481,15414,15422,15159,15163,15169,15473,15474,15475,15443,15444,15434,15435];
 function confirmedAwards(mask = 0) {
-  return DEX_REWARDS.filter(r => replacement.has(r.name) && (mask & (1 << (r.enemy - 15478))));
+  return DEX_REWARDS.filter(r => awardIds.some((id, i) => id === r.enemy && (mask & (1 << i))));
 }
 
 export class PokedexWindow {
@@ -105,6 +107,14 @@ export class PokedexWindow {
   private rewardTitle = el('b', 'px-reward-title', '图鉴奖励');
   private rewardHint = el('span', 'px-hint');
   private rewardEl = el('div', 'px-reward');
+  private claiming?: { enemy: number };
+  claimFailed(reason: string) {
+    if (!this.claiming) return;
+    this.claiming = undefined;
+    this.refreshRewards();
+    showBottomLine(reason === 'progress' ? '角色存档尚未核实收集数量或转数，请核对图鉴进度' :
+      reason === 'busy' ? '请先结束战斗或交易，并留一个宠物空位' : '宠物未到账，请稍后重试');
+  }
   /** 领图鉴奖励：返回 false 表示没发出去（宠物栏满、不在线），原因自己提示 */
   onClaim: (enemy: number) => boolean = () => false;
   /** 现在几转 */
@@ -146,6 +156,7 @@ export class PokedexWindow {
 
   // 登录账号时还没选角色。同步完成再读档，避免继续用空角色名下的旧图鉴。
   bindCharacter(character: string) {
+    this.claiming = undefined;
     this.caught.clear();
     this.seen.clear();
     this.earned.clear();
@@ -403,9 +414,11 @@ export class PokedexWindow {
   private missing = el('div', 'px-detail');
 
   syncCollection(flags?: number, state?: Circuit) {
-    if (this.habitats === flags && this.circuit?.seen === state?.seen && this.circuit?.pity === state?.pity &&
+    if (!this.claiming && this.habitats === flags && this.circuit?.seen === state?.seen && this.circuit?.pity === state?.pity &&
         this.circuit?.dexAwards === state?.dexAwards && this.circuit?.cardState === state?.cardState && this.circuit?.points === state?.points && this.circuit?.village === state?.village) return;
-    const awardsChanged = this.circuit?.dexAwards !== state?.dexAwards;
+    const confirmed = this.claiming && confirmedAwards(state?.dexAwards).some(r => r.enemy === this.claiming?.enemy);
+    if (confirmed) this.claiming = undefined;
+    const awardsChanged = confirmed || this.circuit?.dexAwards !== state?.dexAwards;
     this.habitats = flags;
     this.circuit = state;
     if (state) {
@@ -559,7 +572,7 @@ export class PokedexWindow {
       const needs = [left > 0 ? `再点亮 ${left} 种` : '', trans < next.trans ? `升至 ${next.trans} 转` : ''].filter(Boolean);
       hint = `下一档 · ${next.percent}%　${needs.join('，')}`;
     }
-    this.rewardHint.textContent = hint;
+    this.rewardHint.textContent = this.claiming ? '正在确认宠物是否到账' : hint;
     this.rewardTitle.textContent = `图鉴奖励 · ${this.claimedTiers(got)}/${DEX_REWARDS.length} 已领`;
     this.releaseIcons(this.rewardEl);
     this.rewardEl.replaceChildren();
@@ -581,13 +594,16 @@ export class PokedexWindow {
         el('span', 'px-state', state));
       b.title = done ? '已经领过了' : makeup ? '保留原奖励，补领一次' + r.name : ok ? '领取神秘宠物' :
         `人物${r.trans}转，点亮 ${r.percent}%（${need} 种），还差 ${Math.max(0, need - lit)} 种`;
-      b.disabled = !ok;
+      b.disabled = !ok || !!this.claiming;
       b.onclick = () => {
-        if (!this.onClaim(r.enemy)) return;
-        // 四档独占奖励只认服务端入栏后的回执，断线或满栏可重试。
-        if (replacement.has(r.name)) { this.requestCollection(); return; }
-        got.push(r.name);
-        try { localStorage.setItem(this.rewardKey, JSON.stringify(got)); } catch { /* 无痕模式 */ }
+        if (this.claiming || !this.onClaim(r.enemy)) return;
+        const pendingClaim = this.claiming = { enemy: r.enemy };
+        window.setTimeout(() => {
+          if (this.claiming !== pendingClaim) return;
+          this.claiming = undefined;
+          this.refreshRewards();
+          showBottomLine('未确认到账，请先核对宠物栏再重试');
+        }, 10000);
         this.renderReward(lit);
       };
       this.rewardEl.append(b);

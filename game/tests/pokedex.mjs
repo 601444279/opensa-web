@@ -161,3 +161,25 @@ test('捕捉转数未达标只显示门槛，达标显示原难度', () => {
     else globalThis.document = original;
   }
 });
+
+test('图鉴16档回执独立，未到账、错误档位和旧记录不会误认本次成功', () => {
+  store.clear();
+  const w = album();
+  const ids = [15478,15479,15480,15481,15414,15422,15159,15163,15169,15473,15474,15475,15443,15444,15434,15435];
+  assert.equal(ids.length, DEX_REWARDS.length);
+  for (const [i, enemy] of ids.entries()) {
+    w.circuit = { dexAwards: 1 << i };
+    assert.deepEqual(w.claimedRewards(), [DEX_REWARDS.find(r => r.enemy === enemy).name]);
+  }
+  w.claiming = { enemy: 15414 };
+  w.refreshCollection = () => {};
+  w.syncCollection(0, { dexAwards: 1, seen: 0 });
+  assert.ok(w.claiming);
+  w.syncCollection(0, { dexAwards: 17, seen: 0 });
+  assert.equal(w.claiming, undefined);
+  assert.equal(w.claimedRewards().length, 2);
+  w.claiming = { enemy: 15414 };
+  w.syncCollection(0, { dexAwards: 17, seen: 0 });
+  assert.equal(w.claiming, undefined);
+  assert.equal(store.get('test'), undefined);
+});
