@@ -161,3 +161,65 @@ test('捕捉转数未达标只显示门槛，达标显示原难度', () => {
     else globalThis.document = original;
   }
 });
+
+test('图鉴16档回执独立，未到账、错误档位和旧记录不会误认本次成功', () => {
+  store.clear();
+  const w = album();
+  const ids = [15478,15479,15480,15481,15414,15422,15159,15163,15169,15473,15474,15475,15443,15444,15434,15435];
+  assert.equal(ids.length, DEX_REWARDS.length);
+  for (const [i, enemy] of ids.entries()) {
+    w.circuit = { dexAwards: 1 << i };
+    assert.deepEqual(w.claimedRewards(), [DEX_REWARDS.find(r => r.enemy === enemy).name]);
+  }
+  w.claiming = { enemy: 15414 };
+  w.refreshCollection = () => {};
+  w.syncCollection(0, { dexAwards: 1, seen: 0 });
+  assert.ok(w.claiming);
+  w.syncCollection(0, { dexAwards: 17, seen: 0 });
+  assert.equal(w.claiming, undefined);
+  assert.equal(w.claimedRewards().length, 2);
+  w.claiming = { enemy: 15414 };
+  w.syncCollection(0, { dexAwards: 17, seen: 0 });
+  assert.equal(w.claiming, undefined);
+  assert.equal(store.get('test'), undefined);
+});
+
+test('历史收集位与本地图鉴取并集，奖励资格只按角色确认种数', () => {
+  store.clear();
+  const w = album();
+  w.refreshCollection = () => {};
+  w.recordPets([{petId: POKEDEX_PETS[1].no}]);
+  const dexSeen = Array(15).fill(0);
+  dexSeen[0] = 1;
+  dexSeen[14] = 1 << 19;
+  w.syncCollection(0, {seen:0, pity:0, dexSeen, dexAwards:0});
+  assert.equal(w.verifiedCount(),2);
+  assert.equal(w.filtered().length,3);
+  w.syncCollection(0, {seen:0, pity:0, dexSeen:[3,...dexSeen.slice(1)], dexAwards:0});
+  assert.equal(w.verifiedCount(),3);
+});
+
+test('角色收集位与客户端图鉴逐种对应，变体不另占位置', async () => {
+  const {readFileSync} = await import('node:fs');
+  const patch = readFileSync(new URL('../../tools/server_build/patches/0198-dex-receipts.patch', import.meta.url), 'utf8');
+  const ids = patch.split('species[] = {')[1].split('};')[0].match(/\d+/g).map(Number);
+  assert.deepEqual(ids, POKEDEX_PETS.map(p => p.no));
+  assert.equal(new Set(ids).size, 454);
+});
+
+test('旧角色十二档以服务端进度为准，保留旧记录且四档既有回执不重发', () => {
+  store.clear();
+  const old = JSON.stringify(DEX_REWARDS.map(r => r.name));
+  store.set('test', old);
+  const w = album();
+  w.getTrans = () => 6;
+  w.circuit = { dexSeen: [0x3fffff], dexAwards: 15 };
+  assert.equal(w.readyRewards().length, 0);
+  w.circuit.dexSeen = [0x7fffff];
+  assert.deepEqual(w.readyRewards().map(r => r.enemy), [15414]);
+  w.circuit.dexSeen = Array(15).fill(0x7fffffff);
+  assert.equal(w.readyRewards().length, 12);
+  w.circuit.dexAwards = 65535;
+  assert.equal(w.readyRewards().length, 0);
+  assert.equal(store.get('test'), old);
+});

@@ -1,0 +1,51 @@
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -1727,6 +1727,5 @@
+ 
+ /* Append-only species positions. 31 bits per signed save field. */
+-static void dexPet(int player, int pet) {
+-  static const int species[] = {
++static const int species[] = {
+     1,2,3,4,11,12,13,14,21,22,23,24,31,32,33,34,35,36,
+     37,38,41,42,43,44,51,52,53,54,55,56,61,62,63,64,65,71,
+@@ -1756,8 +1755,11 @@
+     4008,4009,4010,4011
+   };
++
++static void dexPet(int player, int pet) {
+   if (!CHAR_CHECKINDEX(pet)) return;
+   int id = CHAR_getInt(pet, CHAR_PETID);
++  int card = cardIndex(id);
+   for (int i = 0; i < sizeof(species)/sizeof(species[0]); i++) {
+-    if (species[i] != id) continue;
++    if (species[i] != id && (card < 0 || cardIndex(species[i]) != card)) continue;
+     int field = CHAR_DEX_FIRST + i/31;
+     CHAR_setInt(player, field, CHAR_getInt(player, field) | (1 << (i%31)));
+@@ -1767,4 +1769,14 @@
+ 
+ static void dexScan(int player) {
++  /* Older saves retain card and circuit history even after a pet leaves. */
++  int seen = CHAR_getInt(player, CHAR_CIRCUIT_COLLECTION);
++  for (int i = 0; i < sizeof(species)/sizeof(species[0]); i++) {
++    int k = cardIndex(species[i]);
++    int cards = CHAR_getInt(player, k < 18 ? CHAR_CARD_LOW : CHAR_CARD_HIGH);
++    if ((seen & circuitBit(species[i])) || (k >= 0 && (cards & CARD_MASK(k)))) {
++      int field = CHAR_DEX_FIRST + i/31;
++      CHAR_setInt(player, field, CHAR_getInt(player, field) | (1 << (i%31)));
++    }
++  }
+   for (int i=0; i<CHAR_MAXPETHAVE; i++) dexPet(player, CHAR_getCharPet(player,i));
+   for (int i=0; i<CHAR_MAXPOOLPETHAVE; i++) dexPet(player, CHAR_getCharPoolPet(player,i));
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -1265,4 +1265,10 @@
+   }
+   if (dexRequest || strcmp(messageeraseescape, "@quest") == 0) {
++    char dex[160];
++    CHAR_dexCount(index);
++    int usedDex = snprintf(dex, sizeof(dex), "@DS");
++    for (int f = CHAR_DEX_FIRST; f <= CHAR_DEX_LAST; f++)
++      usedDex += snprintf(dex + usedDex, sizeof(dex) - usedDex, " %x", (unsigned)CHAR_getInt(index, f));
++    CHAR_talkToCli(index, -1, dex, CHAR_COLORWHITE);
+     char qbuf[384];
+     int qi, qlen = snprintf(qbuf, sizeof(qbuf), "@QS e=");
