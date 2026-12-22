@@ -484,6 +484,7 @@ export class CompanionManager {
       this.host.onChat(this.save.displayName + '的' + name + '不在场上，战后若能出战会重新申请。');
     };
     brain.onBattleEnd = () => {
+      if (this.comp === s) this.onCompPlayerStatus(true);
       if (this.save.joined && !this.isInOwnerParty()) this.scheduleRejoin();
       this.host.onChange();
     };
@@ -530,6 +531,8 @@ export class CompanionManager {
       this.comp = s;
       s.status.face = lookFace(this.save.look);   // 人物窗右边的头像
       this.brain = brain;
+      this.lastPoints = 0;
+      this.onCompPlayerStatus();
       this.online = true;
       // 如果老板改过显示名，同步挂在伙伴称号上
       if (this.save.displayName && this.save.displayName !== this.save.charName) {
@@ -588,12 +591,13 @@ export class CompanionManager {
 
   private lastPoints = 0;
   /** 伙伴自动加点。转生时只有服务端可以重置等级和属性。 */
-  private onCompPlayerStatus() {
-    if (!this.comp) return;
+  private onCompPlayerStatus(afterBattle = false) {
+    // 服务端忽略战斗中的加点。退出战斗后再按剩余点数发送。
+    if (!this.comp || this.brain?.active) return;
     // 建角、定级和升级沿用同一套 20 点顺序（体、腕、耐、速）。连续状态包不重复发。
     const { player, skillUpPoints } = this.comp.status;
     const compLv = player.level ?? 1;
-    if (skillUpPoints > 0 && skillUpPoints !== this.lastPoints && player.vital != null) {
+    if (skillUpPoints > 0 && (afterBattle || skillUpPoints !== this.lastPoints) && player.vital != null) {
       const order = builds[this.save.personality];
       const start = Math.max(0, 20 + (compLv - 1) * 3 - skillUpPoints);
       this.comp.skillUp(order[start % order.length]);

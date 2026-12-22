@@ -60,3 +60,38 @@ test('伙伴转宠要求在队，队长进入精灵王两格内才发送申请',
   assert.equal((await cm.petTrans(0)).ok, true);
   assert.deepEqual(sent, [['pettrans', { slot: 0 }]]);
 });
+
+test('战斗结算的能力点等退出后分配，重复状态不多发', async () => {
+  const { CompanionBrain } = await import('../src/companion/brain.ts');
+  const calls = [];
+  const status = { player: { level: 57, vital: 31 }, skillUpPoints: 84 };
+  const comp = { status, battleOut: () => calls.push('退出'), skillUp: i => calls.push(i) };
+  const brain = new CompanionBrain(comp, () => '队长');
+  const cm = Object.assign(Object.create(CompanionManager.prototype), {
+    save: { personality: 'jolly' }, comp, brain, lastPoints: 0,
+  });
+  brain.onBattleEnd = () => cm.onCompPlayerStatus();
+  brain.onEncounter(1);
+  cm.onCompPlayerStatus();
+  cm.onCompPlayerStatus();
+  assert.deepEqual(calls, []);
+  brain.onPlaceSelf();
+  for (let n = 83; n >= 0; n--) {
+    status.skillUpPoints = n;
+    cm.onCompPlayerStatus();
+    cm.onCompPlayerStatus();
+  }
+  assert.deepEqual(calls, ['退出', ...Array.from({ length: 84 }, (_, i) => builds.jolly[(104 + i) % 20])]);
+});
+
+test('刚发加点就遇敌，战后点数不变也重试一次', () => {
+  const calls = [];
+  const comp = { status: { player: { level: 2, vital: 3 }, skillUpPoints: 1 }, skillUp: i => calls.push(i) };
+  const cm = Object.assign(Object.create(CompanionManager.prototype), {
+    save: { personality: 'jolly' }, comp, lastPoints: 0,
+  });
+  cm.onCompPlayerStatus();
+  cm.onCompPlayerStatus(true);
+  cm.onCompPlayerStatus();
+  assert.deepEqual(calls, [builds.jolly[2], builds.jolly[2]]);
+});
