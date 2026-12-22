@@ -571,3 +571,32 @@ test('巴克两间战后仓库再次对话领宠，带升级过的莫拉司去�
     floor=60213; assert.equal(step().where.who,'水怪克拉肯');
   }
 });
+
+test('借铲后追踪条和任务列表的前往都改去白萝卜，伙伴持铲时先取回', () => {
+  const prev = globalThis.document;
+  globalThis.document = { createElement: () => ({}) };
+  try {
+    const mate = bag();
+    const p = panel(bag(item('不可思议的贝壳')), [mate], [71,82,83], [4,81]);
+    p.trackedId = 'ld82'; p.trackedFor = '';
+    p.status.pets = [{name:'雷尔胖',level:1},{name:'波波顿',level:1}];
+    p.currentFloor = () => 7000;
+    p.floorName = () => '伊甸园';
+    assert.equal(p.debugTracked().step.where.who,'园丁伯特');
+    mate.push(item('可以挖萝卜的铲子',1,'好用的铲子'));
+    p.status.items.push(item('普通的红萝卜'));
+    const calls = [];
+    p.onGuide = (f,x,y,label,id) => calls.push([f,x,y,id]);
+    for (const compact of [true,false]) {
+      const step = compact ? p.debugTracked().step : p.debugStates().find(r => r.id === 'ld82').step;
+      p.appendGuide({append: b => b.onclick()},step,compact,'ld82');
+    }
+    assert.deepEqual(calls,[[7000,176,73,'ld82'],[7000,176,73,'ld82']]);
+    assert.equal(p.supplies(7000,176,73,'ld82').get('可以挖萝卜的铲子'),1);
+    p.status.items.push(item('上等白萝卜'));
+    assert.equal(p.debugTracked().step.where,undefined);
+    mate.push(p.status.items.splice(10,1)[0]);
+    assert.equal(p.debugTracked().step.where.who,'里拉拉');
+    assert.equal(p.supplies(7000,83,37,'ld82').has('可以挖萝卜的铲子'),false);
+  } finally { globalThis.document = prev; }
+});

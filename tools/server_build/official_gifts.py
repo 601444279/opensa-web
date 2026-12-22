@@ -429,7 +429,7 @@ EventEnd
 MESSENGER = '''NEWWARPMAN
 NOFREE
 FREE:LV>0
-NomalMsg:精灵王让我在这里照顾勇者。\\n三转以后来，我把布尔摩交给你；\\n五转、140 级、走过天空之岛以后，\\n来领凯恩、美拉和菲奇亚。五转还可补领白虎。
+NomalMsg:三转后可以来领布尔摩，五转后可补领白虎。五转且达到140级、走过天空之岛后，还能领取凯恩、美拉和菲奇亚。要回吉鲁岛，请走（53,49）的出口。
 WARP:0,0,0
 OVER
 
@@ -472,14 +472,14 @@ def add_npcs(data: Path, rid, info):
     give = lambda t, n, f: f'AddPet:{rid[t]}\nEvent_End:{f}\n'
     ev.append(('LV>0&TRANS>4&ENDEV!=130', '五转的礼物，白虎佩露夏。学过骑乘就可以骑。', give(*tiger)))
     last = beasts[-1][2]
-    ev.append((f'LV>0&ENDEV={last}&ENDEV={bull[2]}', '四圣兽和布尔摩都已经交给你了，\\n好好照顾它们。', ''))
+    ev.append((f'LV>0&ENDEV={last}&ENDEV={bull[2]}', '四圣兽和布尔摩都已经交给你了，好好照顾它们。', ''))
     ev.append((f'LV>0&TRANS>2&ENDEV={last}', f'这是{bull[1]}，交给你了。', give(*bull)))
     for k in range(len(beasts) - 1, 0, -1):
         t, n, f = beasts[k]
-        ev.append((f'{c5}&ENDEV={beasts[k - 1][2]}', f'这是{n}，交给你了。\\n（天空奖励 {k + 1}/3）', give(t, n, f)))
+        ev.append((f'{c5}&ENDEV={beasts[k - 1][2]}', f'这是{n}，交给你了。（天空奖励 {k + 1}/3）', give(t, n, f)))
     t, n, f = beasts[0]
-    ev.append((c5, f'精灵王看到了你的力量。\\n这是{n}，交给你了。\\n（天空奖励 1/3，再来找我领下一只）', give(t, n, f)))
-    ev.append((f'LV>0&ENDEV={bull[2]}', '布尔摩已经给过你了。\\n五转、140 级、走过天空之岛以后，\\n再来领另外三只圣兽。', ''))
+    ev.append((c5, f'精灵王看到了你的力量。这是{n}，交给你了。（天空奖励 1/3，再来找我领下一只）', give(t, n, f)))
+    ev.append((f'LV>0&ENDEV={bull[2]}', '布尔摩已经给过你了。五转、140 级、走过天空之岛以后，再来领另外三只圣兽。', ''))
     ev.append(('LV>0&TRANS>2', f'三转了啊。这是{bull[1]}，交给你了。', give(*bull)))
     events = ''.join(GIVE.format(n=i + 1, cond=c, msg=m, act=act) for i, (c, m, act) in enumerate(ev))
     def pets(pairs):
@@ -528,6 +528,19 @@ def add_npcs(data: Path, rid, info):
     create.extend(['{', 'name=每日签到员', f'floorid={floor}', f'borncenter={x},{y}',
                        'time=0', 'dir=6', 'createnum=1', 'ignoreinvincible=1',
                        'enemy=GambleBank|file:official_gifts/finish.arg', 'graphicname=16096', '}'])
+    # 按原导师顺序合并，每种职业单独列出，学习条件由技能店统一检查。
+    master = ['{', 'main_msg:绿色已学会，灰色暂时不能学。', 'profession_class:0', 'skill_rate:1.0']
+    for job, stem in enumerate(('warsk', 'wizsk', 'hunsk'), 1):
+        lessons = []
+        for suffix in ('', '2', '3'):
+            teacher = data / 'npc/sa70' / (stem + suffix)
+            lines = teacher.read_bytes().splitlines()
+            lessons.append(next(line.split(b':', 1)[1].decode('ascii') for line in lines if line.startswith(b'profession_skill:')))
+        master.append(f"lessons{job}:" + ','.join(lessons))
+    files['master.arg'] = '\n'.join(master + ['}', ''])
+    create.extend(['{', 'name=职业技能大师', f'floorid={floor}', f'borncenter={x-2},{y}',
+                   'time=0', 'dir=6', 'createnum=1', 'ignoreinvincible=1',
+                   'enemy=ProfessionShop|file:official_gifts/master.arg', 'graphicname=16185', '}'])
     for old in [d / 'trial.template', *d.glob('guard*.arg')]:   # 12-18 试炼守护者撤了
         if old.exists():
             old.unlink()

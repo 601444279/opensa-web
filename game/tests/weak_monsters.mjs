@@ -23,7 +23,7 @@ test('四名伙伴先行动，主角后行动，五只弱怪分别只分一次�
   battleKind.fromOwner(1);
   const ctx = scene(5), sent = [];
   for (const no of [2, 1, 4, 3]) {
-    const status = { player: { atk: 200 }, pets: [{ atk: 200 }], petSkills: [[attack]], battlePet: 0, items: [], magics: [] };
+    const status = { player: { name:String(no), atk: 200 }, pets: [{ atk: 200 }], petSkills: [[attack]], battlePet: 0, items: [], magics: [] };
     const brain = new CompanionBrain({ status, battleCommand: cmd => sent.push(cmd) }, () => '0');
     brain.onEncounter(1);
     brain.onBattleLine('BP|' + no + '|0|64|');

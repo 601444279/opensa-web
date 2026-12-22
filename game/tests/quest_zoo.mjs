@@ -34,3 +34,24 @@ test('拉斯基跟随里拉拉进度，只有动物园养的能交', () => {
   assert.match(step(pair, shell, 7000, [71,82], [81,83]).text, /找回/);
   check(step([...pair, { petId: 854, level: 2 }]), 7001, 29, 8);
 });
+
+test('动物园和里拉拉按背包显示名、白萝卜品质及咬痕同步导航', () => {
+  for (const q of [zoo, LATE_REGION_QUESTS.find(q => q.id === 'ld83')]) {
+    const next = (items, memo) => q.state({ pets: pair, floor: 7000, now: n => [71,82,83].includes(n),
+      end: n => n === 81, has: n => n === '不可思议的贝壳' || items.includes(n) || (n === '白萝卜' && !!memo),
+      memo: () => memo ? [memo] : [], compHas: () => '' }).step;
+    const bag = ['可以挖萝卜的铲子','普通的红萝卜'];
+    check(next(bag),7000,176,73);
+    assert.match(next(bag,'普通白萝卜').text,/移出背包/);
+    check(next(bag,'伯特需要的白萝卜'),7118,19,24);
+    check(next([...bag,'柯奥产的红萝卜'],'伯特需要的白萝卜'),7000,171,72);
+    assert.equal(next([...bag,'上等白萝卜']).where,undefined);
+    check(next(['上等白萝卜']),7000,83,37);
+    const bite = n => '咬过的白萝卜 (' + n + '/11)';
+    check(next([],bite(7)),7000,25,157,'白萝卜');
+    check(next(['格尔希洛的项圈'],bite(7)),7000,83,37);
+    check(next([],bite(9)),7000,108,144,'白萝卜');
+    check(next(['黑色的服'],bite(9)),7000,83,37);
+    check(next([],bite(10)),60040,21,10);
+  }
+});

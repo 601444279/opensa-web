@@ -22,6 +22,7 @@ import { PetSkillShopUI } from './ui/petskillshop.ts';
 import { World } from './world/world.ts';
 import { DialogUI } from './ui/dialog.ts';
 import { ChatUI } from './ui/chat.ts';
+import { skillMaster } from './ui/quest_handbook.ts';
 import { Panels, type PanelMember } from './ui/panels.ts';
 import { BattleUI } from './ui/battle.ts';
 import { ShopUI } from './ui/shop.ts';
@@ -84,6 +85,16 @@ world.canUnfreeze = () => inGame && !battle.active && !['dialog', 'shop', 'skill
 const markOpen = (k: string, open: boolean) => { if (open) openWins.add(k); else openWins.delete(k); hudBar?.setFieldVisible(openWins.size === 0); };
 dialog.onOpenChange = (open) => { markOpen('dialog', open); world.frozen = open; if (open) idle.onWindow('有人跟你说话 / 弹出了对话'); if (open) sound.play('open'); else { lastTalkNpc = null; world.navTalkTouch(); questUI?.refresh(true); eachCm((m) => m.onDialogClosed()); } };
 const chat = new ChatUI(document.body);
+function guideToSkills() {
+  pendingAutoIdle = false;
+  if (idle.on) idle.stop('');
+  const { floor, x, y, who } = skillMaster;
+  void world.navigateTo(floor, x, y, who);
+}
+dialog.onSkillGuide = guideToSkills;
+function learningTip(name: string, gain: number) {
+  chat.add(`${name}的学习点 +${gain}，可去萨村（108,28）找职业技能大师。`, guideToSkills);
+}
 // 小地图（右上角）和整张地图（Tab，点哪走哪）；带路的进展写进聊天框（M5-5）
 const miniMap = new MiniMap(document.body, world);
 miniMap.onPick = (x, y) => { pendingAutoIdle = false; const i = world.miniInfo(); if (i) void world.navigateTo(i.floor, x, y); };
@@ -237,8 +248,13 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       if ((w.buttons & BTN.YES) && world.navAutoYes()) { session.windowReply(w, BTN.YES, ''); return; }
       dialog.show(w);
     },
+    onLearningPoints: gain => learningTip('你', gain),
     onChat: (c) => {
       chat.add(c);
+      if (!c.speaker && /^(签到成功|今天已签到|积分已满)，/.test(c.text)) {
+        lastWindowAt = performance.now();
+        session.requestQuestFlags();
+      }
       questUI?.onExchange(c.text);
       eachCm((m) => m.onOwnerChatNote(c.text));
       if (lastTalkNpc && performance.now() - lastTalkNpc.at <= NPC_TALK_WINDOW_MS && !dialog.isServerWindow) {
@@ -267,7 +283,6 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       }
       if (shop.isOpen) shop.render();
       if (skillShop?.isOpen) skillShop.onStatus(k);
-      if (k === 'S' || k === 'R' || k === 'P') profUI?.refresh();
       if (tradeUI?.isOpen && (k === 'I' || k === 'K' || k === 'P')) tradeUI.render();
     },
     onPetSkillResult: (ok) => { battleLog.push(`PS< ${ok}`); panels?.petSkillResult(ok); },
@@ -573,6 +588,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   prof.onSe = (no) => sound.playNo(no);
   prof.onOpenChange = (open) => markOpen('profession', open);
   panels.onProfession = (status) => prof.toggle(status);
+  panels.onProfessionUpdate = (status) => prof.refresh(status);
   battle.prof = prof;
   (window as unknown as { __prof: ProfessionUI }).__prof = prof;
   pokedexWin?.box.remove();
@@ -891,6 +907,7 @@ async function enterGame(charName: string, face = 0) {
       ownerPos: () => { const s = world.miniInfo()?.self; return s ? { x: s.x, y: s.y } : { x: session.pos.x, y: session.pos.y }; },
       walkable: (x, y) => world.idleWalkable(x, y),
       isDialogOpen: () => dialog.isOpen || !!companionUI?.modalOpen,
+      onLearningPoints: learningTip,
       onChat: (t) => chat.add(t),
       onQuestRefresh: () => { questUI?.updateTracker(); if (questUI?.open) questUI.render(); },
       onDoctorTip: (t, speaker, mgr) => companionUI?.showDoctorTip(t, speaker, mgr),

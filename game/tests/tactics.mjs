@@ -8,9 +8,9 @@ globalThis.localStorage = { getItem:k=>data.get(k)??null, setItem:(k,v)=>data.se
 const { BattleUI, battlePos } = await import('../src/ui/battle.ts');
 const { CompanionBrain } = await import('../src/companion/brain.ts');
 const { selectRole, dexKey } = await import('../src/store.ts');
-const { loadBook, saveBook, rule } = await import('../src/ui/tactics_book.ts');
+const { loadBook, saveBook, rule, actions, presets } = await import('../src/ui/tactics_book.ts');
 const { tacticCommand, sources } = await import('../src/ui/tactics.ts');
-const { F, beginSupportTurn } = await import('../src/ui/battle_support.ts');
+const { F, beginSupportTurn, battleKind } = await import('../src/ui/battle_support.ts');
 const { petCommand } = await import('../src/ui/pet_ai.ts');
 const unit = (no,hp=100,name='甲')=>({no,hp,maxHp:100,flags:0,name});
 const spell = (slot,name,memo,target=1)=>({slot,name,memo,target,field:1,mp:5});
@@ -21,22 +21,23 @@ const status = name=>({ player:{name,maxMp:100}, battlePet:0,pets:[{}],petSkills
 function configure(name,rows,pet=false) {
   selectRole('test',name);
   const b=loadBook();
-  b.active=2;
+  battleKind.fromOwner(6);
   if (rows) (pet?b.pets:b.people)[2]=rows;
   assert.ok(saveBook(b));
 }
-test('默认不接管，Boss 先复活、急救、群补、单补，镜子排在后面',()=>{
+test('默认走日常，Boss 先复活、急救、群补、单补，镜子排在后面',()=>{
   const s=status('救援'), team=[unit(0),unit(1,0),unit(2,30),unit(3,65),unit(4,55),unit(10)];
   team[1].flags=F.MIRROR_READY;
   const run=()=>tacticCommand(s,0,team,50,false);
-  assert.equal(run(),undefined);
+  assert.equal(run(),'J|3|1');
   configure('救援');
+  const b=loadBook(); b.people[2].find(r=>r.action==='mirror').chance=100; saveBook(b);
   assert.equal(run(),'J|3|1');
   team[1].hp=60;
   assert.equal(run(),'J|1|2');
   assert.equal(run(),'J|2|14');
   assert.equal(run(),'J|0|1');
-  assert.equal(run(),undefined);
+  assert.equal(run(),'H|A');
   beginSupportTurn(12);
   team[2].hp=85; team[3].hp=90; team[4].hp=90;
   assert.equal(run(),'J|1|1');
@@ -52,7 +53,7 @@ test('指定队员、反方站位、技能换格、气力不足、禁用与抓�
   assert.equal(tacticCommand(s,10,team,20,true),'J|7|C');
   assert.equal(tacticCommand(s,10,team,0,true),undefined);
   assert.equal(tacticCommand(s,10,team,0,false),'H|1');
-  assert.equal(loadBook().active,2);
+  assert.equal(battleKind.plan,2);
 });
 test('人物按条件概率逐条判定，职业技未中改用精灵，缺气用道具',t=>{
   const s=status('概率'), team=[unit(0),unit(10)];
@@ -77,7 +78,7 @@ test('出战宠独立判定，换宠缺技能跳过，抓捕不误放，治疗�
   assert.equal(run(skills,true),'W|0|A');
   roll.mock.mockImplementation(()=>0.30);
   assert.equal(run(),'W|FF|FF');
-  assert.equal(loadBook().active,2);
+  assert.equal(battleKind.plan,2);
 });
 test('主角和伙伴共用同一套规则，人物按自身血量判断，战宠共用单体技能',()=>{
   const units=new Map([unit(0,100,'主角'),unit(1,50,'伙伴'),unit(5),unit(6),unit(10)].map(u=>[u.no,u]));
@@ -102,7 +103,7 @@ test('职业辅助按目标血线触发，舍己类保留自身安全线，抓�
   assert.equal(tacticCommand(s,0,team,20,false),'P|2|0');
   assert.equal(tacticCommand(s,0,team,20,true),undefined);
   team[0].hp=60;
-  assert.equal(tacticCommand(s,0,team,20,false),undefined);
+  assert.equal(tacticCommand(s,0,team,20,false),'H|A');
 });
 test('指定出战宠换格不误用同类招式，血量不足跳过强攻',()=>{
   const team=[unit(0),unit(5),unit(10)];
@@ -119,21 +120,20 @@ test('指定出战宠换格不误用同类招式，血量不足跳过强攻',()=
   assert.equal(run(),'W|0|A');
 });
 
-test('旧主角方案合并，废弃页回默认，按主角隔离且保留原数据',()=>{
+test('旧主角方案合并，忽略旧选页，按主角隔离且保留原数据',()=>{
   selectRole('test','旧档');
   const key=dexKey('sa.tactics1.旧档');
   const raw=JSON.stringify({active:3,pages:[[],[rule('guard',36)],[],[],[]]});
   data.set(key,raw);
   data.set(dexKey('sa.petTactics1.旧档'),JSON.stringify({active:2,pages:[[],[],[rule('wait')],[],[]]}));
   const b=loadBook();
-  assert.equal(b.active,0);
+  assert.equal('active' in b,false);
   assert.equal(b.people[1][0].percent,36);
   assert.equal(b.pets[2][0].action,'wait');
-  b.active=1;
   assert.ok(saveBook(b));
   assert.equal(data.get(key),raw);
   selectRole('test','另一个');
-  assert.equal(loadBook().active,0);
+  assert.deepEqual(loadBook().people,presets());
   selectRole('test','旧档');
   assert.deepEqual(loadBook(),b);
 });
@@ -144,7 +144,6 @@ test('日常练级和攻坚未命中时，主角和伙伴不能绕过镜子规�
   selectRole('test','镜子检查');
   const book = loadBook(), setting = aiSetting(), old = setting.method[2];
   const run = (active,rows,first=-1) => {
-    book.active=active;
     book.people[active]=rows;
     saveBook(book);
     setting.method[2]=first;
@@ -165,7 +164,7 @@ test('日常练级和攻坚未命中时，主角和伙伴不能绕过镜子规�
     assert.deepEqual(run(1,[{...rule('mirror'),enabled:false}],0),['H|A','H|A']);
     assert.deepEqual(run(2,[rule('mirror',100,'people',1,0),rule('auto')]),['H|A','H|A']);
     assert.equal(run(1,[rule('mirror')])[0],'J|0|0');
-    assert.equal(run(0,[])[0],'J|0|0');
+    assert.deepEqual(run(2,[],0),['H|A','H|A']);
   } finally { setting.method[2]=old; battleKind.fromOwner(1); }
 });
 
@@ -173,17 +172,16 @@ test('日常人物和战宠仅在 Boss 战临时切攻坚',async()=>{
   const { battleKind } = await import('../src/ui/battle_support.ts');
   selectRole('test','切换');
   const b=loadBook(),team=[unit(0),unit(5),unit(10)];
-  b.active=1;
   b.people[1]=[rule('attack',100,'weak')]; b.people[2]=[rule('guard',100)];
   b.pets[1]=[rule('普攻',100,'weak')]; b.pets[2]=[rule('wait')];
-  assert.ok(saveBook(b));
+  data.set(dexKey('sa.teamTactics2'),JSON.stringify({...b,active:2}));
   const run=()=>[tacticCommand(status('切换'),0,team,50,false),petCommand(skills,0,team,10,false,100,'切换')];
   battleKind.fromOwner(1);
+  battleKind.fromCompanion(6);
   assert.deepEqual(run(),['H|A','W|0|A']);
   battleKind.fromOwner(6);
   assert.deepEqual(run(),['G','W|FF|FF']);
-  assert.equal(loadBook().active,1);
-  assert.equal(battleKind.plan(0),0);
+  assert.deepEqual(loadBook(),b);
   battleKind.end();
   assert.deepEqual(run(),['H|A','W|0|A']);
 });
@@ -225,12 +223,45 @@ test('职业技能条件不符继续下条，换气只在指定时使用，驯�
   assert.equal(run(57,'protect'),'H|0');
   assert.equal(run(11,'mp'),'P|3|A');
   configure('条件',[rule('mp',50)]);
-  assert.equal(tacticCommand(s,10,team,20,false),undefined);
+  assert.equal(tacticCommand(s,10,team,20,false),'H|0');
   team[0].hp=55;
   assert.equal(run(11,'mp'),'H|0');
   const capture={trained:false};
   assert.equal(run(56,'protect',capture),'P|3|A');
   assert.equal(run(56,'protect',capture),undefined);
+});
+
+test('两代旧策略把职业换气并入补气，保留开关、气线、概率、顺序和宠物配置',()=>{
+  assert.equal(Object.hasOwn(actions,'blood'),false);
+  assert.deepEqual(presets()[1].filter(r=>r.action==='mp').map(r=>[r.percent,r.source]),[[30,'P11'],[20,'']]);
+  const old={...rule('blood',37,'people',1,63),enabled:false};
+  const pages=[[],[rule('guard'),old,rule('mp',15)],[{...old,enabled:true}]];
+  for(const legacy of [true,false]){
+    const name='旧换气'+legacy;
+    selectRole('test',name);
+    const pets=[[],[],[rule('wait')]];
+    if(legacy){
+      data.set(dexKey('sa.tactics1.'+name),JSON.stringify({active:2,pages}));
+      data.set(dexKey('sa.petTactics1.'+name),JSON.stringify({active:2,pages:pets}));
+    }else saveBook({active:2,people:pages,pets});
+    const b=loadBook(), converted={...old,action:'mp',target:'self',source:'P11'};
+    assert.deepEqual(b,{people:[[],[rule('guard'),converted,rule('mp',15)],[{...converted,enabled:true}]],pets});
+    saveBook(b);
+    assert.deepEqual(loadBook(),b);
+  }
+});
+
+test('指定嗜血成性失败时继续用道具，自动补气不扣血',()=>{
+  const s=status('换气兜底'),me=unit(0);
+  s.proSkills=[{id:11,use:1,slot:3,mp:0,level:1}];
+  s.items=[{slot:9,name:'气药',memo:'气回复50',target:0}];
+  const run=()=>tacticCommand(s,0,[me,unit(10)],10,false);
+  configure('换气兜底',[rule('mp',20)]);
+  assert.equal(run(),'I|9|0');
+  configure('换气兜底',[{...rule('mp',30),source:'P11'},{...rule('mp',20),source:'I气药'}]);
+  assert.equal(run(),'P|3|0');
+  me.hp=60;
+  assert.equal(run(),'I|9|0');
 });
 
 test('职业换气使用本人技能格和气线，兼容旧指定，抓宠和扣血过多时跳过',()=>{
@@ -240,14 +271,14 @@ test('职业换气使用本人技能格和气线，兼容旧指定，抓宠和�
   for(const row of [rule('blood',30),{...rule('mp',30),source:'P11'}]){
     configure('换气',[row]);
     me.hp=100; skill.level=1;
-    assert.equal(run(30),undefined);
+    assert.equal(run(30),'H|A');
     assert.equal(run(29),'P|C|2');
     assert.equal(run(0,true),undefined);
-    me.hp=60; assert.equal(run(),undefined);
+    me.hp=60; assert.equal(run(),'H|A');
     me.hp=80; assert.equal(run(),'P|C|2');
-    skill.level=100; assert.equal(run(),undefined);
+    skill.level=100; assert.equal(run(),'H|A');
     me.hp=100; assert.equal(run(),'P|C|2');
-    skill.use=0; assert.equal(run(),undefined); skill.use=1;
+    skill.use=0; assert.equal(run(),'H|A'); skill.use=1;
   }
 });
 
@@ -258,4 +289,75 @@ test('战斗两边五人五宠保留中间队长，二十个位置均在画面�
     for(const [a,b] of points.slice(0,i)) assert.ok(Math.hypot(a-x,b-y)>=72);
   }
   for(const i of [0,5,10,15]) assert.equal(points[i][0]*2,points[i+3][0]+points[i+4][0]);
+});
+
+test('镜子只在有技能、气和目标时全队判一次，跨场重复回合号也重置',t=>{
+  const rows=[rule('mirror',100,'people',1,30),rule('attack')];
+  configure('全队镜子',rows);
+  const units=[unit(0),unit(1),unit(2),unit(3),unit(4),unit(10)];
+  const act=(i,mp=50)=>tacticCommand(status('全队镜子'),i,units,mp,false);
+  const roll=t.mock.method(Math,'random',()=>.30);
+  beginSupportTurn(0);
+  assert.equal(act(0),'H|A');
+  for(const u of units) u.flags=F.MIRROR_READY;
+  assert.equal(act(0,0),'H|A');
+  assert.equal(roll.mock.callCount(),0);
+  for(let i=0;i<5;i++) assert.equal(act(i),'H|A');
+  assert.equal(roll.mock.callCount(),1);
+  roll.mock.mockImplementation(()=>.299);
+  beginSupportTurn(1);
+  assert.equal(act(1),'J|0|0');
+  units[0].hp=90;
+  beginSupportTurn(1);
+  assert.equal(act(0),'H|A');
+  assert.equal(roll.mock.callCount(),2);
+  battleKind.end();
+  battleKind.fromOwner(6);
+  beginSupportTurn(1);
+  assert.equal(act(0),'J|0|0');
+  battleKind.end();
+});
+
+test('旧选页不锁定策略，五人五宠连续三场按开战消息自动切换，未命中不重抽',async t=>{
+  const { aiMode }=await import('../src/ui/ai_mode.ts');
+  t.mock.getter(aiMode,'on',()=>true);
+  t.mock.method(Math,'random',()=>0);
+  selectRole('test','连续三场');
+  const book=loadBook();
+  book.people[1]=[rule('attack',100,'weak')];
+  book.people[2]=[rule('guard',100)];
+  book.pets[1]=[rule('普攻',100,'weak')];
+  book.pets[2]=[rule('wait')];
+  const save=active=>data.set(dexKey('sa.teamTactics2'),JSON.stringify({...book,active}));
+  const sent=[];
+  const names=['队长','甲','乙','丙','丁'];
+  const units=new Map([...names.map((name,i)=>unit(i,100,name)),...[5,6,7,8,9,10].map(i=>unit(i))].map(u=>[u.no,u]));
+  const ui=Object.assign(Object.create(BattleUI.prototype),{status:status('队长'),units,myNo:0,bpFlag:0,
+    mp:50,onCommand:c=>sent.push(c),sub:{replaceChildren(){}},stopCountdown(){},log(){},render(){}});
+  const brains=names.slice(1).map(name=>new CompanionBrain({status:status(name),battleCommand:c=>sent.push(c)},()=> '队长'));
+  const run=(en,expected)=>{
+    sent.length=0;
+    battleKind.fromOwner(en);
+    for(const [i,brain] of brains.entries()){
+      brain.onEncounter(en);
+      brain.onBattleLine('BP|'+(i+1)+'|0|32');
+      brain.units=new Map(units);
+      brain.onBattleLine('BA|0|0');
+    }
+    ui.turn=-1; ui.aiFirst=true;
+    ui.process('BA|0|0');
+    assert.deepEqual(sent,Array(5).fill(expected).flat());
+    battleKind.end();
+  };
+  for(const active of [0,1,2]){
+    save(active);
+    run(1,['H|A','W|0|A']);
+    run(6,['G','W|FF|FF']);
+    run(1,['H|A','W|0|A']);
+  }
+  book.people[2]=[rule('heal',100,'all',1,0)];
+  book.pets[2]=[rule('治疗',100,'all',1,0)];
+  units.get(0).hp=10;
+  save(2);
+  run(6,['H|A','W|0|A']);
 });

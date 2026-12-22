@@ -43,6 +43,12 @@
       background: #21160ed9; color: #ffedc6; font: 14px/1.4 system-ui, sans-serif;
       font-variant-numeric: tabular-nums;
     }
+    #playerFeedback {
+      position: fixed; z-index: 3; left: max(10px, env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top));
+      padding: 5px 10px; border: 1px solid #dfbc7966; border-radius: 6px; background: #21160ed9;
+      color: #ffedc6; font: 14px/1.4 system-ui, sans-serif; text-decoration: none;
+    }
+    #playerFeedback:hover, #playerFeedback:focus-visible { color: #ffd76a; text-decoration: underline; }
     #login form[hidden] { display: none; }
     /* 选角色 / 建角色（M4-1） */
     #charScreen { width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; background: rgba(24,20,14,.96); border: 1px solid #8a6a3c; border-radius: 10px; padding: 16px 18px; box-sizing: border-box; }
@@ -338,7 +344,8 @@
   <div id="stage"></div>
   <div id="hud" hidden></div>
   <div id="login">
-    <span id="loginVersion">当前版本 v8.0.15</span>
+    <a id="playerFeedback" href="https://my.feishu.cn/share/base/shrcn0HR0n3sd3iPHy4bqZ7ZQ2e" target="_blank" rel="noopener noreferrer">玩家反馈 · QQ 群 1128019690</a>
+    <span id="loginVersion">当前版本 v8.0.16</span>
     <form id="loginForm">
       <strong class="title" data-title="石器时代">石器时代</strong>
       <label>账号 <input name="user" autocomplete="username" spellcheck="false" /></label>
@@ -352,6 +359,13 @@
   <div id="disconnect" hidden role="alertdialog">
     <div class="box"><p>与服务器切断连线</p><p>回到开头画面</p><button id="disconnectOk" type="button" class="noskin">确定</button></div>
   </div>
+  <script>
+    const feedbackLink = document.getElementById('playerFeedback');
+    const gameVersion = document.getElementById('loginVersion')?.textContent.match(/v[0-9.]+/)?.[0];
+    const systemName = /Windows/.test(navigator.userAgent) ? 'Windows' : /Macintosh/.test(navigator.userAgent) ? 'Mac' : '';
+    const feedbackInfo = [gameVersion, systemName].filter(Boolean).join(' · ');
+    if (feedbackInfo) feedbackLink.href += '?prefill_版本和系统=' + encodeURIComponent(feedbackInfo);
+  </script>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

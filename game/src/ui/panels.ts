@@ -141,6 +141,7 @@ export class Panels {
   onSetTitle: (title: string) => void = () => {};
   /** 人物状态窗右上的职业图标点了（开关职业技能窗） */
   onProfession: (status: StatusStore) => void = () => {};
+  onProfessionUpdate: (status: StatusStore) => void = () => {};
   /** 状态栏上额外的按钮（声音、画质），文字每次重画时现取 */
   extraButtons: { label: () => string; click: () => void }[] = [];
   private charBox: HTMLDivElement;
@@ -205,6 +206,7 @@ export class Panels {
     this.closePopup();
     this.viewing = id;
     this.status = st ?? this.selfStatus;
+    this.onProfessionUpdate(this.status);
     this.invSel = -1; this.invPage = 0; this.petPage = 'list'; this.petNo = 0; this.charPage = 'main';
     this.equipNote = ''; this.equipBefore = null; this.merge = null; this.mergeNote = '';
     if (this.nameMode) this.closeName(true);
@@ -274,6 +276,7 @@ export class Panels {
       return;
     }
     if (kind === 'P' && !this.memberBar.hidden) this.renderMembers();
+    if (kind === 'S' || kind === 'R' || kind === 'P' || kind === 'C') this.onProfessionUpdate(this.status);
     if (kind === 'P') { this.afterEquip(); this.renderBar(); if (!this.charBox.hidden) this.renderChar(); if (!this.petBox.hidden) this.renderPets(); }
     if ((kind === 'C' || kind === 'R') && !this.charBox.hidden) this.renderChar();
     if (kind === 'W' && !this.petBox.hidden) this.renderPets();

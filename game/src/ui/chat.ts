@@ -39,11 +39,19 @@ export class ChatUI {
   /** 左上“聊天”钮：光标放进输入框 */
   focus() { this.input.focus(); }
 
-  add(c: ChatLine | string) {
+  add(c: ChatLine | string, guide?: () => void) {
     const line = typeof c === 'string' ? { text: c, color: 7, channel: '' } : c;
     const div = document.createElement('div');
     div.textContent = line.text;
     div.style.color = COLORS[line.color] ?? '#ffffff';
+    if (guide) {
+      const button = document.createElement('button');
+      button.className = 'noskin';
+      button.textContent = '带路';
+      button.style.cssText = 'font:inherit;color:#ffe066;text-decoration:underline;background:none;border:0;padding:0 4px;cursor:pointer;text-shadow:inherit';
+      button.onclick = guide;
+      div.append(button);
+    }
     this.log.appendChild(div);
     while (this.log.children.length > 80) this.log.firstChild!.remove();
     this.toBottom();

@@ -14,7 +14,7 @@ interface Where { floor: number; x: number; y: number; who: string }
 interface Step { text: string; useCrystal?: boolean; requires?: string; where?: Where; tip?: string; /** 练级点的短名 */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 interface QState { kind: Kind; step?: Step; reward?: string }
-interface Ctx { petSpace?: boolean; gfx?: number; dragonGuard?: number; documentSpot?: Where; habitats?: number; trans?: number; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { name: string; shown: string; petId?: number; level: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string }
+interface Ctx { ownItems?: Pick<Ctx, 'has' | 'memo'>; petSpace?: boolean; gfx?: number; dragonGuard?: number; documentSpot?: Where; habitats?: number; trans?: number; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { name: string; shown: string; petId?: number; level: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string }
 interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 
 const at = (floor: number, x: number, y: number, who: string): Where => ({ floor, x, y, who });
@@ -78,7 +78,7 @@ function trainStonePet(c: Ctx, name: string, id: number, level: number): QState 
     where: at(500, 430, 410, '泰坦驻地外的练级点'), tip: '到达后开「原地遇敌」，练好后带回主角身上交任务。' } };
 }
 
-// 82、83 共用找回拉斯基的路线。各段咬过的白萝卜同名同说明，按里拉拉的对话判断进度。
+// 82、83 共用找回拉斯基的路线。同名白萝卜按服务端回传的说明区分。
 function edenPrerequisite(c: Ctx): QState {
   return { kind: 'todo', step: { text: '先做完伊甸寻根', requires: c.end(4) ? 'ld81' : 'e4' } }
 }
@@ -97,15 +97,29 @@ function laskiStep(c: Ctx): QState {
     ? { text: '留一个宠物空位，找席格拿动物园养的拉斯基', where: at(60045, 8, 7, '席格') }
     : { text: '往下走找席格打一场（席格+不良少年+格尔希洛，70~80 级）', where: at(60044, 8, 7, '席格') } }
   const shell = shellNeed(c); if (shell) return shell;
-  if (c.has('上等白萝卜') && c.has('伯特的铲子'))
-    return { kind: 'doing', step: { text: '先把伯特的铲子和多余的普通萝卜放好，再找里拉拉，否则他会收走任务萝卜' } }
-  if (c.has('上等白萝卜') || c.now(83) && c.memo('白萝卜').some(m => m.includes('咬过')))
-    return { kind: 'doing', step: { text: '照里拉拉说的去问人、打不良少年和格尔希洛拿项圈和黑色的服，每次回来对里拉拉说“啦啦”', where: at(7000, 83, 37, '里拉拉'), tip: '里拉拉说去地下通道后，从伊甸园 21,63 下去找少年' } }
   if (!c.now(83)) return { kind: 'todo', step: { text: '找伊甸园的里拉拉，说“啦啦”', where: at(7000, 83, 37, '里拉拉') } }
-  if (!c.has('白萝卜') && !c.has('伯特的铲子')) return { kind: 'doing', step: { text: '找园丁伯特借铲子（说“铲子”）', where: at(7000, 171, 72, '园丁伯特') } }
-  if (c.has('白萝卜') && !c.has('柯奥产的红萝卜')) return { kind: 'doing', step: { text: '去塔耳塔商店买柯奥产的红萝卜', where: at(7118, 19, 24, '商店') } }
-  if (!c.has('白萝卜')) return { kind: 'doing', step: { text: '在萝卜田挖白萝卜', where: at(7000, 176, 73, '萝卜田'), tip: '红萝卜在 1100 楼 59,49 特产品贩卖员或塔耳塔 7118 商店买' } }
-  return { kind: 'doing', step: { text: '白萝卜和柯奥产的红萝卜交给伯特（说“啦啦”），换上等白萝卜', where: at(7000, 171, 72, '园丁伯特') } }
+  const whites = c.memo('白萝卜')
+  const bite = whites.find(m => m.includes('咬过'))
+  const stage = Number(bite?.match(/[(](\d+)\/11[)]/)?.[1])
+  const own = c.ownItems ?? c
+  if (c.has('上等白萝卜') || bite) {
+    if (own.memo('白萝卜').some(m => !m.includes('咬过')) || ['可以挖萝卜的铲子','伯特的铲子','普通的红萝卜','大的红萝卜','有光泽的红萝卜','柯奥产的红萝卜'].some(n => own.has(n)))
+      return { kind: 'doing', step: { text: '先存好铲子和多余的红、白萝卜，只留任务萝卜和贝壳，避免里拉拉收走任务物品' } }
+    if (stage === 7 && !c.has('格尔希洛的项圈'))
+      return { kind: 'doing', step: { text: '带第 7 段白萝卜在伊甸园走动，打凶悍的格尔希洛拿项圈', where: at(7000, 25, 157, '格尔希洛出没处') } }
+    if (stage === 9 && !c.has('黑色的服'))
+      return { kind: 'doing', step: { text: '带第 9 段白萝卜在伊甸园走动，打不良少年拿黑色的服', where: at(7000, 108, 144, '不良少年出没处') } }
+    if (stage === 10) return { kind: 'doing', step: { text: '带第 10 段白萝卜，从伊甸园（21,63）进地下通道，单人找少年', where: at(60040, 21, 10, '少年') } }
+    return { kind: 'doing', step: { text: '带' + (stage ? '第 ' + stage + ' 段白萝卜' : bite ? '咬过的白萝卜' : '上等白萝卜') + '和贝壳找里拉拉说“啦啦”', where: at(7000, 83, 37, '里拉拉') } }
+  }
+  const field = at(7000, 176, 73, '白萝卜')
+  const usable = c.has('白萝卜') && (!whites.length || whites.some(m => m !== '普通白萝卜'))
+  if (!usable && !c.has('可以挖萝卜的铲子') && !c.has('伯特的铲子')) return { kind: 'doing', step: { text: '找园丁伯特借铲子（说“铲子”）', where: at(7000, 171, 72, '园丁伯特') } }
+  if (own.memo('白萝卜').includes('普通白萝卜') && !whites.includes('伯特需要的白萝卜'))
+    return { kind: 'doing', step: { text: '普通白萝卜不能交，先移出背包再挖白萝卜（176,73）', where: field } }
+  if (!usable) return { kind: 'doing', step: { text: '带铲子点白萝卜（176,73），田里的红萝卜不能交', where: field, tip: '挖到说明为“伯特需要的白萝卜”的那根再去买红萝卜。' } }
+  if (!c.has('柯奥产的红萝卜')) return { kind: 'doing', step: { text: '去塔耳塔商店买柯奥产的红萝卜，普通红萝卜不能代替', where: at(7118, 19, 24, '商店') } }
+  return { kind: 'doing', step: { text: '带白萝卜和柯奥产的红萝卜找伯特说“啦啦”，换上等白萝卜', where: at(7000, 171, 72, '园丁伯特') } }
 }
 
 export const LATE_REGION_QUESTS: QuestDef[] = [
@@ -650,10 +664,12 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
     state: (c) => {
       if (c.end(83) && c.has('里拉拉铠')) return { kind: 'done' }
       if (c.end(83) && c.end(82)) {
-        if (!c.memo('白萝卜').some(m => m.includes('咬过'))) return { kind: 'doing', step: { text: c.compHas('白萝卜') ? `先从伙伴${c.compHas('白萝卜')}身上取回白萝卜，确认说明是“咬过的白萝卜”` : '先找回最后那根咬过的白萝卜', tip: '要任务最后留下的咬过的白萝卜（19715），普通萝卜不能代替；丢失后不确定从哪拿' } };
+        if (!c.memo('白萝卜').some(m => m.includes('(11/11)') || m === '咬过的白萝卜')) return { kind: 'doing', step: { text: c.compHas('白萝卜') ? `先从伙伴${c.compHas('白萝卜')}身上取回白萝卜，确认说明是“咬过的白萝卜”` : '先找回最后那根咬过的白萝卜', tip: '要任务最后留下的咬过的白萝卜（19715），普通萝卜不能代替；丢失后不确定从哪拿' } };
         const shell = shellNeed(c); if (shell) return shell;
         return { kind: 'doing', step: { text: '带最后那根白萝卜找里拉拉说“啦啦”', where: at(7000, 83, 37, '里拉拉'), tip: '带着不可思议的贝壳和说明为“咬过的白萝卜”的白萝卜' }, reward: '里拉拉铠' }
       }
+      if (c.end(83) && c.memo('白萝卜').some(m => m.includes('(11/11)')))
+        return { kind: 'doing', step: { text: '保留最后一根咬过的白萝卜，先完成动物园交宠', requires: 'ld82' } }
       if (c.end(83)) return { kind: 'doing', step: { text: '带拉斯基和贝壳找里拉拉说“啦啦”，换完最后的白萝卜后跟踪「动物园跑掉的动物」', where: at(7000, 83, 37, '里拉拉') } }
       return laskiStep(c)
     },

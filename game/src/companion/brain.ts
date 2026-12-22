@@ -7,7 +7,6 @@
 //   4. 战斗结束（一方全倒、收到 BU 或 XYD）后发 EO（battleOut）退出战斗。
 import { bloodCommand } from '../ui/profession_training.ts';
 import { aiSetting } from '../ui/ai_setting.ts';
-import { loadBook } from '../ui/tactics_book.ts';
 import { tacticCommand } from '../ui/tactics.ts';
 import { trainingFor } from '../ui/training_store.ts';
 import type { Session } from '../net/session.ts';
@@ -169,7 +168,7 @@ export class CompanionBrain {
       if (!cmd && !plan?.blocked) cmd = tacticCommand(this.session.status, this.myNo, this.units.values(), this.mp, !!plan, plan?.helper?.no === this.myNo ? this.catches : undefined) ?? null;
       // 复活、补血、解异常（跟你的自动战斗同一套，同一回合别人管了的不重复）
       if (!cmd) cmd = supportAction({ myNo: this.myNo, units: this.units.values(), mp: this.mp, magics: this.session.status.magics, items: this.session.status.items, healBelow: 0.4 })?.cmd ?? null;
-      if (!cmd && !plan && aiSetting().bloodMp && !loadBook().active &&
+      if (!cmd && !plan && aiSetting().bloodMp &&
           this.mp < (this.session.status.player.maxMp ?? 0) * aiSetting().limit[1] / 100) {
         cmd = bloodCommand(this.session.status.proSkills, me, this.mp) ?? null;
       }

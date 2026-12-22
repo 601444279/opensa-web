@@ -47,6 +47,7 @@ export interface CompanionHost {
   onChange: () => void;
   /** 伙伴自己的状态包（P/I/K/W…）到了：人物、宠物、道具窗正在看伙伴时跟着重画 */
   onCompStatus?: (kind: string) => void;
+  onLearningPoints?: (name: string, gain: number) => void;
   /** 伙伴操作的结果说明（穿不上、骑不了的原因）：写在画面底下那一行 */
   onTip?: (msg: string) => void;
 }
@@ -437,6 +438,7 @@ export class CompanionManager {
         this.host.onCompStatus?.(k);
         this.host.onChange();
       },
+      onLearningPoints: gain => this.host.onLearningPoints?.(this.save.displayName, gain),
       onChat: (c) => {
         if (!c.speaker && c.text) {
           this.lastCompSysMsg = { text: c.text, at: Date.now() };

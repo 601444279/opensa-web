@@ -45,6 +45,7 @@ export interface BattleResult { gains: { pet: number; levelUp: boolean; exp: num
 export type Circuit = { seen: number; pity: number; points: number; village: number; cardState?: number; daily?: number; gear?: number; circuitGear?: number; guildGear?: number; angel?: number[]; dexAwards?: number };
 
 export interface SessionEvents {
+  onLearningPoints?: (gain: number) => void;
   onSelf?: (pos: SelfPos) => void;            // 自己的位置（登录、切地图、被服务端纠正时）
   onObjects?: (objs: WorldObject[]) => void;  // 视野里出现或更新的对象
   /** 事件标记：end[i]/now[i] 是第 i 组 32 个事件（事件 n 在第 n>>5 组第 n&31 位），来自补丁 0019 */
@@ -336,7 +337,12 @@ export class Session {
         title: readable(p[10] ?? ''), family: readable(p[14] ?? ''), prof: +(p[17] ?? 0) || 0, profLv: +(p[18] ?? 0) || 0, profPt: +(p[19] ?? 0) || 0 };
       out.push(o);
       if (o.kind === 1 && this.selfName && o.name === this.selfName) {
+        const previous = this.status.prof;
         this.status.prof = { cls: o.prof ?? 0, level: o.profLv ?? 0, point: o.profPt ?? 0 };
+        const current = this.status.prof;
+        if (current.cls && previous.cls === current.cls && current.point > previous.point) {
+          this.events.onLearningPoints?.(current.point - previous.point);
+        }
         me = true;
       }
     }

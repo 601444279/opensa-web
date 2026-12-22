@@ -1269,7 +1269,7 @@ export class Stage {
         a.vct = 73; a.stimer = 16;
         break;
       case 73:
-        if (!--a.stimer) { m.done = m.cnt; a.vct = 0; }
+        if (!--a.stimer) { m.done = m.cnt; a.vct = 0; a.faceHome(); }
         break;
       case 75: {  // 精灵：转回原朝向，在自己身上放特效（读 e 第一段），放完再在每个目标身上放（76、77）
         a.faceHome();
@@ -1855,6 +1855,15 @@ export class Stage {
     const r = Math.max(0, Math.min(3, row));
     return [tb[r * 2], tb[r * 2 + 1]];
   }
+  // 近距离急转时，固定转速会让镖绕目标打转。限制偏航在 45° 内，
+  // 让每一步都靠近目标，远处仍按原来的速度拐弯。
+  private steerBoomerang(f: Fly, x: number, y: number) {
+    radar2(f, x, y, f.turn);
+    const [to] = radar(f.x, f.y, x, y);
+    const offset = ((f.crs - to + 48) % 32) - 16;
+    if (Math.abs(offset) > 4) f.crs = (to + Math.sign(offset) * 4 + 32) % 32;
+    f.move();
+  }
   /** 回力镖（boomerang）：0 飞向第一个点（速度 40），1 拐向第二个点（减到 32），到了读目标；2 一个个追着打（加到 40），
    *  打完最后一个飞回出手的人，离 80 以内他挥手接（音效 14） */
   private flyBoomerang(f: Fly) {
@@ -1871,8 +1880,7 @@ export class Stage {
       case 1: {
         if (f.spd !== 32) f.spd--;
         const [px, py] = this.boomPoint(f.group === 1, a.no, f.row, true);
-        radar2(f, px, py, f.turn);
-        f.move();
+        this.steerBoomerang(f, px, py);
         if (Math.hypot(px - f.x, py - f.y) < 40) {
           const c = this.cmd!;
           const no = c.num();
@@ -1887,8 +1895,7 @@ export class Stage {
       case 2: {
         if (f.spd !== 40) f.spd++;
         const t = f.target!;
-        radar2(f, t.x, t.y, f.turn);
-        f.move();
+        this.steerBoomerang(f, t.x, t.y);
         const d = Math.hypot(t.x - f.x, t.y - f.y);
         if (d > 1000) {   // 原版：离得太远（大于 1000）直接挪到目标右上方，改成往回飞
           f.back = true; f.caught = false;

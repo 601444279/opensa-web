@@ -16,7 +16,8 @@ import { idle } from './idle.ts';
 import { autoCatch, estimateCatch } from './auto_catch.ts';
 import { battleSpeed } from './battle_speed.ts';
 import { petCommand } from './pet_ai.ts';
-import { beginSupportTurn } from './battle_support.ts';
+import { plans } from './tactics_book.ts';
+import { battleKind, beginSupportTurn } from './battle_support.ts';
 import { chooseAction, type AiUnit } from './battle_ai.ts';
 import { aiSetting } from './ai_setting.ts';
 import { imgButton, LH, LW, meta, pic, place, showBottomLine, U, uiUrl } from './skin.ts';
@@ -786,7 +787,7 @@ export class BattleUI {
     this.root.hidden = false;
     this.onSound('battleStart');
     this.resultBox.hidden = true;
-    this.log('遇到敌人了！');
+    this.log(aiMode.on ? '自动战斗 · '+plans[battleKind.plan] : '遇到敌人了！');
     this.holdUntil = 0; clearTimeout(this.holdTimer);
     this.introPlaying = true;
     this.root.classList.add('entering');

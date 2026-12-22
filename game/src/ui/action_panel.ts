@@ -104,7 +104,7 @@ export class ActionPanel {
       opt(`原地遇敌停手血量：${idle.hpLine}%`, '原地遇敌时，人或出战宠物的耐久力低于这条线、又没有回复手段，就停下来。点一下换 10%~50%。', () => idle.cycleHpLine()),
       opt(`路人：${on(crowd.on)}`, '路人：画面附近随机出现的路人（溜宠物、骑宠、组队、摆摊、聊天、坐着打招呼），不挡路。点摊主能买东西，点其他路人会说话。', () => crowd.set(!crowd.on), crowd.on ? 'lit' : ''),
       opt(`战斗速度：${battleSpeed.label}`, '战斗演出的快慢：1 倍是原版，点一下换 1 → 1.5 → 2 → 3 → 4 倍。', () => battleSpeed.cycle()),
-      opt('自动战斗设定…', '全队共用默认策略、日常练级或 Boss 攻坚，设置人物和战宠的行动顺序。', () => { this.close(); this.openAiSetting(); }),
+      opt('自动战斗设定…', '平时用日常练级，遇 Boss 自动切换攻坚，战后恢复。', () => { this.close(); this.openAiSetting(); }),
       note('── 人物动作 ──'),
       actGrid,
       opt('关　闭', '', () => this.close(), 'aqua'),

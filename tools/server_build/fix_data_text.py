@@ -23,6 +23,10 @@ import sys
 
 # (文件, 原行里能唯一认出这一行的字节片段, 整行换成的文字)
 FIXES = [
+    # 一楼和精灵王房间共用门外的返程落点，避免落在两道入洞守卫之间。
+    ('map/mapwarp.txt', b'NONE:NULL:32001,29,3:300,108,225:', 'NONE:NULL:32001,29,3:300,93,228:NULL'),
+    ('map/mapwarp.txt', b'NONE:NULL:32021,53,49:300,108,225:', 'NONE:NULL:32021,53,49:300,93,228:NULL'),
+    ('npc/genout/sikkoku.create', b'enemy=npcgen_warp|300|108|225', 'enemy=npcgen_warp|300|93|228'),
     # 吉鲁采石场、精灵之石、两位长老和扬恩米都。
     ('npc/giiru/event/event30_1', 'NomalMainMsg:我是吉鲁采石场的管'.encode('gbk'), 'NomalMainMsg:我是吉鲁采石场的管理人。这里很危险，别乱碰石头。,采石场里要当心落石。'),
     ('npc/giiru/event/event30_1', 'AcceptMsg:原来是我们打扰到精灵们的生活了摆？\\n我霹想说这里可以采取'.encode('gbk'), 'AcceptMsg:原来采石打扰了精灵的生活！我只顾着这里的吉鲁石纯度高，却没想到会伤害它们。'),

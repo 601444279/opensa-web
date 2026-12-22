@@ -38,6 +38,7 @@ export class DialogUI {
   get isOpen() { return this.current !== null || this.talkSpeaker !== null; }
   get isServerWindow() { return this.current !== null; }
 
+  onSkillGuide = () => {};
   exchangeInfo: (points: number) => string = () => '';
   requestExchange = () => {};
   refreshExchange() {
@@ -125,6 +126,16 @@ export class DialogUI {
     }
     const bar = document.createElement('div');
     bar.className = 'buttons';
+    if (w.seqno === 28700 && (w.buttons & BTN.OK) && /已就职(白狼勇士|暗灵法师|追猎者)。$/.test(w.text)) {
+      const hint = document.createElement('div');
+      hint.className = 'line';
+      hint.textContent = '本职业三位导师的技能，都能在萨村（108,28）找签到员旁的职业技能大师学习。';
+      box.append(hint);
+      const guide = document.createElement('button');
+      guide.textContent = '带路去学技能';
+      guide.onclick = () => { this.reply(BTN.OK, '0'); this.onSkillGuide(); };
+      bar.append(guide);
+    }
     const btns = BTN_LABEL.filter(([bit]) => (w.buttons & bit) || (petPool && (bit === BTN.PREV || bit === BTN.NEXT)));
     if (!btns.length) btns.push([BTN.CANCEL, '关闭']);
     for (const [bit, label] of btns) {

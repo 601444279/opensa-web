@@ -2,10 +2,10 @@ import type { StatusStore } from '../net/status.ts';
 import { dexKey } from '../store.ts';
 import type { Training } from './profession_training.ts';
 
-function key(s: StatusStore) {
+function key(s: Pick<StatusStore,'player'|'prof'>) {
   return dexKey('sa.training.' + JSON.stringify([s.player.name, s.prof.cls]));
 }
-export function trainingFor(s: StatusStore): Training {
+export function trainingFor(s: Pick<StatusStore,'player'|'prof'>): Training {
   try {
     const saved = JSON.parse(localStorage.getItem(key(s)) || 'null');
     if (s.player.name && Array.isArray(saved?.ids)) return saved;

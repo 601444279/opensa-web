@@ -98,9 +98,10 @@ export function petCommand(skills: PetSkill[], myNo: number, units: Iterable<Uni
   };
   // 全队共用规则，换宠后只用当前出战宠已学的招式。抓捕时上面已直接返回。
   const book = name && loadBook();
-  if (book && book.active) for (const r of book.pets[battleKind.plan(book.active)]) {
+  let useSystem = !book;
+  if (book) for (const r of book.pets[battleKind.plan]) {
     if (!triggered(r)) continue;
-    if (r.action === 'auto') break;
+    if (r.action === 'auto') { useSystem = true; break; }
     if (r.action === 'wait') return 'W|FF|FF';
     for (const k of available) {
       const g = groups.get(k.id);
@@ -123,8 +124,16 @@ export function petCommand(skills: PetSkill[], myNo: number, units: Iterable<Uni
       }
       if (foes.length < r.count) continue;
       const to = offensiveTarget(g, k.id, k.target, r);
-      if (to !== undefined) return cmd(k, to);
+      if (to !== undefined) {
+        const target = g === '普攻' && r.target === 'weak' ? sweepTarget(pet.no,field,atk ?? 0,to) ?? to : to;
+        return target < 0 ? 'W|FF|FF' : cmd(k,target);
+      }
     }
+  }
+  if (!useSystem) {
+    if (!normal) return 'W|FF|FF';
+    const target = sweepTarget(pet.no,field,atk ?? 0,enemy) ?? enemy;
+    return target < 0 ? 'W|FF|FF' : cmd(normal,target);
   }
   const low = allies.filter(u => u.hp < u.maxHp * 0.4 && !claim(u.no).heal && !claim(u.no).petHeal).sort((a,b) => a.hp/a.maxHp - b.hp/b.maxHp);
   const heal = available.find(k => groups.get(k.id) === '治疗' && k.target === 2)

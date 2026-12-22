@@ -1,13 +1,14 @@
-import { loadBook, triggered, type Action } from './tactics_book.ts';
+import { loadBook, rule, triggered, type Action } from './tactics_book.ts';
 import type { Magic, ProSkill, StatusStore } from '../net/status.ts';
-import { battleKind, ailments, CURES, cureMatches, F, healAmount, isHealMagic, isMirrorMagic, isReviveMagic, isWhole, petAidClaims, type SupUnit } from './battle_support.ts';
+import { battleKind, tryMirror, sweepTarget, ailments, CURES, cureMatches, F, healAmount, isHealMagic, isMirrorMagic, isReviveMagic, isWhole, petAidClaims, type SupUnit } from './battle_support.ts';
 import { bloodCommand, practiceTarget } from './profession_training.ts';
+import { trainingFor } from './training_store.ts';
 import { trialMeat } from './meat_keep.ts';
 
 const statusMagic = (m: Magic) => /状态/.test(m.memo) && /回复|解除/.test(m.memo) && !isReviveMagic(m) && !isHealMagic(m);
 const X = (n: number) => n.toString(16).toUpperCase();
 type Fighter = SupUnit & { name?: string; ride?: number; petHp?: number };
-type Status = Pick<StatusStore, 'items' | 'magics' | 'proSkills' | 'player'>;
+type Status = Pick<StatusStore, 'items' | 'magics' | 'proSkills' | 'player' | 'prof'>;
 
 // 定向战术可使用有特殊前提的技能，不把它们加入野战随机练习。
 function tacticTarget(k: ProSkill) {
@@ -58,7 +59,6 @@ export function sources(s: Status, a: Action) {
 export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, mp: number, catching: boolean, capture?: { trained: boolean }) {
   if (!s.player?.name || no < 0 || no >= 20) return;
   const book = loadBook();
-  if (!book.active) return;
   const units = [...field], lo = no < 10 ? 0 : 10, side = lo ? 21 : 20;
   const ours = units.filter(u => u.no >= lo && u.no < lo+10 && u.maxHp > 0);
   const alive = (u: Fighter) => u.hp > 0 && !(u.flags & F.DEAD);
@@ -67,9 +67,11 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
   const claim = petAidClaims(ours);
   const enemies = units.filter(u => u.no < 20 && (u.no < 10) !== (no < 10) && alive(u));
   const living = ours.filter(alive);
-  for (const r of book.people[battleKind.plan(book.active)]) {
-    if (!triggered(r)) continue;
+  // 规则都跳过时直接普攻，不能把没抽中的技能交回旧 AI 再抽。
+  const rows = book.people[battleKind.plan];
+  for (const r of [...rows, rule('attack',100,'weak')]) {
     const a = r.action;
+    if (a === 'mirror' ? !r.enabled || !r.chance : !triggered(r)) continue;
     if (a === 'auto') return;
     if (catching && a === 'mirror') continue;
     if (a === 'guard') {
@@ -90,7 +92,12 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
       if (catching || enemies.length < r.count) continue;
       const foe = enemies.sort((u,v) => (r.target === 'strong' ? -1 : 1)*(u.hp-v.hp))[0];
       if (!foe) continue;
-      if (a === 'attack') return 'H|'+X(foe.no);
+      if (battleKind.wild && trainingFor(s).enabled) return;
+      if (a === 'attack') {
+        const target = r.target === 'weak' ? sweepTarget(no,units,s.player.atk ?? 0,foe.no) ?? foe.no : foe.no;
+        return target < 0 ? 'G' : 'H|'+X(target);
+      }
+      if (battleKind.wild && a === 'skill' && !r.source && enemies.every(u => u.hp <= (s.player.atk ?? 0) * .75)) continue;
       const row = foe.no < 5 ? 25 : foe.no < 10 ? 26 : foe.no < 15 ? 23 : 24;
       if (a === 'ailment') {
         for (const m of spells) {
@@ -139,9 +146,9 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
       }
       continue;
     }
-    if ((a === 'mp' || a === 'blood') && !(mp < (s.player.maxMp ?? 0)*r.percent/100)) continue;
-    // 兼容旧策略在补气里指定嗜血成性。
-    if (a === 'blood' || (a === 'mp' && r.source === 'P11')) {
+    if (a === 'mp' && !(mp < (s.player.maxMp ?? 0)*r.percent/100)) continue;
+    // 只有明确指定嗜血成性才允许扣血换气。
+    if (a === 'mp' && r.source === 'P11') {
       const cmd = bloodCommand(s.proSkills, me, mp, catching);
       if (cmd) return cmd;
       continue;
@@ -154,7 +161,7 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
       const c = claim(u.no);
       if (a === 'revive') return !alive(u) && !c.revive;
       if (!alive(u)) return false;
-      if (a === 'mirror') return !!(u.flags & F.MIRROR_READY) && !c.mirror;
+      if (a === 'mirror') return !!(u.flags & F.MIRROR_READY);
       if (a === 'cure') return CURES.some(f => u.flags & f.flag && !(c.cure & f.flag));
       if (a === 'protect' && r.source && r.percent === 100) return true;
       return u.hp+c.heal < u.maxHp*r.percent/100;
@@ -184,10 +191,10 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
         .sort((a,b) => healAmount(b.memo)-healAmount(a.memo) || a.mp-b.mp)[0];
       const item = m ? undefined : (s.items ?? []).find(i => i && i.slot >= 9 && i.field !== 2 && allow('I'+i.name) && (i.target !== 0 || u.no === no));
       if (!m && !item) continue;
+      if (a === 'mirror' && !tryMirror(r.chance)) break;
       const whole = m && isWhole(m.target);
       for (const t of whole ? (a === 'revive' ? ours.filter(v=>!alive(v)) : living) : [u]) {
         const c = claim(t.no);
-        if (a === 'mirror') c.mirror = true;
         if (a === 'revive') c.revive = true;
         if (a === 'heal' || a === 'group') c.heal += healAmount((m || item!).memo);
         if (a === 'cure' && m) for (const f of CURES) if (cureMatches(m.memo,f.kw)) c.cure |= f.flag;

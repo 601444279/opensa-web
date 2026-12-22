@@ -615,6 +615,17 @@ html.skin body .fm-win > .sk-win.fm-frame { padding: 0; }
 .pf-hit, .pf-tabhit, .pf-row { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; min-width: 0; cursor: pointer; }
 .pf-hit:hover { outline: calc(var(--u) * 1) solid #fff; }
 .pf-row:hover { outline: calc(var(--u) * 1) solid #fff; }
+.pf-win button.pf-action.noskin {
+  width: calc(var(--u) * 86); height: calc(var(--u) * 30);
+  padding: 0; border: 0; box-shadow: none; cursor: pointer;
+  background: url(/api/ui/game/blank_plank.png) center / 100% 100% no-repeat;
+  font: 900 max(12px, calc(var(--u) * 13))/1 "PingFang SC", sans-serif; color: #40210e;
+  text-shadow: 0 1px #ffe6b8; -webkit-text-stroke: .16em #ffe6b8; paint-order: stroke fill;
+}
+.pf-win button.pf-action.pf-reset { color: #832d11; }
+.pf-win .pf-action:hover { filter: brightness(1.13); }
+.pf-win .pf-action:focus-visible { outline: 2px solid #ffdf75; }
+.pf-win .pf-action:active { transform: translateY(var(--u)); filter: brightness(.88); }
 .pf-row > .sv { position: absolute; }
 html.skin body #battle .submenu.pfbattle > .pf-name { color: #fff; }
 html.skin body #battle .submenu.pfbattle .sv { color: inherit; }

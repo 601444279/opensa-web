@@ -7,6 +7,7 @@
 // 画法和游戏画面一样是斜 45° 的菱形格子：x 往右上、y 往右下（原版 map.cpp camMapToGamen，原版地图窗 directdraw.cpp DrawAutoMapping 也是这个朝向），
 // 这样人物在画面上往哪走，小地图上的点就往哪走。（12-09 前画成了 x 往右下、y 往左下，整张转了 90°）
 import TILE_COLORS_RAW from '../data/tile_colors.json' with { type: 'json' };
+import { skillMaster } from './quest_handbook.ts';
 import { plazas } from './plazas.ts';
 import { crowd } from './crowd.ts';
 import type { World } from '../world/world.ts';
@@ -26,6 +27,7 @@ interface Landmark {
 }
 /** 露天 NPC 地标：[地图, 名字, x, y] */
 const NPC_MARKS: [number, string, number, number][] = [
+  [skillMaster.floor, skillMaster.who, skillMaster.x, skillMaster.y],
   [1000, '每日签到员', 110, 28],
   [1000, '神社交换所', 62, 92],
   [32021, '精灵王的使者', 35, 13],
@@ -353,13 +355,15 @@ export class MiniMap {
   }
 
   private hitTestLandmark(px: number, py: number): Landmark | null {
-    // 后画的在最上面，逆序检测
+    // 相邻 NPC 的点击半径会重叠，文字优先，图标按最近的中心选取。
+    let near: Landmark | null = null, best = Infinity;
     for (let k = this.hitTargets.length - 1; k >= 0; k--) {
       const h = this.hitTargets[k];
-      if (Math.hypot(px - h.px, py - h.py) <= h.r + 5) return h.lm;
       if (h.box && px >= h.box.x && px <= h.box.x + h.box.w && py >= h.box.y && py <= h.box.y + h.box.h) return h.lm;
+      const d = Math.hypot(px - h.px, py - h.py);
+      if (d <= h.r + 5 && d < best) { near = h.lm; best = d; }
     }
-    return null;
+    return near;
   }
 
   get bigOpen() { return !this.big.hidden; }

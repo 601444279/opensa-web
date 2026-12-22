@@ -8,7 +8,6 @@
 import { bloodCommand, type Training } from './profession_training.ts';
 import type { Item, Magic, PetSkill, ProSkill } from '../net/status.ts';
 import { attackMagic, healClaimed, isMirrorMagic, mpCost, supportAction, sweepTarget } from './battle_support.ts';
-import { loadBook } from './tactics_book.ts';
 import { petCommand } from './pet_ai.ts';
 
 /** 原版 AI_target 的取值（ai_setting.cpp TARGET_*） */
@@ -137,7 +136,7 @@ export function chooseAction(ctx: AiContext, set: AiSetting): AiResult {
       usedFirst = true;
       const m = magic(method[2]);
       // 回复类交给下面的辅助判断，避免开场强制给满血或倒下的目标补血。
-      if (m && !(isMirrorMagic(m) && loadBook().active) && !has(m.memo, '耐久力', '回复') && !has(m.memo, '气绝', '回复')) {
+      if (m && !isMirrorMagic(m) && !has(m.memo, '耐久力', '回复') && !has(m.memo, '气绝', '回复')) {
         if (enoughMp(m, ctx.mp)) {
           let t = -1;
           switch (tgt[2]) {
@@ -163,7 +162,7 @@ export function chooseAction(ctx: AiContext, set: AiSetting): AiResult {
       if (s) { safety = true; player = s.cmd; label = s.label; }
     }
     if (!player && ctx.mp < ctx.maxMp * limit[1] / 100) {
-      if (set.bloodMp && !loadBook().active && ctx.proSkills?.some(k => k?.use && k.id === 11)) {
+      if (set.bloodMp && ctx.proSkills?.some(k => k?.use && k.id === 11)) {
         const cmd = bloodCommand(ctx.proSkills, me, ctx.mp, ctx.catching);
         if (cmd) { player = cmd; label = '嗜血成性'; }
       } else {

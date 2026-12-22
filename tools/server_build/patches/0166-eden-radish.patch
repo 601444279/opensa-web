@@ -1,0 +1,15 @@
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -1382,6 +1382,12 @@
+   }
+   makeEscapeString(ITEM_getChar(item_index, ITEM_EFFECTSTRING),
+                    escapeeffectstring, sizeof(escapeeffectstring));
++  /* Eden zoo: distinguish identical radishes in the inventory, including old saves. */
++  int zooItem = ITEM_getInt(item_index, ITEM_ID);
++  if (zooItem == 19702 || zooItem == 19703)
++    strcpy(escapeeffectstring, zooItem == 19703 ? "\262\256\314\330\320\350\322\252\265\304\260\327\302\334\262\267" : "\306\325\315\250\260\327\302\334\262\267");
++  else if (zooItem >= 19705 && zooItem <= 19715)
++    snprintf(escapeeffectstring, sizeof(escapeeffectstring), "\322\247\271\375\265\304\260\327\302\334\262\267 (%d/11)", zooItem - 19704);
+ #ifdef _ITEM_COLOER
+   itemcolor = ITEM_getInt(item_index, ITEM_COLOER);
+ #else

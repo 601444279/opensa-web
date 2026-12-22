@@ -9,7 +9,7 @@ import type { ServerWindow } from '../net/session.ts';
 import type { ProSkill, StatusStore } from '../net/status.ts';
 import { LW, showBottomLine, uiUrl } from './skin.ts';
 import { FONT_PAL } from './panels.ts';
-import { SaWin, el, gbkLen, WHITE, GRAY } from './family.ts';
+import { SaWin, el, gbkLen, WHITE, GRAY, GREEN, YELLOW } from './family.ts';
 
 /** 原版 character.cpp 写死的职业名（pc.profession_class_name） */
 export const PROF_NAME = ['', '白狼勇士', '闇灵巫师', '追猎者'];
@@ -147,20 +147,28 @@ export class ProfessionUI {
   toggle(status = this.s) {
     if (this.win && this.viewed === status) { this.close(); this.onSe(203); return; }
     if (!status.prof.cls) return;
-    this.viewed = status;
-    const first = status.proSkills.find(k => k && practiceTarget(k)) ?? status.proSkills.find(Boolean);
-    this.tab = first ? Math.max(0, TAB_KIND.indexOf(first.kind)) : 1;
+    this.selectRole(status);
     this.onSe(202);
     this.render();
     this.onOpenChange(true);
+  }
+  private selectRole(status: StatusStore) {
+    this.viewed = status;
+    const first = status.proSkills.find(k => k && practiceTarget(k)) ?? status.proSkills.find(Boolean);
+    this.tab = first ? Math.max(0, TAB_KIND.indexOf(first.kind)) : 1;
   }
   close() {
     if (!this.win) return;
     this.win.remove(); this.win = null;
     if (!this.shop) this.onOpenChange(false);
   }
-  /** S|S 或 C 包更新了：窗口开着就重画 */
-  refresh() { if (this.win) this.render(); }
+  /** 随人物窗切换，只有换人时才重新选技能页。 */
+  refresh(status: StatusStore) {
+    if (!this.win) return;
+    if (!status.prof.cls) { this.close(); return; }
+    if (this.viewed !== status) this.selectRole(status);
+    this.render();
+  }
 
   private render() {
     this.win?.remove();
@@ -207,22 +215,24 @@ export class ProfessionUI {
   }
 
   // ======================== 技能店（WN 42） ========================
-  private shop: { learner?: string; balance?: number; points?: number; w: ServerWindow; npc: string; msg: string; list: { name: string; price: number; memo: string; icon: number }[]; page: number; win: SaWin } | null = null;
+  private shop: { pick?: string; states: string[]; learner?: string; balance?: number; points?: number; w: ServerWindow; npc: string; msg: string; list: { name: string; price: number; memo: string; icon: number }[]; page: number; win: SaWin } | null = null;
   private shopAsk: SaWin | null = null;
   handle(w: ServerWindow): boolean {
     if (w.type !== 42) return false;
     const p = w.text.split('|');
     if (p[0] !== '1') return true;
     const meta = p.at(-4) === '@learner' ? p.splice(-4) : [];
+    const marker = p.indexOf('@master');
+    const [, pick, ...states] = marker < 0 ? [] : p.splice(marker);
     const list: { name: string; price: number; memo: string; icon: number }[] = [];
     for (let i = 3; i + 3 < p.length + 1; i += 4) { if (!p[i]) break; list.push({ name: p[i], price: +p[i + 1] || 0, memo: p[i + 2] ?? '', icon: +p[i + 3] || 0 }); }
-    const page = this.shop?.w.objindex === w.objindex ? this.shop.page : 0;
+    const page = this.shop?.w.objindex === w.objindex && this.shop.pick === pick ? this.shop.page : 0;
     this.shop?.win.remove();
     this.closeAsk();
     const win = new SaWin(this.host, 'proshop', 432, 420, 'c', 26139);
     win.box.classList.add('pf-win');
     const first = !this.shop;
-    this.shop = { w, learner: meta[1], balance: meta.length ? +meta[2] : undefined, points: +meta[3], npc: p[1] ?? '', msg: (p[2] ?? '').replace(/\\n/g, '\n'), list, page, win };
+    this.shop = { w, pick, states, learner: meta[1], balance: meta.length ? +meta[2] : undefined, points: +meta[3], npc: p[1] ?? '', msg: (p[2] ?? '').replace(/\\n/g, '\n'), list, page, win };
     this.renderShop();
     if (first) { this.onSe(202); this.onOpenChange(true); }
     return true;
@@ -244,27 +254,61 @@ export class ProfessionUI {
     const pages = Math.max(1, Math.ceil(sh.list.length / 8));
     const t = txt(w.box, sh.learner ? `${sh.learner} · 学习点 ${sh.points}` : sh.npc, 0, 18, 432, WHITE, 'center');
     t.style.width = 'calc(var(--u) * 432)';
-    sh.msg.split('\n').slice(0, 2).forEach((l, i) => txt(w.box, l, 18, 48 + i * 18, 400));
-    txt(w.box, `${sh.learner ? '主角' : '金钱'} ${gold}Ｓ`, 244, 84, 170).classList.add('pre');
+    if (sh.pick) {
+      txt(w.box, `主角石币  ${gold.toLocaleString('en-US')}`, 32, 48, 182, YELLOW);
+      txt(w.box, '绿色已学会', 32, 69, 72, GREEN);
+      txt(w.box, '灰色暂不可学', 110, 69, 96, GRAY);
+      const change = w.tbtn('切换角色', 222, 51, () => {
+        this.closeShop();
+        this.onReply(sh.w, 0, 'switch');
+      });
+      const reset = w.tbtn('技能洗点', 318, 51, () => {
+        const count = sh.states.filter(state => state === '已学会').length;
+        if (!count) { showBottomLine('还没有学过职业技能。'); return; }
+        this.closeAsk();
+        const a = this.shopAsk = new SaWin(this.host, 'proask', 512, 128, 'c', 'stone');
+        a.clear();
+        a.box.style.zIndex = '18';
+        txt(a.box, `重置【${sh.learner}】全部 ${count} 项职业技能？`, 20, 18, 470);
+        txt(a.box, `免费返还 ${count} 点学习点。职业等级保留，熟练度清空。`, 20, 40, 470);
+        txt(a.box, '已花石币不退，重学照常收费。此操作无法撤销。', 20, 62, 470);
+        a.btn(26094, null, 171, 102, '是', '确认洗点。', () => {
+          this.closeShop();
+          this.onReply(sh.w, 0, `reset|${sh.pick}|${count}`);
+        });
+        a.btn(26095, null, 341, 102, '否', '取消洗点。', () => this.closeAsk());
+      });
+      change.classList.add('noskin', 'pf-action');
+      reset.classList.add('noskin', 'pf-action', 'pf-reset');
+      change.title = '选择本人或在队伙伴学习技能';
+      reset.title = '免费重置所选角色的全部职业技能，清空熟练度';
+    } else {
+      sh.msg.split('\n').slice(0, 2).forEach((l, i) => txt(w.box, l, 18, 48 + i * 18, 400));
+      txt(w.box, `主角石币 ${gold}`, 244, 80, 170);
+    }
     const go = (d: number) => () => { const np = Math.min(pages - 1, Math.max(0, sh.page + d)); if (np !== sh.page) { sh.page = np; this.onSe(217); this.renderShop(); } };
     w.btn(26180, 26181, 32 + 20, 100, '上一页', '上一页。', go(-1));
     w.btn(26182, 26183, 200 + 20, 100, '下一页', '下一页。', go(1));
-    txt(w.box, `${String(sh.page + 1).padStart(2)}/${String(pages).padStart(2)} 页`, 66, 92, 80).classList.add('pre');
+    txt(w.box, `${sh.page + 1} / ${pages} 页`, 76, 93, 120, WHITE, 'center');
     const info = el('div', 'pf-info'); w.box.append(info);
     sh.list.slice(sh.page * 8, sh.page * 8 + 8).forEach((k, i) => {
       const n = sh.page * 8 + i;
-      const poor = k.price > gold;
+      const reason = sh.states[n] || (k.price > gold ? '主角石币不足' : '');
+      const learned = reason === '已学会';
+      const color = learned ? GREEN : reason ? GRAY : WHITE;
       const row = abs(el('button', 'pf-row noskin'), 32, 116 + i * 21, 372, 20);
       row.type = 'button';
-      row.append(txt(row, k.name, 2, 3, 240, poor ? GRAY : WHITE), txt(row, String(k.price), 280, 3, 80, poor ? GRAY : WHITE, 'right'));
+      txt(row, k.name, 2, 3, 172, color);
+      if (sh.pick && reason) txt(row, reason.length > 6 ? '前置不足' : reason, 174, 3, 104, color);
+      txt(row, String(k.price), 280, 3, 80, color, 'right');
       row.onpointerenter = () => {
         info.replaceChildren();
         if (k.icon) info.append(iconImg(k.icon, 58, 340));
-        wrapGbk(k.memo, 46).slice(0, 4).forEach((l, j) => txt(info, l, 120, 308 + j * 20, 290));
+        wrapGbk(reason && !learned ? reason + '。' + k.memo : k.memo, 46).slice(0, 4).forEach((l, j) => txt(info, l, 120, 308 + j * 20, 290));
       };
       row.onclick = (e) => {
         e.stopPropagation();
-        if (poor) { this.onSe(220); return; }
+        if (reason) { this.onSe(220); showBottomLine(reason); return; }
         this.onSe(217);
         this.askBuy(n, k.name, k.price);
       };
@@ -279,11 +323,11 @@ export class ProfessionUI {
     a.clear();
     a.box.style.zIndex = '18';
     const me = this.shop?.learner ?? this.s.player.name ?? '';
-    txt(a.box, `让[${me}]将[${name}]`, 20, 20, 470);
-    txt(a.box, this.shop?.learner ? `学起来吗？主角支付 ${price} 石币，学习点扣本人。` : '学起来吗？', 20, 40, 470);
+    txt(a.box, `让【${me}】学习【${name}】？`, 20, 20, 470);
+    txt(a.box, `主角支付 ${price} 石币，学习者消耗 1 点学习点。`, 20, 40, 470);
     a.btn(26094, null, Math.round(512 / 3), 72, '是', '学这个技能。', () => {
       const sh = this.shop; this.closeAsk();
-      if (sh) this.onReply(sh.w, 0, `${n + 1}|${price}`);
+      if (sh) this.onReply(sh.w, 0, `${n + 1}|${price}` + (sh.pick ? `|${sh.pick}` : ''));
     });
     a.btn(26095, null, Math.round(512 / 3 * 2), 72, '否', '不学了。', () => { this.onSe(203); this.closeAsk(); });
   }

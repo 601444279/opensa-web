@@ -203,7 +203,11 @@ def _floors():
         pass
     try:
         seen_src = set()
-        for line in (SERVER_DATA / "map" / "mapwarp.txt").read_bytes().decode("gbk", "replace").splitlines():
+        # 导航和服务端使用同一份修正后的传送表。
+        warp_file = GMSV_DIR / "data" / "map" / "mapwarp.txt"
+        if not warp_file.is_file():
+            warp_file = SERVER_DATA / "map" / "mapwarp.txt"
+        for line in warp_file.read_bytes().decode("gbk", "replace").splitlines():
             p = line.strip().split(":")
             if len(p) < 4 or (p[0], p[1]) != ("NONE", "NULL"):
                 continue

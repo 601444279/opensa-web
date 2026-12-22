@@ -1,5 +1,6 @@
 // 目录只写玩法规则。目标、条件、奖励与进度由任务卡和图鉴提供。
 import type { Where } from './quest.ts';
+export const skillMaster = { floor:1000, x:108, y:28, who:'职业技能大师' };
 const shrine = { floor:1000, x:62, y:92, who:'萨村神社交换所' };
 interface Chapter {
   places?: Where[];
@@ -29,6 +30,7 @@ export const HANDBOOK: Record<string, Chapter[]> = {
     { title:'四村宠物委托 · 交宠换报酬', guide:'先看各村的品种和数量，再买对应委托书。交付会收走宠物，先寄存想保留的同种宠。', quests:activities('pet-1009','pet-2009','pet-3009','pet-4009'), dex:['野外'] },
     { title:'料理 · 五种肉与宴会', guide:'五种肉先接合约再备菜。宴会另备五道料理，一次交齐。', quests:activities('meat','banquet') },
     { title:'手套 · 龙骨与水蓝', guide:'两种手套各需五份指定材料和5万石币，按目标选一位工匠。', quests:activities('glove-100','glove-200') },
+    { title:'职业技能 · 集中学习', guide:'就职后到萨村（108,28）签到员旁找职业技能大师。选本人或在队伙伴，按职业列出三位导师的技能。绿色已学会，灰色可查看缺什么。主角统一支付石币，学习者消耗自己的学习点，点「切换角色」可换人。点「技能洗点」免费重置所选角色全部职业技能，返还学习点，清空熟练度。已花石币不退，重学照常收费。', places:[skillMaster] },
     { title:'职业进阶装备 · 13级和26级', guide:'就职先领入门装，阳焰、月神、星河找公会凯莉制作。职业13级和26级各领一套。回原公会找导师，选本人或同行伙伴，点「领取进阶装备」。学习点可正常花。按顺序领取，背包满或错过上一档可再对话补领。退职不重置。萨贝多、宝斯、伊斯卡在萨村签到员（110,28）处每件75分兑换。', quests:['gear-mastery-1','gear-mastery-2','gear-mastery-3','tjob'] },
     { title:'四属性精工与职业装备制作', guide:'先选装备系列，核对配方再交材料。职业装备找自己公会的凯莉，进阶奖励请看「活动玩法」里的职业进阶装备。', quests:activities('forge-3200','forge-30307','forge-30503','forge-31901','guild') },
     { title:'参观券换新与招待室离场', guide:'这两项只为已有旧券或已在招待室的玩家提供帮助。想进入饲养丛林，请看「宠物获取」。', quests:activities('ticket','reception') },

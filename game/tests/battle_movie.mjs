@@ -94,3 +94,25 @@ test('可套镜子的标记不显示冰爆术或覆盖中毒', () => {
   assert.equal(bcStatus(1 << 19),0);
   assert.equal(bcStatus((1 << 19) | 8),1);
 });
+
+test('骑乘回力镖从两排边位起手，逐个命中后归位并继续下一条演出', () => {
+  for (const [line,expected] of [
+    ['BO|a0|r13|f4|d78|p0|r11|f2|d66|p0|rF|f4|d81|p0|r10|f20|d0|p0|r12|f2|d68|p0|FF|',[120,102,129,0,104]],
+    ['BO|a0|rE|f4|d91|p0|rA|f20|d0|p0|rB|f20|d0|p0|rD|f20|d0|p0|FF|',[145,0,0,0,0]],
+  ]) {
+    const stage=new Stage({sound(){},other(){},loadSpr:async()=>null});
+    const a=new Actor(0,540,352,3,500,500);
+    stage.actors.set(0,a);
+    for (const [i,no] of [19,17,15,16,18,14,12,10,11,13].entries()) {
+      const k=4-i%5;
+      stage.actors.set(no,new Actor(no,(i<5?158:50)+65*k,(i<5?288:244)-36*k,7,500,500));
+    }
+    stage.play(line+'BH|a0|rA|f0|d5|p0|FF|');
+    for(let i=0;stage.playing && i<400;i++) stage.tick();
+    assert.equal(stage.playing,false);
+    assert.deepEqual([a.vct,a.dir,a.boom,stage.flies.length],[0,a.baseDir,null,0]);
+    const ids=line.includes('r13|')?[19,17,15,16,18]:[14,12,10,11,13];
+    assert.deepEqual(ids.map(no=>500-stage.actors.get(no).life-(no===10?5:0)),expected);
+    assert.equal(stage.actors.get(10).life,495);
+  }
+});

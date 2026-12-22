@@ -6,7 +6,6 @@
 // 几个人同一回合下指令时会“登记”给谁补了多少、复活了谁、解了谁，后面的人看到已经有人管了就不重复（老板：几个队友一起给我加血浪费）。
 import { practiceTarget, type Training } from './profession_training.ts';
 import type { Item, Magic, ProSkill } from '../net/status.ts';
-import { loadBook } from './tactics_book.ts';
 import { trialMeat } from './meat_keep.ts';
 import { has, MT } from './battle_ai.ts';
 
@@ -34,25 +33,43 @@ export interface SupUnit { no: number; hp: number; maxHp: number; flags: number 
 
 // ---------- 这场仗是不是 boss 战（服务端开战 EN 的 result：6 = BATTLE_TYPE_BOSS_BATTLE，跟 NPC 打起来的；路上遇敌是 1） ----------
 let boss = false, wild = false;
+export const planChanges = new EventTarget();
+function setBoss(value: boolean) {
+  if (boss === value) return;
+  boss = value;
+  planChanges.dispatchEvent(new Event('change'));
+}
 export const battleKind = {
   get boss() { return boss; },
-  // 只临时替换日常页，不改角色保存的方案。
-  plan(active: number) { return boss && active === 1 ? 2 : active; },
-  end() { boss = wild = false; claims.clear(); },
+  get wild() { return wild; },
+  get plan() { return boss ? 2 : 1; },
+  end() { wild = false; setBoss(false); resetTurn(-1); },
   /** 你自己的 EN 回复：以它为准 */
-  fromOwner(result: number) { if (result > 0) { wild = result === 1; boss = result === 6; claims.clear(); } },
+  fromOwner(result: number) { if (result > 0) { wild = result === 1; setBoss(result === 6); resetTurn(-1); } },
   /** 伙伴的 EN 回复：只认 boss（队员收到的类型不一定准） */
-  fromCompanion(result: number) { if (result === 6) boss = true; },
+  fromCompanion(result: number) { if (!wild && result === 6) setBoss(true); },
 };
 
 // ---------- 同一回合谁管了谁 ----------
 // 认“同一回合”不能按时间：伙伴收到消息就下指令，你的自动战斗要等演出放完，能差好几秒。
 // 即使血量没有变化，下一回合也要允许重试未成功的复活。
 let claimTurn = -1;
-export function beginSupportTurn(turn: number) {
-  if (turn !== claimTurn) { claimTurn = turn; claims.clear(); }
+// 同回合不同客户端的血量快照可能不同，镜子只随回合重置。
+let mirrorRolled = false;
+function resetTurn(turn: number) {
+  claimTurn = turn;
+  claims.clear();
+  mirrorRolled = false;
 }
-interface Claim { covered?: boolean; mirror?: boolean; controlled?: boolean; heal: number; petHeal?: boolean; revive: boolean; cure: number }
+export function tryMirror(chance: number) {
+  if (mirrorRolled) return false;
+  mirrorRolled = true;
+  return chance === 100 || Math.random()*100 < chance;
+}
+export function beginSupportTurn(turn: number) {
+  if (turn !== claimTurn) resetTurn(turn);
+}
+interface Claim { covered?: boolean; controlled?: boolean; heal: number; petHeal?: boolean; revive: boolean; cure: number }
 const claims = new Map<number, Claim>();
 let roundSig = '';
 function syncRound(units: Pick<SupUnit, 'no' | 'hp'>[]) {
@@ -277,25 +294,6 @@ export function attackMagic(o: { myNo: number; units: Iterable<SupUnit>; mp: num
   const enemyLo = o.myNo < 10 ? 10 : 0;
   const units = [...o.units];
   const alive = units.filter(u => u.no >= enemyLo && u.no < enemyLo + 10 && u.hp > 0 && !(u.flags & F.DEAD));
-  // 先取人、宠各自当前 HP 最低的一位，再检查镜子，避免给全队逐个套镜。
-  const mirrors = affordable.filter(m => isMirrorMagic(m) && (m.target === MT.OTHER || isWhole(m.target)));
-  // 自定义方案只允许镜子规则主动施放，避免默认策略绕过停用、目标或概率。
-  if (boss && mirrors.length && alive.length && !loadBook().active) {
-    const lo = enemyLo === 10 ? 0 : 10;
-    const allies = units.filter(u => u.no >= lo && u.no < lo + 10 && u.maxHp > 0);
-    syncRound(allies);
-    const living = allies.filter(u => u.hp > 0 && !(u.flags & F.DEAD)).sort((a,b) => a.hp - b.hp || a.no - b.no);
-    const targets = [living.find(u => u.no < lo + 5), living.find(u => u.no >= lo + 5)]
-      .filter((u): u is SupUnit => !!u && !!(u.flags & F.MIRROR_READY) && !claimOf(u.no).mirror);
-    if (targets.length) {
-      const single = mirrors.find(m => m.target === MT.OTHER);
-      const whole = mirrors.find(m => isWhole(m.target));
-      const m = targets.length > 1 && whole ? whole : single ?? mirrors[0];
-      const group = isWhole(m.target);
-      for (const u of group ? living : [targets[0]]) claimOf(u.no).mirror = true;
-      return `J|${X(m.slot)}|${X(group ? (lo === 0 ? 20 : 21) : targets[0].no)}`;
-    }
-  }
   if (!boss) {
     if (!alive.length) return null;
     const plan = o.training;

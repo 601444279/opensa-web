@@ -161,7 +161,7 @@ test('上回合队友倒下，其余满血，先复活，不能复活就不放�
   assert.equal(act(100),undefined);
 });
 
-test('镜子保护人、宠各自当前血最少的一位，跨回合看剩余反射，不顺延到其他人', () => {
+test('没有战术指令时不额外给人宠套镜子', () => {
   const ready = 1 << 19;
   const mirror = {slot:2,name:'镜子的精灵 Lv2',memo:'攻击反射2次 (单人)',target:1,mp:10,field:1};
   const units = [unit(0),unit(1),unit(2),unit(5),unit(6),unit(10)].map(u=>({...u,flags:ready}));
@@ -177,17 +177,16 @@ test('镜子保护人、宠各自当前血最少的一位，跨回合看剩余�
   battleKind.fromOwner(6);
   beginSupportTurn(1);
   assert.equal(cast(0,[mirror,{...mirror,name:'滋润的精灵',memo:'耐久力回复 100'}],19),null);
-  assert.equal(cast(0),'J|2|1');
-  assert.equal(cast(1),'J|2|6');
+  assert.equal(cast(1),null);
   assert.equal(cast(0),null);
   beginSupportTurn(2);
   units[1].flags=units[4].flags=0;
   assert.equal(cast(0),null);
   units[4].flags=ready;
-  assert.equal(cast(0),'J|2|6');
+  assert.equal(cast(0),null);
   beginSupportTurn(3);
   units[1].flags=ready;
-  assert.equal(cast(0,[mirror,{...mirror,name:'全体镜子的精灵 Lv1',slot:3,target:8}]),'J|3|14');
+  assert.equal(cast(0,[mirror,{...mirror,name:'全体镜子的精灵 Lv1',slot:3,target:8}]),null);
   assert.equal(cast(1),null);
 });
 
@@ -201,8 +200,7 @@ test('反方站位自动镜子不抢急救、抓宠，混乱仍指向对方', t 
   assert.equal(chooseAction(ctx,set).player,'J|1|F');
   units.get(15).hp=100;
   assert.equal(chooseAction({...ctx,catching:true},set).player,'H|0');
-  assert.equal(chooseAction(ctx,set).player,'J|0|A');
-  assert.equal(chooseAction(ctx,set).player,'J|0|F');
+  assert.equal(chooseAction(ctx,set).player,'H|0');
   ctx.magics.push({...mirror,slot:2,name:'混乱的精灵 Lv1',memo:'混乱状态 3回合前后 (单人)'});
   assert.equal(chooseAction(ctx,set).player,'J|2|0');
 });
@@ -287,7 +285,7 @@ test('练习校验敌我阵营、排号、控制和危险技能，低熟练度�
   assert.equal(cast(0,10,6,1),'P|1|A');
 });
 
-test('默认策略可切换补气方式，学会换气后低血不消耗气瓶',()=>{
+test('原版细项可切换补气方式，学会换气后低血不消耗气瓶',()=>{
   const me=unit(0), ctx={myNo:0,units:new Map([[0,me],[10,unit(10)]]),mp:0,maxMp:100,
     items:[{slot:8,memo:'气力回复100'}],magics:[],hasBattlePet:false,petSkills:[],first:false,
     proSkills:[{slot:1,id:11,mp:0,use:1,level:1}]};
