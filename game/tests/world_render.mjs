@@ -336,3 +336,19 @@ test('队长碰墙被拉回时，队友退回预测前的位置',()=>{
   w.applyAction({id:'a',action:31,x:92,y:99,dir:2});
   assert.deepEqual([...w.actors.values()].map(a=>a.gx),[92,91,90]);
 });
+
+test('碰撞纠正迟到两步或中途折返时，恢复仍在场的队友',()=>{
+  for(const dest of [94,92]){
+    const w=scene(501,120);
+    w.selfName='a';
+    w.setObjects(['a','b','c'].map((id,i)=>({id,name:id,kind:1,x:92-i,y:99,dir:2,gfx:0})));
+    w.setParty(['a','b','c']);
+    w.self.stepTo(93,99,2);
+    w.followChain(92,99);
+    w.self.stepTo(dest,99,dest===94?2:6);
+    w.followChain(93,99);
+    w.removeObjects(['c']);
+    w.applyAction({id:'a',action:31,x:92,y:99,dir:2});
+    assert.deepEqual([...w.actors.values()].map(a=>a.gx),[92,91]);
+  }
+});
