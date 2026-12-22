@@ -1,14 +1,18 @@
-# 从 v8.0.3 至 v8.0.16 更新到 v8.0.17
+# 从 v8.0.3 至 v8.0.17 更新到 v8.0.18
 
-打开游戏网页，在登录页右下角查看「当前版本 v8.0.17」。这里显示本次加载的游戏网页版本，高清素材包单独更新。若仍显示旧版或没有版本号，请确认已运行更新程序并重启游戏，再按 Ctrl + F5（Mac 用 Command + Shift + R）刷新。无需清除网站数据。
+打开游戏网页，在登录页右下角查看「当前版本 v8.0.18」。这里显示本次加载的游戏网页版本，高清素材包单独更新。若仍显示旧版或没有版本号，请确认已运行更新程序并重启游戏，再按 Ctrl + F5（Mac 用 Command + Shift + R）刷新。无需清除网站数据。
 
-先让角色回到记录点再下线。Mac 沿用根目录的 `单机数值.cf`，Windows 从同目录已有的 Update804 至 Update816 中选版本最高的一份迁移倍率。使用自定义数值的玩家请先备份该文件，更新后核对 Update817 里的数值。无需重下高清包。
+先让角色回到记录点再下线。Mac 沿用根目录的 `单机数值.cf`，Windows 从同目录已有的 Update804 至 Update817 中选版本最高的一份迁移倍率。使用自定义数值的玩家请先备份该文件，更新后核对 Update818 里的数值。无需重下高清包。
 
-1. 首次安装请先按 [Windows](windows.md) 或 [Mac](mac.md) 教程装好 v8.0.3，启动一次再正常退出。已经装过 v8.0.3 至 v8.0.16 的玩家直接继续。更早的版本请先备份，本补丁需要 v8.0.3 完整包。
+1. 首次安装请先按 [Windows](windows.md) 或 [Mac](mac.md) 教程装好 v8.0.3，启动一次再正常退出。已经装过 v8.0.3 至 v8.0.17 的玩家直接继续。更早的版本请先备份，本补丁需要 v8.0.3 完整包。
 2. Windows 双击 Stop-Windows.cmd，另存一份 `Saves/latest.tgz`，保留 Docker 数据卷 `opensa-data-80`。Mac 双击「停止游戏.command」，另存一份 `upstream/_run/saac` 文件夹。
-3. [下载两个系统通用的更新包](https://github.com/601444279/opensa-web/releases/download/v8.0.17/OpenSA-Update-8.0.17.zip)，全部解压。把整个 **Update817** 文件夹放进原来的游戏目录，和 `base.tar.xz` 放在同一层。不要多套一层文件夹。
-4. 打开 **Update817**。Windows 保持 Docker Desktop 运行，双击 **Install-Windows.cmd**。Mac 双击 **安装更新.command**，首次安装此补丁会重新编译服务端。安装完成自动启动。
-5. 核对右下角版本号后，用原账号登录，确认角色和进度。以后照常双击原目录的 Start-Windows.cmd 或「开始游戏.command」。请保留 Update817 文件夹，Windows 每次启动都要读取它。
+3. [下载两个系统通用的更新包](https://github.com/601444279/opensa-web/releases/download/v8.0.18/OpenSA-Update-8.0.18.zip)，全部解压。把整个 **Update818** 文件夹放进原来的游戏目录，和 `base.tar.xz` 放在同一层。不要多套一层文件夹。
+4. 打开 **Update818**。Windows 保持 Docker Desktop 运行，双击 **Install-Windows.cmd**。Mac 双击 **安装更新.command**，从 v8.0.17 升级可沿用原服务端。安装完成自动启动。
+5. 核对右下角版本号后，用原账号登录，确认角色和进度。以后照常双击原目录的 Start-Windows.cmd 或「开始游戏.command」。请保留 Update818 文件夹，Windows 每次启动都要读取它。
+
+## v8.0.18 操作修复
+
+修复 Firefox 和 Zen 中双击道具无法装备或使用的问题。队伍里有伙伴时，人物切换按钮不再挡住宠物加工和料理菜单。
 
 ## v8.0.17 玩法速查
 
