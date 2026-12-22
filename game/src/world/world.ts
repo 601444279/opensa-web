@@ -586,7 +586,7 @@ export class World {
   selfName = '';
   /** 队伍：对象编号，第一个是队长（来自服务端 N 状态）。没组队时为空 */
   private party: string[] = [];
-  private predictedStep?: { x: number; y: number; followers: { actor: Actor; x: number; y: number; dir: number }[] };
+  private predictedSteps: { x: number; y: number; followers: { id: string; actor: Actor; x: number; y: number; dir: number }[] }[] = [];
   /** 组队时自己跟着队长走，被拉着走到了 (x,y)（服务端那边同样会挪，不另外发消息） */
   onFollowStep: (x: number, y: number) => void = () => {};
   /** 点了别的玩家：走到旁边、面朝他之后，弹出“组队/交易”小菜单 */
@@ -829,7 +829,7 @@ export class World {
       this.path = []; this.steppedOnto = false;
       // 旧地图上的人马上从名单里拿掉（新地图的人可能在下地图文件时就到了），画面上等黑幕拉上再删
       const old = [...this.actors.values()];
-      this.predictedStep = undefined;
+      this.predictedSteps.length = 0;
       this.actors.clear(); this.self = null;
       // 先拉黑幕（旧地图淡出），新地图画好再淡入
       const hadMap = !!this.map;
@@ -852,6 +852,7 @@ export class World {
       this.steppedOnto = false;
       if (!data) this.onInfo(`地图 ${pos.floor} 在原版客户端里没有对应文件`);
     } else if (this.self && (Math.abs(this.self.gx - pos.x) > 1 || Math.abs(this.self.gy - pos.y) > 1)) {
+      this.predictedSteps.length = 0;
       this.path = []; this.self.teleport(pos.x, pos.y);   // 服务端把我放到了别处，以服务端为准
     }
     if (changedMap) { this.toneAt = { x: -999, y: -999 }; this.tones = null; }
@@ -935,6 +936,7 @@ export class World {
 
   /** 服务端直接告诉我在哪（XYD）：以它为准 */
   placeSelf(x: number, y: number, dir: number) {
+    this.predictedSteps.length = 0;
     if (!this.self && !this.switching && this.map) { this.selfFix++; this.restoreSelf(x, y, dir); }
     const me = this.self;
     if (!me) return;
@@ -958,13 +960,14 @@ export class World {
     // 31 = CHAR_ACTWARP：服务端直接把人放到 x,y（走路被拒时也会发这个把自己拉回真实位置）
     if (ev.action === 31) {
       if (a === this.self) {
-        if (a.gx === ev.x && a.gy === ev.y) return;
+        const step = this.predictedSteps.find(s => s.x === ev.x && s.y === ev.y);
+        if (!step && a.gx === ev.x && a.gy === ev.y) return;
         this.corrections++;
         // 队长撞墙时服务端只纠正队长，队友并没有走这一步。
-        const step = this.predictedStep;
-        this.predictedStep = undefined;
-        if (step && step.x === ev.x && step.y === ev.y) {
-          for (const { actor, x, y, dir } of step.followers) {
+        this.predictedSteps.length = 0;
+        if (step) {
+          for (const { id, actor, x, y, dir } of step.followers) {
+            if (this.actors.get(id) !== actor) continue;
             actor.teleport(x, y);
             actor.face(dir);
           }
@@ -996,7 +999,7 @@ export class World {
   /** 服务端的队伍名单变了（对象编号，队长在前） */
   setParty(ids: string[]) {
     for (const id of this.party) if (ids.length < 2 || !ids.includes(id)) this.actors.get(id)?.spread(0, 0, Infinity);
-    if (ids.length !== this.party.length || ids.some((id, i) => id !== this.party[i])) this.predictedStep = undefined;
+    if (ids.length !== this.party.length || ids.some((id, i) => id !== this.party[i])) this.predictedSteps.length = 0;
     this.party = ids;
     if (this.isFollower) { this.path = []; this.marker.visible = false; this.pendingTalk = null; }
   }
@@ -1040,7 +1043,12 @@ export class World {
    *  和服务端一样（char_walk.c CHAR_walk_init：每个队员朝前一个人原来的位置走一步），服务端不会把队员的走动发给队里的人，
    *  原版客户端也是自己让队员跟上（map.cpp goFrontPartyCharacter）。 */
   private followChain(lx: number, ly: number) {
-    this.predictedStep = this.isFollower ? undefined : { x: lx, y: ly, followers: [] };
+    // 正常走路没有逐步确认，保留最近八步以处理迟到的碰撞纠正。
+    const step = this.isFollower ? undefined : { x: lx, y: ly, followers: [] as typeof this.predictedSteps[number]['followers'] };
+    if (step) {
+      this.predictedSteps.unshift(step);
+      if (this.predictedSteps.length > 8) this.predictedSteps.pop();
+    }
     let px = lx, py = ly;
     for (const id of this.party.slice(1)) {
       const a = this.actors.get(id);
@@ -1049,7 +1057,7 @@ export class World {
       const dx = Math.sign(px - ox), dy = Math.sign(py - oy);
       if (!dx && !dy) { px = ox; py = oy; continue; }
       const d = DIRS.findIndex(([x, y]) => x === dx && y === dy);
-      this.predictedStep?.followers.push({ actor: a, x: ox, y: oy, dir: a.dir });
+      step?.followers.push({ id, actor: a, x: ox, y: oy, dir: a.dir });
       a.stepTo(ox + dx, oy + dy, d);
       if (a === this.self) {
         this.onFollowStep(a.gx, a.gy);
