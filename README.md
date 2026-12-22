@@ -1,10 +1,12 @@
 # OpenSA Web · 石器时代 8.0
 
-**[v8.0.18 累积补丁安装教程](docs/update.md)** · [直接下载](https://github.com/601444279/opensa-web/releases/download/v8.0.18/OpenSA-Update-8.0.18.zip) · 已有 v8.0.3 至 v8.0.17 的玩家只需下载约 2.9 MB 补丁。新玩家先装下方完整包，再装补丁。 更新后在登录页右下角核对版本号。
+**[v8.0.19 累积补丁安装教程](docs/update.md)** · [直接下载](https://github.com/601444279/opensa-web/releases/download/v8.0.19/OpenSA-Update-8.0.19.zip) · 已有 v8.0.3 至 v8.0.18 的玩家只需下载约 2.9 MB 补丁。新玩家先装下方完整包，再装补丁。 更新后在登录页右下角核对版本号。
 
 [📝 提交问题和建议](https://my.feishu.cn/share/base/shrcn0HR0n3sd3iPHy4bqZ7ZQ2e) · [📋 查看反馈处理进度](https://my.feishu.cn/base/NFRvbjU0taG5WcsFh75cZHUin7b) · QQ 交流群 **1128019690**
 
 反馈表免登录，可匿名提交、上传截图。只需选择类别，填写具体描述。
+
+伙伴战后和重新登录时会继续分配剩余能力点，遇到职业属性上限会按性格顺序选下一项。队伍连续转向时保持跟随路线，停稳后再错开。队长撞墙退回时，队员也会回到原位。
 
 ## 近期重要更新
 
