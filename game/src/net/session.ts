@@ -42,7 +42,7 @@ export const ADDRESS_MAX = 80;
 /** 战斗结算（原版 netproc.cpp lssproto_RS_recv）：pet 为 -2 是人物自己，0~4 是宠物格 */
 export interface BattleResult { gains: { pet: number; levelUp: boolean; exp: number }[]; items: string[] }
 
-export type Circuit = { rebirth?: number; seen: number; pity: number; points: number; village: number; cardState?: number; daily?: number; gear?: number; circuitGear?: number; guildGear?: number; angel?: number[]; dexAwards?: number };
+export type Circuit = { rebirth?: number; seen: number; pity: number; points: number; village: number; cardState?: number; daily?: number; gear?: number; circuitGear?: number; guildGear?: number; angel?: number[]; dexAwards?: number; dexSeen?: number[] };
 
 export interface SessionEvents {
   onLearningPoints?: (gain: number) => void;
@@ -59,6 +59,7 @@ export interface SessionEvents {
   onWindow?: (w: ServerWindow) => void;       // 服务端弹窗
   /** 精灵召唤发起结果（补丁 0115 回的 "@AG ok 名字" / "@AG no 原因"） */
   onMarket?: (text: string) => void;
+  onDexFailure?: (reason: string) => void;
   onAngelReply?: (text: string) => void;
   onMapEvents?: (m: MapEvents) => void;
   onEncounterResult?: (result: number, field: number) => void;   // EN 的回复：result>0 表示进战斗，field 是战斗背景
@@ -142,6 +143,7 @@ function parseAddressBook(data: string): (AddressCard | null)[] {
 // 一个页面内的玩家与伙伴共用连接分组，刷新即失效。
 export const pageGroup = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
 export class Session {
+  private dexSeen?: number[];
   private ws!: WebSocket;
   private pending = new Uint8Array(0);
   private greeted = false;
@@ -291,6 +293,12 @@ export class Session {
       if (ack) this.events.onExpRate?.(Number(ack[1]), ack[2] === '1');
       return;
     }
+    if (index < 0 && text.startsWith('@DS ')) {
+      const parts = unescapeStr(text).slice(4).trim().split(' ');
+      this.dexSeen = parts.length === 15 && parts.every(n => /^[0-9a-f]{1,8}$/.test(n))
+        ? parts.map(n => parseInt(n, 16)) : undefined;
+      return;
+    }
     if (index < 0 && text.startsWith('@QS ')) {
       const seconds = unescapeStr(text).match(/ t=(\d+)/);
       if (seconds) this.events.onGameTime?.(Number(seconds[1]), unescapeStr(text).includes(" g=1"));
@@ -299,13 +307,15 @@ export class Session {
       const word = (k: string) => (unescapeStr(text).match(new RegExp(` ${k}=([0-9a-f,]+)`))?.[1] ?? '').split(',').map((h) => parseInt(h, 16) >>> 0);
       const habitats = unescapeStr(text).match(/ h=([0-9a-f]+)/)?.[1];
       const c = word('c');
-      const circuit = c.length === 4 ? { rebirth: unescapeStr(text).includes(' b=') ? word('b')[0] : undefined, seen: c[0], pity: c[1], points: c[2], village: c[3], cardState: word('a')[0], dexAwards: word('d')[0], daily: word('r')[0], gear: word('u')[0], circuitGear: word('j')[0], guildGear: word('k')[0], angel: word('m') } : undefined;
+      const circuit = c.length === 4 ? { rebirth: unescapeStr(text).includes(' b=') ? word('b')[0] : undefined, seen: c[0], pity: c[1], points: c[2], village: c[3], cardState: word('a')[0], dexAwards: word('d')[0] & 0xffff, dexSeen: this.dexSeen, daily: word('r')[0], gear: word('u')[0], circuitGear: word('j')[0], guildGear: word('k')[0], angel: word('m') } : undefined;
+      this.dexSeen = undefined;
       this.events.onQuestFlags?.(word('e'), word('n'), habitats == null ? undefined : parseInt(habitats, 16), circuit);
       return;
     }
     // 补丁 0087 的回复：队友间直接挪道具的结果，不进聊天框
     // 补丁 0115 的回复：精灵召唤发起结果（ok 使者名字 / no 原因），不进聊天框
     if (index < 0 && text.startsWith('@MK ')) { this.events.onMarket?.(readable(text).slice(4)); return; }
+    if (index < 0 && text.startsWith('@DX ')) { this.events.onDexFailure?.(unescapeStr(text).slice(4).trim()); return; }
     if (index < 0 && text.startsWith('@AG ')) { this.events.onAngelReply?.(unescapeStr(text).slice(4).trim()); return; }
     if (index < 0 && text.startsWith('@RF ')) {
       const [, request, mask] = text.trim().split(' ');
