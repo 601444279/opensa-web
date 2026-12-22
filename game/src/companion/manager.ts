@@ -600,7 +600,15 @@ export class CompanionManager {
     if (skillUpPoints > 0 && (afterBattle || skillUpPoints !== this.lastPoints) && player.vital != null) {
       const order = builds[this.save.personality];
       const start = Math.max(0, 20 + (compLv - 1) * 3 - skillUpPoints);
-      this.comp.skillUp(order[start % order.length]);
+      // 与服务端 CHAR_SkillUp 的职业上限一致，跳过已满的属性。
+      const cls = this.comp.status.prof?.cls;
+      for (let i = 0; i < order.length; i++) {
+        const stat = order[(start + i) % order.length];
+        if (stat === 3 && ((cls === 1 && (player.dex ?? 0) >= 200) || (cls === 3 && (player.dex ?? 0) >= 400))) continue;
+        if ((cls === 2 || cls === 3) && ((stat === 1 && (player.str ?? 0) >= 200) || (stat === 2 && (player.tgh ?? 0) >= 200))) continue;
+        this.comp.skillUp(stat);
+        break;
+      }
     }
     this.lastPoints = player.vital == null ? 0 : skillUpPoints;
   }
