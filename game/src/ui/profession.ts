@@ -335,12 +335,12 @@ export class ProfessionUI {
   // ======================== 战斗里选职业技能（26389） ========================
   private battleTab = 1;
   /** 画进战斗的子菜单框里：点技能 → onPick（再去选目标） */
-  battleWindow(box: HTMLElement, mp: number, hp: number, onPick: (k: ProSkill) => void, onClose: () => void) {
+  battleWindow(box: HTMLElement, mp: number, hp: number, onPick: (k: ProSkill) => void, onClose: () => void, status = this.s) {
     const draw = () => {
       box.replaceChildren();
       box.className = 'submenu skillwin pfbattle';
       tabs(box, this.battleTab, 1, (i) => { this.battleTab = i; this.onSe(217); draw(); });
-      skillGrid(box, pageSkills(this.s.proSkills, this.battleTab), mp, true, (k) => {
+      skillGrid(box, pageSkills(status.proSkills, this.battleTab), mp, true, (k) => {
         // 原版：松开左键在图标上、战斗技能、气够、耗气不是 0（嗜血成性例外）才选得上；濒死攻击要自己血 ≤10
         if (k.use === 0) return;
         if (k.id === 40 && hp > 10) return;

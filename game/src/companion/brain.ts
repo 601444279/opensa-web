@@ -12,7 +12,7 @@ import { trainingFor } from '../ui/training_store.ts';
 import type { Session } from '../net/session.ts';
 import { petCommand } from '../ui/pet_ai.ts';
 import { aiMode } from '../ui/ai_mode.ts';
-import { CatchHistory, planCatch, parseBC, type BattleUnit } from '../ui/battle.ts';
+import { CatchHistory, planCatch, parseBC, type BattleUnit, type ManualActor } from '../ui/battle.ts';
 import { autoCatch } from '../ui/auto_catch.ts';
 import { attackMagic, battleKind, beginSupportTurn, supportAction, sweepTarget } from '../ui/battle_support.ts';
 
@@ -52,6 +52,15 @@ export class CompanionBrain {
     this.ownerName = ownerName;
   }
 
+  onManualReady?: () => void;
+  private manual?: ManualActor;
+  takeManual(turn: number) {
+    if (!this.inBattle || this.turn !== turn) return;
+    const actor = this.manual;
+    this.manual = undefined;
+    return actor;
+  }
+
   get active() { return this.inBattle; }
   get battleMp() { return this.inBattle ? this.mp : undefined; }
 
@@ -62,7 +71,7 @@ export class CompanionBrain {
       this.hasPosition = false;
       this.missingPet = undefined;
       this.mp = this.session.status?.player?.mp ?? 0;
-      this.turn = -1;
+      this.manual = undefined; this.turn = -1;
       this.sawOwner = false;
       this.catches = new CatchHistory();
       this.units.clear();
@@ -105,7 +114,15 @@ export class CompanionBrain {
       if (turn !== this.turn) {
         this.turn = turn;
         beginSupportTurn(turn);
-        this.actTurn(done);
+        this.manual = undefined;
+        if (!aiMode.on && this.onManualReady && this.findOwnerUnit() && this.units.has(this.myNo)) {
+          this.manual = {
+            no: this.myNo, flags: this.bpFlag, mp: this.mp, done, status: this.session.status,
+            send: cmd => { if (this.inBattle && this.turn === turn) this.sendCmd(cmd); },
+            auto: () => this.actTurn(done),
+          };
+          this.onManualReady();
+        } else this.actTurn(done);
       }
     } else if (tag === 'BU') {
       this.leaveBattle();
@@ -201,7 +218,7 @@ export class CompanionBrain {
       this.sendCmd(cmd);
     }
 
-    // 2. 宠物指令（每回合都要发，没宠物或不能动时发 W|FF|FF，否则服务端会等 30 秒超时）
+    // 2. 宠物指令（每回合都要发，没宠物或不能动时发 W|FF|FF，否则服务端会等到超时）
     const petNo = this.myNo + 5;
     const petUnit = this.units.get(petNo);
     const petOff = !!(this.bpFlag & BP_PET_MENU_OFF) || !me || me.hp <= 0 || !petUnit || petUnit.hp <= 0 || !!(petUnit.flags & BC_FLG_DEAD);
@@ -245,7 +262,7 @@ export class CompanionBrain {
     this.clearEo();
     if (!this.inBattle) return;
     this.inBattle = false;
-    this.turn = -1;
+    this.manual = undefined; this.turn = -1;
     this.sawOwner = false;
     try { this.session.battleOut(); } catch { /* 断开忽略 */ }
     // EO 后请求重新出战，只有服务端 KS 成功回包才能恢复面板的战斗标记。
