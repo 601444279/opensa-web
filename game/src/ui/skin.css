@@ -829,6 +829,37 @@ html.skin body .sk-members button.sk-member.on::before {
   filter: drop-shadow(-1px 0 var(--brown)) drop-shadow(0 1px var(--brown)) drop-shadow(0 -1px var(--brown));
 }
 html.skin body .sk-members.no-left button.sk-member.on::before { left: auto; right: calc(var(--u) * -1); transform: translateY(-50%) scaleX(-1); }
+/* 只改三个状态窗的切换栏，饲育员保留原来的名字石牌。 */
+html.skin body .sk-members.faces button.sk-member {
+  width: calc(var(--u) * 52); height: calc(var(--u) * 48); border-image: none;
+}
+html.skin body .sk-members.faces button.sk-member :is(img,b) {
+  display: grid; place-items: center; box-sizing: border-box; flex: none;
+  width: calc(var(--u) * 38); height: calc(var(--u) * 38); object-fit: cover;
+  border: calc(var(--u) * 1.6) solid #d6b47c; border-radius: 50%;
+  background: radial-gradient(circle at 38% 30%, #f5e6c8, #bfa070 72%, #6d4c2a);
+  box-shadow: 0 0 0 calc(var(--u) * 1) #452810;
+}
+html.skin body .sk-members.faces button.sk-member span {
+  position: relative; margin-top: calc(var(--u) * -5); min-width: calc(var(--u) * 26);
+  padding: calc(var(--u) * .5) calc(var(--u) * 4);
+  border: calc(var(--u) * 1) solid #6c4620; border-radius: calc(var(--u) * 8);
+  background: linear-gradient(#fbf1d8, #e6cc9a); box-shadow: 0 1px 2px #26130988;
+}
+html.skin body .sk-members.faces button.sk-member.on :is(img,b,span) { border-color: #ffbf35; }
+html.skin body .sk-members.faces button.sk-member.on span { background: #ffdf87; color: var(--ink); }
+html.skin body .sk-members.faces button.sk-member.on::before { top: 40%; }
+html.skin body .sk-members.faces button.sk-member.away img { filter: grayscale(.75); }
+html.skin body .sk-members.faces button.member-action {
+  width: calc(var(--u) * 52); height: calc(var(--u) * 26); padding: 0; border: 0;
+  border-image: url(/api/ui/game/blank_btn.png) 16 24 fill / calc(var(--u) * 6) calc(var(--u) * 8) stretch;
+  font-weight: bold; font-size: calc(var(--u) * 11); color: var(--ink); background: none;
+}
+@media (max-width: 364px) {
+  html.skin body:has(.sk-members.faces.no-left:not([hidden])) #inventory.sk-full,
+  html.skin body .sk-members.faces.no-left { --u: calc(100vw / 366); }
+  html.skin body .sk-members.faces:not(.no-left) { transform: scale(.8); transform-origin: top left; }
+}
 /* 看伙伴时人物窗左下的“离队 / 带路”、道具窗和宠物状况页的“放道具 / 取回道具 / 放宠物 / 收回宠物”（ui/panels.ts） */
 html.skin body .panel.sk-full button.sk-memact { position: absolute; left: calc(var(--u) * 40); top: calc(var(--u) * 406); }
 #companionDialog { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 35; width: min(calc(var(--u) * 320), calc(100vw - 24px)); border: solid calc(var(--u) * 12); border-image: url(/api/ui/game/frame_stone.png) var(--stone-cut, 48) fill / calc(var(--u) * 12) stretch; padding: calc(var(--u) * 8) calc(var(--u) * 12); color: var(--txt); text-shadow: 1px 1px 0 #000; display: flex; flex-direction: column; gap: calc(var(--u) * 6); box-shadow: 0 calc(var(--u) * 4) calc(var(--u) * 14) rgba(0, 0, 0, .6); }

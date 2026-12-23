@@ -549,7 +549,7 @@ export class CompanionManager {
       if (!this.destroyed && e instanceof LoginError && e.rejected) {
         this.rejected = true;
         this.host.onChat(this.canReplaceLegacy
-          ? this.save.displayName + ' 的旧伙伴账号无法登录。请先检查原浏览器和存档，或点左上「伙伴」选择新建。'
+          ? this.save.displayName + ' 的旧伙伴账号无法登录。请先检查原浏览器和存档，或点「状况」里的「招募」选择新建。'
           : this.save.displayName + ' 登录失败。请用原浏览器和原角色检查存档，不要清除网站数据。');
       }
       console.warn('[companion] 伙伴登录失败：', e);
@@ -626,7 +626,7 @@ export class CompanionManager {
 
   private async arriveHome() {
     if (!(await this.ensureOnline())) {
-      if (!this.destroyed && !this.rejected) this.host.onChat(this.displayName + ' 未能上线，点左上「伙伴」重试。');
+      if (!this.destroyed && !this.rejected) this.host.onChat(this.displayName + ' 未能上线，点「状况」里的「招募」重试。');
       return false;
     }
     if (!this.atHome) {
@@ -638,7 +638,7 @@ export class CompanionManager {
     if (this.destroyed || this.save.joined || this.busy) return false;
     this.host.onQuestRefresh();
     if (!this.atHome) {
-      this.host.onChat(this.displayName + ' 未到广场，点左上「伙伴」重试，无需重做任务。');
+      this.host.onChat(this.displayName + ' 未到广场，点「状况」里的「招募」重试，无需重做任务。');
       return false;
     }
     if (this.unlocked && !this.save.introShown) {
@@ -861,7 +861,7 @@ export class CompanionManager {
         await sleep(400);
         await this.moveCompTo(this.def.home.floor, this.def.home.x, this.def.home.y);
       }
-      this.host.onChat(`${this.save.displayName} 已离队，回到了${this.def.home.place}。「${PERSONALITIES[this.save.personality].leave}」想叫回来点左上「伙伴」召回。`);
+      this.host.onChat(`${this.save.displayName} 已离队，回到了${this.def.home.place}。「${PERSONALITIES[this.save.personality].leave}」可在「状况」里点「召回」让伙伴归队。`);
       this.host.onQuestRefresh();
       return true;
     } finally {

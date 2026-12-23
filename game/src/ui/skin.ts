@@ -55,11 +55,24 @@ function setScale() {
   document.documentElement.style.setProperty('--bz', String(Math.min(1, LW / 720, LH / 480)));
   const root = document.documentElement.style;
   root.setProperty('--chat-w', String(cw)); root.setProperty('--bar-k', String(bk)); root.setProperty('--bar-l', String(bl));
-  // 鼠标指针：原版鱼骨头（25000）。CSS 指针图不能缩放，按画面倍数挑 32/48/64 那张；热点在骨头尖（1 倍图的 2.5,0.5）。
-  // 图取不到时浏览器自动退回后面的普通指针
-  // 12-11 老板嫌大：整体降一档（原来 1.25 倍起用 48、1.75 倍起用 64）
+  // 灰鱼骨用矢量描边，保留原来的三档大小。热点对准左上鱼嘴。
   const k = U >= 2.5 ? 2 : U >= 1.75 ? 1.5 : 1;
-  document.documentElement.style.setProperty('--cur', `url(/api/ui/game/cursor-${32 * k}.png) ${Math.round(2.5 * k)} ${Math.round(0.5 * k)},`);
+  const size = 32 * k;
+  const fish = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32">
+    <defs>
+      <linearGradient id="bone" x2="0" y2="1"><stop stop-color="#faf9e9"/><stop offset=".55" stop-color="#aaaead"/><stop offset="1" stop-color="#555959"/></linearGradient>
+      <path id="spine" d="M8 8L28 28 M6 19L19 6 M11 23L23 11 M16 27L27 16 M23 30L30 23"/>
+    </defs>
+    <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <use href="#spine" stroke="#272723" stroke-width="4.1"/>
+      <use href="#spine" stroke="#999b97" stroke-width="2.4"/>
+      <use href="#spine" stroke="#f3f1de" stroke-width=".95" transform="translate(-.4 -.45)"/>
+      <path d="M1 2Q7 -1 15 3L3 15Q0 10 1 2Z" fill="url(#bone)" stroke="#242421" stroke-width="1.4"/>
+      <circle cx="5.7" cy="5.5" r="2.15" fill="#292a27" stroke="#eeefdc" stroke-width=".7"/>
+      <circle cx="5" cy="4.8" r=".6" fill="white"/>
+    </g>
+  </svg>`;
+  root.setProperty('--cur', `url("data:image/svg+xml,${encodeURIComponent(fish)}") ${Math.round(k)} ${Math.round(2*k)},`);
 }
 
 /** 读清单、按钮字表，装上缩放和按钮换图。进游戏前调一次 */

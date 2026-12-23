@@ -61,7 +61,7 @@ export class CompanionUI {
     this.modal.append(el('div', 'speaker', s.displayName));
 
     if (s.joined && s.inParty) {
-      this.modal.append(el('div', 'line', '我已经在你的队伍里啦！点左上角「伙伴」图标，或者开着人物、宠物、道具窗时点旁边我的名字，就能看我的状况、宠物和装备。'));
+      this.modal.append(el('div', 'line', '我已经在你的队伍里啦！打开状况、宠物或道具窗，点旁边我的头像，就能看我的状况、宠物和装备。'));
       const bar = el('div', 'buttons');
       const openWin = el('button', '', '人物');
       openWin.onclick = () => { this.closeModal(); this.onOpenPanels(this.mgr.id); };

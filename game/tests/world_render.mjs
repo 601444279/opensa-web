@@ -352,3 +352,25 @@ test('碰撞纠正迟到两步或中途折返时，恢复仍在场的队友',()=
     assert.deepEqual([...w.actors.values()].map(a=>a.gx),[92,91]);
   }
 });
+
+test('刚过图五人同格，静止和展开途中均避开黑边、墙和地图外',()=>{
+  for(const edge of ['black','wall','bounds']){
+    const w=scene(501,40), ids=['a','b','c','d','e'];
+    w.map.block=Array(1600).fill(0);
+    const y=edge==='bounds'?38:20;
+    if(edge==='black') w.map.tiles.fill(0,22*40);
+    if(edge==='wall') w.map.block.fill(1,22*40);
+    w.selfName='a';
+    w.setObjects(ids.map(id=>({id,name:id,kind:1,x:20,y,dir:1,gfx:0})));
+    for(const a of w.actors.values()) a.root.visible=true;
+    w.setParty(ids);
+    for(const dt of [16,32,65,Infinity]){
+      w.spreadParty(dt);
+      for(const a of w.actors.values()){
+        assert.deepEqual([a.gx,a.gy],[20,y]);
+        assert.ok(Math.round(a.root.x/64+a.root.y/48)<=y+1);
+      }
+    }
+    assert.ok([...w.actors.values()].some(a=>a.root.x!==w.self.root.x || a.root.y!==w.self.root.y));
+  }
+});

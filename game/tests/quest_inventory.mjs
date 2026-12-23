@@ -670,3 +670,21 @@ test('可以接按接取地点汇总，室内归村，公会与战场不混进�
   assert.equal(groups[0].children[0].children.at(-1).textContent, '2');
   assert.deepEqual(groups.map(g => g.open), [true,false,false,false]);
 });
+
+test('猜谜塔查克等三十关直接对话只取一张通用券，优先主角已有的券', () => {
+  const a = '猜拳的参加券', b = '猜谜的参加票';
+  const needs = (own, mate, floor = 801, x = 18, y = 19) => {
+    const p = panel(bag(...own.map(n=>item(n))),[bag(...mate.map(n=>item(n)))],[],[]);
+    p.currentFloor = () => floor;
+    return [...p.supplies(floor,x,y)];
+  };
+  for (const base of [800,820,840]) for (let i=0;i<10;i++) {
+    for (const n of [a,b]) assert.deepEqual(needs([], [n],base+i,i%2 ? 18 : 29), [[n,1]]);
+  }
+  assert.deepEqual(needs([b],[a]), [[b,1]]);
+  assert.deepEqual(needs([a,b],[]), [[a,1]]);
+  assert.deepEqual(needs([],[a,b]), [[a,1]]);
+  assert.deepEqual(needs(['道具交换卷','入场卷 A'],[]), []);
+  assert.deepEqual(needs([],[a],801,34,23), []);
+  assert.deepEqual(needs([],[b],812,28,14), []);
+});

@@ -125,6 +125,7 @@ export class Panels {
   /** 人物窗看伙伴时左下那颗钮：在队里是“离队”，不在队里是“带路”去找他 */
   onMemberAction: (id: string) => void = () => {};
   /** 窗口左边那一列成员牌 */
+  memberShortcut: () => { label: string; click: () => void } | null = () => null;
   private memberBar: HTMLDivElement;
   private memberKey = '';
   /** 用道具；target 照原版 ID 包：0 自己、1~5 第几只宠物（+1）、6~10 第几个队友（+6）（server gmsv_server_recv.c Callfromcli_Util_getTargetCharaindex） */
@@ -155,7 +156,7 @@ export class Panels {
   constructor(host: HTMLElement, status: StatusStore) {
     this.status = status;
     this.selfStatus = status;
-    this.memberBar = el('div', 'sk-members'); this.memberBar.hidden = true;
+    this.memberBar = el('div', 'sk-members faces'); this.memberBar.hidden = true;
     this.bar = el('div', 'statusbar');
     this.inv = el('div', 'panel'); this.inv.id = 'inventory'; this.inv.hidden = true;
     this.petBox = el('div', 'panel'); this.petBox.id = 'pets'; this.petBox.hidden = true;
@@ -218,7 +219,7 @@ export class Panels {
     if (!this.inv.hidden) this.renderInventory();
     this.renderMembers();
   }
-  /** 打开人物窗并切到某人（左上“伙伴”钮用） */
+  /** 打开人物窗并切到某人 */
   openAs(id: string) {
     this.setView(id);
     if (this.charBox.hidden) this.toggle(this.charBox);
@@ -235,28 +236,44 @@ export class Panels {
 
   /**
    * 成员牌：人物、宠物、道具窗任一个开着、而且有伙伴时，在左边窗口右侧竖着排一列（自己在最上面），
-   * 点谁三个窗就一起换成看谁。样子照道具窗左边的页码石片。
+   * 点谁三个窗就一起换成看谁。姓名放在头像提示里。
    */
   renderMembers() {
     const list = this.members();
     const anyOpen = !this.charBox.hidden || !this.petBox.hidden || !this.inv.hidden;
     if (this.viewing !== 'self' && !list.some((m) => m.id === this.viewing)) { this.setView('self'); return; }
-    this.memberBar.hidden = !anyOpen || list.length < 2;
+    const shortcut = this.charBox.hidden ? null : this.memberShortcut();
+    this.memberBar.hidden = !anyOpen || (list.length < 2 && !shortcut);
     this.petBox.toggleAttribute('data-members', !this.memberBar.hidden);
     if (this.memberBar.hidden) { this.memberKey = ''; return; }
     const noLeft = this.charBox.hidden && this.petBox.hidden;
     // 伙伴走一步也会通知一次，内容没变就不重画（免得鼠标指着的牌一闪一闪）
-    const key = JSON.stringify([list, this.viewing, noLeft]);
+    const faces = list.map(m => m.id === 'self' ? this.selfStatus.face : this.statusOf(m.id)?.face);
+    const key = JSON.stringify([list, faces, this.viewing, noLeft, shortcut?.label]);
     if (key === this.memberKey) return;
     this.memberKey = key;
     this.memberBar.classList.toggle('no-left', noLeft);
     this.memberBar.replaceChildren();
-    for (const m of list) {
+    for (const [i, m] of list.entries()) {
       const b = el('button', 'sk-member noskin' + (m.id === this.viewing ? ' on' : '') + (m.id !== 'self' && !m.inParty ? ' away' : ''));
       b.type = 'button';
-      b.append(el('b', '', m.id === 'self' ? '自己' : m.name), el('span', '', `Lv${m.level}`));
+      const face = faces[i], img = el('img');
+      img.alt = ''; img.draggable = false;
+      const fallback = () => img.replaceWith(el('b', '', m.id === 'self' ? '自己' : m.name));
+      img.onerror = fallback;
+      b.append(img, el('span', '', `Lv${m.level}`));
+      if (face) void iconUrl(face).then(url => { if (url) img.src = url; else fallback(); }, fallback);
+      else fallback();
+      b.setAttribute('aria-label', `${m.id === 'self' ? '自己' : m.name} Lv${m.level}${m.inParty ? '' : ' 不在队'}`);
+      b.setAttribute('aria-pressed', String(m.id === this.viewing));
       b.title = m.id === 'self' ? '看自己的状况、宠物、道具' : `看${m.name}的状况、宠物、道具${m.inParty ? '' : '（不在队里）'}`;
       b.onclick = () => { if (m.id !== this.viewing) { sfx.no(202); this.setView(m.id); } };
+      this.memberBar.append(b);
+    }
+    if (shortcut) {
+      const b = el('button', 'noskin member-action', shortcut.label);
+      b.title = shortcut.label === '召回' ? '召回已招募的离队伙伴' : '寻找、邀请或重新连接伙伴';
+      b.onclick = () => this.memberShortcut()?.click();
       this.memberBar.append(b);
     }
   }
