@@ -728,6 +728,14 @@ export class QuestPanel {
   /** 追踪、列表前往、直接点击 NPC 以及特殊遇敌都使用同一套任务条件。 */
   supplies(floor: number, x: number, y: number, id?: string, encounterOnly = false) {
     const c = this.ctx();
+    // 猜谜塔三条路线各十关。导航目标在顶层，直接对话时须按实际关卡取一张通用券。
+    const stage = (floor - 800) % 20;
+    if (!encounterOnly && floor >= 800 && floor <= 849 && stage < 10 &&
+        y === 19 && x === (stage % 2 ? 18 : 29)) {
+      const tickets = ['猜拳的参加券', '猜谜的参加票'];
+      const ticket = tickets.find(n => c.ownItems?.has(n)) ?? tickets.find(n => c.has(n));
+      return ticket ? new Map([[ticket, 1]]) : new Map<string, number>();
+    }
     const rows = this.got ? this.rows(c) : [];
     const active = encounterOnly ? this.current(rows, c).qid : id;
     const steps = rows.filter(({ q, s }) => {

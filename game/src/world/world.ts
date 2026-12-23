@@ -692,7 +692,17 @@ export class World {
     window.addEventListener('keyup', (e) => { const k = dirKey(e); if (k) this.held.delete(k); });
     window.addEventListener('blur', () => { this.held.clear(); this.endHoldWalk(); });
     this.things.sortableChildren = true;
-    this.scene.addChild(this.ground, this.things);
+    // 原版 25001 在地砖之上、人物和物件之下。四个金色折角跟随鼠标所在格。
+    const grid = new Graphics();
+    for (const sign of [-1, 1]) {
+      for (const points of [[-10,-15, 0,-22, 10,-15], [22,-7, 30,0, 22,7]]) {
+        const path = points.map(n => n * sign);
+        for (const [width, color] of [[7, 0xb74b0b], [5, 0xff970d], [3, 0xffec49]])
+          grid.poly(path, false).stroke({ width, color, cap: 'round', join: 'round' });
+      }
+    }
+    grid.visible = false;
+    this.scene.addChild(this.ground, grid, this.things);
     this.app.stage.addChild(this.scene);
     this.marker.poly([0, -24, 32, 0, 0, 24, -32, 0]).stroke({ color: 0xffe08a, width: 2, alpha: 0.9 });
     this.marker.visible = false;
@@ -733,7 +743,12 @@ export class World {
       const [a, b] = [...fingers.values()];
       return Math.hypot(a.x - b.x, a.y - b.y);
     };
+    let mouse: { x: number; y: number } | null = null;
+    const clearMouse = () => { mouse = null; };
+    this.app.canvas.addEventListener('pointerleave', clearMouse);
+    window.addEventListener('blur', clearMouse);
     this.app.stage.on('pointermove', (e) => {
+      if (e.pointerType === 'mouse') mouse = e.global.clone();
       if (!fingers.has(e.pointerId)) return;
       fingers.set(e.pointerId, e.global.clone());
       if (pinch && fingers.size === 2) {
@@ -788,7 +803,17 @@ export class World {
     });
     this.app.ticker.add((tk) => {
       this.tick(tk.deltaMS);
-      if (this.dirty || this.markerShown !== this.marker.visible) {
+      // 镜头平移和缩放时，即使鼠标静止也要重新对格。只移动光标不必重新排序地图。
+      let gridChanged = false;
+      const tile = mouse && this.map && !this.switching && !this.frozen ? this.tileAt(mouse) : null;
+      const hover = tile && this.hasGround(tile.cx, tile.cy) ? tile : null;
+      if (hover) {
+        const p = iso(hover.cx, hover.cy);
+        gridChanged = grid.x !== p.x || grid.y !== p.y;
+        grid.position.set(p.x, p.y);
+      }
+      if (grid.visible !== !!hover) { grid.visible = !!hover; gridChanged = true; }
+      if (gridChanged || this.dirty || this.markerShown !== this.marker.visible) {
         if (this.covered()) return;
         if (this.dirty) this.sortParts();
         this.dirty = false;
@@ -1007,12 +1032,34 @@ export class World {
     if (this.isFollower) { this.path = []; this.marker.visible = false; this.pendingTalk = null; this.endHoldWalk(); }
   }
 
+  private hasGround(x: number, y: number) {
+    const m = this.map;
+    return !!m && x >= 0 && y >= 0 && x < m.w && y < m.h && !!m.tiles[y*m.w+x];
+  }
+
+  private partyGround(x: number, y: number) {
+    return this.hasGround(x, y) && !this.map!.block?.[y*this.map!.w+x];
+  }
+
+  private safeSpread(a: Actor, dx: number, dy: number, dt: number) {
+    a.spread(dx, dy, dt);
+    // 切图、拐弯时插值也可能经过墙外，立即收回到真实落脚点。
+    if (!this.onPartyGround(a.root.x, a.root.y)) a.spread(0, 0, Infinity);
+  }
+
+  private onPartyGround(x: number, y: number) {
+    return this.partyGround(Math.round(x/64 - y/48), Math.round(x/64 + y/48));
+  }
+
   private spreadParty(dt: number) {
     const me = this.self;
     if (!me || this.party.length < 2) return;
     // 行走和连续两步之间沿用跟随路线，停稳后再错开队员。
     if (this.party.some(id => this.actors.get(id)?.walking)) {
-      for (const id of this.party) this.actors.get(id)?.spread(0, 0, dt);
+      for (const id of this.party) {
+        const a = this.actors.get(id);
+        if (a) this.safeSpread(a, 0, 0, dt);
+      }
       return;
     }
     const center = iso(me.gx, me.gy), taken = [center];
@@ -1030,13 +1077,13 @@ export class World {
       if (best && Math.max(Math.abs(a.gx-me.gx), Math.abs(a.gy-me.gy)) <= 4) {
         for (const [dx, dy] of partyOffsets) {
           const x = center.x + dx, y = Math.max(center.y + dy, top);
-          if (!free(x, y)) continue;
+          if (!free(x, y) || !this.onPartyGround(x, y)) continue;
           const score = (x-p.x)**2 + (y-p.y)**2 + 36 * clip(x, y)**2;
           if (score < best) { best = score; ox = x-p.x; oy = y-p.y; }
         }
       }
       taken.push({ x: p.x + ox, y: p.y + oy });
-      a.spread(ox, oy, dt);
+      this.safeSpread(a, ox, oy, dt);
     }
   }
   get selfId(): string { for (const [id, a] of this.actors) if (a === this.self) return id; return ''; }
@@ -1313,6 +1360,11 @@ export class World {
     return !(dx && dy) || (this.walkable(x + dx, y) && this.walkable(x, y + dy));
   }
 
+  private tileAt(point: { x: number; y: number }) {
+    const p = this.scene.toLocal(point);
+    return { cx: Math.round((p.x / 32 - p.y / 24) / 2), cy: Math.round((p.x / 32 + p.y / 24) / 2) };
+  }
+
   private handleTap(point: { x: number; y: number }): boolean {
     if (!this.unstick() || this.switching) return false;
     const hit = this.actorAt(point.x, point.y);
@@ -1326,8 +1378,7 @@ export class World {
     if (this.isFollower) { this.onInfo('组队中，跟着队长走；要自己走先离队'); return false; }
     this.onUserMove();
     this.navCancel();
-    const p = this.scene.toLocal(point);
-    const cx = Math.round((p.x / 32 - p.y / 24) / 2), cy = Math.round((p.x / 32 + p.y / 24) / 2);
+    const { cx, cy } = this.tileAt(point);
     if (hit && hit !== this.self && this.talkTo(hit)) return false;
     this.pendingTalk = null;
     this.walkTo(cx, cy);
