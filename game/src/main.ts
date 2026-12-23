@@ -301,7 +301,17 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
         returning = new Set(companionMgrs.filter(m => m.state.inParty));
         autoCatch.resetTries(); market.close(); world.frozen = true; world.stopWalking(); world.clearOthers(); battle.start(field, world.miniInfo()?.floor); eachCm((m) => m.setOwnerInBattle(true)); } else world.frozen = false;
     },
-    onBattle: (line) => { battleLog.push(line); battle.handle(line); },
+    onBattle: (line) => {
+      battleLog.push(line);
+      if (line === 'FIELD_WIPE') {
+        pendingAutoIdle = false;
+        world.navCancel();
+        idle.stop('');
+        chat.add('野战全队倒下，已原地复活。整备后可重新开启原地遇敌。');
+        return;
+      }
+      battle.handle(line);
+    },
     onBattleResult: (r) => { battleLog.push('RS ' + JSON.stringify(r)); battle.result(r); idle.onResult(r); },
     onPlaceSelf: (x, y, d) => { battleLog.push(`XYD ${x},${y}`); battle.leftByServer(); eachCm((m) => m.setOwnerInBattle(false)); world.placeSelf(x, y, d); },
     onParty: (req, ok) => {

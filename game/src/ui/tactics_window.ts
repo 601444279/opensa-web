@@ -107,8 +107,10 @@ export function openTactics(roles: Role[], aiWin: AiSettingWindow) {
         if (!Object.hasOwn(values,value)) input.add(new Option('暂不可用 · '+value,value));
         input.value=value;
         input.title=title+' · '+input.selectedOptions[0].text;
+        if (a==='group' && title==='招式或道具') input.title+=value?' · 按当前血量判断，允许多人同时群补':' · 计入队友预计补血量，避免重复';
+        if (a==='mp' && title==='招式或道具' && value==='P11') input.title+=' · 按气线换血，低血也会使用，抓宠时跳过';
         if (a==='mp' && title==='招式或道具' && !value) input.title+=' · 本人没学嗜血成性才使用回气道具';
-        if (a==='mp' && title==='招式或道具' && (!value || value==='P11')) input.title+=' · 血量高于60%且换气后至少剩35%才使用，抓宠时跳过';
+        if (a==='mp' && title==='招式或道具' && !value) input.title+=' · 血量高于60%且换气后至少剩35%才使用，抓宠时跳过';
         input.setAttribute('aria-label',title);
         input.onchange=()=>{update(input.value); render();};
         const field = el('label','ta-select');

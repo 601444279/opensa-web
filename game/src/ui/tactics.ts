@@ -148,7 +148,7 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
     }
     if (a === 'mp' && !(mp < (s.player.maxMp ?? 0)*r.percent/100)) continue;
     if (a === 'mp' && (!r.source || r.source === 'P11')) {
-      const cmd = r.source ? bloodCommand(s.proSkills, me, mp, catching)
+      const cmd = r.source ? bloodCommand(s.proSkills, me, mp, catching, true)
         : recoverMp(s.proSkills, s.items, me, mp, catching);
       if (cmd) return cmd;
       continue;
@@ -164,7 +164,9 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
       if (a === 'mirror') return !!(u.flags & F.MIRROR_READY);
       if (a === 'cure') return CURES.some(f => u.flags & f.flag && !(c.cure & f.flag));
       if (a === 'protect' && r.source && r.percent === 100) return true;
-      return u.hp+c.heal < u.maxHp*r.percent/100;
+      // 点名群补允许多人同回合出手，自动选招才把队友尚未施放的治疗量算进去。
+      const hp = a === 'group' && r.source ? u.hp : u.hp + c.heal;
+      return hp < u.maxHp*r.percent/100;
     }).sort((u,v) => a === 'mirror' ? u.hp-v.hp : u.hp/u.maxHp-v.hp/v.maxHp);
     if (targets.length < (a === 'group' ? r.count : 1)) continue;
     if (a === 'protect') {

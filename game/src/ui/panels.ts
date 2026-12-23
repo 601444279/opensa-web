@@ -49,13 +49,19 @@ export async function iconUrl(no: number): Promise<string | null> {
 type IconInfo = { url: string; w: number; h: number; ox: number; oy: number };
 const iconInfoCache = new Map<number, Promise<IconInfo | null>>();
 function iconInfo(no: number): Promise<IconInfo | null> {
+  // 公仔部件的原图号指向其他素材（含骑乘帧），只在图标界面使用独立图。
+  if (no >= 41052 && no <= 41066) {
+    return Promise.resolve({ url: `/item-icons/${no}.png`, w: 44, h: 44, ox: -22, oy: -22 });
+  }
   let p = iconInfoCache.get(no);
   if (!p) {
     p = loadSpr(no).then((d) => {
       const act = d?.actions && Object.values(d.actions)[0];
       const f = d?.still ?? (act && Object.values(act)[0]?.frames[0]);
       if (!f) { iconInfoCache.delete(no); return null; }
-      return { url: `/api/gfx/${f.bmp}.png`, w: f.w, h: f.h, ox: f.ox, oy: f.oy };
+      // 南瓜、南瓜派与披风同造型 101777 共用位图，不能覆盖其动画帧。
+      const url = no >= 28550 && no <= 28552 ? `/item-icons/${no}.png` : `/api/gfx/${f.bmp}.png`;
+      return { url, w: f.w, h: f.h, ox: f.ox, oy: f.oy };
     });
     iconInfoCache.set(no, p);
   }

@@ -84,11 +84,6 @@ const server = http.createServer(async (req, res) => {
       result(send('bind', Number(target.slice(-1))));
       return;
     }
-    if (action === 'level') {
-      const lv = Math.max(1, Math.min(140, Math.floor(Number(body.level) || 1)));
-      result(send('level',lv));
-      return;
-    }
     if (action === 'send') {
       const fl = Math.floor(Number(body.floor) || 0);
       const tx = Math.floor(Number(body.tx) || 0);
@@ -100,19 +95,17 @@ const server = http.createServer(async (req, res) => {
       result(send('send',fl,tx,ty));
       return;
     }
-    if (action === 'stats') {
-      // 按等级分配合理的基础属性（初始 20 点 + 每升 1 级 3 点，服务端能力值按 *100 存，chatmagic.c:141,181,222,262）
-      const lv = Math.max(1, Math.min(140, Math.floor(Number(body.level) || 1)));
-      const total = 20 + (lv - 1) * 3;
+    if (action === 'grow' || action === 'repair') {
+      const lv = Number(body.level);
       const order = builds[body.personality];
-      if (!Array.isArray(order)) {
-        replyJson(res, 400, { ok: false, reason: 'invalid_personality' });
+      if (!Number.isInteger(lv) || lv < 1 || lv > 140 || !Array.isArray(order)) {
+        replyJson(res, 400, { ok: false, reason: 'invalid_growth' });
         return;
       }
       const stats = [0, 0, 0, 0];
-      for (let i = 0; i < total; i++) stats[order[i % order.length]] += 100;
-      const [vital, str, tgh, dex] = stats;
-      result(send('vital',vital) && send('str',str) && send('tgh',tgh) && send('dex',dex));
+      for (let i = 0; i < 20 + (lv - 1) * 3; i++) stats[order[i % order.length]]++;
+      // 每项最多 437 点，两项合用一个整数，定级和四项属性在同一条管道消息内提交。
+      result(send(action, lv, stats[0] * 1000 + stats[1], stats[2] * 1000 + stats[3]));
       return;
     }
     if (action === 'pettrans') {

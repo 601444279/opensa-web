@@ -319,6 +319,9 @@ def bmp_meta(bmp_no: int):
 
 
 def gfx_png(bmp_no: int, orig: bool = False):
+    icon = ROOT / "data" / "hd-icons" / f"{bmp_no}.png"
+    if not orig and icon.is_file():
+        return icon.read_bytes(), True
     hd = ROOT / "data" / "hd-8.0.4" / "gfx" / f"{bmp_no}.png"
     if ORIGINAL or not hd.is_file():
         hd = HD_DIR / f"{bmp_no}.png"

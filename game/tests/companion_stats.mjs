@@ -109,3 +109,23 @@ test('职业受限的属性满点后沿性格顺序选择下一项', () => {
     assert.deepEqual(calls,[expected]);
   }
 });
+
+test('140 级主角招募热血伙伴，服务端确认四项后才记定级成功', async () => {
+  const player = {level:1, vital:6, str:9, tgh:2, dex:3};
+  let accept = false;
+  const cm = Object.assign(Object.create(CompanionManager.prototype), {
+    save:{personality:'hot'}, comp:{status:{player,skillUpPoints:0}},
+    host:{ownerSession:{status:{player:{level:140}}},onChat(){},onChange(){},onQuestRefresh(){}},
+    ensureOnline:async()=>true,joinOwnerParty:async()=>true,persist(){},
+    requestCompanion:async(action,{level})=>{
+      assert.equal(action,'grow'); assert.equal(level,138);
+      if (accept) Object.assign(player,{level,vital:129,str:194,tgh:43,dex:65});
+      return accept;
+    },
+  });
+  assert.equal(await cm.recruit(),false);
+  assert.ok(!cm.save.levelInited);
+  accept=true;
+  assert.equal(await cm.recruit(),true);
+  assert.equal(cm.save.levelInited,true);
+});

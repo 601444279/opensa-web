@@ -2,13 +2,13 @@ import { trialMeat } from './meat_keep.ts';
 import type { Item, ProSkill } from '../net/status.ts';
 
 // 嗜血成性按当前血量扣血，熟练度越高消耗越大。与服务端 BATTLE_COM_S_BLOOD 一致。
-export function bloodCommand(skills: (ProSkill | null)[] | undefined, me: { no: number; hp: number; maxHp: number }, mp: number, catching = false) {
-  if (catching || me.maxHp <= 0 || me.hp <= me.maxHp * .6) return;
-  const k = skills?.find(k => k?.use && k.id === 11 && k.mp <= mp);
+export function bloodCommand(skills: (ProSkill | null)[] | undefined, me: { no: number; hp: number; maxHp: number }, mp: number, catching = false, explicit = false) {
+  if (catching || me.maxHp <= 0 || me.hp <= 0) return;
+  const k = skills?.find(k => k?.use && k.id === 11 && (explicit || k.mp <= mp));
   if (!k) return;
   const tier = Math.max(1, Math.min(10, Math.ceil(Math.floor(k.level) / 10)));
   const cost = Math.floor(me.hp * (10 + 5 * tier) / 100);
-  if (cost < 3 || me.hp - cost < me.maxHp * .35) return;
+  if (cost < 3 || (!explicit && (me.hp <= me.maxHp * .6 || me.hp - cost < me.maxHp * .35))) return;
   return ('P|' + k.slot.toString(16) + '|' + me.no.toString(16)).toUpperCase();
 }
 

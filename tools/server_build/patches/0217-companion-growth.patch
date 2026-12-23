@@ -1,0 +1,43 @@
+--- a/server/gmsv/main.c
++++ b/server/gmsv/main.c
+@@ -1,15 +1,33 @@
+     snprintf(arg, sizeof(arg), "%d %s", a, target);
+     if (!strcmp(action,"send") && a > 0 && b >= 0 && b <= 2000 && c >= 0 && c <= 2000) {
+       CHAR_warpToSpecificPoint(other,a,b,c);
+-    } else if (!strcmp(action,"level") && a >= 1 && a <= 140) {
+-      CHAR_CHAT_DEBUG_level(player,arg);
+     } else if (!strcmp(action,"pettransparty") && a <= 4) {
+       CHAR_CHAT_DEBUG_pettransparty(player,arg);
+-    } else if (a <= 43700) {
+-      if (!strcmp(action,"vital")) CHAR_CHAT_DEBUG_vital(player,arg);
+-      if (!strcmp(action,"str")) CHAR_CHAT_DEBUG_str(player,arg);
+-      if (!strcmp(action,"tgh")) CHAR_CHAT_DEBUG_tgh(player,arg);
+-      if (!strcmp(action,"dex")) CHAR_CHAT_DEBUG_dex(player,arg);
++    } else if (!strcmp(action,"grow") || !strcmp(action,"repair")) {
++      /* One pipe record for level and all four stats. Never reset existing points. */
++      int lv = CHAR_getInt(other, CHAR_LV);
++      if (a < 1 || a > 140 || a < lv || b < 0 || c < 0 ||
++          CHAR_getInt(other, CHAR_TRANSMIGRATION) != 0 ||
++          CHAR_getWorkInt(other, CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_NONE) continue;
++      if (a > lv && (strcmp(action,"grow") || a > CHAR_getInt(player, CHAR_LV) - 2)) continue;
++      int keys[] = {CHAR_VITAL, CHAR_STR, CHAR_TOUGH, CHAR_DEX};
++      int goal[] = {b / 1000, b % 1000, c / 1000, c % 1000};
++      int total = 20 + (a - 1) * 3;
++      if (goal[0] + goal[1] + goal[2] + goal[3] != total) continue;
++      int missing = total - CHAR_getInt(other, CHAR_SKILLUPPOINT);
++      for (int j = 0; j < 4; j++) missing -= CHAR_getInt(other, keys[j]) / 100;
++      if (missing <= 0 && a == lv) continue;
++      CHAR_setInt(other, CHAR_LV, a);
++      for (int j = 0; j < 4 && missing > 0; j++) {
++        int value = CHAR_getInt(other, keys[j]);
++        int add = goal[j] - value / 100;
++        if (add <= 0) continue;
++        if (add > missing) add = missing;
++        CHAR_setInt(other, keys[j], value + add * 100);
++        missing -= add;
++      }
++      CHAR_complianceParameter(other);
++      CHAR_sendStatusString(other, "P");
+     }
+   }
+ }

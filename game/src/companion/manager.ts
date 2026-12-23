@@ -377,7 +377,7 @@ export class CompanionManager {
   }
 
   /** 由本机网关核对两条连接，再把限定的伙伴操作交给游戏服 */
-  private async requestCompanion(action: 'bind' | 'level' | 'send' | 'stats' | 'pettrans', extra: Record<string, number>): Promise<boolean> {
+  private async requestCompanion(action: 'bind' | 'grow' | 'send' | 'repair' | 'pettrans', extra: Record<string, number>): Promise<boolean> {
     const pos = this.host.ownerPos();
     try {
       if (location.port === '5181') {
@@ -531,6 +531,12 @@ export class CompanionManager {
         return false;
       }
       if (this.destroyed) { s.close(); return false; }
+      // 旧档可能只收到部分定级指令。服务端按存档等级核对，保留已分配和未用点数。
+      if (location.port !== '5181' && list[0]?.level > 1) {
+        if (!await this.requestCompanion('repair', { level: list[0].level })) {
+          this.host.onChat(this.save.displayName + ' 的属性核对失败，请重新登录。');
+        }
+      }
       this.comp = s;
       s.status.face = lookFace(this.save.look);   // 人物窗右边的头像
       this.brain = brain;
@@ -690,10 +696,19 @@ export class CompanionManager {
       const curLv = this.comp.status.player.level ?? 1;
       const met = !!this.save.levelInited;   // 召回（招募过）用回队台词
       if (!this.comp.status.player.transmigration && curLv <= targetLv && (!met || curLv < targetLv)) {
-        await this.requestCompanion('level', { level: targetLv });
-        await sleep(150);
-        await this.requestCompanion('stats', { level: targetLv });
-        await sleep(450);
+        if (location.port !== '5181') {
+          const sent = await this.requestCompanion('grow', { level: targetLv });
+          const ready = () => {
+            const status = this.comp?.status, p = status?.player;
+            return p?.level === targetLv && p.vital != null && p.str != null && p.tgh != null && p.dex != null &&
+              p.vital + p.str + p.tgh + p.dex + (status?.skillUpPoints ?? 0) >= 20 + (targetLv - 1) * 3;
+          };
+          for (let n = 0; sent && !ready() && n < 30; n++) await sleep(100);
+          if (!sent || !ready()) {
+            this.host.onChat(this.save.displayName + ' 定级或加点未完成，请重新召回。');
+            return false;
+          }
+        }
         this.save.levelInited = true;
       }
       const joined = await this.joinOwnerParty();

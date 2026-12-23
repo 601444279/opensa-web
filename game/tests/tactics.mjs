@@ -225,7 +225,8 @@ test('职业技能条件不符继续下条，自动换气优先技能，驯服�
   configure('条件',[rule('mp',50)]);
   assert.equal(tacticCommand(s,10,team,20,false),'P|3|A');
   team[0].hp=55;
-  assert.equal(run(11,'mp'),'H|0');
+  assert.equal(tacticCommand(s,10,team,20,false),'H|0');
+  assert.equal(run(11,'mp'),'P|3|A');
   const capture={trained:false};
   assert.equal(run(56,'protect',capture),'P|3|A');
   assert.equal(run(56,'protect',capture),undefined);
@@ -260,11 +261,11 @@ test('自动补气优先嗜血，指定的后续道具规则仍生效',()=>{
   assert.equal(run(),'P|3|0');
   configure('换气兜底',[{...rule('mp',30),source:'P11'},{...rule('mp',20),source:'I气药'}]);
   assert.equal(run(),'P|3|0');
-  me.hp=60;
+  me.hp=10; // 换不到一点气时才继续找药
   assert.equal(run(),'I|9|0');
 });
 
-test('职业换气使用本人技能格和气线，兼容旧指定，抓宠和扣血过多时跳过',()=>{
+test('职业换气使用本人技能格和气线，兼容旧指定，抓宠时跳过，点名嗜血按气线执行',()=>{
   const s=status('换气'), me=unit(2), skill={id:11,use:1,slot:12,mp:0,level:1};
   s.proSkills=[skill];
   const run=(mp=0,catching=false)=>tacticCommand(s,2,[me,unit(10)],mp,catching);
@@ -274,9 +275,9 @@ test('职业换气使用本人技能格和气线，兼容旧指定，抓宠和�
     assert.equal(run(30),'H|A');
     assert.equal(run(29),'P|C|2');
     assert.equal(run(0,true),undefined);
-    me.hp=60; assert.equal(run(),'H|A');
+    me.hp=60; assert.equal(run(),'P|C|2');
     me.hp=80; assert.equal(run(),'P|C|2');
-    skill.level=100; assert.equal(run(),'H|A');
+    skill.level=100; assert.equal(run(),'P|C|2');
     me.hp=100; assert.equal(run(),'P|C|2');
     skill.use=0; assert.equal(run(),'H|A'); skill.use=1;
   }
@@ -364,6 +365,9 @@ test('旧选页不锁定策略，五人五宠连续三场按开战消息自动�
 
 test('日常、Boss、再切日常，自动补气按本人技能和物品决定，低血及抓宠不换血',()=>{
   selectRole('test','全队自动补气');
+  const book=loadBook();
+  book.people[1]=book.people[2]=[rule('mp',30)];
+  saveBook(book);
   const s=status('队长'), helper=status('伙伴');
   const units=[unit(0,100,'队长'),unit(1,100,'伙伴'),unit(10)];
   const potion={slot:12,name:'气力药',memo:'气力回复50',field:1,target:0};
@@ -380,6 +384,55 @@ test('日常、Boss、再切日常，自动补气按本人技能和物品决定�
     assert.equal(run(helper,1),'P|A|1');
     assert.doesNotMatch(run(helper,1,60)??'',/^[PI]\|/);
     assert.doesNotMatch(run(helper,1,100,true)??'',/^[PI]\|/);
+    battleKind.end();
+  }
+});
+
+test('日常和 Boss 点名嗜血优先于攻击，自动补气仍保护血线',()=>{
+  const s=status('法师'), me=unit(0,80);
+  s.proSkills=[{id:11,use:1,slot:3,mp:0,level:100}];
+  s.magics=[spell(1,'攻击','',9)];
+  selectRole('test','法师');
+  const b=loadBook();
+  for(const en of [1,6]){
+    battleKind.fromOwner(en);
+    const row={...rule('mp',50,'self'),source:'P11'};
+    b.people[battleKind.plan]=[row,rule('magic',100,'weak')];
+    saveBook(b);
+    const run=mp=>tacticCommand(s,0,[me,unit(10)],mp,false);
+    assert.equal(run(49),'P|3|0');
+    assert.equal(run(0),'P|3|0');
+    assert.equal(run(50),'J|1|A');
+    row.source='';
+    saveBook(b);
+    assert.equal(run(49),'J|1|A');
+  }
+});
+test('点名全体补血按当前血量判断，未指定的群补仍避免重复，缺气时按下一条换气',()=>{
+  selectRole('test','双法师');
+  const book=loadBook(), group={...rule('group',90,'people',2),source:'J恩惠的精灵 Lv4'};
+  const team=[0,1,2,3,4,10].map(i=>({...unit(i,600),maxHp:1000}));
+  const act=(i,mp=50)=>{
+    const s=status('法师'+i);
+    s.magics=[spell(2,'恩惠的精灵 Lv4','耐久力回复 320 (一方全体)',8)];
+    s.proSkills=[{id:11,use:1,slot:3,mp:0,level:100}];
+    return tacticCommand(s,i,team,mp,false);
+  };
+  for(const en of [1,6]){
+    battleKind.fromOwner(en);
+    const rows=book.people[battleKind.plan]=[group,{...rule('mp',50,'self'),source:'P11'},rule('attack')];
+    for(const source of ['J恩惠的精灵 Lv4','']){
+      rows[0]={...group,source}; saveBook(book); beginSupportTurn(source?1:2);
+      assert.equal(act(1),'J|2|14');
+      assert.equal(act(0),source?'J|2|14':'H|A');
+    }
+    rows[0]=group; saveBook(book); beginSupportTurn(3);
+    assert.equal(act(1,0),'P|3|1');
+    assert.equal(act(0),'J|2|14');
+    rows[0]={...group,chance:0}; saveBook(book);
+    assert.equal(act(1),'H|A');
+    rows[0]={...group,percent:60}; saveBook(book);
+    assert.equal(act(1),'H|A');
     battleKind.end();
   }
 });

@@ -1,0 +1,33 @@
+--- a/server/gmsv/include/battle.h
++++ b/server/gmsv/include/battle.h
+@@ -493,6 +493,7 @@
+   int mode;         /* バトルモード  (战斗模式) */
+   int type;         /* 战斗类型 (0:PVE)(1:DUEL)(2:PVP) */
+   int bossEncounter; /* EN 6 */
++  int fieldRetry; /* Ordinary encounter, leader reborn at least four times. */
+   int dpbattle;     /* DPバトルか?  (是否DP战斗) */
+   int norisk;       /* 死んでもリスクのないバトルか?  (死亡也无风险的战斗) */
+   unsigned int fixedTargets; /* attackers that must skip instead of retargeting */
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -2734,6 +2734,8 @@
+   BattleArray[battle_index].type = BATTLE_TYPE_P_vs_E;
+   BattleArray[battle_index].createindex = npcindex;
+   BattleArray[battle_index].bossEncounter = mode == 1;
++  BattleArray[battle_index].fieldRetry = mode == 0 && npcindex == -1 &&
++      CHAR_getInt(char_index, CHAR_TRANSMIGRATION) >= 4;
+   BATTLE_EnemyStart(battle_index, char_index, mode);
+   BattleArray[battle_index].field_no = field_no;
+   BattleArray[battle_index].BattleFloor = CHAR_getInt(char_index, CHAR_FLOOR);
+@@ -4508,6 +4510,11 @@
+       int ci = BattleArray[battle_index].Side[0].Entry[i].char_index;
+       if (!CHAR_CHECKINDEX(ci) || CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEPLAYER ||
+           !CHAR_getFlg(ci, CHAR_ISDIE)) continue;
++      if (BattleArray[battle_index].fieldRetry && !BattleArray[battle_index].dpbattle) {
++        int fd = getfdFromchar_index(ci);
++        if (fd >= 0) GmsvServer_B_send(fd, "FIELD_WIPE");
++        continue;
++      }
+       wipe = CHAR_getElderPosition(CHAR_getInt(ci, CHAR_LASTTALKELDER),
+                                    &homeFl, &homeX, &homeY);
+       if (wipe && CHAR_getWorkInt(ci, CHAR_WORKPARTYMODE) != CHAR_PARTY_CLIENT) break;
