@@ -1,0 +1,66 @@
+--- a/server/gmsv/battle/enemy_pool.h
++++ b/server/gmsv/battle/enemy_pool.h
+@@ -9,5 +9,5 @@
+ };
+ static const int petConditional[] = {
+-  20, 21, 22, 210, 609, 610, 611, 625, 636, 824, 890,
++  20, 21, 22, 609, 610, 611, 625, 636, 824, 890,
+ };
+ static const int petFast[] = {
+--- a/server/gmsv/battle/boss_tactics.h
++++ b/server/gmsv/battle/boss_tactics.h
+@@ -234,5 +234,4 @@
+     int foe=b->Side[0].Entry[target].char_index;
+     if (!CHAR_CHECKINDEX(foe) ||
+-        (skill==210 && BATTLE_getRidePet(foe)<0) ||
+         (skill==609 && !CHAR_getWorkInt(foe,CHAR_WORKDAMAGEABSROB)) ||
+         (skill==610 && !CHAR_getWorkInt(foe,CHAR_WORKDAMAGEREFLEC)) ||
+@@ -506,5 +505,4 @@
+     if (CHAR_getWorkInt(foe,CHAR_WORKDAMAGEABSROB)) return 609;
+     if (CHAR_getWorkInt(foe,CHAR_WORKDAMAGEVANISH)) return 611;
+-    if (BATTLE_getRidePet(foe)>=0) return 210;
+     if (CHAR_getInt(foe,CHAR_WHICHTYPE)==CHAR_TYPEPET && b->turn>=b->nextControl) {
+       const int againstPet[]={625,636,824,890};
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -2197,13 +2197,13 @@
+ static int BattleERSkill1[] = {
+     3,   10,  11,  12,  30,  31,  40,  41,  50,  51,  52,  60,  61,  80,
+-    90,  110, 120, 150, 210, 303, 309, 315, 321, 503, 504, 506, 507, 541,
++    90,  110, 120, 150, 303, 309, 315, 321, 503, 504, 506, 507, 541,
+     542, 543, 544, 545, 546, 547, 575, 579, 580, 606, 613, 615};
+ 
+ static int BattleERSkill2[] = {
+-    12,  13,  20,  41,  52,  152, 210, 306, 312, 318, 324, 325, 500, 501, 502,
++    12,  13,  20,  41,  52,  152, 306, 312, 318, 324, 325, 500, 501, 502,
+     505, 508, 541, 542, 543, 544, 545, 546, 547, 576, 580, 594, 606, 613, 616};
+ 
+ static int BattleERSkill3[] = {13,  31,  41,  52,  60,  61,  80,  90,  100,
+-                               110, 120, 152, 210, 325, 500, 501, 504, 503,
++                               110, 120, 152, 325, 500, 501, 504, 503,
+                                504, 505, 506, 507, 508, 516, 610};
+ 
+--- a/server/gmsv/char/enemy.c
++++ b/server/gmsv/char/enemy.c
+@@ -690,7 +690,4 @@
+     PETSKILL_NOGUARD2,            // ㄠㄤㄠ“用□布□玉ㄡ(151)
+     PETSKILL_NOGUARD3,            // ㄠㄤㄡ“用□布□玉ㄢ(152)
+-#ifdef _PSKILL_FALLGROUND
+-    PETSKILL_FALLGROUND, // 落马术
+-#endif
+ #ifdef _SKILL_DAMAGETOHP
+     PETSKILL_DAMAGETOHP, // 嗜血技
+--- a/server/gmsv/battle/pet_skill.c
++++ b/server/gmsv/battle/pet_skill.c
+@@ -1468,4 +1468,11 @@
+   int strdef;
+ 
++  /* Scripted enemies can bypass the regular skill pool. */
++  if (CHAR_getInt(char_index, CHAR_WHICHTYPE) == CHAR_TYPEENEMY) {
++    CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM1, BATTLE_COM_ATTACK);
++    CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM2, toNo);
++    CHAR_setWorkInt(char_index, CHAR_WORKBATTLEMODE, BATTLE_CHARMODE_C_OK);
++    return TRUE;
++  }
+   CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM1, BATTLE_COM_S_FALLRIDE);
+   CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM2, toNo);

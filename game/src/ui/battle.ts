@@ -1276,6 +1276,8 @@ export class BattleUI {
       const frames = d?.actions?.[ANIM.STAND]?.[keep.actor.baseDir]?.frames ?? [];
       const top = Math.min(-80, ...frames.map(f => f.oy + (f.dy ?? 0) - 10));
       const lift = Math.min(40, -top - 80, Math.max(0, keep.actor.homeY - 98));
+      // 最右侧的高坐骑和战宠上方是指令石板，箭头移到血条左侧。
+      hp.classList.toggle('turn-side', keep.actor.homeX >= SLAB_X && keep.actor.homeY - lift < 270);
       hp.style.transform = rhp.style.transform = `translateY(calc(var(--u, 1px) * ${-lift}))`;
     });
     this.unitEls.set(u.no, ue);
@@ -2224,10 +2226,13 @@ export class BattleUI {
   }
 
   private render() {
+    const manualNo = aiMode.on || this.ending || this.phase === 'none' ? -1
+      : this.phase === 'pet' ? this.myPetNo : this.actorNo;
     for (const [no, ue] of this.unitEls) if (!this.units.has(no)) { ue.root.remove(); this.unitEls.delete(no); }
     for (const u of this.units.values()) {
       const ue = this.unitEl(u);
       const dead = !!(u.flags & BC_FLG_DEAD);
+      ue.hp.classList.toggle('manual-turn', u.no === manualNo);
       ue.root.classList.toggle('dead', dead);
       const targetOk = !dead || (this.pending?.kind === 'skill' && this.pending.target === SKILL_DEATH);
       ue.root.classList.toggle('target', !!(this.pending && this.phase !== 'none' && this.canTarget(this.pending, u) && targetOk));

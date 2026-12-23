@@ -290,6 +290,22 @@ html.skin body .panel select, html.skin body .sk-win select { background: rgba(2
 /* ---------- 战斗（M6-3）：位置照原版 720×480 画面 ---------- */
 html.skin body #battle { display: block; padding: 0; }
 html.skin body #battle .tip { position: absolute; left: calc(var(--u) * 12); top: calc(var(--u) * 8); color: #ffe08a; font-weight: 700; text-shadow: 1px 1px 0 #000; }
+/* 手动指令跟随当前人或战宠的血条，包括高坐骑的抬升。 */
+#battle .bunit .hp.manual-turn::after {
+  content: ''; position: absolute; pointer-events: none;
+  left: 50%; bottom: calc(100% + var(--u) * 3);
+  width: calc(var(--u) * 16); height: calc(var(--u) * 23);
+  background: url('./turn-arrow.svg') center / contain no-repeat;
+  translate: -50% 0;
+}
+#battle .bunit .hp.manual-turn.turn-side::after {
+  left: calc(var(--u) * -15); bottom: 50%; rotate: -90deg;
+  translate: -50% 50%; transform: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #battle .bunit .hp.manual-turn::after { animation: turn-arrow .55s ease-in-out infinite alternate; }
+  @keyframes turn-arrow { to { transform: translateY(calc(var(--u) * -3)); } }
+}
 /* 不听指挥的“No!”（26509）：在宠物脚底往上 64，先弹起再落回，停一秒后消失（原版 damage_num 的走法） */
 #battle .bunit img.nixno { position: absolute; width: calc(var(--u, 1px) * 52); height: calc(var(--u, 1px) * 24); pointer-events: none; z-index: 2; animation: nixno 1.4s linear both; }
 @keyframes nixno { 0% { transform: translateY(0); animation-timing-function: ease-out; } 14.3% { transform: translateY(calc(var(--u, 1px) * -30)); animation-timing-function: ease-in; } 28.6%, 100% { transform: translateY(0); } }

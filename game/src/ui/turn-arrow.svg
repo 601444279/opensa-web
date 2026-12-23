@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="23" viewBox="0 0 16 23" shape-rendering="crispEdges">
+  <!-- 深棕外沿 (#38190E) -->
+  <path fill="#38190E" d="M4 0h8v1H4zM3 1h1v6H3zM12 1h1v6h-1zM1 7h3v1H1zM12 7h3v1h-3zM0 8h1v2H0zM15 8h1v2h-1zM1 10h1v2H1zM14 10h1v2h-1zM2 12h1v2H2zM13 12h1v2h-1zM3 14h1v2H3zM12 14h1v2h-1zM4 16h1v2H4zM11 16h1v2h-1zM5 18h1v2H5zM10 18h1v2h-1zM6 20h1v2H6zM9 20h1v2H9zM7 22h2v1H7z"/>
+  <!-- 深红顶面亮色 (#E03528) -->
+  <path fill="#E03528" d="M4 1h8v1H4zM1 8h3v1H1zM12 8h3v1h-3z"/>
+  <!-- 深红粗轮廓主色 (#C82018) -->
+  <path fill="#C82018" d="M4 2h8v1H4zM4 3h2v6H4zM10 3h2v6h-2zM1 9h3v1H1zM12 9h3v1h-3zM2 10h3v1H2zM11 10h3v1h-3zM3 11h2v1H3zM11 11h2v1h-2zM4 12h2v2H4zM10 12h2v2h-2zM5 14h1v2H5zM10 14h1v2h-1zM6 16h1v1H6zM9 16h1v1H9zM6 17h4v1H6zM7 18h2v3H7z"/>
+  <!-- 深红斜边暗色 (#961410) -->
+  <path fill="#961410" d="M2 11h1v1H2zM13 11h1v1h-1zM3 12h1v2H3zM12 12h1v2h-1zM4 14h1v2H4zM11 14h1v2h-1zM5 16h1v2H5zM10 16h1v2h-1zM6 18h1v2H6zM9 18h1v2H9zM7 21h2v1H7z"/>
+  <!-- 奶白色内描边 (#FFF4D8) -->
+  <path fill="#FFF4D8" d="M6 3h4v1H6zM6 4h1v5H6zM9 4h1v5H9zM4 9h2v1H4zM10 9h2v1h-2zM5 10h1v2H5zM10 10h1v2h-1zM6 12h1v4H6zM9 12h1v4H9zM7 16h2v1H7z"/>
+</svg>
