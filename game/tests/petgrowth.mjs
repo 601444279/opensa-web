@@ -63,7 +63,7 @@ test('同转同模板共用基准，成长档和个体点数会改变资质', ()
     assert.equal(a.ref, b.ref);
     refs.add(totalGrowth(a.ref.avg));
     if (transmigration) assert.match(gradeTip(a), /140 级/);
-    else assert.equal(b.grade.name,'极品');
+    else assert.equal(b.grade.name,'完美');
   }
   assert.equal(refs.size, 3);
 });
@@ -79,4 +79,29 @@ test('旧服无成长点仍显示扬奇洛斯的实际成长，不按实测值�
   assert.deepEqual([a.score, b.score], [4.75, 4.74]);
   assert.equal(a.grade, undefined);
   assert.equal(b.theory, undefined);
+});
+
+test('零转穷举资质，只有四项全满才是完美，转宠不套用零转上限', () => {
+  for (const no of [1, 94, 122]) {
+    const b = data.pets.find(p => p.no === no);
+    const counts = {};
+    const rate = (offset, turns = 0) => petGrowth({ petId: no, petRank: b.rank, level: 1,
+      transmigration: turns, allocPoint: b.base.reduce((a, x, i) => a * 256 + x + offset[i], 0) });
+    for (let n = 0; n < 625; n++) {
+      const r = rate([0,1,2,3].map(i => Math.floor(n / 5 ** i) % 5 - 2));
+      const name = gradeLabel(r);
+      counts[name] = (counts[name] ?? 0) + 1;
+      assert.equal(name === '完美', n === 624);
+    }
+    assert.deepEqual(counts, { 普通:247, 优秀:185, 稀有:123, 卓越:62, 极品:7, 完美:1 });
+    const full = rate([2,2,2,2]), near = rate([1,2,2,2]);
+    if (no === 122) assert.equal(full.theoryScore, near.theoryScore);
+    assert.equal(gradeLabel(near), '极品');
+    assert.match(gradeTip(full), /625/);
+    for (const t of [1,2]) {
+      const turned = rate([2,2,2,2], t);
+      assert.notEqual(gradeLabel(turned), '完美');
+      assert.match(gradeTip(turned), /2000/);
+    }
+  }
 });

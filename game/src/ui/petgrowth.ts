@@ -55,7 +55,7 @@ export function refGrowth(b: PetBase, rank = b.rank) {
 // 三维成长用于同种排名和图鉴均评，血量单独展示。
 export const totalGrowth = (g: number[]) => g[1] + g[2] + g[3];
 
-// 每种宠物、每个转数共用一份固定样本。用每级期望值消除样本当前等级的影响。
+// 零转穷举四项各 ±2 的组合，转宠按转数共用固定样本。用每级期望值消除样本当前等级的影响。
 function rng(seed: number) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
 
 const samples = new Map<string, { scores: number[]; ref: ReturnType<typeof refGrowth>; start: number[] }>();
@@ -67,9 +67,9 @@ function benchmark(b: PetBase, turns: number) {
   const scores: number[] = [], min = Array(4).fill(Infinity), max = Array(4).fill(-Infinity);
   const avg = [0, 0, 0, 0], start = [0, 0, 0, 0];
   const steps = new Map<number, number>();
-  const count = 2000;
+  const count = turns ? 2000 : 5 ** 4;
   for (let n = 0; n < count; n++) {
-    let points = b.base.map(x => x + roll()), rank = b.rank;
+    let points = b.base.map((x, i) => x + (turns ? roll() : Math.floor(n / 5 ** i) % 5 - 2)), rank = b.rank;
     for (let t = 0; t < turns; t++) {
       // NPC_PetTransManStatus / NPC_PetTransManGetAns / GetNewPet。
       // 统一按 140 级、玛蕾总点数 150 算，整除 150/4 得 37。
@@ -101,8 +101,10 @@ function benchmark(b: PetBase, turns: number) {
   return result;
 }
 
+const PERFECT = { name: '完美', color: '#ffdf58', memo: '零转体、腕、耐、速全部 +2' };
 export const GRADES = [
-  { name: '极品', color: '#ff9a2e', from: 0.9, memo: '同种里前 10%' },
+  { name: '极品', color: '#ff9a2e', from: 0.99, memo: '同种里前 1%' },
+  { name: '卓越', color: '#ff789a', from: 0.9, memo: '同种里前 1%~10%' },
   { name: '稀有', color: '#c77dff', from: 0.7, memo: '同种里前 10%~30%' },
   { name: '优秀', color: '#5fb8ff', from: 0.4, memo: '同种里前 30%~60%' },
   { name: '普通', color: '#d8d0c0', from: 0, memo: '同种里后 40%' },
@@ -122,7 +124,7 @@ export interface GrowthResult {
   ref?: { min: number[]; avg: number[]; max: number[] };
   /** 同种模拟里排位（0~1，越大越好）和档次 */
   pct?: number;
-  grade?: (typeof GRADES)[number];
+  grade?: typeof PERFECT | (typeof GRADES)[number];
   note?: string;
 }
 
@@ -142,7 +144,9 @@ export function petGrowth(pet: Pet): GrowthResult {
       let i = 0;
       while (i < sample.scores.length && sample.scores[i] <= score) i++;
       res.pct = i / sample.scores.length;
-      res.grade = GRADES.find(g => res.pct! >= g.from);
+      // 两位小数同分也可能少一点体力，完美只看原始四项。
+      const perfect = !turns && points.every((x, j) => x === b.base[j] + 2);
+      res.grade = perfect ? PERFECT : GRADES.find(g => res.pct! >= g.from);
     }
   }
   const now = [pet.maxHp, pet.atk, pet.def, pet.quick];
@@ -171,9 +175,10 @@ export function gradeTip(r: GrowthResult): string {
   if (!r.grade || r.pct === undefined) return r.note ?? '';
   const lines = [
     `${gradeLabel(r)} · ${r.turns}转同种均值 ${totalGrowth(r.ref!.avg).toFixed(2)} · 排位 ${(r.pct * 100).toFixed(1)}%`,
-    '先天资质按理论总成长（每级攻 + 防 + 敏，血量单列）评级。按两位小数与 2000 只同种同转模拟宠物比较，排位为成长不高于这只的比例。',
+    '先天资质按理论总成长（每级攻 + 防 + 敏，血量单列）评级。总成长保留两位小数，排位为成长不高于这只的比例。',
     r.from === 'capture' ? `实际成长 = (现在 − 起始值) ÷ (现在等级 − ${r.fromLv} 级)` : '老宠物缺少起始记录，用模板估算 1 级值，仅供参考',
-    '档次：极品 前 10%，稀有 前 10%~30%，优秀 前 30%~60%，其余普通',
+    '极品前 1%，卓越前 1%～10%，稀有前 10%～30%，优秀前 30%～60%，其余普通。分界处同分取较高档。',
+    r.turns ? '转宠按同转数 2000 只模拟样本排名，最高为极品。' : '零转按同种全部 625 种组合排名。体、腕、耐、速全部 +2 单独评为完美。',
   ];
   if (r.turns) lines.push('转宠样本统一按每次 140 级转生估算，最低和最高为样本范围。');
   if (r.note) lines.push(r.note);
