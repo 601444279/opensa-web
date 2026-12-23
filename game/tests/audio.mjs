@@ -87,3 +87,17 @@ test('静音立即切断总音量，再按恢复调好的比例', () => {
   assert.equal(sound.musicGain.gain.value, 0);
   assert.equal(sound.seGain.gain.value, se);
 });
+
+test('后台仅暂停触屏端音乐', t => {
+  let paused = 0;
+  const ctx = { suspend: async () => { paused++; } };
+  new Sound().ctx = ctx;
+  document.hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(paused, 0);
+  t.mock.method(globalThis, 'matchMedia', () => ({ matches: true }));
+  new Sound().ctx = ctx;
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(paused, 1);
+  document.hidden = false;
+});

@@ -19,6 +19,7 @@ import { Session, LoginError, BTN } from './net/session.ts';
 import type { CharSlot } from './net/session.ts';
 import { CharScreen } from './ui/charmake.ts';
 import { PetSkillShopUI } from './ui/petskillshop.ts';
+import { backgroundClock } from './background.ts';
 import { World } from './world/world.ts';
 import { petCards, petShopRows } from './ui/pet_sale.ts';
 import { DialogUI } from './ui/dialog.ts';
@@ -600,7 +601,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       beep: (ok) => sound.play(ok ? 'click' : 'no'),
     },
     // 原地登出（原版 login.cpp charLogout）：发 CharLogout 0，服务端存档后断线，回开头画面；先把 inGame 放下，免得断线弹“与服务器切断连线”
-    logout: () => { stopProfile?.(); inGame = false; eachCm((m) => m.destroy()); sound.playNo(206); session.charLogout(0); setTimeout(() => { session.close(); location.replace(location.pathname); }, 300); },   // 去掉网址里的自动登录参数，停在开头画面
+    logout: () => { stopBackground?.(); stopProfile?.(); inGame = false; eachCm((m) => m.destroy()); sound.playNo(206); session.charLogout(0); setTimeout(() => { session.close(); location.replace(location.pathname); }, 300); },   // 去掉网址里的自动登录参数，停在开头画面
     // 回记录点（原版 menu.cpp systemWndNo 1 → lssproto_CharLogout_send(1)）：服务端在战斗中、当队员时不让回，会自己在聊天里说
     recordPoint: () => session.charLogout(1),
     aiSetting: () => openAiWin(),
@@ -865,6 +866,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
 
 /** 用选好的角色进入游戏，收起登录层、打开游戏界面 */
 let inGame = false;
+let stopBackground: (() => void) | undefined;
 // 只绑定一次，每次按键都取当前角色的操作。方向键在地图走路之前交给对话框。
 window.addEventListener('keydown', e => {
   if (inGame && hudBar) gameKey(e, hudBar.actions, dialog, chat, battle.active);
@@ -881,6 +883,15 @@ async function enterGame(charName: string, face = 0) {
   await session.charLogin(charName);
   noEnemy.apply();
   inGame = true;
+  stopBackground?.();
+  stopBackground = backgroundClock(elapsed => {
+    if (!inGame) return;
+    if (battle.active) battle.backgroundStep();
+    else {
+      idle.backgroundStep();
+      world.backgroundStep(elapsed);
+    }
+  });
   charScreen.hide();
   sound.enterWorld();
   login.hidden = true; login.style.display = 'none'; hud.hidden = false; chat.show(); panels!.show(); hudBar?.show(); session.requestQuestFlags();
@@ -970,7 +981,7 @@ function onDisconnect() {
     showError('和服务端的连接断开了，请重新登录。');
     return;
   }
-  stopProfile?.();
+  stopBackground?.(); stopProfile?.();
   window.clearInterval(questMoveTimer);
   inGame = false;
   world.frozen = true;

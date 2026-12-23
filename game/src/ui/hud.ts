@@ -81,8 +81,8 @@ export class Hud {
     add(pic(99120, 0, 0, 'tl'));
     const IC = (i: number) => 8 + i * 31;
     b('noenemy', 99121, 99122, IC(0), 5, 'tl', '不遇敌', '不遇敌（N）：点一下开 / 关。开着时走路不遇怪、钮发金光；和原地遇敌不能同时开。', a.noEnemy);
-    b('idle', 99123, 99124, IC(1), 5, 'tl', '原地遇敌', '原地遇敌（G）：点一下开 / 关。开着时钮发金光。城里不能开。', a.idle);
-    b('auto', 99125, 99126, IC(2), 5, 'tl', '自动战斗', '自动战斗（F）：点一下开 / 关（同 PageUp/PageDown）。设定在「動作」面板里。', a.autoBattle);
+    b('idle', 99123, 99124, IC(1), 5, 'tl', '原地遇敌', '原地遇敌（F）：点一下开 / 关。开着时钮发金光。城里不能开。', a.idle);
+    b('auto', 99125, 99126, IC(2), 5, 'tl', '自动战斗', '自动战斗（G）：点一下开 / 关（同 PageUp/PageDown）。设定在「動作」面板里。', a.autoBattle);
     b('catch', 99131, 99132, IC(3), 5, 'tl', '自动捉宠', '自动捉宠（T）：点一下开 / 关，开着发金光。自动战斗且宠物未满 5 只时生效；抓什么在「動作」面板的「选要抓的」「点亮图鉴」里设。', a.autoCatch);
     b('pick', 99141, 99142, IC(4), 5, 'tl', '选要抓的', '选要抓的：列出当前地图会遇到的宠物，勾上就抓、抓到留着；还能设「点亮图鉴」。', a.pickCatch);
     b('dex', 99143, 99144, IC(5), 5, 'tl', '点亮图鉴', '点亮图鉴：点一下开 / 关，开着发金光。没勾的宠里图鉴还没有的就抓（不管几级），记进图鉴后自动放生；1 级的、特殊宠留着。要开着自动捉宠才抓。', a.dexCatch);
@@ -130,7 +130,7 @@ export class Hud {
     const hit = this.clockHit, menu = this.clockMenu;
     hit.className = 'noskin clock-hit hud-tr';
     hit.disabled = true;
-    hit.title = '切换昼夜';
+    hit.title = '切换昼夜（同服玩家一起生效）';
     hit.setAttribute('aria-label', hit.title);
     hit.setAttribute('aria-haspopup', 'dialog');
     add(hit);
@@ -150,6 +150,9 @@ export class Hud {
       touchTap(option);
       menu.append(option);
     }
+    const notice = document.createElement('div');
+    notice.textContent = '同服玩家一起生效';
+    menu.append(notice);
     hit.onclick = () => {
       menu.style.top = hit.getBoundingClientRect().bottom + 4 + 'px';
       menu.showModal();

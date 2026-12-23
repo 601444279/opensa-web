@@ -573,6 +573,7 @@ html.skin body #mailWin[data-page="select"] button.sk-ib { position: absolute; b
   font-size: clamp(16px, calc(var(--u) * 12), 24px); background: #36291f;
   border: .55em solid transparent; border-image: url(/api/ui/game/frame_stone.png) 48 fill / .55em;
 }
+.clock-menu > div { font-size: .75em; text-align: center; color: #fff1cb; background: #49301f; padding: .18em; }
 .clock-menu::backdrop { background: transparent; }
 .clock-menu button {
   border: none; cursor: pointer; width: 4.2em; height: 2.3em; color: #4a2a13;

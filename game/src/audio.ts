@@ -82,7 +82,7 @@ export class Sound {
     window.addEventListener('touchend', unlock, { capture: true, passive: true });
     const visible = () => { if (this.ctx && !document.hidden) unlock(); };
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) pause(); else visible();
+      if (document.hidden && mobile) pause(); else visible();
     });
     window.addEventListener('pagehide', pause);
     window.addEventListener('pageshow', visible);

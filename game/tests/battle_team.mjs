@@ -101,7 +101,8 @@ test('后台无画面刷新时仍推进战斗，切回时不重复推进', () =>
     stage: { tick: () => ticks++, tickText() {} }, lastTick: now - 1000, lastTextTick: now - 1000,
     nixTick() {}, draw() { assert.fail('后台不绘制'); },
   });
-  battle.advanceStage(true);
+  battle.active = true;
+  battle.backgroundStep();
   assert.ok(ticks > 30 && ticks <= 250);
   const prior = ticks;
   battle.advanceStage(false);

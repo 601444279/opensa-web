@@ -873,6 +873,7 @@ export class World {
       this.invalidate();
     });
     this.app.ticker.add((tk) => {
+      if (document.hidden) return;
       this.tick(tk.deltaMS);
       // 镜头平移和缩放时，即使鼠标静止也要重新对格。只移动光标不必重新排序地图。
       let gridChanged = false;
@@ -1609,6 +1610,12 @@ export class World {
 
   private reportPos() {
     if (this.selfPos) this.onInfo(`地图 ${this.selfPos.floor}　坐标 ${this.self?.gx ?? this.selfPos.x},${this.self?.gy ?? this.selfPos.y}　视野内对象 ${this.actors.size}`);
+  }
+
+  backgroundStep(elapsed: number) {
+    if (!this.self || this.switching || this.frozen) return;
+    if (this.self.moving || this.path.length || this.nav || this.steppedOnto || this.pendingTalk)
+      this.tick(elapsed);
   }
 
   private tick(dtMs: number) {

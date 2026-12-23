@@ -1,4 +1,4 @@
-// 自动战斗开关（原版全局变量 AI）：F 或 PageUp / PageDown 切换，存下来下次登录还在（8.0 客户端反汇编）。
+// 自动战斗开关（原版全局变量 AI）：G 或 PageUp / PageDown 切换，存下来下次登录还在（8.0 客户端反汇编）。
 // 画面右下 (540,460) 一直写着现在是“玩家模式”还是“ＡＩ模式”（原版 ime.cpp，白字；8.0 客户端反汇编核对过坐标）。
 // 原版只有键盘能切；战斗里另加了一个“ＡＩ”钮（battle.ts），给没有 PageUp/PageDown 键的 Mac 笔记本用。
 import { skey } from '../store.ts';
@@ -20,7 +20,7 @@ export const aiMode = {
     if (el) return;
     el = document.createElement('div');
     el.id = 'aiMode';
-    el.title = '点一下切换自动战斗 / 手动（F、PageUp/PageDown、右上「動作」面板、战斗石板上的「自动战斗」钮是同一个开关）';
+    el.title = '点一下切换自动战斗 / 手动（G、PageUp/PageDown、右上「動作」面板、战斗石板上的「自动战斗」钮是同一个开关）';
     el.onclick = () => aiMode.set(!on);
     parent.appendChild(el);
     paint();

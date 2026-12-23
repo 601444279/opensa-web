@@ -4,7 +4,7 @@ import type { ChatUI } from './chat.ts';
 import { escOpen } from './esc.ts';
 
 const keys: Partial<Record<string, keyof Omit<HudActions, 'setTime'>>> = {
-  m: 'mute', f: 'autoBattle', g: 'idle', pageup: 'autoBattle', pagedown: 'autoBattle',
+  m: 'mute', f: 'idle', g: 'autoBattle', pageup: 'autoBattle', pagedown: 'autoBattle',
   n: 'noEnemy', t: 'autoCatch', b: 'heal', h: 'hd', o: 'action',
   j: 'map', k: 'travel', c: 'status', p: 'pets', i: 'items', q: 'quests', l: 'album',
 };

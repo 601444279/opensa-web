@@ -402,17 +402,9 @@ export class BattleUI {
   mapShot: () => { canvas: HTMLCanvasElement; rect: DOMRect } | null = () => null;
   private unitEls = new Map<number, UnitEl>();
   private animRaf: number | null = null;
-  private backgroundTimer = 0;
-  // 隐藏页没有画面帧，仍要消费战斗消息，才能发下一回合指令和结束回执。
-  private syncBattleClock = () => {
-    clearInterval(this.backgroundTimer);
-    this.backgroundTimer = 0;
-    if (document.hidden && this.active) {
-      this.backgroundTimer = window.setInterval(() => {
-        if (this.active && !this.ending && document.hidden) this.advanceStage(true);
-      }, 200);
-    }
-  };
+  backgroundStep() {
+    if (this.active && !this.ending) this.advanceStage(true);
+  }
   /** 演出舞台（battle_movie.ts，照原版 oft.cpp）：单位的位置、动作都在里面一拍一拍推进（一拍 = 原版 16 毫秒 ÷ 战斗速度） */
   private stage!: Stage;
   /** 演出放着的时候，后面的消息（BC、BA…）排队等它演完，照原版 battle_proc 的顺序 */
@@ -567,7 +559,7 @@ export class BattleUI {
       [26373, '宠物', '宠物：换出战的宠物或收回。', () => this.petSwitchMenu()],
       [26371, '逃跑', '逃跑：不一定跑得掉。', () => this.commit('E')],
       // 第二排最左边原版空着，12-11 老板要放“自动战斗”（原版没有这个钮；图 99101/99100 是照这套钮的画风新画的）
-      [99101, '自动战斗', '自动战斗：点了这回合起替全队下指令。和 F、PageUp/PageDown、右上「動作」面板、右下角“自动战斗/手动”是同一个开关；开着时战斗里点右下角那行字关。', () => aiMode.set(!aiMode.on)],
+      [99101, '自动战斗', '自动战斗：点了这回合起替全队下指令。和 G、PageUp/PageDown、右上「動作」面板、右下角“自动战斗/手动”是同一个开关；开着时战斗里点右下角那行字关。', () => aiMode.set(!aiMode.on)],
     ]);
     // 战斗快捷钮随整排一起缩放，给后排队员留出位置。
     {
@@ -575,7 +567,7 @@ export class BattleUI {
       this.shortcuts.hidden = true;
       const b = imgButton(99101, null, 0, 0, 'abs', '自动战斗', '自动战斗：点一下切换自动或手动。', () => aiMode.set(!aiMode.on)) as ImgButton;
       this.autoBtn = b;
-      const ib = imgButton(99103, null, 0, 0, 'abs', '原地遇敌', '原地遇敌（G）：开启时图标亮起，点一下关；关着时点一下，这场打完就开始。', () => idle.toggle()) as ImgButton;
+      const ib = imgButton(99103, null, 0, 0, 'abs', '原地遇敌', '原地遇敌（F）：开启时图标亮起，点一下关；关着时点一下，这场打完就开始。', () => idle.toggle()) as ImgButton;
       ib.id = 'idleBattle';
       const paintIdle = () => {
         ib.setOn(idle.on || idle.pendingStart);
@@ -906,8 +898,6 @@ export class BattleUI {
     this.resultBox.hidden = true;
     this.log(aiMode.on ? '自动战斗 · '+plans[battleKind.plan] : '遇到敌人了！');
     this.holdUntil = 0; clearTimeout(this.holdTimer);
-    document.addEventListener('visibilitychange', this.syncBattleClock);
-    this.syncBattleClock();
     this.introPlaying = true;
     this.root.classList.add('entering');
     const id = this.battleId;
@@ -1995,8 +1985,6 @@ export class BattleUI {
     this.onSound('bgmFade');
     void this.outProduce().then(() => {
       this.active = false;
-      document.removeEventListener('visibilitychange', this.syncBattleClock);
-      this.syncBattleClock();
       if (this.animRaf !== null) cancelAnimationFrame(this.animRaf);
       this.animRaf = null;
       this.root.hidden = true;

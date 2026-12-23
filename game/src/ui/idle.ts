@@ -1,6 +1,6 @@
 // 原地挂机（老板 12-11 要的，原版没有）：开了以后人在原地和旁边一格来回走，靠服务端走路遇敌，
 // 战斗交给现有的 AI 自动战斗（battle_ai.ts，挂机期间强制开 AI，停了恢复原来的开关），打完接着走。
-// 开关：G 键，或系统设定“原地挂机”；停手血量线在系统设定里调（10%~50%，默认 30%）。
+// 开关：F 键，或系统设定“原地挂机”；停手血量线在系统设定里调（10%~50%，默认 30%）。
 // 自己停的情况：人或出战宠物血低于停手线、身上又没有回复手段（回复耐久力的道具，或 AI 设定里够气的补血精灵）；
 // 宠物全倒了；人倒了；开了对话/商店/交易；被传送（换了地图或离原地超过 3 格）；玩家自己点地走路。
 // 城里（不在服务端 encount.txt 的遇敌区域里）不能开。画面上方中间一行“挂机中 · 已打 N 场 · 获得经验 X”。
@@ -113,7 +113,7 @@ class Idle {
     this.w = o.world; this.s = o.status; this.inBattle = o.inBattle; this.say = o.say;
     if (!this.bar) {
       this.bar = document.createElement('div'); this.bar.id = 'idleBar'; this.bar.hidden = true;
-      this.bar.title = '点一下停止原地遇敌（G 键一样）';
+      this.bar.title = '点一下停止原地遇敌（F 键一样）';
       this.bar.onclick = () => this.stop('');
       document.body.appendChild(this.bar);
       window.addEventListener('pagehide', () => this.stop(''));
@@ -168,7 +168,7 @@ class Idle {
     this.on = true;
     this.releaseDisplay = keepDisplayAwake();
     this.paint();
-    this.timer = window.setInterval(() => this.step(), 250);
+    this.timer = window.setInterval(() => { if (!document.hidden) this.step(); }, 250);
     for (const f of this.listeners) f();
   }
 
@@ -226,6 +226,14 @@ class Idle {
     const m = aiSetting().method[0];
     const mg = m >= 0 && m < MAX_MAGIC ? s.magics[m] : null;
     return !!mg && has(mg.memo, '耐久力', '回复') && Math.floor(mg.mp * 80 / 100) <= (s.player.mp ?? 0);
+  }
+
+  private lastBackground = 0;
+  backgroundStep() {
+    const now = performance.now();
+    if (!this.on || now - this.lastBackground < 250) return;
+    this.lastBackground = now;
+    this.step();
   }
 
   private step() {

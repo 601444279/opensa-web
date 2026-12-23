@@ -17,11 +17,11 @@ const press = (key, props = {}, fighting = false) => gameKey({
 
 test('游戏快捷键沿用按钮，打字、组合键、长按不触发', () => {
   for (const k of ['M','f','g','PageUp','PageDown','N','t','b','c','p','i','q','j','k','l','o','h','Enter']) press(k);
-  assert.deepEqual(calls.splice(0), ['mute','autoBattle','idle','autoBattle','autoBattle','noEnemy','autoCatch','heal','status','pets','items','quests','map','travel','album','action','hd','chat']);
+  assert.deepEqual(calls.splice(0), ['mute','idle','autoBattle','autoBattle','autoBattle','noEnemy','autoCatch','heal','status','pets','items','quests','map','travel','album','action','hd','chat']);
   for (const props of [{ repeat:true },{ ctrlKey:true },{ altKey:true },{ metaKey:true },
     { isComposing:true },{ keyCode:229 },{ target:new HTMLElement(true) }]) press('m', props);
-  for (const k of ['m','f','g','j','b']) press(k, {}, true);
-  assert.deepEqual(calls.splice(0), ['mute','autoBattle','idle']);
+  for (const k of ['m','F','G','j','b']) press(k, {}, true);
+  assert.deepEqual(calls.splice(0), ['mute','idle','autoBattle']);
 });
 
 test('对话优先于聊天和走路，静音仍可切换', () => {
