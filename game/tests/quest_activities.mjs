@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import data from '../src/data/quest_activities.json' with { type:'json' };
-import { HANDBOOK } from '../src/ui/quest_handbook.ts';
+import { COMPANION_DEFS } from '../src/companion/types.ts';
+import { HANDBOOK, RECRUIT_ENTRY } from '../src/ui/quest_handbook.ts';
 import { ACTIVITY_QUESTS } from '../src/ui/quest_activities.ts';
 
 globalThis.location = { port:'5180' };
@@ -16,6 +17,24 @@ test('手册的每条任务都有效，覆盖全部活动和装备挑战', () =>
   const ids = Object.values(HANDBOOK).flat().flatMap(t => t.quests ?? []);
   for (const id of ids) assert.equal(QUESTS.filter(q => q.id === id).length, 1, id);
   for (const q of [...ACTIVITY_QUESTS,...QUESTS.filter(q => q.id.startsWith('gear-'))]) assert.ok(ids.includes(q.id), q.id);
+});
+test('玩法手册招募石器队友集中入口与四位AI伙伴代码数据一致', () => {
+  const chapter = HANDBOOK[RECRUIT_ENTRY.book]?.[RECRUIT_ENTRY.index];
+  assert.ok(chapter);
+  assert.match(chapter.title, /招募石器队友/);
+  assert.deepEqual(chapter.quests, ['e15', 'e16', 'e13', 'g20', 'twind']);
+  assert.deepEqual(
+    chapter.places.map(({ floor, x, y }) => ({ floor, x, y })),
+    COMPANION_DEFS.map(({ home: { floor, x, y } }) => ({ floor, x, y })),
+  );
+  const text = Array.isArray(chapter.guide) ? chapter.guide.join('\n') : chapter.guide;
+  for (const { home } of COMPANION_DEFS) {
+    assert.ok(text.includes(home.place), home.place);
+    assert.ok(text.includes(`${home.x},${home.y}`), `${home.x},${home.y}`);
+  }
+  for (const keyword of ['恐龙博士', '萨顿', '强恩', '玄黄的洞窟', '邀请入队']) {
+    assert.ok(text.includes(keyword), keyword);
+  }
 });
 test('撤下自创装备战，保留魔王存档顺序和独立的三岛领奖次数', () => {
   for (const n of [0,1,2,3,8,9,10,11,12,13,14]) assert.ok(!QUESTS.some(q=>q.id==='gear-'+n));

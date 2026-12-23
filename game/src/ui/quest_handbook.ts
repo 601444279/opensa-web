@@ -1,11 +1,16 @@
 // 目录只写玩法规则。目标、条件、奖励与进度由任务卡和图鉴提供。
+import { COMPANION_DEFS } from '../companion/types.ts';
 import type { Where } from './quest.ts';
 export const skillMaster = { floor:1000, x:108, y:28, who:'职业技能大师' };
 const shrine = { floor:1000, x:62, y:92, who:'萨村神社交换所' };
+const companionPlaces: Where[] = COMPANION_DEFS.map(({ idx, home }) => ({
+  floor: home.floor, x: home.x, y: home.y, who: `伙伴${idx} · ${home.place}`,
+}));
+export const RECRUIT_ENTRY = { book: '活动玩法', index: 0 } as const;
 interface Chapter {
   places?: Where[];
   title: string;
-  guide: string;
+  guide: string | string[];
   checkin?: boolean;
   quests?: string[];
   dex?: string[];
@@ -25,6 +30,19 @@ export const HANDBOOK: Record<string, Chapter[]> = {
     { title:'道具遇敌与焦热之地', guide:'道具遇敌要带指定物品到对应区域。去焦热之地需5转80级，先到史库森（124,71）取战斗号角，从伊甸园（21,63）进地道，到（6,3）走魔界之门，深入三层。', dex:['道具遇敌','焦热之地'] },
   ],
   活动玩法: [
+    {
+      title: '招募石器队友 · 四位AI伙伴',
+      guide: [
+        '满足解锁任务后，伙伴会自动上线站在各自村子广场。前往广场点击伙伴（或在附近点左上角「伙伴」），可改名后点「邀请入队」（需不在战斗中）。',
+        '伙伴1（萨姆吉尔村广场 90,99）：完成「恐龙博士的鲁尼帖斯（15号，需10级）」或进行中「恐龙博士的贝鲁卡（16号）」解锁。',
+        '伙伴2（玛丽娜丝渔村广场 63,58）：完成「萨顿的传家宝（13号，需16级，盗贼三兄弟，得萨顿家的秘药）」解锁。',
+        '伙伴3（加加村广场 92,97）：完成「奇喀喀村长的女儿（20～22号，强恩，完成21号）」解锁。',
+        '伙伴4（卡鲁它那村广场 64,55）：完成「风：玄黄的洞窟（41、42号，需成人仪式与70级）」拿到风的竖琴（41号完成）或交回威尔（42号完成）解锁。',
+        '条件与召回：首次入队等级定为主角等级-2（最低1级）；招募过一次即永久解锁，转生不重置。离队或掉队后点左上角「伙伴」可直接召回，不必回广场；已在队里点「伙伴」或窗口旁成员牌可查看和管理装备、宠物。',
+      ],
+      places: companionPlaces,
+      quests: ['e15', 'e16', 'e13', 'g20', 'twind'],
+    },
     { title:'每日签到 · 星光、月光、白虎', guide:'萨村（110,28）找每日签到员对话，0转20分，每转加10分，6转80分。北京时间零点刷新。积分可累积，翻页自选装备，每件75分。星光帽爪服每回合回气15，月光帽服枪回气20，白虎兜铠配斧、枪或棍回血70、回气15。', quests:['checkin','gear-bank'] },
     { title:'来吉卡与积分 · 华义、情人、周年庆之棒', guide:'到萨村神社交换所混抽来吉卡，装备池含华义兜、铠、斧和情人系列。暗灵法师可抽夜魂五件。周年庆之棒用125积分兑换，去萨村签到员处翻到最后一页。', places:[shrine], quests:['gear-bank'] },
     { title:'中秋 · 月饼与幻境奇兽', guide:'在梦幻的洞窟一层分别打粉和蒜，备大福和2万石币去奇努伊肉店。做出神奇的月饼后双击进入幻境，下楼收材料换斧头。', quests:activities('moon') },

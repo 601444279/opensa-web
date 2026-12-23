@@ -15,7 +15,7 @@ import { claimSlot, showBottomLine } from './skin.ts';
 import { attrBars, ATTR_COLORS } from './bars.ts';
 import { SpritePreview } from './charmake.ts';
 import { loadSpr } from '../sprites.ts';
-import { iconUrl } from './panels.ts';
+import { iconUrl, bindPreviewTurn } from './panels.ts';
 import { refGrowth, totalGrowth, type PetBase } from './petgrowth.ts';
 import { autoCatch, targetKey, POKEDEX_PETS, specialKind, SPECIAL_KIND_NAMES, type PokedexPet, type PokedexZone, type PokedexHow } from './auto_catch.ts';
 
@@ -719,7 +719,8 @@ export class PokedexWindow {
   private async playIcon(slot: HTMLElement) {
     if (this.previews.has(slot) || slot.firstChild) return;
     const gfx = Number(slot.dataset.preview);
-    const size = slot.classList.contains('px-big') ? 84 : 48;
+    const big = slot.classList.contains('px-big');
+    const size = big ? 84 : 48;
     const view = new SpritePreview(size, size, 3);
     this.previews.set(slot, view);
     const spr = await loadSpr(gfx);
@@ -731,6 +732,7 @@ export class PokedexWindow {
       this.staticIcon(slot, gfx);
       return;
     }
+    if (big) bindPreviewTurn(view, spr);
     slot.append(view.canvas);
     void view.set(gfx);
   }

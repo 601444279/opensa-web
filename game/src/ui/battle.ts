@@ -366,6 +366,8 @@ export class BattleUI {
   private tip: HTMLDivElement;
   private resultBox: HTMLDivElement;
   private slabP: HTMLDivElement;
+  private playerBtns = new Map<string, ImgButton>();
+  private playerPickedLabel = '';
   private slabPet: HTMLDivElement;
   /** 右下常驻自动战斗开关，与指令石板共用 aiMode */
   private autoBtn!: ImgButton;
@@ -388,7 +390,7 @@ export class BattleUI {
   /** 沿用上回合（12-16 老板：每回合都要先点动作再点对象太麻烦）：人和宠物各记上一次选的“要点目标”的指令，
    *  下回合一开始就带上，直接点对象就出手；想换再点别的动作。原版也是这样记着上回合的。道具不记（可能用完了） */
   private lastPlayerPick: Pending | null = null;
-  private lastPetPick: { p: Pending; pet: number } | null = null;
+  private lastPetPick: { p: Pending; pet: number; petKey: string; skillId?: number; skillName: string } | null = null;
   private needPet = false;          // 这回合人下完指令后还要给宠物下指令
   private ending = false;
   private goldAtStart = 0;
@@ -516,6 +518,14 @@ export class BattleUI {
     this.petName = document.createElement('div'); this.petName.className = 'sk-bname';
     place(this.petName, 25141, pax - 56, pay - 24, 'abs');
     this.petName.style.width = 'calc(var(--u) * 196)';
+    this.petName.onclick = () => {
+      const p = this.pending;
+      const instant = p ? this.instantTargetNo(p) : null;
+      if (this.phase === 'pet' && p && instant != null) {
+        const arg = p.arg != null ? `|${X(p.arg)}` : '';
+        this.commit(`${p.cmd}${arg}|${X(instant)}`);
+      }
+    };
     const wait = document.createElement('button'); wait.className = 'sk-bwait'; wait.textContent = '待机';
     wait.title = '宠物这回合不动'; wait.onclick = () => this.commit('W|FF|FF');
     this.slabPet.append(this.petSkillBtn, this.petCancelBtn, this.petName, wait);
@@ -697,7 +707,11 @@ export class BattleUI {
     const bg = pic(base, ax, ay, 'abs'); bg.style.zIndex = '0';
     box.append(bg);
     // 普通指令按下用图号减一，自动战斗用亮度表示开关。
-    for (const [up, label, tip, fn] of btns) box.append(imgButton(up, up === 99101 ? null : up - 1, ax, ay, 'abs', label, tip, () => { if (this.phase === 'player') fn(); }));
+    for (const [up, label, tip, fn] of btns) {
+      const btn = imgButton(up, up === 99101 ? null : up - 1, ax, ay, 'abs', label, tip, () => { if (this.phase === 'player') fn(); }) as ImgButton;
+      if (up !== 99101) this.playerBtns.set(label, btn);
+      box.append(btn);
+    }
     box.hidden = true;
     this.bar.append(box);
     return box;
@@ -764,6 +778,7 @@ export class BattleUI {
     this.stopCountdown();
     this.sub.replaceChildren();
     this.pending = null;
+    this.playerPickedLabel = '';
     if (this.phase === 'player') {
       this.onCommand('N');
       this.log('时间到，这回合没动');
@@ -788,6 +803,7 @@ export class BattleUI {
     this.drawGround(field);
     this.newStage();
     this.units.clear(); this.turn = -1; this.active = true; this.ending = false; this.phase = 'none'; this.pending = null;
+    this.playerPickedLabel = '';
     if (this.lastPlayerPick?.cmd === 'T') this.lastPlayerPick = null;   // 捕捉只沿用到这一场打完，新的一场默认攻击
     this.leftReady = false; this.leftWait = false; this.escapedSelf = false; this.battleId++; this.aiFirst = true;
     this.fieldBox.replaceChildren(); this.unitEls.clear(); this.nix.clear();
@@ -876,6 +892,7 @@ export class BattleUI {
         // 宠物那条每回合都要发：宠物不能动（BP 的 PET_MENU 关着，比如被偷袭）时原版 battle_menu.cpp 自动发 W|FF|FF，不发服务端会一直等
         this.needPet = true;
         this.pending = null;
+        this.playerPickedLabel = '';
         if (aiMode.on && this.status) this.runAi(playerOff);
         else if (playerOff) {
           if (this.bpFlag & BP_PLAYER_MENU_OFF) this.onCommand('N');
@@ -1382,8 +1399,99 @@ export class BattleUI {
     if (this.needPet && r.pet !== null) this.onCommand(pet >= 0 && this.petInBattle() ? r.pet : 'W|FF|FF');
     for (const n of r.notes) this.log(n);
     this.phase = 'none'; this.pending = null;
+    this.playerPickedLabel = '';
     this.stopCountdown();
     this.sub.replaceChildren();
+  }
+
+  private petIdentity(pet: number): string {
+    const p = this.s.pets?.[pet];
+    if (p) return `${p.petId ?? ''}|${p.name}|${p.freeName ?? ''}|${p.gfx}`;
+    const u = this.units.get(this.myPetNo);
+    return u ? `|${u.name}||${u.gfx}` : '';
+  }
+
+  private rememberPetPick(p: Pending) {
+    const pet = this.s.battlePet;
+    if (pet < 0 || p.arg == null) return;
+    const sk = (this.s.petSkills?.[pet] ?? []).find((k) => k && k.slot === p.arg);
+    if (!sk || sk.field === 2) return;
+    this.lastPetPick = { p: { ...p, target: sk.target, label: sk.name }, pet, petKey: this.petIdentity(pet), skillId: sk.id, skillName: sk.name };
+  }
+
+  private carryPetPick(): Pending | null {
+    const lp = this.lastPetPick;
+    const pet = this.s.battlePet;
+    if (!lp || pet < 0) return null;
+    if (lp.pet !== pet || lp.petKey !== this.petIdentity(pet)) { this.lastPetPick = null; return null; }
+    const sk = (this.s.petSkills?.[pet] ?? []).find((k) => k && k.slot === lp.p.arg);
+    if (!sk || sk.field === 2 || (lp.skillId != null && sk.id !== lp.skillId) || sk.name !== lp.skillName) {
+      this.lastPetPick = null;
+      return null;
+    }
+    const next: Pending = { cmd: 'W', arg: sk.slot, target: sk.target, kind: 'skill', label: sk.name };
+    return this.hasValidTarget(next) ? next : null;
+  }
+
+  private hasValidTarget(p: Pending): boolean {
+    for (const u of this.units.values()) {
+      const dead = !!(u.flags & BC_FLG_DEAD) || (u.hp != null && u.hp <= 0);
+      if (p.kind === 'skill' && p.target === SKILL_DEATH) {
+        if (dead && this.canTarget(p, u)) return true;
+        continue;
+      }
+      if (!dead && this.canTarget(p, u)) return true;
+    }
+    return false;
+  }
+
+  private instantTargetNo(p: Pending): number | null {
+    const t = p.target;
+    const mine = this.myNo < SIDE_OFFSET ? 20 : 21, theirs = this.myNo < SIDE_OFFSET ? 21 : 20;
+    if (t === T.MYSELF && p.kind !== 'plain') return p.cmd === 'W' ? this.myPetNo : this.myNo;
+    if (t === T.ALLMYSIDE) return mine;
+    if (t === T.ALLOTHERSIDE) return theirs;
+    if (t === T.ALL) return 22;
+    if (p.kind === 'magic' && t === MAGIC_ALL_ROWS) return theirs;
+    if (t === T.NONE) return this.myNo;
+    return null;
+  }
+
+  private playerCmdLabel(cmd: string): string {
+    if (cmd.startsWith('H|')) return '攻击';
+    if (cmd.startsWith('T|')) return '捕捉';
+    if (cmd === 'G') return '防御';
+    if (cmd === 'E') return '逃跑';
+    if (cmd.startsWith('J|')) return '精灵';
+    if (cmd.startsWith('P|')) return '职业技能';
+    if (cmd.startsWith('I|')) return '道具';
+    if (cmd.startsWith('S|')) return '宠物';
+    return '';
+  }
+
+  private playerSelectedLabel(): string {
+    if (this.phase === 'player') {
+      if (this.pending) {
+        if (this.pending.cmd === 'H') return '攻击';
+        if (this.pending.cmd === 'T') return '捕捉';
+        if (this.pending.cmd === 'J') return '精灵';
+        if (this.pending.cmd === 'P') return '职业技能';
+        if (this.pending.cmd === 'I') return '道具';
+      }
+      if (this.sub?.childElementCount > 0) {
+        if (this.sub.classList?.contains('pfbattle')) return '职业技能';
+        const kind = this.sub.dataset?.kind;
+        if (kind === 'magic') return '精灵';
+        if (kind === 'item') return '道具';
+        if (kind === 'pet') return '宠物';
+        const title = this.sub.querySelector?.('.title')?.textContent;
+        if (title === '精灵') return '精灵';
+        if (title === '道具') return '道具';
+        if (title === '换宠物') return '宠物';
+      }
+      return '';
+    }
+    return this.playerPickedLabel ?? '';
   }
 
   /** 人下完指令（或这回合人不能动）后：有宠物在场就轮到宠物，否则这回合结束 */
@@ -1395,8 +1503,7 @@ export class BattleUI {
     if (this.petAuto && capturing) { this.onCommand('W|FF|FF'); this.phase = 'none'; return; }
     if (this.petAuto) { this.petAutoCommand(); return; }   // 自动战斗设定 → 其它功能 → 宠物自动
     this.phase = 'pet';
-    const lp = this.lastPetPick;
-    if (lp && lp.pet === this.s.battlePet && (this.s.petSkills[lp.pet] ?? []).some((k) => k && k.slot === lp.p.arg)) this.pending = lp.p;
+    this.pending = this.carryPetPick();
   }
 
   /** 这回合人一开始带上的指令：上回合选的（精灵要气够），没有就是攻击 */
@@ -1424,32 +1531,27 @@ export class BattleUI {
   /** 发出这一阶段的指令，然后进入下一阶段 */
   private commit(cmd: string) {
     if (this.phase === 'player') {
+      this.playerPickedLabel = this.playerCmdLabel(cmd);
       this.onCommand(cmd);
       this.enterPetPhase(cmd.startsWith('T|'));
     } else if (this.phase === 'pet') {
       this.onCommand(cmd);
       this.phase = 'none';
+      this.pending = null;
+    } else {
+      this.pending = null;
     }
-    this.pending = null;
     this.sub.replaceChildren();
     this.render();
   }
 
   /** 选了需要目标的指令：要点人的进入选目标状态，不用点人的（全体、自己）直接发 */
   private choose(p: Pending) {
-    const t = p.target;
-    const mine = this.myNo < SIDE_OFFSET ? 20 : 21, theirs = this.myNo < SIDE_OFFSET ? 21 : 20;
+    if (this.phase === 'pet' && p.cmd === 'W') this.rememberPetPick(p);
     const arg = p.arg != null ? `|${X(p.arg)}` : '';
-    if (t === T.MYSELF && p.kind !== 'plain') return this.commit(`${p.cmd}${arg}|${X(p.cmd === 'W' ? this.myPetNo : this.myNo)}`);
-    if (t === T.ALLMYSIDE) return this.commit(`${p.cmd}${arg}|${X(mine)}`);
-    if (t === T.ALLOTHERSIDE) return this.commit(`${p.cmd}${arg}|${X(theirs)}`);
-    if (t === T.ALL) return this.commit(`${p.cmd}${arg}|${X(22)}`);
-    if (p.kind === 'magic' && t === MAGIC_ALL_ROWS) return this.commit(`J${arg}|${X(this.myNo < SIDE_OFFSET ? 21 : 20)}`);
-    if (t === T.NONE) return this.commit(`${p.cmd}${arg}|${X(this.myNo)}`);
-    if (p.kind !== 'item') {
-      if (this.phase === 'player') this.lastPlayerPick = p;
-      else if (this.phase === 'pet') this.lastPetPick = { p, pet: this.s.battlePet };
-    }
+    const instant = this.instantTargetNo(p);
+    if (instant != null) return this.commit(`${p.cmd}${arg}|${X(instant)}`);
+    if (p.kind !== 'item' && this.phase === 'player') this.lastPlayerPick = p;
     this.pending = p;
     this.sub.replaceChildren();
     this.render();
@@ -1468,9 +1570,12 @@ export class BattleUI {
     if (dead && !(p.kind === 'skill' && p.target === SKILL_DEATH)) return;
     const arg = p.arg != null ? `|${X(p.arg)}` : '';
     const rowOf = (n: number) => (n < 5 ? 26 : n < 10 ? 25 : n < 15 ? 23 : 24);   // 原版：20+6/5/3/4
-    let tgt = u.no;
-    if (p.kind === 'magic' && p.target === MAGIC_WHOLESIDE) tgt = u.no < SIDE_OFFSET ? 20 : 21;
-    else if ((p.kind === 'magic' && p.target === MAGIC_ONE_ROW) || (p.kind === 'skill' && (p.target === SKILL_ONE_ROW || p.target === SKILL_ROW_ALL))) tgt = rowOf(u.no);
+    const instant = this.instantTargetNo(p);
+    let tgt = instant ?? u.no;
+    if (instant == null) {
+      if (p.kind === 'magic' && p.target === MAGIC_WHOLESIDE) tgt = u.no < SIDE_OFFSET ? 20 : 21;
+      else if ((p.kind === 'magic' && p.target === MAGIC_ONE_ROW) || (p.kind === 'skill' && (p.target === SKILL_ONE_ROW || p.target === SKILL_ROW_ALL))) tgt = rowOf(u.no);
+    }
     this.commit(`${p.cmd}${arg}|${X(tgt)}`);
   }
 
@@ -1480,6 +1585,10 @@ export class BattleUI {
     const self = p.cmd === 'W' ? this.myPetNo : this.myNo;
     if (p.kind === 'item' && p.label === '神圣驱魔咒语') return this.isSardon(u);
     if (p.cmd === 'T') return enemy && !(u.flags & BC_NO_CAPTURE);
+    if (p.target === T.MYSELF && p.kind !== 'plain') return u.no === self;
+    if (p.target === T.ALLMYSIDE) return !enemy;
+    if (p.target === T.ALLOTHERSIDE) return enemy;
+    if (p.target === T.NONE) return u.no === self;
     if (p.kind === 'magic' && (p.target === MAGIC_SINGLE || p.target === MAGIC_ONE_ROW)) return enemy;
     if (p.target === T.OTHER_NOT_ME) return u.no !== self;
     if (p.target === T.NOT_ME_AND_PET) return u.no !== this.myNo && u.no !== this.myPetNo;
@@ -1776,6 +1885,7 @@ export class BattleUI {
   private finish() {
     if (this.ending) return;
     this.ending = true; this.phase = 'none'; this.pending = null;
+    this.playerPickedLabel = '';
     this.stopCountdown();
     this.sub.replaceChildren();
     this.render();
@@ -2023,7 +2133,8 @@ export class BattleUI {
       const ue = this.unitEl(u);
       const dead = !!(u.flags & BC_FLG_DEAD);
       ue.root.classList.toggle('dead', dead);
-      ue.root.classList.toggle('target', !!(this.pending && this.phase !== 'none' && this.canTarget(this.pending, u) && !dead));
+      const targetOk = !dead || (this.pending?.kind === 'skill' && this.pending.target === SKILL_DEATH);
+      ue.root.classList.toggle('target', !!(this.pending && this.phase !== 'none' && this.canTarget(this.pending, u) && targetOk));
       this.drawMeters(u, ue);
       const t0 = this.nix.get(u.no);
       if (t0 != null && ue.no.hidden) {
@@ -2035,19 +2146,31 @@ export class BattleUI {
     this.requestFrame();
 
     // 指令石板：人的回合出 PLAYER 石板，宠物的回合出 PET 石板，指令下完滑出画面
+    const selectedPlayer = this.playerSelectedLabel();
+    if (this.playerBtns) {
+      for (const [label, btn] of this.playerBtns) {
+        const on = label === selectedPlayer;
+        btn.classList.toggle('hot', on);
+        btn.setOn(on);
+        btn.style.zIndex = on ? '2' : '';
+      }
+    }
     (this.slabP.querySelector('button[aria-label="自动战斗"]') as ImgButton | null)?.setOn(aiMode.on);
     this.showSlab(this.slabP, this.phase === 'player' && !this.ending);
     this.showSlab(this.slabPet, this.phase === 'pet' && !this.ending);
     this.shortcuts.hidden = !this.active || this.ending;
     this.autoBtn.setOn(aiMode.on);
     const petPending = this.phase === 'pet' && !!this.pending;
+    const petInstant = petPending && this.instantTargetNo(this.pending!) != null;
     this.petSkillBtn.hidden = petPending;
     this.petCancelBtn.hidden = !petPending;
     this.petName.textContent = petPending ? this.pending!.label : '';
+    this.petName.style.cursor = petInstant ? 'pointer' : '';
 
     const turn = `第 ${this.turn + 1} 回合`;
     this.tip.textContent = this.ending ? '战斗结束'
       : this.pending?.kind === 'item' && this.pending.label === '神圣驱魔咒语' ? '已选神圣驱魔咒语，请点敌方萨登'
+      : petInstant ? `${turn}：宠物「${this.pending!.label}」点目标或技能名释放，点取消改选`
       : this.pending ? `${turn}：${this.phase === 'pet' ? '宠物' : ''}「${this.pending.label}」点一个目标`
       : this.phase === 'player' ? `${turn}：选择指令`
       : this.phase === 'pet' ? `${turn}：给宠物下指令`

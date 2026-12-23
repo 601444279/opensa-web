@@ -1,5 +1,5 @@
 import { rebirthRoute, scoreEvents } from './rebirth_route.ts';
-import { HANDBOOK } from './quest_handbook.ts';
+import { HANDBOOK, RECRUIT_ENTRY } from './quest_handbook.ts';
 import { ACTIVITY_QUESTS } from './quest_activities.ts';
 import { teamInventory, observeItems, neededAt } from './quest_inventory.ts';
 import { circuits, onceOnly, QuestHistory } from './quest_history.ts';
@@ -939,17 +939,22 @@ export class QuestPanel {
       nav.append(btn);
     }
     if (!page) {
-      chapters.forEach(({ title }, i) => {
+      const addEntry = (title: string, book: string, i: number) => {
         const line = el('div', 'qcard qact');
         const btn = el('button', 'noskin', '查看');
-        btn.onclick = () => this.changePage(this.book, i);
+        btn.onclick = () => this.changePage(book, i);
         line.append(el('span', 'qname', title), btn);
         list.append(line);
-      });
+      };
+      if (this.book !== RECRUIT_ENTRY.book) {
+        const featured = HANDBOOK[RECRUIT_ENTRY.book]?.[RECRUIT_ENTRY.index];
+        if (featured) addEntry(featured.title, RECRUIT_ENTRY.book, RECRUIT_ENTRY.index);
+      }
+      chapters.forEach(({ title }, i) => addEntry(title, this.book, i));
       return;
     }
     nav.append(el('span', 'qname', page.title));
-    list.append(el('div', 'qtext', page.guide));
+    for (const line of Array.isArray(page.guide) ? page.guide : [page.guide]) list.append(el('div', 'qtext', line));
     if (page.dex) {
       const links = el('div', 'qact qdexlinks');
       links.append(el('span', 'qplace', '打开图鉴'));

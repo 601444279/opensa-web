@@ -1,0 +1,38 @@
+--- a/server/common/gmsv_server_recv.c
++++ b/server/common/gmsv_server_recv.c
+@@ -2438,9 +2438,13 @@
+   if (nPet > 4)
+     nPet = 4;
+ 
+-  if (nums <= 3) {
+-    CHAR_setWorkInt(charaindex, CHAR_WORK_PET0_STAT + nPet, sPet);
+-  }
++  // Only a new standby slot counts towards the four-pet limit.
++  int field = CHAR_WORK_PET0_STAT + nPet;
++  int current = CHAR_getWorkInt(charaindex, field);
++  if (sPet == PET_STAT_NONE || sPet == PET_STAT_MAIL ||
++      (sPet == PET_STAT_SELECT && (current == PET_STAT_SELECT || nums < 4)))
++    CHAR_setWorkInt(charaindex, field, sPet);
++  sPet = CHAR_getWorkInt(charaindex, field);
+ 
+   if (nPet != CHAR_getInt(charaindex, CHAR_DEFAULTPET)) {
+     GmsvServer_PETS_send(client_fd, nPet, sPet);
+--- a/server/gmsv/npc/npc_petshop.c
++++ b/server/gmsv/npc/npc_petshop.c
+@@ -217,7 +217,15 @@
+     }
+     int owner = shopOwner(toindex, pos), slot = pos % CHAR_MAXPETHAVE;
+     if (owner < 0) goto changed;
+-    if (page_no != 10) pet = shopPet(owner, slot);
++    if (page_no != 10) {
++      pet = shopPet(owner, slot);
++      if (pet < 0 && CHAR_CHECKINDEX(CHAR_getCharPet(owner, slot))) {
++        GmsvServer_WN_send(fd, WINDOW_MESSAGETYPE_MESSAGE, WINDOW_BUTTONTYPE_OK,
++                           CHAR_WINDOWTYPE_WINDOWPETSHOP_END, CHAR_getWorkInt(npc_index, CHAR_WORKOBJINDEX),
++                           "请先把这只宠物切换到休息状态，解除骑乘、出战、待命或邮件状态后再试。");
++        return;
++      }
++    }
+     else if (CHAR_getCharPet(owner, slot) != -1 || CHAR_getCharPetElement(owner) < 0) goto changed;
+     if (!CHAR_CHECKINDEX(pet)) goto changed;
+     CHAR_setWorkInt(toindex, CHAR_WORKPETSHOP_OWNER, owner);
