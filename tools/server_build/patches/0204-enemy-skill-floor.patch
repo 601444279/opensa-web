@@ -1,0 +1,137 @@
+--- a/server/gmsv/battle/enemy_policy.h
++++ b/server/gmsv/battle/enemy_policy.h
+@@ -109,37 +109,55 @@
+   return FALSE;
+ }
+ 
+-static int EnemyAction(int ci, int mode, int attack, int other, int *wa, struct B_AI_RESULT *r) {
++/* A single deficit, in hundredths of a weight unit. Convert attacks first.
++   Only the excess can consume random guard, flee or wait rolls. */
++static int EnemyFloorRoll(int floor, int skills, int basic, int other, int attackRoll, int ticket) {
++  if (!basic && !skills) return FALSE; /* scripted wait or escape only */
++  int need = floor * (skills + basic + other) - 100 * skills;
++  if (!attackRoll) need -= 100 * basic;
++  return ticket < need;
++}
++
++static int EnemyFloor(int ci, int mode, int attack, int other, const int *wa, int *fire) {
+   if (CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEENEMY ||
+       CHAR_getWorkInt(ci, CHAR_WORKBATTLESIDE) != 1 || CHAR_getFlg(ci, CHAR_ISDIE)) return FALSE;
+   int bi = CHAR_getWorkInt(ci, CHAR_WORKBATTLEINDEX);
+   if (!BATTLE_CHECKINDEX(bi)) return FALSE;
+   BATTLE *b = &BattleArray[bi];
+-  if (!b->enemyPolicy || !BATTLE_CanMoveCheck(ci) || CHAR_getInt(ci, CHAR_BASEIMAGENUMBER) < 100000)
+-    return FALSE;
+-  int boss = b->enemyPolicy == 2, tier = b->enemyTier;
+   int enemy = CHAR_getInt(ci, CHAR_PETENEMYID);
+-  if (enemy == 722 || enemy == 2533 || enemy == 1117) return FALSE;
+-  int fire = boss && enemy == 1239;
+-  int basic = attack, native = 0;
++  if (b->type != BATTLE_TYPE_P_vs_E || !BATTLE_CanMoveCheck(ci) || EnemyDisabled(ci) ||
++      CHAR_getInt(ci, CHAR_BASEIMAGENUMBER) < 100000 ||
++      enemy == 722 || enemy == 2533 || enemy == 1117) return FALSE;
++
++  int basic = attack, skills = 0, attackRoll = mode == B_AI_ATTACKMODE;
++  *fire = b->enemyPolicy == 2 && enemy == 1239;
++  if (*fire) {
++    for (int i = 0; i < CHAR_MAXPETSKILLHAVE; ++i)
++      if (CHAR_getPetSkill(ci, i) > 1) *fire = FALSE;
++  }
+   for (int i = 0; i < CHAR_MAXPETSKILLHAVE; ++i) {
++    if (!wa[i]) continue;
+     int id = CHAR_getPetSkill(ci, i);
+-    if (fire && id > 1) return FALSE; /* future data overrides the fallback */
+-    if (!wa[i]) continue;
+-    if (id == 1 || fire) basic += wa[i];
+-    else if (id > 2) native += wa[i];
+-    else other += wa[i];
+-    if (mode == B_AI_WAZAMODE0+i && id != 1 && !fire) return FALSE;
+-  }
+-  /* Leave authored boss skills alone. Only fill the deficit on basic rolls.
+-     The fire guardian has three weighted wait/empty slots: treat them as attacks. */
+-  if (!basic) return FALSE;
+-  int need = enemyRate[boss][tier] * (basic + other + native) - 100 * native;
+-  if (need <= 0 || RAND(0, basic*100-1) >= need) {
+-    if (!fire) return FALSE;
+-    r->command = BATTLE_COM_ATTACK;
+-    return TRUE;
+-  }
++    if (id == 1 || *fire) {
++      basic += wa[i];
++      if (mode == B_AI_WAZAMODE0 + i) attackRoll = TRUE;
++    } else if (id > 2) {
++      if (mode == B_AI_WAZAMODE0 + i) return FALSE; /* never replace a skill */
++      skills += wa[i];
++    } else other += wa[i];
++  }
++  int pool = attackRoll ? basic : other;
++  if (!pool) return FALSE;
++  int full = CHAR_getWorkInt(ci, CHAR_WORKMAXHP);
++  int low = full > 0 && 100LL * CHAR_getInt(ci, CHAR_HP) <= 35LL * full;
++  int floor = enemyRate[b->enemyPolicy != 1][b->enemyTier] + 5 * low;
++  return EnemyFloorRoll(floor, skills, basic, other, attackRoll, RAND(0, pool * 100 - 1));
++}
++
++static int EnemyAction(int ci, struct B_AI_RESULT *r, int fire) {
++  int bi = CHAR_getWorkInt(ci, CHAR_WORKBATTLEINDEX);
++  BATTLE *b = &BattleArray[bi];
++  int tier = b->enemyTier;
+   int target = b->Side[0].Entry[r->target].char_index;
+   int self = BATTLE_Index2No(bi, ci);
+   if (!CHAR_CHECKINDEX(target) || self < SIDE_OFFSET) return FALSE;
+@@ -152,7 +170,7 @@
+     else if (hp > 15) id = 40;
+     else id = 30;
+   } else {
+-    if (roll < (tier == 6 ? 55 : 30) && EnemySpirit(b, ci, self, hp, target, r)) return TRUE;
++    if (b->enemyPolicy && roll < (tier == 6 ? 55 : 30) && EnemySpirit(b, ci, self, hp, target, r)) return TRUE;
+     roll = RAND(0,99);
+     if (roll < 10 && b->turn >= b->nextControl && !EnemyDisabled(target)) {
+       const int control[] = {80,90,110,111};
+--- a/server/gmsv/battle/boss_tactics.h
++++ b/server/gmsv/battle/boss_tactics.h
+@@ -96,8 +96,6 @@
+                CHAR_getInt(boss, CHAR_HP) > 0;
+   int hp = BossHP(ci), leader = active ? CHAR_getInt(boss, CHAR_PETENEMYID) : -1;
+   int gym = b->enemyPolicy == 0;
+-  if (basic && native <= 1 && id != 1874 && id != 1239 && RAND(0,99) < EnemyNativeRate(b,hp))
+-    native = EnemyNative(ci, wa);
+   if (native <= 2) {
+     if (!active || basic != (gym || id == 5142) || (gym && ci != boss)) return FALSE;
+     hp = BossHP(boss);
+@@ -229,9 +227,7 @@
+   if (skill == 502) func = ENEMYSKILL_EnemyHelp; /* data spells HELP in uppercase */
+   if (!func || !func(ci, target, array, NULL)) {
+     if (native <= 2) return FALSE;
+-    r->command = BATTLE_COM_ATTACK;
+-    r->target = target;
+-    return TRUE;
++    return EnemyAction(ci, r, FALSE);
+   }
+   if (skill == 502) b->bossSummoned = 1;
+   if (CHAR_getWorkInt(ci, CHAR_WORKBATTLECOM1) == BATTLE_COM_S_EARTHROUND1) {
+--- a/server/gmsv/battle/battle_ai.c
++++ b/server/gmsv/battle/battle_ai.c
+@@ -362,6 +362,9 @@
+       }
+     }
+   }
++  int fire = FALSE;
++  int supplement = EnemyFloor(char_index, mode, at[0], gu[0] + ma[0] + es[0], wa, &fire);
++  if (supplement || (fire && mode >= B_AI_WAZAMODE0)) mode = B_AI_ATTACKMODE;
+   if (mode == B_AI_ATTACKMODE ||
+       (B_AI_WAZAMODE0 <= mode && mode <= B_AI_WAZAMODE6)) {
+     while (1) {
+@@ -540,10 +543,10 @@
+       return FALSE;
+     }
+     int native = mode == B_AI_ATTACKMODE ? 0 : CHAR_getPetSkill(char_index, mode - B_AI_WAZAMODE0);
++    if (supplement && !fire) native = EnemyNative(char_index, wa);
+     if ((mode == B_AI_ATTACKMODE || native == 1 || native > 2) &&
+         BossAction(char_index, result, TRUE, wa, native)) return TRUE;
+-    if (EnemyAction(char_index, mode, at[0], gu[0] + ma[0] + es[0], wa, result))
+-      return TRUE;
++    if (supplement && EnemyAction(char_index, result, fire)) return TRUE;
+     if (B_AI_WAZAMODE0 <= mode && mode <= B_AI_WAZAMODE6) {
+       if (PETSKILL_Use(char_index, mode - B_AI_WAZAMODE0, result->target,
+                        NULL) == TRUE) {

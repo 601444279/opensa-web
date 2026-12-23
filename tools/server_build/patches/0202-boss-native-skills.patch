@@ -1,0 +1,299 @@
+--- a/server/gmsv/battle/boss_plans.h
++++ b/server/gmsv/battle/boss_plans.h
+@@ -1,5 +1,5 @@
+ /* NPC encounters only. Each move is a petskill ID, never a permanent slot.
+- * A zero returns the turn to the encounter's original weighted AI. */
++ * A zero uses the weighted skill slots with tactical targeting. */
+ enum BossAim { ANY, HURT, FASTEST, STRONGEST };
+ typedef struct {
+   int enemy, aim, cycle[3], finisher;
+@@ -69,6 +69,33 @@
+   {17060, STRONGEST, {51, 0, 0}, 40}, {17070, HURT, {52, 0, 13}, 41}
+ };
+ 
++/* A full rotation must leave room for the leader's own unrepresented moves.
++   Keep the relative slot weights. Open rotations already draw from those slots. */
++static int BossSignature(int id, int hp, int rate, const int *skills,
++                         const int *weights, int roll) {
++  const BossPlan *plan = NULL;
++  if (id != 1404) {
++    for (int i = 0; i < arraysizeof(bossPlans); ++i)
++      if (bossPlans[i].enemy == id) { plan = &bossPlans[i]; break; }
++    if (!plan || !plan->cycle[1] || (hp > 35 && (!plan->cycle[0] || !plan->cycle[2]))) return 0;
++  }
++  if (roll >= 20 + (rate - 35) / 4 + (hp <= 35 ? 5 : 0)) return 0;
++  int pick = 0, total = 0;
++  for (int i = 0; i < CHAR_MAXPETSKILLHAVE; ++i) {
++    int s = skills[i];
++    if (weights[i] <= 0 || s <= 2) continue;
++    if (id == 1404) {
++      /* Only the two missing moves, before the dragon's finishing phases. */
++      if (hp <= 40 || (s != 31 && s != 152)) continue;
++    } else if (s == plan->cycle[0] || s == plan->cycle[1] ||
++               s == plan->cycle[2] || s == plan->finisher) continue;
++    if (s == 501 && hp >= 66) continue;
++    total += weights[i];
++    if (RAND(1, total) <= weights[i]) pick = s;
++  }
++  return pick;
++}
++
+ static int BossMove(int id, int hp, int turn, int *aim) {
+   int step = (turn - 1) % 3;
+   /* First Sardon encounter: only the opening, never replace the timed warp. */
+--- a/server/gmsv/battle/boss_tactics.h
++++ b/server/gmsv/battle/boss_tactics.h
+@@ -55,7 +55,7 @@
+   return 0;
+ }
+ 
+-static int BossAction(int ci, struct B_AI_RESULT *r, int basic) {
++static int BossAction(int ci, struct B_AI_RESULT *r, int basic, const int *wa, int native) {
+   if (CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEENEMY ||
+       CHAR_getWorkInt(ci, CHAR_WORKBATTLESIDE) != 1) return FALSE;
+   int bi = CHAR_getWorkInt(ci, CHAR_WORKBATTLEINDEX);
+@@ -69,7 +69,9 @@
+   int leader = CHAR_getInt(boss, CHAR_PETENEMYID);
+   /* Gym draws and the golden rabbit's escape are resolved before supplementing a basic hit. */
+   int gym = b->enemyPolicy == 0;
+-  if (basic != (gym || id == 5142) || (gym && ci != boss)) return FALSE;
++  if (native > 2) {
++    if (gym || ci != boss || id == 5142) return FALSE;
++  } else if (basic != (gym || id == 5142) || (gym && ci != boss)) return FALSE;
+   if (id == 722 || id == 2533 || id == 1117) return FALSE; /* inert objects and treasure */
+   int self = BATTLE_Index2No(bi, ci);
+   if (self < SIDE_OFFSET || self >= SIDE_OFFSET + BATTLE_ENTRY_MAX) return FALSE;
+@@ -95,6 +97,15 @@
+             b->turn % 2 ? 3 : (lv >= 60 ? 11 : 10);
+   } else if (ci == boss) {
+     skill = BossMove(id, hp, b->turn, &aim);
++    if (native > 2) {
++      if (id == 1874 || id == 1239) return FALSE;
++      skill = native;
++    } else if (skill && !basic && id != 1874) {
++      int slots[CHAR_MAXPETSKILLHAVE];
++      for (int j = 0; j < CHAR_MAXPETSKILLHAVE; ++j) slots[j] = CHAR_getPetSkill(ci, j);
++      int extra = BossSignature(id, hp, enemyRate[1][b->enemyTier], slots, wa, RAND(0, 99));
++      if (extra) skill = extra;
++    }
+   } else if (leader == 6006 && id == 6004 && self == SIDE_OFFSET + 5) {
+     /* Only the original lead guard supports the gate, not all five copies. */
+     skill = BossMove(id, BossHP(ci), b->turn, &aim);
+@@ -104,24 +115,62 @@
+     skill = PartnerMove(leader, id, b->turn, &aim);
+   }
+   if (!skill) return FALSE;
+-  int control = skill == 80 || skill == 90 || skill == 100 || skill == 110;
++  /* Repeated three-turn control cooldowns must not always favor the same spell. */
++  if (ci == boss && id == 961 && skill == 90 && !basic) {
++    const int variants[] = {90, 80, 100};
++    skill = variants[((b->turn - 1) / 3) % 3];
++  }
++  if (ci == boss && id == 1801 && skill == 90 && (b->turn / 3) % 2) skill = 110;
++  if (skill == 502) {
++    int freeSlot = 0;
++    for (int i = 0; i < BATTLE_ENTRY_MAX; ++i)
++      if (b->Side[1].Entry[i].char_index < 0) freeSlot = 1;
++    if (!freeSlot || b->bossSummoned) skill = 10;
++  }
++  int control = skill == 80 || skill == 90 || skill == 100 || skill == 110 || skill == 580;
+   int poison = skill == 60 || skill == 61;
+-  int magic = skill >= 301 && skill <= 324;
+-  int area = magic && (skill == 303 || skill == 305 ||
+-                       skill == 317 || skill == 321 || skill == 323 || skill % 6 == 0);
++  int magic = skill >= 301 && skill <= 325;
++  int area = skill == 580 || skill == 633 || (magic && (skill == 303 || skill == 305 ||
++                       skill == 311 || skill == 317 || skill == 321 || skill == 323 ||
++                       skill == 325 || skill % 6 == 0));
+   int target = BossTarget(b, aim, control, poison);
+   if (target < 0 || (control && b->turn < b->nextControl) ||
+-      (magic && muted) || (area && b->turn < b->nextArea)) {
++      ((magic || skill == 580) && muted) || (area && b->turn < b->nextArea)) {
+     if (id == 2254 && muted) return FALSE;
+     skill = id == 2254 ? 315 : 10;
+     control = area = 0;
+     target = BossTarget(b, aim, 0, 0);
+   }
+   if (target < 0) return FALSE;
++  /* Equivalent three-turn 50% silence. The player pet handler is disabled. */
++  if (skill == 580) {
++    r->target = TARGET_SIDE_0;
++    r->command = BATTLE_COM_JYUJYUTU;
++    CHAR_SETWORKINT_LOW(ci, CHAR_WORKBATTLECOM3, 398);
++    CHAR_SETWORKINT_HIGH(ci, CHAR_WORKBATTLECOM3, ENEMY_VIRTUAL_CAST);
++    b->nextArea = b->turn + 2;
++    b->nextControl = b->turn + 3;
++    return TRUE;
++  }
++  if (skill == 633) {
++    r->target = target;
++    r->command = BATTLE_COM_S_BAT_FLY;
++    b->nextArea = b->turn + 2;
++    entry->tacticSkill = skill;
++    entry->tacticCommand = r->command;
++    return TRUE;
++  }
+   int array = PETSKILL_getPetskillArray(skill);
+   if (array < 0) return FALSE;
+   PETSKILL_CALLFUNC func = PETSKILL_getPetskillFuncPointer(PETSKILL_getChar(array, PETSKILL_FUNCNAME));
++  if (skill == 502) func = ENEMYSKILL_EnemyHelp; /* data spells HELP in uppercase */
+   if (!func || !func(ci, target, array, NULL)) return FALSE;
++  if (skill == 502) b->bossSummoned = 1;
++  if (id == 1685 && skill == 120) {
++    /* This command carries its attack percentage through the hidden turn. */
++    int power = CHAR_getWorkInt(ci, CHAR_WORKBATTLECOM3);
++    CHAR_setWorkInt(ci, CHAR_WORKBATTLECOM3, power + 10 + enemyBonus[1][b->enemyTier] + (hp <= 35 ? 10 : 0));
++  }
+   r->command = CHAR_getWorkInt(ci, CHAR_WORKBATTLECOM1);
+   r->target = target;
+   if (control) b->nextControl = b->turn + 3;
+--- a/server/gmsv/battle/battle_ai.c
++++ b/server/gmsv/battle/battle_ai.c
+@@ -324,7 +324,7 @@
+     }
+   }
+ #endif
+-  if (!es[0] && BossAction(char_index, result, FALSE)) return TRUE;
++  if (!es[0] && BossAction(char_index, result, FALSE, wa, 0)) return TRUE;
+   if (at[0] == 0 && gu[0] == 0 && ma[0] == 0 && es[0] == 0) {
+     for (i = 0; i < B_AI_NORMAL_WAZASUBOPTIONNUM; i++) {
+       if (wa[i] != 0)
+@@ -539,7 +539,9 @@
+     else {
+       return FALSE;
+     }
+-    if (mode == B_AI_ATTACKMODE && BossAction(char_index, result, TRUE)) return TRUE;
++    int native = mode == B_AI_ATTACKMODE ? 0 : CHAR_getPetSkill(char_index, mode - B_AI_WAZAMODE0);
++    if ((mode == B_AI_ATTACKMODE || native > 2) &&
++        BossAction(char_index, result, TRUE, wa, native)) return TRUE;
+     if (EnemyAction(char_index, mode, at[0], gu[0] + ma[0] + es[0], wa, result))
+       return TRUE;
+     if (B_AI_WAZAMODE0 <= mode && mode <= B_AI_WAZAMODE6) {
+--- a/server/gmsv/battle/enemy_policy.h
++++ b/server/gmsv/battle/enemy_policy.h
+@@ -114,7 +114,7 @@
+   }
+   /* Leave authored boss skills alone. Only fill the deficit on basic rolls.
+      The fire guardian has three weighted wait/empty slots: treat them as attacks. */
+-  if ((boss && native) || !basic) return FALSE;
++  if (!basic) return FALSE;
+   int need = enemyRate[boss][tier] * (basic + other + native) - 100 * native;
+   if (need <= 0 || RAND(0, basic*100-1) >= need) {
+     if (!fire) return FALSE;
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -10173,7 +10173,6 @@
+       sprintf(szWork, "bt|%x|", attackNo);
+       BATTLESTR_ADD(szWork);
+       break;
+-#ifdef _PETSKILL_LER
+     case BATTLE_COM_S_BAT_FLY: {
+       if ((defNo = BATTLE_TargetAdjust(battle_index, char_index, myside)) < 0) {
+         BATTLE_NoAction(battle_index, attackNo);
+@@ -10182,6 +10181,7 @@
+ 
+       BATTLE_BatFly(battle_index, attackNo, myside);
+     } break;
++#ifdef _PETSKILL_LER
+     case BATTLE_COM_S_DIVIDE_ATTACK: {
+       if ((defNo = BATTLE_TargetAdjust(battle_index, char_index, myside)) < 0) {
+         BATTLE_NoAction(battle_index, attackNo);
+@@ -10207,8 +10207,8 @@
+     if (myside == 1 && attackNo >= SIDE_OFFSET && attackNo < SIDE_OFFSET + BATTLE_ENTRY_MAX) {
+       BATTLE_ENTRY *actor = &pBattle->Side[1].Entry[attackNo - SIDE_OFFSET];
+       if (actor->tacticSkill && actor->tacticCommand == COM && pszBattleTop > tacticStart &&
+-          (!strncmp(tacticStart, "BH|", 3) || !strncmp(tacticStart, "Bh|", 3) ||
+-           !strncmp(tacticStart, "Bp|", 3))) {
++          (COM == BATTLE_COM_S_BAT_FLY || !strncmp(tacticStart, "BH|", 3) || !strncmp(tacticStart, "Bh|", 3) ||
++           !strncmp(tacticStart, "Bp|", 3) || !strncmp(tacticStart, "BF|", 3))) {
+         int index = PETSKILL_getPetskillArray(actor->tacticSkill);
+         const char *name = index < 0 ? NULL : PETSKILL_getChar(index, PETSKILL_NAME);
+         if (name) BATTLE_CastName(tacticStart, attackNo, 's', name[0] == 'T' ? name+1 : name);
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -24,9 +24,7 @@
+ #include "profession_skill.h"
+ #include "skill.h"
+ #endif
+-#ifdef _PETSKILL_LER
+ #include "magic_base.h"
+-#endif
+ #define DEFENSE_RATE (0.5)
+ #define DAMAGE_RATE (2.0)
+ #define CRITICAL_RATE (1.0)
+@@ -9887,7 +9885,6 @@
+ 
+ #endif
+ 
+-#ifdef _PETSKILL_LER
+ extern ToCallMagic PROFESSION_magic[3];
+ // 雷尔技 - 群蝠四窜
+ void BATTLE_BatFly(int battleindex, int attackNo, int myside) {
+@@ -9926,12 +9923,11 @@
+ 
+   for (i = 0; i < SIDE_OFFSET; i++) {
+     toindex = BATTLE_No2Index(battleindex, ToList[i]);
++    if (!CHAR_CHECKINDEX(toindex)) continue;
++    charhp = CHAR_getInt(toindex, CHAR_HP);
++    if (charhp <= 1) continue;
+     petidx = BATTLE_getRidePet(toindex);
+-    if (!CHAR_CHECKINDEX(toindex))
+-      continue;
+-    charhp = CHAR_getInt(toindex, CHAR_HP);
+-    // 没骑宠物
+-    if (-1 == petidx || CHAR_getInt(petidx, CHAR_HP) <= 0) {
++    if (!CHAR_CHECKINDEX(petidx) || CHAR_getInt(petidx, CHAR_HP) <= 0) {
+       // 剩下不到10滴血
+       if ((charhp / 10) == 0) {
+         CHAR_setInt(toindex, CHAR_HP, charhp - 1);
+@@ -9978,15 +9974,15 @@
+   }
+   if ((CHAR_getInt(char_index, CHAR_HP) + addhp) >
+       CHAR_getWorkInt(char_index, CHAR_WORKMAXHP)) {
+-    CHAR_setInt(char_index, CHAR_HP,
+-                CHAR_getWorkInt(char_index, CHAR_WORKMAXHP));
+-    addhp = 0;
++    addhp = CHAR_getWorkInt(char_index, CHAR_WORKMAXHP) - CHAR_getInt(char_index, CHAR_HP);
++    CHAR_setInt(char_index, CHAR_HP, CHAR_getWorkInt(char_index, CHAR_WORKMAXHP));
+   } else
+     CHAR_setInt(char_index, CHAR_HP, CHAR_getInt(char_index, CHAR_HP) + addhp);
+   sprintf(szCommand, "BD|r%X|%X|1|d%X|p0|", attackNo, BD_KIND_HP, addhp);
+   BATTLESTR_ADD(szCommand);
+ }
+ 
++#ifdef _PETSKILL_LER
+ // 雷尔技 - 分身地裂
+ void BATTLE_DivideAttack(int battleindex, int attackNo, int myside) {
+   int ToList[SIDE_OFFSET * 2 + 1], i, toindex;
+--- a/server/gmsv/include/battle.h
++++ b/server/gmsv/include/battle.h
+@@ -356,6 +356,9 @@
+   BATTLE_COM_S_PASSIVE_PET_MATCH4, // 宠物四人组合被动技能
+   BATTLE_COM_S_PASSIVE_PET_MATCH5, // 宠物五人组合被动技能
+ #endif
++#ifndef _PETSKILL_LER
++  BATTLE_COM_S_BAT_FLY,
++#endif
+   BATTLE_COM_END
+ } BATTLE_COM;
+ 
+@@ -528,6 +531,7 @@
+   int iEntryBack2[BATTLE_ENTRY_MAX * 2]; // 前ターンに記録されていたナンバー  (上一回合记录的编号)
+   int enemyPolicy, enemyTier; /* 0=off, 1=field, 2=NPC */
+   int nextControl, nextArea, revived;
++  int bossSummoned;
+   int bossActor; /* NPC leader index + 1; zero for field and scripted battles */
+   int createindex; /* この戦いを仕掛けたキャラインデックス(NPCなど)  (发起战斗的角色索引(NPC等)) */
+   int (*WinFunc)(int battle_index, int char_index);
+--- a/server/gmsv/include/battle_event.h
++++ b/server/gmsv/include/battle_event.h
+@@ -285,8 +285,8 @@
+ int BATTLE_S_PetOut(int battle_idnex, int attackNo, int petNo);
+ #endif
+ 
++void BATTLE_BatFly(int battle_idnex, int attackNo, int myside);
+ #ifdef _PETSKILL_LER
+-void BATTLE_BatFly(int battle_idnex, int attackNo, int myside);
+ void BATTLE_DivideAttack(int battle_idnex, int attackNo, int myside);
+ void BATTLE_LerChange(int battle_idnex, int char_index, int no);
+ #endif

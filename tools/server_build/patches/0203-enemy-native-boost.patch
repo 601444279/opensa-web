@@ -1,0 +1,664 @@
+--- a/server/gmsv/include/battle.h
++++ b/server/gmsv/include/battle.h
+@@ -359,6 +359,15 @@
+ #ifndef _PETSKILL_LER
+   BATTLE_COM_S_BAT_FLY,
+ #endif
++#ifndef _PETSKILL_LER
++  BATTLE_COM_S_DIVIDE_ATTACK,
++#endif
++#ifndef _PETSKILL_EXPLODE
++  BATTLE_COM_S_EXPLODE,
++#endif
++#ifndef _SKILL_NOCAST
++  BATTLE_COM_S_NOCAST,
++#endif
+   BATTLE_COM_END
+ } BATTLE_COM;
+ 
+@@ -670,6 +679,8 @@
+ BOOL BATTLE_initBattleArray(int battlenum);
+ 
+ #define ENEMY_VIRTUAL_CAST 0x7ffe
++int BATTLE_EnemyBoost(int ci);
++int BATTLE_EnemyScale(int ci, int value);
+ void BATTLE_EnemyStart(int battle, int leader, int mode);
+ void BATTLE_EnemyStats(BATTLE *battle, int ci);
+ int BATTLE_CreateBattle(void);
+--- a/server/gmsv/battle/enemy_policy.h
++++ b/server/gmsv/battle/enemy_policy.h
+@@ -6,12 +6,29 @@
+ 
+ void BATTLE_EnemyStart(int battle, int leader, int mode) {
+   BATTLE *b = &BattleArray[battle];
+-  if (mode != 0 && mode != 1) return; /* dojo */
+-  b->enemyPolicy = 1 + mode;
++  b->enemyPolicy = mode == 0 || mode == 1 ? 1 + mode : 0; /* dojo keeps its own stats */
+   int tier = CHAR_getInt(leader, CHAR_TRANSMIGRATION);
+   int ceiling = CHAR_getInt(leader, CHAR_LV) / 10;
+   if (tier > ceiling) tier = ceiling;
+   b->enemyTier = tier < 0 ? 0 : tier > 6 ? 6 : tier;
++}
++
++/* Percentage points for physical skills, percent for damage/healing values. */
++int BATTLE_EnemyBoost(int ci) {
++  if (!CHAR_CHECKINDEX(ci) || CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEENEMY ||
++      CHAR_getWorkInt(ci, CHAR_WORKBATTLESIDE) != 1) return 0;
++  int bi = CHAR_getWorkInt(ci, CHAR_WORKBATTLEINDEX);
++  if (!BATTLE_CHECKINDEX(bi) || BattleArray[bi].type != BATTLE_TYPE_P_vs_E) return 0;
++  BATTLE *b = &BattleArray[bi];
++  int full = CHAR_getWorkInt(ci, CHAR_WORKMAXHP);
++  int low = full > 0 && 100LL * CHAR_getInt(ci, CHAR_HP) <= 35LL * full;
++  return 10 + enemyBonus[b->enemyPolicy != 1][b->enemyTier] + 10 * low;
++}
++
++int BATTLE_EnemyScale(int ci, int value) {
++  if (value <= 0) return value;
++  int boost = BATTLE_EnemyBoost(ci);
++  return value + (int)((1LL * value * boost + 50) / 100);
+ }
+ 
+ static int EnemyHuman(int ci) {
+@@ -101,7 +118,9 @@
+   if (!b->enemyPolicy || !BATTLE_CanMoveCheck(ci) || CHAR_getInt(ci, CHAR_BASEIMAGENUMBER) < 100000)
+     return FALSE;
+   int boss = b->enemyPolicy == 2, tier = b->enemyTier;
+-  int fire = boss && CHAR_getInt(ci, CHAR_PETENEMYID) == 1239;
++  int enemy = CHAR_getInt(ci, CHAR_PETENEMYID);
++  if (enemy == 722 || enemy == 2533 || enemy == 1117) return FALSE;
++  int fire = boss && enemy == 1239;
+   int basic = attack, native = 0;
+   for (int i = 0; i < CHAR_MAXPETSKILLHAVE; ++i) {
+     int id = CHAR_getPetSkill(ci, i);
+--- a/server/gmsv/battle/boss_tactics.h
++++ b/server/gmsv/battle/boss_tactics.h
+@@ -55,6 +55,31 @@
+   return 0;
+ }
+ 
++/* Keep authored relative weights. If all active slots were disabled, draw
++   from usable battle moves only, never crafting or other owner operations. */
++static int EnemyNative(int ci, const int *wa) {
++  int choice = 0, total = 0, dormant = 0, count = 0;
++  for (int i = 0; i < CHAR_MAXPETSKILLHAVE; ++i) {
++    int id = CHAR_getPetSkill(ci, i);
++    if (id <= 2 || id == 200 || id == 201 || id == 540 || id == 572 ||
++        id == 622 || id == 644 || PETSKILL_getPetskillArray(id) < 0) continue;
++    if (wa[i] > 0) {
++      total += wa[i];
++      if (RAND(1, total) <= wa[i]) choice = id;
++    } else if (!total && id != 130 && id != 140 && id != 211 && id != 608) {
++      ++count;
++      if (RAND(1, count) == 1) dormant = id;
++    }
++  }
++  return choice ? choice : dormant;
++}
++
++static int EnemyNativeRate(BATTLE *b, int hp) {
++  int npc = b->enemyPolicy != 1;
++  return (npc ? 20 + (enemyRate[1][b->enemyTier] - 35) / 4 :
++                enemyRate[0][b->enemyTier]) + (hp <= 35 ? 5 : 0);
++}
++
+ static int BossAction(int ci, struct B_AI_RESULT *r, int basic, const int *wa, int native) {
+   if (CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEENEMY ||
+       CHAR_getWorkInt(ci, CHAR_WORKBATTLESIDE) != 1) return FALSE;
+@@ -62,22 +87,26 @@
+   if (!BATTLE_CHECKINDEX(bi)) return FALSE;
+   BATTLE *b = &BattleArray[bi];
+   int boss = b->bossActor - 1;
+-  if (!b->bossActor || b->turn < 1 || !CHAR_CHECKINDEX(boss) ||
+-      CHAR_getFlg(boss, CHAR_ISDIE) || CHAR_getInt(boss, CHAR_HP) <= 0 ||
+-      !BATTLE_CanMoveCheck(ci) || EnemyDisabled(ci) || CHAR_getFlg(ci, CHAR_ISDIE)) return FALSE;
+-  int id = CHAR_getInt(ci, CHAR_PETENEMYID), hp = BossHP(boss), aim = ANY;
+-  int leader = CHAR_getInt(boss, CHAR_PETENEMYID);
+-  /* Gym draws and the golden rabbit's escape are resolved before supplementing a basic hit. */
++  if (b->type != BATTLE_TYPE_P_vs_E || b->turn < 1 || !BATTLE_CanMoveCheck(ci) ||
++      EnemyDisabled(ci) || CHAR_getFlg(ci, CHAR_ISDIE)) return FALSE;
++  int id = CHAR_getInt(ci, CHAR_PETENEMYID), aim = ANY;
++  if (id == 722 || id == 2533 || id == 1117 || CHAR_getInt(ci, CHAR_BASEIMAGENUMBER) < 100000)
++    return FALSE;
++  int active = b->bossActor && CHAR_CHECKINDEX(boss) && !CHAR_getFlg(boss, CHAR_ISDIE) &&
++               CHAR_getInt(boss, CHAR_HP) > 0;
++  int hp = BossHP(ci), leader = active ? CHAR_getInt(boss, CHAR_PETENEMYID) : -1;
+   int gym = b->enemyPolicy == 0;
+-  if (native > 2) {
+-    if (gym || ci != boss || id == 5142) return FALSE;
+-  } else if (basic != (gym || id == 5142) || (gym && ci != boss)) return FALSE;
+-  if (id == 722 || id == 2533 || id == 1117) return FALSE; /* inert objects and treasure */
++  if (basic && native <= 1 && id != 1874 && id != 1239 && RAND(0,99) < EnemyNativeRate(b,hp))
++    native = EnemyNative(ci, wa);
++  if (native <= 2) {
++    if (!active || basic != (gym || id == 5142) || (gym && ci != boss)) return FALSE;
++    hp = BossHP(boss);
++  }
+   int self = BATTLE_Index2No(bi, ci);
+   if (self < SIDE_OFFSET || self >= SIDE_OFFSET + BATTLE_ENTRY_MAX) return FALSE;
+   BATTLE_ENTRY *entry = &b->Side[1].Entry[self - SIDE_OFFSET];
+   int muted = CHAR_getWorkInt(ci, CHAR_WORKNOCAST);
+-  if (id == 1413 && hp <= 50 && !entry->spiritHeals && !muted) {
++  if (native <= 2 && id == 1413 && hp <= 50 && !entry->spiritHeals && !muted) {
+     int target = BATTLE_Index2No(bi, boss);
+     if (target >= SIDE_OFFSET && BATTLE_NeedsHeal(bi, target)) {
+       entry->spiritHeals++;
+@@ -89,7 +118,12 @@
+     }
+   }
+   int skill;
+-  if (gym) {
++  if (native > 2) {
++    if (ci == boss && !gym) BossMove(id, hp, b->turn, &aim);
++    if (native == 200 || native == 201 || native == 540 || native == 572 ||
++        PETSKILL_getPetskillArray(native) < 0) native = 10;
++    skill = native;
++  } else if (gym) {
+     int lv = CHAR_getInt(ci, CHAR_LV);
+     if (lv < 20 && b->turn % 3) return FALSE;
+     aim = hp <= 35 ? HURT : (id % 2 ? FASTEST : STRONGEST);
+@@ -97,14 +131,16 @@
+             b->turn % 2 ? 3 : (lv >= 60 ? 11 : 10);
+   } else if (ci == boss) {
+     skill = BossMove(id, hp, b->turn, &aim);
+-    if (native > 2) {
+-      if (id == 1874 || id == 1239) return FALSE;
+-      skill = native;
+-    } else if (skill && !basic && id != 1874) {
++    if (skill && !basic && id != 1874) {
+       int slots[CHAR_MAXPETSKILLHAVE];
+       for (int j = 0; j < CHAR_MAXPETSKILLHAVE; ++j) slots[j] = CHAR_getPetSkill(ci, j);
+-      int extra = BossSignature(id, hp, enemyRate[1][b->enemyTier], slots, wa, RAND(0, 99));
++      int roll = RAND(0, 99);
++      int extra = BossSignature(id, hp, enemyRate[1][b->enemyTier], slots, wa, roll);
+       if (extra) skill = extra;
++      else if (id != 1404 && roll < EnemyNativeRate(b,hp)) {
++        int original = EnemyNative(ci, wa);
++        if (original) skill = original;
++      }
+     }
+   } else if (leader == 6006 && id == 6004 && self == SIDE_OFFSET + 5) {
+     /* Only the original lead guard supports the gate, not all five copies. */
+@@ -115,27 +151,45 @@
+     skill = PartnerMove(leader, id, b->turn, &aim);
+   }
+   if (!skill) return FALSE;
++  if (ci != boss && native <= 2 && RAND(0,99) < EnemyNativeRate(b,BossHP(ci))) {
++    int original = EnemyNative(ci, wa);
++    if (original) skill = original;
++  }
+   /* Repeated three-turn control cooldowns must not always favor the same spell. */
+   if (ci == boss && id == 961 && skill == 90 && !basic) {
+     const int variants[] = {90, 80, 100};
+     skill = variants[((b->turn - 1) / 3) % 3];
+   }
+   if (ci == boss && id == 1801 && skill == 90 && (b->turn / 3) % 2) skill = 110;
++  if (skill == 500 || skill == 501 || skill == 602 || skill == 645 || skill == 717) {
++    int needed = 0;
++    for (int i = 0; i < BATTLE_ENTRY_MAX; ++i) {
++      int ally = b->Side[1].Entry[i].char_index;
++      if (!CHAR_CHECKINDEX(ally)) continue;
++      if (skill == 500 ? CHAR_getFlg(ally, CHAR_ISDIE) :
++          (!CHAR_getFlg(ally, CHAR_ISDIE) && CHAR_getInt(ally, CHAR_HP) > 0 &&
++           BossHP(ally) < (skill == 501 ? 66 : 100))) needed = 1;
++    }
++    if (!needed) skill = 10;
++  }
+   if (skill == 502) {
+     int freeSlot = 0;
+     for (int i = 0; i < BATTLE_ENTRY_MAX; ++i)
+       if (b->Side[1].Entry[i].char_index < 0) freeSlot = 1;
+     if (!freeSlot || b->bossSummoned) skill = 10;
+   }
+-  int control = skill == 80 || skill == 90 || skill == 100 || skill == 110 || skill == 580;
++  int control = skill == 80 || skill == 90 || skill == 100 || skill == 110 || skill == 111 || skill == 580 || skill == 559;
+   int poison = skill == 60 || skill == 61;
+   int magic = skill >= 301 && skill <= 325;
+-  int area = skill == 580 || skill == 633 || (magic && (skill == 303 || skill == 305 ||
++  int area = skill == 558 || skill == 560 || skill == 576 || skill == 578 ||
++             skill == 579 || skill == 594 || skill == 602 || skill == 645 || skill == 717 ||
++             skill == 580 || skill == 559 || skill == 633 || skill == 634 || (magic && (skill == 303 || skill == 305 ||
+                        skill == 311 || skill == 317 || skill == 321 || skill == 323 ||
+                        skill == 325 || skill % 6 == 0));
+-  int target = BossTarget(b, aim, control, poison);
++  int target = basic && ci != boss && !control && !poison ? r->target :
++               BossTarget(b, aim, control, poison);
+   if (target < 0 || (control && b->turn < b->nextControl) ||
+-      ((magic || skill == 580) && muted) || (area && b->turn < b->nextArea)) {
++      ((magic || skill == 580 || skill == 559) && muted) || (area && b->turn < b->nextArea)) {
+     if (id == 2254 && muted) return FALSE;
+     skill = id == 2254 ? 315 : 10;
+     control = area = 0;
+@@ -152,10 +206,19 @@
+     b->nextControl = b->turn + 3;
+     return TRUE;
+   }
+-  if (skill == 633) {
++  if (skill == 559) {
++    r->target = TARGET_SIDE_0;
++    r->command = BATTLE_COM_S_NOCAST;
++    CHAR_SETWORKINT_LOW(ci, CHAR_WORKBATTLECOM3, PETSKILL_getPetskillArray(skill));
++    b->nextArea = b->turn + 2;
++    b->nextControl = b->turn + 3;
++    return TRUE;
++  }
++  if (skill == 633 || skill == 634 || skill == 582) {
+     r->target = target;
+-    r->command = BATTLE_COM_S_BAT_FLY;
+-    b->nextArea = b->turn + 2;
++    r->command = skill == 633 ? BATTLE_COM_S_BAT_FLY :
++                 skill == 634 ? BATTLE_COM_S_DIVIDE_ATTACK : BATTLE_COM_S_EXPLODE;
++    if (area) b->nextArea = b->turn + 2;
+     entry->tacticSkill = skill;
+     entry->tacticCommand = r->command;
+     return TRUE;
+@@ -164,18 +227,33 @@
+   if (array < 0) return FALSE;
+   PETSKILL_CALLFUNC func = PETSKILL_getPetskillFuncPointer(PETSKILL_getChar(array, PETSKILL_FUNCNAME));
+   if (skill == 502) func = ENEMYSKILL_EnemyHelp; /* data spells HELP in uppercase */
+-  if (!func || !func(ci, target, array, NULL)) return FALSE;
++  if (!func || !func(ci, target, array, NULL)) {
++    if (native <= 2) return FALSE;
++    r->command = BATTLE_COM_ATTACK;
++    r->target = target;
++    return TRUE;
++  }
+   if (skill == 502) b->bossSummoned = 1;
+-  if (id == 1685 && skill == 120) {
++  if (CHAR_getWorkInt(ci, CHAR_WORKBATTLECOM1) == BATTLE_COM_S_EARTHROUND1) {
+     /* This command carries its attack percentage through the hidden turn. */
+     int power = CHAR_getWorkInt(ci, CHAR_WORKBATTLECOM3);
+-    CHAR_setWorkInt(ci, CHAR_WORKBATTLECOM3, power + 10 + enemyBonus[1][b->enemyTier] + (hp <= 35 ? 10 : 0));
++    CHAR_setWorkInt(ci, CHAR_WORKBATTLECOM3, power + BATTLE_EnemyBoost(ci));
+   }
+   r->command = CHAR_getWorkInt(ci, CHAR_WORKBATTLECOM1);
+   r->target = target;
++  /* Use the skill's actual side, not the hostile target from the attack roll.
++     Enemy recovery, resurrection and summons acquire their own allies at execution. */
++  int kind = PETSKILL_getInt(array, PETSKILL_TARGET);
++  if (skill < 500 || skill > 502) {
++    if (kind == PETSKILL_TARGET_ALLMYSIDE) r->target = TARGET_SIDE_1;
++    if (kind == PETSKILL_TARGET_ALLOTHERSIDE) r->target = TARGET_SIDE_0;
++    if (kind == PETSKILL_TARGET_MYSELF) r->target = self;
++  }
++  if (r->command == BATTLE_COM_S_BATTLE_MODEL)
++    r->target = CHAR_getWorkInt(ci, CHAR_WORKBATTLECOM2); /* packed shape and count */
+   if (control) b->nextControl = b->turn + 3;
+   if (area) b->nextArea = b->turn + 2;
+-  if (r->command == BATTLE_COM_S_ATTACK_MAGIC) {
++  if (r->command == BATTLE_COM_S_ATTACK_MAGIC || r->command == BATTLE_COM_JYUJYUTU) {
+     CHAR_SETWORKINT_HIGH(ci, CHAR_WORKBATTLECOM3, ENEMY_VIRTUAL_CAST);
+   } else if (ci == boss || leader != 1404) {
+     entry->tacticSkill = skill;
+--- a/server/gmsv/battle/battle_ai.c
++++ b/server/gmsv/battle/battle_ai.c
+@@ -540,7 +540,7 @@
+       return FALSE;
+     }
+     int native = mode == B_AI_ATTACKMODE ? 0 : CHAR_getPetSkill(char_index, mode - B_AI_WAZAMODE0);
+-    if ((mode == B_AI_ATTACKMODE || native > 2) &&
++    if ((mode == B_AI_ATTACKMODE || native == 1 || native > 2) &&
+         BossAction(char_index, result, TRUE, wa, native)) return TRUE;
+     if (EnemyAction(char_index, mode, at[0], gu[0] + ma[0] + es[0], wa, result))
+       return TRUE;
+--- a/server/gmsv/include/battle_event.h
++++ b/server/gmsv/include/battle_event.h
+@@ -59,9 +59,7 @@
+ #ifdef _PETSKILL_ANTINTER
+ #define BCF_ANTINTER (1 << 28)
+ #endif
+-#ifdef _PETSKILL_EXPLODE
+ #define BCF_EXPLODE (1 << 29)
+-#endif
+ 
+ #ifdef _OTHER_MAGICSTAUTS
+ #ifdef _MAGICSTAUTS_RESIST
+@@ -238,9 +236,7 @@
+ int BATTLE_S_Barrier(int battle_idnex, int attackNo, int defNo, int marray);
+ #endif
+ 
+-#ifdef _SKILL_NOCAST // vincent宠技:沉默
+ int BATTLE_S_Nocast(int battle_idnex, int attackNo, int defNo, int marray);
+-#endif
+ 
+ #ifdef _SKILL_ROAR // vincent宠技:大吼
+ int BATTLE_S_Roar(int battle_idnex, int attackNo, int defNo, int marray);
+@@ -286,8 +282,8 @@
+ #endif
+ 
+ void BATTLE_BatFly(int battle_idnex, int attackNo, int myside);
++void BATTLE_DivideAttack(int battle_idnex, int attackNo, int myside);
+ #ifdef _PETSKILL_LER
+-void BATTLE_DivideAttack(int battle_idnex, int attackNo, int myside);
+ void BATTLE_LerChange(int battle_idnex, int char_index, int no);
+ #endif
+ 
+@@ -308,9 +304,7 @@
+ int BATTLE_S_FallGround(int battle_idnex, int attackNo, int defNo,
+                         int skill_type);
+ #endif
+-#ifdef _PETSKILL_EXPLODE
+ int BATTLE_S_Explode(int battle_idnex, int attackNo, int defNo, int skill_type);
+-#endif
+ 
+ #ifdef _PETSKILL_PROPERTY
+ int BATTLE_S_PetSkillProperty(int battle_idnex, int attackNo, int skill_type,
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -8553,6 +8553,9 @@
+       break;
+     }
+ 
++    /* EarthRound carries the bonus from the previous turn in COM3. */
++    if (myside == 1 && COM > BATTLE_COM_SEKIBAN && COM != BATTLE_COM_S_EARTHROUND0)
++      gBattleDamageModyfy += BATTLE_EnemyBoost(char_index) * 0.01f;
+     BATTLE_TargetListSet(char_index, attackNo, aDefList);
+     COM = CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM1);
+ 
+@@ -9684,7 +9687,6 @@
+       break;
+ 
+ #endif
+-#ifdef _PETSKILL_EXPLODE
+     case BATTLE_COM_S_EXPLODE:
+       if ((defNo = BATTLE_TargetAdjust(battle_index, char_index, myside)) < 0) {
+         BATTLE_NoAction(battle_index, attackNo);
+@@ -9694,8 +9696,6 @@
+       canCountineCounter =
+           BATTLE_S_Explode(battle_index, attackNo, defNo, BATTLE_COM_S_EXPLODE);
+       break;
+-#endif
+-
+ #ifdef _PETSKILL_TIMID
+     case BATTLE_COM_S_TIMID: {
+       int skill;
+@@ -10055,13 +10055,11 @@
+       canCountineCounter = BATTLE_S_Barrier(battle_index, attackNo, defNo, array);
+     } break;
+ #endif
+-#ifdef _SKILL_NOCAST // vincent宠技:沉默
+     case BATTLE_COM_S_NOCAST: {
+       array = CHAR_GETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3);
+       defNo = CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM2);
+       canCountineCounter = BATTLE_S_Nocast(battle_index, attackNo, defNo, array);
+     } break;
+-#endif
+ #ifdef _SKILL_ROAR // vincent宠技:大吼
+     case BATTLE_COM_S_ROAR: {
+       // 确定攻击对象
+@@ -10181,7 +10179,6 @@
+ 
+       BATTLE_BatFly(battle_index, attackNo, myside);
+     } break;
+-#ifdef _PETSKILL_LER
+     case BATTLE_COM_S_DIVIDE_ATTACK: {
+       if ((defNo = BATTLE_TargetAdjust(battle_index, char_index, myside)) < 0) {
+         BATTLE_NoAction(battle_index, attackNo);
+@@ -10190,7 +10187,6 @@
+ 
+       BATTLE_DivideAttack(battle_index, attackNo, myside);
+     } break;
+-#endif
+ #ifdef _PETSKILL_BATTLE_MODEL
+     case BATTLE_COM_S_BATTLE_MODEL:
+       BATTLE_BattleModel(battle_index, attackNo, myside);
+@@ -10207,7 +10203,7 @@
+     if (myside == 1 && attackNo >= SIDE_OFFSET && attackNo < SIDE_OFFSET + BATTLE_ENTRY_MAX) {
+       BATTLE_ENTRY *actor = &pBattle->Side[1].Entry[attackNo - SIDE_OFFSET];
+       if (actor->tacticSkill && actor->tacticCommand == COM && pszBattleTop > tacticStart &&
+-          (COM == BATTLE_COM_S_BAT_FLY || !strncmp(tacticStart, "BH|", 3) || !strncmp(tacticStart, "Bh|", 3) ||
++          (COM == BATTLE_COM_S_BAT_FLY || COM == BATTLE_COM_S_DIVIDE_ATTACK || !strncmp(tacticStart, "BH|", 3) || !strncmp(tacticStart, "Bh|", 3) ||
+            !strncmp(tacticStart, "Bp|", 3) || !strncmp(tacticStart, "BF|", 3))) {
+         int index = PETSKILL_getPetskillArray(actor->tacticSkill);
+         const char *name = index < 0 ? NULL : PETSKILL_getChar(index, PETSKILL_NAME);
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -860,7 +860,7 @@
+     per += 20;
+   }
+   if (CHAR_getWorkInt(defindex, CHAR_WORKBATTLECOM1) == BATTLE_COM_S_NOGUARD) {
+-    per += CHAR_GETWORKINT_HIGH(defindex, CHAR_WORKBATTLECOM3);
++    per += BATTLE_EnemyScale(defindex, CHAR_GETWORKINT_HIGH(defindex, CHAR_WORKBATTLECOM3));
+   }
+ 
+ #ifdef _PETSKILL_NEW_PASSIVE
+@@ -3444,7 +3444,7 @@
+     iWork = iWork >> 8;
+     if (iWork > 127)
+       iWork *= -1;
+-    per += iWork;
++    per += BATTLE_EnemyScale(attackindex, iWork);
+   }
+ 
+   if (per > 100)
+@@ -5185,11 +5185,12 @@
+     *pPer = per;
+   }
+ 
+-  if (RAND(1, 100) < per) {
+-    return TRUE;
+-  } else {
+-    return FALSE;
+-  }
++  if (per > 0 && per < 80) {
++    per = BATTLE_EnemyScale(attackindex, per);
++    if (per > 80) per = 80;
++    *pPer = per;
++  }
++  return RAND(1, 100) < per;
+ }
+ 
+ // 职业技能状态攻击命中判定
+@@ -6013,7 +6014,6 @@
+   return iRet;
+ }
+ #endif
+-#ifdef _PETSKILL_EXPLODE
+ int BATTLE_S_Explode(int battleindex, int attackNo, int defNo, int skill_type) {
+   char szBuffer[512] = "";
+   char szCommand[1024];
+@@ -6035,7 +6035,7 @@
+                            BATTLE_COM_S_EXPLODE);
+ 
+   if (damage > 0) {
+-    damage = (CHAR_getInt(defindex, CHAR_HP) >> 1);
++    damage = BATTLE_EnemyScale(attackindex, CHAR_getInt(defindex, CHAR_HP) >> 1);
+     flg |= BCF_EXPLODE;
+     CHAR_setInt(attackindex, CHAR_HP, 1);
+   }
+@@ -6188,8 +6188,6 @@
+ 
+   return iRet;
+ }
+-#endif
+-
+ #ifdef _PRO_BATTLEENEMYSKILL
+ int BATTLE_E_ENEMYREFILE(int battleindex, int attackNo, int defNo,
+                          int skill_type) {
+@@ -7243,7 +7241,7 @@
+   if (getStringFromIndexWithDelim(skillarg, "|", 2, buf1, sizeof(buf1)) ==
+       FALSE)
+     return FALSE;
+-  nums = atoi(buf1);
++  nums = BATTLE_EnemyScale(char_index, atoi(buf1));
+ 
+   battleindex = CHAR_getWorkInt(char_index, CHAR_WORKBATTLEINDEX);
+   {
+@@ -7297,6 +7295,7 @@
+     BATTLE_MultiRecovery(battleindex, attackNo, toNo, BD_KIND_HP, nums, 0,
+                          MAGIC_EFFECT_USER, SPR_heal3);
+   } else {
++    nums = BATTLE_EnemyScale(char_index, nums);
+     int ToList[SIDE_OFFSET * 2 + 1];
+     char szBuffer[256] = "";
+     int todef = 0, i;
+@@ -7615,7 +7614,6 @@
+ }
+ #endif
+ 
+-#ifdef _SKILL_NOCAST // vincent宠技:沉默
+ int BATTLE_S_Nocast(int battleindex, int attackNo, int defNo, int marray) {
+   BOOL iRet = FALSE;
+   int battlemode;
+@@ -7671,8 +7669,6 @@
+   }
+   return iRet;
+ }
+-#endif
+-
+ int BATTLE_getReactFlg(int index, int react) {
+   int flg = 0;
+   if (react == BATTLE_MD_ABSROB)
+@@ -9935,8 +9931,8 @@
+       }
+       // 扣10%的HP
+       else {
+-        CHAR_setInt(toindex, CHAR_HP, charhp - (charhp / 10));
+-        charhp /= 10;
++        CHAR_setInt(toindex, CHAR_HP, charhp - BATTLE_EnemyScale(char_index, charhp / 10));
++        charhp = BATTLE_EnemyScale(char_index, charhp / 10);
+       }
+       addhp += charhp;
+       sprintf(szCommand, "BD|r%X|%X|0|d%X|p0|", ToList[i], BD_KIND_HP, charhp);
+@@ -9948,8 +9944,8 @@
+       }
+       // 人和宠各扣5%HP
+       else {
+-        CHAR_setInt(toindex, CHAR_HP, charhp - (charhp / 20));
+-        charhp /= 20;
++        CHAR_setInt(toindex, CHAR_HP, charhp - BATTLE_EnemyScale(char_index, charhp / 20));
++        charhp = BATTLE_EnemyScale(char_index, charhp / 20);
+       }
+       addhp += charhp;
+       pethp = CHAR_getInt(petidx, CHAR_HP);
+@@ -9963,8 +9959,8 @@
+           CHAR_setWorkInt(toindex, CHAR_WORKPETFALL, 1);
+         }
+       } else {
+-        CHAR_setInt(petidx, CHAR_HP, pethp - (pethp / 20));
+-        pethp /= 20;
++        CHAR_setInt(petidx, CHAR_HP, pethp - BATTLE_EnemyScale(char_index, pethp / 20));
++        pethp = BATTLE_EnemyScale(char_index, pethp / 20);
+       }
+       addhp += pethp;
+       sprintf(szCommand, "BD|r%X|%X|0|d%X|p%X|", ToList[i], BD_KIND_HP, charhp,
+@@ -9982,7 +9978,6 @@
+   BATTLESTR_ADD(szCommand);
+ }
+ 
+-#ifdef _PETSKILL_LER
+ // 雷尔技 - 分身地裂
+ void BATTLE_DivideAttack(int battleindex, int attackNo, int myside) {
+   int ToList[SIDE_OFFSET * 2 + 1], i, toindex;
+@@ -10021,28 +10016,26 @@
+     if (CHAR_getInt(toindex, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER) {
+       charmp = CHAR_getInt(toindex, CHAR_MP);
+       // 人扣1/2MP
+-      CHAR_setInt(toindex, CHAR_MP, charmp - (charmp >> 1));
+-      charmp >>= 1;
++      CHAR_setInt(toindex, CHAR_MP, charmp - BATTLE_EnemyScale(char_index, charmp >> 1));
++      charmp = BATTLE_EnemyScale(char_index, charmp >> 1);
+       sprintf(szCommand, "BD|r%X|%X|0|d%X|", ToList[i], BD_KIND_MP, charmp);
+       BATTLESTR_ADD(szCommand);
+     }
+   }
+   for (i = 0; i < SIDE_OFFSET; i++) {
+     toindex = BATTLE_No2Index(battleindex, ToList[i]);
++    if (!CHAR_CHECKINDEX(toindex)) continue;
+     petidx = BATTLE_getRidePet(toindex);
+-    if (!CHAR_CHECKINDEX(toindex))
+-      continue;
+-
+     charhp = CHAR_getInt(toindex, CHAR_HP);
+-    // 没骑宠物
+-    if (-1 == petidx || CHAR_getInt(petidx, CHAR_HP) <= 0) {
++    if (charhp <= 1) continue;
++    if (!CHAR_CHECKINDEX(petidx) || CHAR_getInt(petidx, CHAR_HP) <= 0) {
+       // 扣20%HP
+       if ((charhp / 5) == 0) {
+         CHAR_setInt(toindex, CHAR_HP, charhp - 1);
+         charhp = 1;
+       } else {
+-        CHAR_setInt(toindex, CHAR_HP, charhp - (charhp / 5));
+-        charhp /= 5;
++        CHAR_setInt(toindex, CHAR_HP, charhp - BATTLE_EnemyScale(char_index, charhp / 5));
++        charhp = BATTLE_EnemyScale(char_index, charhp / 5);
+       }
+       sprintf(szCommand, "BD|r%X|%X|0|d%X|p0|", ToList[i], BD_KIND_HP, charhp);
+     } else {
+@@ -10051,8 +10044,8 @@
+         CHAR_setInt(toindex, CHAR_HP, charhp - 1);
+         charhp = 1;
+       } else {
+-        CHAR_setInt(toindex, CHAR_HP, charhp - (charhp / 10));
+-        charhp /= 10;
++        CHAR_setInt(toindex, CHAR_HP, charhp - BATTLE_EnemyScale(char_index, charhp / 10));
++        charhp = BATTLE_EnemyScale(char_index, charhp / 10);
+       }
+       pethp = CHAR_getInt(petidx, CHAR_HP);
+       if ((pethp / 10) == 0) {
+@@ -10064,8 +10057,8 @@
+           CHAR_setWorkInt(toindex, CHAR_WORKPETFALL, 1);
+         }
+       } else {
+-        CHAR_setInt(petidx, CHAR_HP, pethp - (pethp / 10));
+-        pethp /= 10;
++        CHAR_setInt(petidx, CHAR_HP, pethp - BATTLE_EnemyScale(char_index, pethp / 10));
++        pethp = BATTLE_EnemyScale(char_index, pethp / 10);
+       }
+       sprintf(szCommand, "BD|r%X|%X|0|d%X|p%X|", ToList[i], BD_KIND_HP, charhp,
+               pethp);
+@@ -10074,6 +10067,7 @@
+   }
+ }
+ 
++#ifdef _PETSKILL_LER
+ // 雷尔死亡,变身
+ void BATTLE_LerChange(int battleindex, int char_index, int no) {
+   int array = -1, newindex = -1;
+@@ -10125,7 +10119,7 @@
+ void BATTLE_BattleModel_ATTACK(int battleindex, int char_index,
+                                AttackObject *pAAttackObject, int iEffect,
+                                int iTurn, int iEffectHit, int iType) {
+-  int i, iDefindex, iPetindex, iToindex, iDamage, iPetDamage,
++  int i, iDefindex, iPetindex, iToindex, iDamage = 0, iPetDamage = 0,
+       iGuardian = -1, iDefState, iUltimate = 0, iTemp = 0, iTemp2 = 0, iFlg = 0;
+   char szCommand[1024];
+ 
+--- a/server/gmsv/battle/battle_magic.c
++++ b/server/gmsv/battle/battle_magic.c
+@@ -241,6 +241,8 @@
+   int ToList[SIDE_OFFSET * 2 + 1];
+   char szCommand[256];
+   int ridepet, petUpPoint = 0;
++  if (kind == BD_KIND_HP && attackNo >= SIDE_OFFSET)
++    power = BATTLE_EnemyScale(BATTLE_No2Index(battleindex, attackNo), power);
+   int heal = kind == BD_KIND_HP && UseEffect == MAGIC_EFFECT_USER;
+   if (heal && toNo < 2 * SIDE_OFFSET && !BATTLE_NeedsHeal(battleindex, toNo)) return;
+   if (BATTLE_MultiList(battleindex, toNo, ToList) < 0) return;
+@@ -861,6 +863,8 @@
+       toNo = z;
+   }
+ 
++  if (attackNo >= SIDE_OFFSET)
++    Power = BATTLE_EnemyScale(BATTLE_No2Index(battleindex, attackNo), Power);
+   BATTLE_AttMagicEffect(battleindex, attackNo, list, attIdx);
+   if (attackNo < 10)
+     magicattidx = attIdx * 2 + 1;
+@@ -1500,6 +1504,8 @@
+   int i, toindex, UpPoint = 0, workhp;
+   int ToList[SIDE_OFFSET * 2 + 1];
+   char szCommand[256];
++  if (attackNo >= SIDE_OFFSET)
++    power = BATTLE_EnemyScale(BATTLE_No2Index(battleindex, attackNo), power);
+   BATTLE_MultiListDead(battleindex, toNo, ToList);
+   BATTLE_MagicEffect(battleindex, // 田玄伙奶件犯永弁旦
+                      attackNo,    // 井仃月谛  寞(ㄟ  ㄠㄨ)
+@@ -1657,7 +1663,7 @@
+     }
+     if (j == MAXSTATUSTYPE) {
+       CHAR_setWorkInt(toindex, MagicTbl[status], turn);
+-      CHAR_setWorkInt(toindex, CHAR_OTHERSTATUSNUMS, nums);
++      CHAR_setWorkInt(toindex, CHAR_OTHERSTATUSNUMS, BATTLE_EnemyScale(char_index, nums));
+     }
+   }
+   return;

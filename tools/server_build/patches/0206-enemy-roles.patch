@@ -1,0 +1,440 @@
+--- a/server/gmsv/battle/enemy_policy.h
++++ b/server/gmsv/battle/enemy_policy.h
+@@ -1,7 +1,30 @@
+-/* Supplemental actions for ordinary PvE. Never write back to a pet or its inventory. */
++/* Battle-only PvE roles. Never write back to a pet or its inventory. */
+ #include "item.h"
+ 
+-static const int enemyRate[2][7] = {{15,20,25,30,35,40,45}, {35,40,45,50,55,65,75}};
++enum { FIELD_MOB, ESCORT, LEADER };
++static const int enemyRate[3][7] = {
++  {15,20,25,30,35,40,45}, {25,30,35,40,45,50,55}, {55,60,65,70,75,80,85}
++};
++static int EnemyRank(BATTLE *b, int ci) {
++  if (b->enemyPolicy == 1) return FIELD_MOB;
++  return b->bossActor == ci + 1 ? LEADER : ESCORT;
++}
++
++static int EnemyPower(int rank, int tier, int low) {
++  int base = rank == LEADER ? 30 + 3*tier : (rank == ESCORT ? 15 : 10) + 2*tier;
++  return base + 10*low;
++}
++
++static int EnemySkillTurn(int rank, int tier, int hp, int roll) {
++  return roll < enemyRate[rank][tier] + (hp <= 35 ? 5 : 0);
++}
++
++/* On free skill turns, reserve the first 20 tickets for situational actions. */
++static int EnemyUseRole(int rank, int roll) {
++  const int share[] = {35,45,60};
++  return roll >= 20 && roll < 20 + share[rank];
++}
++
+ static const int enemyBonus[2][7] = {{0,2,4,6,8,10,12}, {0,3,6,10,14,18,22}};
+ 
+ void BATTLE_EnemyStart(int battle, int leader, int mode) {
+@@ -22,7 +45,7 @@
+   BATTLE *b = &BattleArray[bi];
+   int full = CHAR_getWorkInt(ci, CHAR_WORKMAXHP);
+   int low = full > 0 && 100LL * CHAR_getInt(ci, CHAR_HP) <= 35LL * full;
+-  return 10 + enemyBonus[b->enemyPolicy != 1][b->enemyTier] + 10 * low;
++  return EnemyPower(EnemyRank(b, ci), b->enemyTier, low);
+ }
+ 
+ int BATTLE_EnemyScale(int ci, int value) {
+@@ -34,7 +57,7 @@
+ static int EnemyHuman(int ci) {
+   int g = CHAR_getInt(ci, CHAR_BASEIMAGENUMBER);
+   return (g >= 100000 && g <= 100249) || (g >= 100400 && g <= 100439) ||
+-         g == 100451 || g == 100454 || g == 100456 || g == 100461;
++         g == 101490 || g == 100451 || g == 100454 || g == 100456 || g == 100461;
+ }
+ 
+ /* Called immediately after complianceParameter resets the work values.
+@@ -43,7 +66,7 @@
+   if (!b->enemyPolicy || !b->enemyTier || CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEENEMY) return;
+   const int keys[] = {CHAR_WORKFIXSTR, CHAR_WORKFIXTOUGH, CHAR_WORKFIXDEX,
+                       CHAR_WORKATTACKPOWER, CHAR_WORKDEFENCEPOWER, CHAR_WORKQUICK};
+-  int bonus = enemyBonus[b->enemyPolicy-1][b->enemyTier];
++  int bonus = enemyBonus[EnemyRank(b,ci) == LEADER][b->enemyTier];
+   for (int i = 0; i < 6; ++i) {
+     int value = CHAR_getWorkInt(ci, keys[i]);
+     int pct = bonus;
+@@ -76,19 +99,19 @@
+     if (e->spiritSpent + cost > 12 * tier) continue;
+     int to = self;
+     switch (spell) {
+-    case 60: if (!CHAR_getWorkInt(ci, CHAR_WORKPOISON) && !CHAR_getWorkInt(ci, CHAR_WORKDRUNK)) continue; break;
++    case 60: if (tier < 5) continue; if (!CHAR_getWorkInt(ci, CHAR_WORKPOISON) && !CHAR_getWorkInt(ci, CHAR_WORKDRUNK)) continue; break;
+     case 11: if (hp > 55 || e->spiritHeals >= 2) continue; break;
+-    case 22: if (hp > 40 || e->spiritHeals >= 2 || b->turn < b->nextArea) continue;
++    case 22: if (tier < 4 || hp > 40 || e->spiritHeals >= 2 || b->turn < b->nextArea) continue;
+              to = 21; break;
+     case 51:
+-      if (b->revived) continue;
++      if (tier < 5 || b->revived) continue;
+       for (int j = 0; j < BATTLE_ENTRY_MAX; ++j) {
+         int ally = b->Side[1].Entry[j].char_index;
+         if (CHAR_CHECKINDEX(ally) && CHAR_getFlg(ally, CHAR_ISDIE)) { to = SIDE_OFFSET+j; break; }
+       }
+       if (to == self) continue;
+       break;
+-    case 260: if (CHAR_getWorkInt(ci, CHAR_WORKDAMAGEREFLEC)) continue; break;
++    case 260: if (tier < 5 || CHAR_getWorkInt(ci, CHAR_WORKDAMAGEREFLEC)) continue; break;
+     case 132: if (CHAR_getWorkInt(target, CHAR_WORKPOISON)) continue;
+               to = r->target; break;
+     case 180: if (EnemyDisabled(target) || b->turn < b->nextControl) continue;
+@@ -107,10 +130,6 @@
+     return TRUE;
+   }
+   return FALSE;
+-}
+-
+-static int EnemySkillTurn(int policy, int tier, int hp, int roll) {
+-  return roll < enemyRate[policy != 1][tier] + (hp <= 35 ? 5 : 0);
+ }
+ 
+ static int EnemyAction(int ci, struct B_AI_RESULT *r, int fire) {
+@@ -139,7 +158,7 @@
+       int elem = 0;
+       for (int i = 1; i < 4; ++i)
+         if (CHAR_getWorkInt(ci, CHAR_WORKFIXEARTHAT+i) > CHAR_getWorkInt(ci, CHAR_WORKFIXEARTHAT+elem)) elem = i;
+-      id = 301 + 6*elem + (roll < 21 && b->turn >= b->nextArea ? 5 : 0);
++      id = 301 + 6*elem + (tier >= 4 && roll < 21 && b->turn >= b->nextArea ? 5 : 0);
+     } else if (tier >= 1 && roll >= 36 && roll < 52) id = hp < 60 ? 503 : 30;
+     else if (roll >= 52 && roll < 67 && hp >= 60) id = 50;
+     else if (roll >= 67 && roll < 80) id = 3;
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -2341,6 +2341,8 @@
+       goto BATTLE_CreateVsEnemy_End;
+     }
+     CHAR_setInt(enemy_index, CHAR_WHICHTYPE, CHAR_TYPEENEMY);
++    if (i == 0 && !BattleArray[battle_index].bossActor && BattleArray[battle_index].enemyPolicy == 2)
++      BattleArray[battle_index].bossActor = enemy_index + 1;
+     if (skillType > 0) {
+       // int ENEMY_RandomChange( int enemy_index, int tempno ){
+       BATTLE_EnemyRandowSetSkill(enemy_index, skillType);
+@@ -2534,6 +2536,8 @@
+       goto BATTLE_CreateVsEnemy_End;
+     }
+     CHAR_setInt(enemy_index, CHAR_WHICHTYPE, CHAR_TYPEENEMY);
++    if (i == 0 && !BattleArray[battle_index].bossActor && BattleArray[battle_index].enemyPolicy == 2)
++      BattleArray[battle_index].bossActor = enemy_index + 1;
+     if (skillType > 0) {
+       // int ENEMY_RandomChange( int enemy_index, int tempno ){
+       BATTLE_EnemyRandowSetSkill(enemy_index, skillType);
+@@ -2790,6 +2794,8 @@
+           id == 1086 || id == 1282)
+         battle->bossActor = enemy_index + 1;
+     }
++    if (i == 0 && !BattleArray[battle_index].bossActor && BattleArray[battle_index].enemyPolicy == 2)
++      BattleArray[battle_index].bossActor = enemy_index + 1;
+     if (skillType > 0) {
+       // int ENEMY_RandomChange( int enemy_index, int tempno ){
+       BATTLE_EnemyRandowSetSkill(enemy_index, skillType);
+--- a/server/gmsv/battle/battle_magic.c
++++ b/server/gmsv/battle/battle_magic.c
+@@ -2195,6 +2195,9 @@
+   int ReceveEffect;
+   char *pszP;
+   magicarg = MAGIC_getChar(magic_index, MAGIC_OPTION);
++  /* The enemy's all-status spirit uses the same GBK option as pet skill 592. */
++  if (CHAR_getInt(char_index, CHAR_WHICHTYPE) == CHAR_TYPEENEMY &&
++      magicarg && !strncmp(magicarg, "\xC8\xAB", 2)) status = 0;
+   pszP = magicarg;
+   for (; status == -1 && pszP[0] != 0; pszP++) {
+     for (i = 0; i < BATTLE_ST_END; i++) {
+@@ -2705,7 +2708,7 @@
+ 
+   PROFESSION_MAGIC_GET_PRACTICE(&hp_power, &mp_power, &dec_hp, &dec_mp,
+                                 char_index);
+-  power = hp_power;
++  power = BATTLE_EnemyScale(char_index, (int)hp_power);
+   PROFESSION_MAGIC_TOLIST_SORT(list, &listidx, char_index);
+ 
+   for (i = 0; i < listidx; i++) {
+@@ -3498,7 +3501,7 @@
+     out_num = list[rand_num];
+     list[rand_num] = -1;
+ 
+-    if (out_num > 0) {
++    if (out_num > 0 || (out_num == 0 && CHAR_getInt(char_index,CHAR_WHICHTYPE) == CHAR_TYPEENEMY)) {
+       temp[j] = out_num;
+       j++;
+     }
+@@ -4104,7 +4107,7 @@
+       CHAR_setWorkInt(attackindex, CHAR_WORKHITRIGHT,
+                       CHAR_getWorkInt(attackindex, CHAR_WORKHITRIGHT) - 50);
+     }
+-    damage = BATTLE_PROFESSION_THROUGH_ATTACK_GET_DAMAGE(attackindex, defindex);
++    damage = BATTLE_EnemyScale(attackindex, BATTLE_PROFESSION_THROUGH_ATTACK_GET_DAMAGE(attackindex, defindex));
+   }
+ #ifdef _PROFESSION_ADDSKILL
+   else if (command == BATTLE_COM_S_CURRENT               //电流术
+--- a/server/gmsv/battle/boss_tactics.h
++++ b/server/gmsv/battle/boss_tactics.h
+@@ -14,6 +14,8 @@
+         (control && EnemyDisabled(p)) || (poison && CHAR_getWorkInt(p, CHAR_WORKPOISON))) continue;
+     int n = aim == HURT ? 100 - BossHP(p) : aim == FASTEST ? CHAR_getWorkInt(p, CHAR_WORKQUICK) :
+             aim == STRONGEST ? CHAR_getWorkInt(p, CHAR_WORKATTACKPOWER) : 0;
++    /* Prefer a safe target even over a low-health mirror. */
++    if (!CHAR_getWorkInt(p, CHAR_WORKDAMAGEREFLEC)) n += 1000000;
+     if (best < 0 || n > score) { best = i; score = n; ties = 1; }
+     else if (n == score) { ++ties; if (RAND(1, ties) == 1) best = i; }
+   }
+@@ -70,10 +72,14 @@
+   return choice;
+ }
+ 
++/* Keep signature insertion independent from the free-turn roll. */
++static int SignatureBase(int tier) {
++  const int base[] = {35,40,45,50,55,65,75};
++  return base[tier];
++}
++
+ static int EnemyNativeRate(BATTLE *b, int hp) {
+-  int npc = b->enemyPolicy != 1;
+-  return (npc ? 20 + (enemyRate[1][b->enemyTier] - 35) / 4 :
+-                enemyRate[0][b->enemyTier]) + (hp <= 35 ? 5 : 0);
++  return 20 + (SignatureBase(b->enemyTier) - 35) / 4 + (hp <= 35 ? 5 : 0);
+ }
+ 
+ static int BossAction(int ci, struct B_AI_RESULT *r, int basic, const int *wa, int native) {
+@@ -129,7 +135,7 @@
+       int slots[CHAR_MAXPETSKILLHAVE];
+       for (int j = 0; j < CHAR_MAXPETSKILLHAVE; ++j) slots[j] = CHAR_getPetSkill(ci, j);
+       int roll = RAND(0, 99);
+-      int extra = BossSignature(id, hp, enemyRate[1][b->enemyTier], slots, wa, roll);
++      int extra = BossSignature(id, hp, SignatureBase(b->enemyTier), slots, wa, roll);
+       if (extra) skill = extra;
+       else if (id != 1404 && roll < EnemyNativeRate(b,hp)) {
+         int original = EnemyNative(ci, wa);
+@@ -164,7 +170,7 @@
+           (!CHAR_getFlg(ally, CHAR_ISDIE) && CHAR_getInt(ally, CHAR_HP) > 0 &&
+            BossHP(ally) < (skill == 501 ? 66 : 100))) needed = 1;
+     }
+-    if (!needed) skill = 10;
++    if (!needed || (skill == 500 && b->revived) || (skill != 500 && entry->spiritHeals >= 2)) skill = 10;
+   }
+   if (skill == 502) {
+     int freeSlot = 0;
+@@ -226,6 +232,8 @@
+     return EnemyAction(ci, r, FALSE);
+   }
+   if (skill == 502) b->bossSummoned = 1;
++  if (skill == 500) b->revived = 1;
++  if (skill == 501 || skill == 602 || skill == 645 || skill == 717) entry->spiritHeals++;
+   if (CHAR_getWorkInt(ci, CHAR_WORKBATTLECOM1) == BATTLE_COM_S_EARTHROUND1) {
+     /* This command carries its attack percentage through the hidden turn. */
+     int power = CHAR_getWorkInt(ci, CHAR_WORKBATTLECOM3);
+@@ -252,6 +260,165 @@
+     entry->tacticCommand = r->command;
+   }
+   return TRUE;
++}
++
++#include "profession_skill.h"
++
++/* 0 front line, 1 caster/support, 2 fast attacker. In coordinated groups,
++   distribute escorts by formation. Solo pets lean on their best stat. */
++static int EnemyJob(BATTLE *b, int ci, int self) {
++  if (b->enemyTier == 6 && EnemyRank(b,ci) == ESCORT) {
++    int prior = 0;
++    for (int i = 0; i < self-SIDE_OFFSET; ++i) {
++      int ally = b->Side[1].Entry[i].char_index;
++      if (CHAR_CHECKINDEX(ally) && ally+1 != b->bossActor) ++prior;
++    }
++    return prior % 3;
++  }
++  int species = CHAR_getInt(ci, CHAR_PETID);
++  if (EnemyHuman(ci)) return species % 3;
++  int str = CHAR_getWorkInt(ci, CHAR_WORKFIXSTR), def = CHAR_getWorkInt(ci, CHAR_WORKFIXTOUGH);
++  int dex = CHAR_getWorkInt(ci, CHAR_WORKFIXDEX);
++  if (dex > str && dex > def) return 2;
++  return def > str ? 1 : 0;
++}
++
++static int EnemySupport(BATTLE *b, int ci, int self, int job, struct B_AI_RESULT *r) {
++  int tier = b->enemyTier, human = EnemyHuman(ci);
++  if (tier < 3) return FALSE;
++  int boss = b->bossActor-1, bi = CHAR_getWorkInt(ci,CHAR_WORKBATTLEINDEX);
++  BATTLE_ENTRY *e = &b->Side[1].Entry[self-SIDE_OFFSET];
++  if (tier == 6 && job == 0 && ci != boss && CHAR_CHECKINDEX(boss) &&
++      !CHAR_getFlg(boss,CHAR_ISDIE) && BossHP(boss) <= 60 && BossHP(ci) > 35) {
++    int no = BATTLE_Index2No(bi,boss);
++    if (no >= SIDE_OFFSET && no < SIDE_OFFSET+BATTLE_ENTRY_MAX &&
++        b->Side[1].Entry[no-SIDE_OFFSET].guardian < 0) {
++      b->Side[1].Entry[no-SIDE_OFFSET].guardian = self;
++      CHAR_setWorkInt(ci,CHAR_WORKBATTLEFLG,CHAR_getWorkInt(ci,CHAR_WORKBATTLEFLG)|CHAR_BATTLEFLG_GUARDIAN);
++      r->command = BATTLE_COM_S_GUARDIAN_ATTACK;
++      return TRUE;
++    }
++  }
++  if (job != 1 || CHAR_getWorkInt(ci,CHAR_WORKNOCAST) || b->turn < b->nextArea) return FALSE;
++  int hurt = -1, dead = -1, ill = -1, lowest = 51;
++  for (int i=0; i<BATTLE_ENTRY_MAX; ++i) {
++    int ally = b->Side[1].Entry[i].char_index;
++    if (!CHAR_CHECKINDEX(ally)) continue;
++    if (CHAR_getFlg(ally, CHAR_ISDIE)) {
++      if (dead < 0 || ally == boss) dead = i;
++      continue;
++    }
++    if (CHAR_getInt(ally, CHAR_HP) <= 0) continue;
++    if (EnemyDisabled(ally) || CHAR_getWorkInt(ally, CHAR_WORKPOISON)) ill = i;
++    if (BossHP(ally) < lowest && BATTLE_NeedsHeal(bi,SIDE_OFFSET+i)) {
++      lowest = BossHP(ally);
++      hurt = i;
++    }
++  }
++  int revive = tier >= 5 && dead >= 0 && !b->revived;
++  int cleanse = tier >= 5 && ill >= 0;
++  if (!revive && !cleanse && (hurt < 0 || e->spiritHeals >= 2)) return FALSE;
++  if (!human) {
++    if (!BossAction(ci,r,TRUE,NULL,revive ? 500 : cleanse ? 592 : 501)) return FALSE;
++    if (!revive && cleanse) r->target = SIDE_OFFSET + ill;
++  } else {
++    int cost = revive ? 24 : 12;
++    if (e->spiritSpent+cost > 12*tier) return FALSE;
++    e->spiritSpent += cost;
++    r->command = BATTLE_COM_JYUJYUTU;
++    r->target = SIDE_OFFSET + (revive ? dead : cleanse ? ill : hurt);
++    CHAR_SETWORKINT_LOW(ci, CHAR_WORKBATTLECOM3, revive ? 51 : cleanse ? 60 : 11);
++    CHAR_SETWORKINT_HIGH(ci, CHAR_WORKBATTLECOM3, ENEMY_VIRTUAL_CAST);
++    if (revive) b->revived = 1;
++    else if (!cleanse) ++e->spiritHeals;
++  }
++  b->nextArea = b->turn+2;
++  return TRUE;
++}
++
++#ifdef _PROFESSION_SKILL
++/* Only active combat skills with no player inventory, mount or quest dependency. */
++static int EnemyProfession(BATTLE *b, int ci, int self, int job, int area, struct B_AI_RESULT *r) {
++  int tier = b->enemyTier, foe = b->Side[0].Entry[r->target].char_index;
++  int control = tier >= 3 && b->turn >= b->nextControl && !EnemyDisabled(foe) &&
++                !CHAR_getWorkInt(foe,CHAR_WORKENTWINE) && !CHAR_getWorkInt(foe,CHAR_WORKDRAGNET);
++  int id, to = r->target;
++  if (job == 0) {
++    if (tier >= 4 && CHAR_getWorkInt(foe,CHAR_WORKBATTLECOM1) == BATTLE_COM_GUARD && RAND(0,1)) id = 39;
++    else if (tier >= 5 && control && RAND(0,2) == 0) id = 42;
++    else id = tier >= 4 && RAND(0,2) == 0 ? 24 : RAND(0,1) ? 22 : 23;
++  } else if (job == 1) {
++    if (CHAR_getWorkInt(ci,CHAR_WORKNOCAST)) return FALSE;
++    if (area) {
++      to = TARGET_SIDE_0;
++      id = tier >= 5 && RAND(0,1) ? 8 : RAND(0,1) ? 4 : 7;
++    } else id = tier >= 4 && RAND(0,2) == 0 ? 6 : RAND(0,1) ? 1 : 12;
++  } else {
++    if (control && RAND(0,1)) id = tier >= 4 && RAND(0,1) ? 48 : 46;
++    else if (tier >= 4 && !CHAR_getWorkInt(ci,CHAR_WORKTRAP) && RAND(0,3) == 0) {
++      id = 47;
++      to = self;
++    } else if (CHAR_getInt(foe,CHAR_WHICHTYPE) == CHAR_TYPEPET &&
++             (CHAR_getWorkInt(foe,CHAR_WORKPOISON) || RAND(0,1))) id = 51;
++    else if (!CHAR_getWorkInt(foe,CHAR_WORKPOISON)) id = 50;
++    else if (tier >= 4 && !CHAR_getWorkInt(ci,CHAR_WORKTRAP)) { id = 47; to = self; }
++    else return FALSE;
++  }
++  int array = PROFESSION_SKILL_getskillArray(id);
++  if (!PROFESSION_SKILL_CHECKINDEX(array) ||
++      PROFESSION_SKILL_getInt(array,PROFESSION_SKILL_PROFESSION_CLASS) != job+1 ||
++      !PROFESSION_SKILL_getInt(array,PROFESSION_SKILL_USE_FLAG)) return FALSE;
++  PROFESSION_SKILL_CALLFUNC func = PROFESSION_SKILL_getskillFuncPointer(
++      PROFESSION_SKILL_getChar(array,PROFESSION_SKILL_FUNCNAME));
++  if (!func || func(ci,to,array,NULL,10*tier) != TRUE) return FALSE;
++  r->command = CHAR_getWorkInt(ci,CHAR_WORKBATTLECOM1);
++  r->target = to;
++  if (to == TARGET_SIDE_0) b->nextArea = b->turn+2;
++  if (id == 42 || id == 46 || id == 48) b->nextControl = b->turn+3;
++  return TRUE;
++}
++#endif
++
++static int EnemyRoleMove(BATTLE *b, int ci, int self, int job, const int *enabled,
++                         int mirror, struct B_AI_RESULT *r) {
++  int tier = b->enemyTier, foe = b->Side[0].Entry[r->target].char_index;
++  /* BATTLE_CountAlive deliberately excludes pets for victory checks. */
++  int area = FALSE;
++  if (tier >= 4 && b->turn >= b->nextArea) {
++    for (int i=0; i<BATTLE_ENTRY_MAX; ++i) {
++      int p = b->Side[0].Entry[i].char_index;
++      if (p != foe && CHAR_CHECKINDEX(p) && !CHAR_getFlg(p,CHAR_ISDIE) &&
++          CHAR_getInt(p,CHAR_HP) > 0 && CHAR_getWorkInt(p,CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_RESCUE) {
++        area = TRUE;
++        break;
++      }
++    }
++  }
++  int id, roll = RAND(0,99);
++  if (EnemyHuman(ci)) {
++    if (tier >= 3 && b->enemyPolicy && (mirror || roll < (tier == 6 ? 55 : 30)) &&
++        EnemySpirit(b,ci,self,BossHP(ci),foe,r)) return TRUE;
++#ifdef _PROFESSION_SKILL
++    if (tier >= 2 && EnemyProfession(b,ci,self,job,area,r)) return TRUE;
++#endif
++    /* Basic weapon techniques before professions unlock or when silenced. */
++    id = tier && roll < 50 ? 10 : roll < 80 ? 40 : 3;
++  } else if (tier >= 2 && !CHAR_getWorkInt(ci,CHAR_WORKNOCAST) &&
++             (mirror || (job == 1 && roll < 70) || roll < 15)) {
++    int elem = 0;
++    for (int i=1;i<4;++i)
++      if (CHAR_getWorkInt(ci,CHAR_WORKFIXEARTHAT+i) > CHAR_getWorkInt(ci,CHAR_WORKFIXEARTHAT+elem)) elem=i;
++    id = 301 + 6*elem + (area ? 5 : 0);
++  } else if (roll >= 85 && b->turn >= b->nextControl && !EnemyDisabled(foe)) {
++    const int moves[] = {80,90,110,111};
++    id = moves[RAND(0,3)];
++  } else if (job == 2) {
++    id = !CHAR_getWorkInt(foe,CHAR_WORKPOISON) && roll < 50 ? (tier >= 4 ? 61 : 60) :
++         tier ? (tier >= 4 ? 31 : 30) : 3;
++  } else if (tier && BossHP(ci) < 50 && roll < 50) id = 503;
++  else if (tier && roll < 55) id = tier >= 6 ? 12 : tier >= 4 ? 11 : 10;
++  else id = roll < 60 ? 40 : tier >= 4 ? 52 : 50;
++  return BossAction(ci,r,TRUE,enabled,id);
+ }
+ 
+ /* Return FALSE only for units outside the combat policy. Never retry a
+@@ -285,17 +452,36 @@
+   }
+   if (b->bossActor && BossAction(ci, r, FALSE, enabled, 0)) return TRUE;
+   int hp = BossHP(ci);
+-  int aim = hp <= 35 ? HURT : ANY;
++  int rank = EnemyRank(b, ci), tier = b->enemyTier;
++  int self = BATTLE_Index2No(bi, ci);
++  if (self < SIDE_OFFSET || self >= SIDE_OFFSET+BATTLE_ENTRY_MAX) return TRUE;
++  int job = EnemyJob(b, ci, self);
++  int aim = hp <= 35 || (tier >= 6 && rank == ESCORT) ? HURT : ANY;
++  if (tier >= 3 && aim == ANY && job == 2) aim = b->turn % 2 ? FASTEST : STRONGEST;
+   if (b->bossActor == ci + 1) BossMove(id, hp, b->turn, &aim);
+-  int target = BossTarget(b, aim, FALSE, FALSE);
++  int weak = BossTarget(b, HURT, FALSE, FALSE);
++  int target = weak >= 0 && BossHP(b->Side[0].Entry[weak].char_index) <= 25 ?
++               weak : BossTarget(b, aim, FALSE, FALSE);
+   if (target < 0) return TRUE;
+   r->target = target;
+-  if (EnemySkillTurn(b->enemyPolicy, b->enemyTier, hp, RAND(0,99))) {
+-    int native = fire ? 0 : EnemyNative(ci, enabled);
+-    if (native && (b->enemyPolicy != 1 || RAND(0,2) != 0) &&
+-        BossAction(ci, r, TRUE, enabled, native)) return TRUE;
++  if (EnemySkillTurn(rank, tier, hp, RAND(0,99))) {
++    if (fire) return EnemyAction(ci, r, TRUE);
++    int roll = RAND(0,99);
++    int foe = b->Side[0].Entry[target].char_index;
++    int guard = CHAR_getWorkInt(foe, CHAR_WORKBATTLECOM1) == BATTLE_COM_GUARD;
++    int mirror = CHAR_getWorkInt(foe, CHAR_WORKDAMAGEREFLEC);
++    if ((roll < 20 || (tier == 6 && rank == ESCORT)) &&
++        EnemySupport(b, ci, self, job, r)) return TRUE;
++    if (guard && !mirror && roll < 20 && BossAction(ci,r,TRUE,enabled,3)) return TRUE;
++    int useRole = mirror || roll < 20 || EnemyUseRole(rank,roll);
++    if (!useRole) {
++      int native = EnemyNative(ci, enabled);
++      if (native && BossAction(ci,r,TRUE,enabled,native)) return TRUE;
++    }
+     r->target = target;
+-    if (EnemyAction(ci, r, fire)) return TRUE;
++    if (EnemyRoleMove(b, ci, self, job, enabled, mirror, r)) return TRUE;
++    r->target = target;
++    if (EnemyAction(ci, r, FALSE)) return TRUE;
+   }
+   r->target = target;
+   r->command = BATTLE_COM_ATTACK;
