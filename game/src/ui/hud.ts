@@ -3,6 +3,7 @@
 //   右上：按钮石板 26260 + 昼夜钟 + 静音/家族/精灵召唤/动作（rightUpPanelX = 504 + DISPLACEMENT_X，这里 DISPLACEMENT_X = 80；参战、决斗、? 拿掉）
 //   底部：木条 26012 + 地圖、狀況、寵物、道具、任務（原郵件格）、相簿、系統（menu.cpp 的 TASK_BAR，锚点 (320, 468)，720 宽时居中在 360）
 // 每个钮按原版的说明（ShowBottomLineString）在底部写一句；原版有、这边还没做的功能，点了在底部说“还没做”。
+import { gameHour, syncGameTime } from '../world/daylight.ts';
 import { noEnemy } from './no_enemy.ts';
 import { meta, imgButton, touchTap, pic, showBottomLine, type ImgButton } from './skin.ts';
 
@@ -54,8 +55,6 @@ export class Hud {
   private clockImgs: HTMLImageElement[] = [];
   private btn: Record<string, ImgButton> = {};
   private clockTimer = 0;
-  // 旧服没有 t 字段时沿用 handletime.c 的默认纪元。
-  private dayStart = 912771809000;
   private lamp: HTMLImageElement;
   /** 左上、右上两组（原版 field.cpp drawFieldButtonFlag：开着任何菜单窗口时这两组都不画） */
   private field: HTMLElement[] = [];
@@ -161,7 +160,11 @@ export class Hud {
     mute.className = 'sk-ib hud-name hud-tr hud-mute';
     mute.style.right = 'calc(var(--u) * ' + (720 - (RX - 16) - 28) + ')';
     mute.setAttribute('aria-keyshortcuts', 'M');
-    mute.innerHTML = '<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 10h5l6-5v18l-6-5H4Z" fill="currentColor" stroke="#164817" stroke-linejoin="round"/><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M18 10q3 4 0 8M21 6q7 8 0 16"/><path d="M18 11l6 6m0-6-6 6"/></g></svg><span></span>';
+    mute.innerHTML = `<svg viewBox="0 0 28 28" aria-hidden="true" fill="currentColor" stroke="#006e00" stroke-width=".8" stroke-linejoin="round">
+      <path d="M5 10.5h3.6l5.2-4.3q.8-.6.8.5v14.6q0 1.1-.8.5l-5.2-4.3H5q-.7 0-.7-.7v-5.6q0-.7.7-.7Z"/>
+      <path class="waves" d="M16.8 10.7a.95.95 0 0 1 1.5-1.2 7 7 0 0 1 0 9 .95.95 0 0 1-1.5-1.2 5.1 5.1 0 0 0 0-6.6ZM20 8a.95.95 0 0 1 1.5-1.2 11.3 11.3 0 0 1 0 14.4A.95.95 0 0 1 20 20a9.4 9.4 0 0 0 0-12Z"/>
+      <path class="cross" d="m17 11 1.5-1.5 2.3 2.8 2.3-2.8 1.5 1.5-2.4 3 2.4 3-1.5 1.5-2.3-2.8-2.3 2.8L17 17l2.4-3Z"/>
+    </svg><span></span>`;
     mute.onclick = a.mute;
     mute.onpointerenter = () => showBottomLine('音乐和音效一起静音或恢复（M）');
     mute.onpointerleave = () => showBottomLine('');
@@ -200,13 +203,13 @@ export class Hud {
 
   syncClock(seconds: number, canSet?: boolean) {
     if (canSet !== undefined) this.clockHit.disabled = !canSet;
-    this.dayStart = Date.now() - seconds * 1000;
+    syncGameTime(seconds);
     this.drawClock();
   }
 
   private drawClock() {
     // 服务器一天 5400 秒。查拉等定时 NPC 在 300~701 出现，太阳和月亮各用一对原图。
-    const hour = Math.floor(((Date.now() - this.dayStart) % 5400000) * 1024 / 5400000);
+    const hour = gameHour();
     const night = hour >= 300 && hour < 702;
     if (this.clockMenu.open) {
       this.clockMenu.children[0].setAttribute('aria-pressed', String(!night));

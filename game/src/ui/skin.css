@@ -112,13 +112,14 @@ html.skin button.sk-lbl.hot, html.skin button.sk-plain.hot { filter: drop-shadow
 .sk-ib > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 #hudLayer .hud-mute {
   top: calc(var(--u) * 5); width: calc(var(--u) * 28); height: calc(var(--u) * 28);
-  background: url('/api/ui/game/blank_btn.png') center / 100% 100% no-repeat;
-  color: #00c700;
+  background: url('./hud-tile.png') center / 100% 100% no-repeat;
+  color: #14cd14;
 }
-#hudLayer .hud-mute svg { display: block; width: 90%; margin: auto; }
-#hudLayer .hud-mute[aria-pressed=true] { color: #226527; filter: saturate(.65) brightness(.76); }
-.hud-mute[aria-pressed=true] g path:first-child, .hud-mute[aria-pressed=false] g path:last-child { display: none; }
-.hud-mute:active { transform: translateY(var(--u)); }
+#hudLayer .hud-mute svg { display: block; width: 100%; height: 100%; }
+#hudLayer .hud-mute[aria-pressed=true] { filter: saturate(.65) brightness(.76); }
+#hudLayer .hud-mute[aria-pressed=true]:hover { filter: brightness(.94); }
+#hudLayer .hud-mute:active { color: #28ff28; }
+.hud-mute[aria-pressed=true] .waves, .hud-mute[aria-pressed=false] .cross { display: none; }
 #dialog .option:focus, #dialog .buttons button:focus-visible { outline: 2px solid #ffda5e; outline-offset: -2px; }
 /* 顶上图标钮：鼠标移上去在钮正下方显示中文名（hud.ts 加 hud-name） */
 #hudLayer .sk-ib.hud-name > span { width: auto; height: auto; clip: auto; overflow: visible; left: 50%; top: 100%; transform: translate(-50%, calc(var(--u) * 2)); white-space: nowrap;

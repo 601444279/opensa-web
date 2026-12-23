@@ -1,4 +1,5 @@
 // 画面：按服务端给的位置画地图、角色和 NPC。图片全部按原版编号向素材服务要。
+import { blend, daylight, gameHour } from './daylight.ts';
 import { skey } from '../store.ts';
 import { sfx } from '../sfx.ts';
 import { loadSpr, type GfxMeta, type Frame, type SprData } from '../sprites.ts';
@@ -159,6 +160,7 @@ function animTop(anim: { frames: { oy: number; dy?: number }[] }): number {
 class Actor {
   root = new Container();
   private body = new Sprite();
+  setLight(tint: number) { this.body.tint = tint; }
   private label: Text;
   private spr: SprData | null = null;
   gx: number; gy: number; dir: number;
@@ -563,6 +565,74 @@ export class World {
   covered: () => boolean = () => false;
   private dirty = true;
   private invalidate = () => { this.dirty = true; };
+  // 只调地景和角色身体，姓名、气泡、指针和所有窗口保持原色。
+  private fixedPalette = new Set<number>();
+  private lightFloor = -1;
+  private lightHour = -1;
+  private lightFrom = daylight(0);
+  private lightTo = daylight(0);
+  private lightStart = 0;
+  private actorTint = 0xffffff;
+  private fireflies = new Container();
+  private glowTiles: [number, MapImage][] = [];
+  private lastGlow = -Infinity;
+  private reducedMotion?: MediaQueryList;
+
+  private updateLight(now: number): boolean {
+    const map = this.map;
+    if (!map || this.switching || this.covered() || document.hidden) return false;
+    const hour = this.fixedPalette.has(map.floor) ? 0 : gameHour();
+    if (hour !== this.lightHour || this.lightFloor !== map.floor) {
+      this.lightFrom = { tint: this.ground.tint, glow: this.fireflies.alpha };
+      this.lightTo = daylight(hour);
+      this.lightStart = this.lightFloor === map.floor ? now : now - 1600;
+      this.lightHour = hour;
+      this.lightFloor = map.floor;
+    }
+    const t = this.reducedMotion?.matches ? 1 : Math.min(1, (now - this.lightStart) / 1600);
+    const tint = t === 1 ? this.lightTo.tint : blend(this.lightFrom.tint, this.lightTo.tint, t);
+    const changed = this.ground.tint !== tint;
+    if (changed) {
+      this.ground.tint = tint;
+      for (const part of this.parts) part.s.tint = tint;
+      this.actorTint = blend(0xffffff, tint, 0.67);
+      for (const actor of this.actors.values()) actor.setLight(this.actorTint);
+    }
+    const glow = this.lightFrom.glow + (this.lightTo.glow - this.lightFrom.glow) * t;
+    if (glow <= 0 || this.reducedMotion?.matches) {
+      const wasVisible = this.fireflies.visible;
+      this.fireflies.visible = false;
+      this.fireflies.alpha = 0;
+      return changed || wasVisible;
+    }
+    if (now - this.lastGlow < 80) return changed;
+    this.lastGlow = now;
+    this.fireflies.alpha = glow;
+    this.fireflies.visible = true;
+    // 固定在世界坐标，镜头移动时和草地一起移动。复用当前屏幕的小光点。
+    let count = 0;
+    const hadDots = !!this.fireflies.children[0]?.visible;
+    for (const [key, tile] of this.glowTiles) {
+      if (!tile.visible) continue;
+      const seed = Math.imul(key ^ map.floor, 2654435761) >>> 0;
+      let dot = this.fireflies.children[count++];
+      if (!dot) {
+        dot = this.fireflies.addChild(new Graphics()
+          .circle(0, 0, 7).fill({ color: 0xffeb76, alpha: .09 })
+          .circle(0, 0, 4).fill({ color: 0xffec75, alpha: .26 })
+          .circle(0, 0, 1.6).fill(0xfffcc0));
+      }
+      const p = iso(key % map.w, Math.floor(key / map.w));
+      const phase = now * (0.0007 + (seed % 11) * 0.00006) + seed % 997;
+      dot.visible = true;
+      dot.position.set(p.x + 13 * Math.sin(phase), p.y - 14 + 7 * Math.cos(phase * 1.35));
+      dot.alpha = (0.5 + 0.5 * Math.sin(phase * 2.2)) ** 2;
+      if (count === 24) break;
+    }
+    for (let i = count; i < this.fireflies.children.length; i++) this.fireflies.children[i].visible = false;
+    return changed || count > 0 || hadDots;
+  }
+
   private markerShown = false;
   private scene = new Container();
   private ground = new Container({ isRenderGroup: true });   // 镜头平移只改整层变换，地面不跟着人物每帧重新组装
@@ -674,6 +744,7 @@ export class World {
   async init(host: HTMLElement) {
     if (document.documentElement.classList.contains('original-ui')) hdMode = false;
     await this.app.init({ resizeTo: host, background: 0x101418, antialias: false, autoDensity: true, resolution: window.devicePixelRatio || 1 });
+    this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     host.appendChild(this.app.canvas);
     this.fade = document.createElement('div');
     this.fade.id = 'mapFade';
@@ -702,7 +773,7 @@ export class World {
       }
     }
     grid.visible = false;
-    this.scene.addChild(this.ground, grid, this.things);
+    this.scene.addChild(this.ground, this.fireflies, grid, this.things);
     this.app.stage.addChild(this.scene);
     this.marker.poly([0, -24, 32, 0, 0, 24, -32, 0]).stroke({ color: 0xffe08a, width: 2, alpha: 0.9 });
     this.marker.visible = false;
@@ -813,7 +884,7 @@ export class World {
         grid.position.set(p.x, p.y);
       }
       if (grid.visible !== !!hover) { grid.visible = !!hover; gridChanged = true; }
-      if (gridChanged || this.dirty || this.markerShown !== this.marker.visible) {
+      if (this.updateLight(performance.now()) || gridChanged || this.dirty || this.markerShown !== this.marker.visible) {
         if (this.covered()) return;
         if (this.dirty) this.sortParts();
         this.dirty = false;
@@ -919,6 +990,7 @@ export class World {
         continue;
       }
       const a = new Actor(o, this.invalidate, isSelf);
+      a.setLight(this.actorTint);
       this.actors.set(o.id, a);
       this.things.addChild(a.root);
       if (isSelf) { this.self = a; this.selfData = { ...o }; }
@@ -943,6 +1015,7 @@ export class World {
     if (this.self || !this.selfData) return;
     const o = { ...this.selfData, x, y, dir };
     const a = new Actor(o, this.invalidate, true);
+    a.setLight(this.actorTint);
     this.actors.set(o.id, a); this.things.addChild(a.root);
     this.self = a; this.selfStandIn = true;
     this.reportPos();
@@ -950,6 +1023,8 @@ export class World {
 
   /** 服务端发来的事件层（传送点在服务端的传送点表里，本地地图文件不一定有） */
   setMapEvents(m: MapEvents) {
+    if (m.fixedPalette) this.fixedPalette.add(m.floor);
+    else if (m.fixedPalette === false) this.fixedPalette.delete(m.floor);
     const w = this.map?.floor === m.floor ? this.map.w : (this.selfPos?.floor === m.floor ? this.selfPos.mapW : 0);
     if (!w) return;
     let store = this.serverEvents.get(m.floor);
@@ -1165,6 +1240,7 @@ export class World {
     }
     for (const part of this.parts) part.s.destroy();
     this.parts = [];
+    this.glowTiles = [];
     for (let y = Math.max(0, cy - R); y <= Math.min(m.h - 1, cy + R); y++) {
       for (let x = Math.min(m.w - 1, cx + R); x >= Math.max(0, cx - R); x--) {
         const p = iso(x, y);
@@ -1175,11 +1251,14 @@ export class World {
           const tile = this.tiles.get(key);
           if (tile) this.ground.addChild(tile);
           else this.tiles.set(key, this.addImage(this.ground, t, p.x, p.y, 0, ''));
+          if (!m.block?.[key] && m.objs[key] < 100 && (Math.imul(key ^ m.floor, 2654435761) >>> 0) % 67 === 0)
+            this.glowTiles.push([key, this.tiles.get(key)!]);
         }
         const objNo = this.cell(m.objs, x, y);
         const o = objNo >= 100 ? m.gfx[String(objNo)] : undefined;   // 100 以下是看不见的挡路标记，不画
         if (o) {
           const sp = this.addImage(this.things, o, p.x, p.y, PART_BEHIND + depth(x, y), 'mapobj');
+          sp.tint = this.ground.tint;
           this.parts.push({ s: sp, gx: x, gy: y, sx: p.x, sy: p.y, ax: Math.max(1, o.ax ?? 1), ay: Math.max(1, o.ay ?? 1), pt: o.pt ?? 0, hit: o.hit ?? 1, base: depth(x, y) });
         }
       }
@@ -1722,6 +1801,7 @@ export class World {
     if (!id.startsWith('crowd') || this.actors.has(id) || !this.map) return false;
     const a = new Actor({ id, kind: 1, level: 1, ...o }, this.invalidate);
     if (o.sign) a.showStall(o.sign);
+    a.setLight(this.actorTint);
     this.actors.set(id, a); this.things.addChild(a.root);
     return true;
   }

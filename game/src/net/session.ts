@@ -27,7 +27,7 @@ export interface ServerWindow { type: number; buttons: number; seqno: number; ob
 // 窗口种类（client/stoneage/systeminc/login.h）和按钮（server/gmsv/include/char.h）
 export const WIN = { MESSAGE: 0, LINEINPUT: 1, SELECT: 2, PETSELECT: 3, SHOPMENU: 6, SHOPMAIN: 7, LIMITSHOPMAIN: 8, WIDEMESSAGE: 10, WIDELINEINPUT: 11, POOLMAIN: 13, PETFUSION: 40 } as const;
 /** 一块矩形区域的事件层：events 按行排列，宽 x2-x1（服务端 map/readmap.c MAP_getdataFromRECT） */
-export interface MapEvents { floor: number; x1: number; y1: number; x2: number; y2: number; events: number[] }
+export interface MapEvents { fixedPalette?: boolean; floor: number; x1: number; y1: number; x2: number; y2: number; events: number[] }
 /** 聊天栏的一行。speaker 是说话的对象编号（62 进制文本），系统提示为空 */
 export interface ChatLine { speaker: string; text: string; color: number; channel: string }
 export const BTN = { OK: 1, CANCEL: 2, YES: 4, NO: 8, PREV: 16, NEXT: 32 } as const;
@@ -218,7 +218,9 @@ export class Session {
         // 数据：名字\z调色板|地表,…|物件,…|事件,…（62 进制，空表示 0）
         const parts = this.str(m, 5).split('|');
         const events = (parts[3] ?? '').split(',').map((t) => (t ? a62toi(t) : 0));
-        this.events.onMapEvents?.({ floor: this.int(m, 0), x1: this.int(m, 1), y1: this.int(m, 2), x2: this.int(m, 3), y2: this.int(m, 4), events });
+        const palette = unescapeStr(parts[0]).split('|')[1]?.trim();
+        const fixedPalette = !!palette && Number(palette) >= 0;
+        this.events.onMapEvents?.({ fixedPalette, floor: this.int(m, 0), x1: this.int(m, 1), y1: this.int(m, 2), x2: this.int(m, 3), y2: this.int(m, 4), events });
         break;
       }
       case MSG.EN_R: this.events.onEncounterResult?.(this.int(m, 0), this.int(m, 1)); break;
