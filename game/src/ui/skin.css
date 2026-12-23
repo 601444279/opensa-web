@@ -1074,7 +1074,7 @@ html.skin body .team-bags .sk-foot button { width: auto; font-size: inherit; }
 /* 原版买方窗 35240，620 × 405，右侧两处石槽分别为持有石币和总价。 */
 .village-market {
   position: fixed; z-index: 60; top: 50%; left: 50%; transform: translate(-50%,-50%);
-  width: min(97vw, 146dvh, calc(var(--u) * 620)); aspect-ratio: 620/405;
+  width: min(94vw, 108dvh, 900px); aspect-ratio: 620/405;
   container-type: inline-size; background: url(/api/ui/35240.png) center / 100% 100%, linear-gradient(#392b20,#392b20) center / 98% 96% no-repeat;
   color: #fff6df; text-align: center; text-shadow: 0 1px 2px #160a00, 1px 0 2px #160a00;
 }
@@ -1086,10 +1086,10 @@ html.skin body .team-bags .sk-foot button { width: auto; font-size: inherit; }
 .village-market > strong { top: 2.3%; left: 2%; width: 44%; }
 .village-market .wares {
   top: 10%; left: 2%; width: 44%; height: 78%; display: grid; background: #392b20;
-  grid-template: repeat(3, 1fr) / repeat(2, 1fr);
+  grid-template: repeat(3, 1fr) / repeat(2, minmax(0, 1fr));
 }
 .village-market .wares button {
-  position: relative; display: grid; justify-items: center; align-content: center;
+  position: relative; display: grid; grid-template-columns: 100%; min-width: 0; justify-items: center; align-content: center;
   background: none; border: 0; padding: 0; cursor: pointer; color: inherit;
   font: inherit; font-size: 2.2cqw; text-shadow: inherit;
 }
@@ -1100,16 +1100,17 @@ html.skin body .team-bags .sk-foot button { width: auto; font-size: inherit; }
   clip-path: polygon(4% 46%,45% 9%,58% 9%,98% 46%,98% 61%,56% 96%,43% 96%,4% 61%);
   background: url(/api/ui/26455.png) -5.4cqw -35.6cqw / 58.4cqw 88cqw no-repeat;
 }
-.village-market .wares img { position: relative; width: 9cqw; height: 9cqw; object-fit: contain; }
+.village-market .wares img { position: relative; width: 8cqw; height: 8cqw; object-fit: contain; }
+.village-market .wares span { max-width: 96%; overflow-wrap: anywhere; }
 .village-market .wares span:last-child { color: #ffda83; }
 .village-market .wares .sold { color: #c4b8a5; }
 .village-market .wares button:hover { background: #533e2a; }
 .village-market .wares .selected { outline: .32cqw solid #64eeef; outline-offset: -.35cqw; background: #574331; }
-.trade-view { left: 52%; top: 7%; width: 46%; height: 73%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.4cqw; }
-.trade-view img { image-rendering: pixelated; height: 16cqw; width: 85%; object-fit: contain; min-height: 0; }
-.trade-view b { width: 90%; font-size: 2.8cqw; }
-.trade-view span { max-height: 10cqw; overflow: auto; }
-.trade-view small { color: #ffdb86; }
+.trade-view { left: 52%; top: 7%; width: 46%; height: 73%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2cqw; }
+.trade-view img { image-rendering: auto; width: 9.5cqw; height: 9.5cqw; object-fit: contain; min-height: 0; }
+.trade-view b { width: 90%; font-size: 2.55cqw; }
+.trade-view span { max-width: 91%; max-height: 15.4cqw; overflow-wrap: anywhere; overflow: auto; }
+.trade-view small { font-size: 2.2cqw; color: #ffdb86; }
 .trade-note { bottom: 3.5%; left: 2%; width: 44%; background: #392b20; line-height: 5.5cqw; font-size: 2.2cqw; pointer-events: none; }
 .trade-wallet,.trade-cost {
   top: 81.3%; width: 10.5%; line-height: 4.2cqw; font-size: 2.2cqw; font-weight: bold;
@@ -1128,16 +1129,26 @@ html.skin body .team-bags .sk-foot button { width: auto; font-size: inherit; }
 }
 .trade-buttons button:hover { filter: brightness(1.12); }
 .trade-buttons button:disabled { filter: grayscale(1) brightness(.7); cursor: default; }
+@media (min-aspect-ratio: 17/10) {
+  body:has(#inventory.sk-full:not([hidden])) .village-market { left: max(34%, min(65dvh, 450px)); }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .village-market { width: min(94vw, 128dvh); }
+  .trade-buttons button { font-size: 3cqw; }
+}
 @media (max-width: 620px) and (orientation: portrait) {
-  .village-market { width: min(96vw, 62dvh); aspect-ratio: 316/490; background-size: 196.2% 100%, 98% 96%; background-position: right, center; }
+  .village-market { width: min(95vw, 60dvh); aspect-ratio: 316/490; background-size: 196.2% 100%, 98% 96%; background-position: right, center; }
   .village-market > * { font-size: 4cqw; }
   .village-market > strong { top: 7%; left: 5%; width: 91%; line-height: 8cqw; }
-  .village-market .wares { top: 13%; left: 5%; width: 91%; height: 37%; grid-template: repeat(2,1fr)/repeat(3,1fr); }
+  .village-market .wares { top: 13%; left: 5%; width: 91%; height: 37%; grid-template: repeat(2,1fr)/repeat(3,minmax(0,1fr)); }
   .village-market .wares button { font-size: 3.55cqw; }
   .village-market .wares > *::before { top: 5%; transform: scale(1.6); transform-origin: top; }
-  .village-market .wares img { width: 14cqw; height: 14cqw; }
+  .village-market .wares img { width: 12cqw; height: 12cqw; }
   .village-market .wares .selected { outline-width: .6cqw; }
-  .trade-view { left: 5%; top: 51%; width: 91%; height: 25%; gap: .7cqw; }
+  .trade-view { left: 5%; top: 51%; width: 91%; height: 25%; gap: .8cqw; }
+  .trade-view img { width: 14cqw; height: 14cqw; }
+  .trade-view span { max-height: 10cqw; }
+  .trade-view small { font-size: 3.5cqw; }
   .trade-view b { font-size: 4cqw; line-height: 6cqw; }
   .trade-note { left: 5%; width: 91%; bottom: 20%; background: none; font-size: 3.4cqw; }
   .trade-wallet,.trade-cost { width: 20%; line-height: 9.4cqw; font-size: 4cqw; }

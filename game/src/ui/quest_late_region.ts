@@ -607,7 +607,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
     state: (c) => {
       if (c.end(81) && !c.has('飞龙研究报告')) return { kind: 'done' }
       if (c.end(81)) return { kind: 'doing', step: c.floor === 7000 || c.floor === 7016
-        ? { text: '飞龙研究报告交给伊甸训练所的飞龙总教练布鲁斯（伊甸园 112,62 进门）', where: at(7016, 14, 4, '飞龙总教练布鲁斯') }
+        ? { text: '交飞龙研究报告给布鲁斯，领20万石币（伊甸园 112,62 进门）', where: at(7016, 14, 4, '飞龙总教练布鲁斯') }
         : { text: '训练师住所里的助手送你去伊尼机场，坐飞龙航空（1 万石币）去伊甸园', where: at(5578, 32, 18, '霍特雷敦助手'), tip: '要先有 1 万石币' },
         reward: '20 万石币' }
       if (!c.end(4)) return { kind: 'locked', step: { text: '81 级以上，完成成人仪式' } }
@@ -798,7 +798,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
   {
     id: 'ld98', title: '【伊甸】塔耳塔战士团和古瓜', level: 105,
     state: (c) => {
-      if (c.end(105)) return { kind: 'done' }
+      if (c.end(105)) return { kind: 'done', reward: '战士铠或战士枪。可选：尼斯特产交给塔耳塔餐厅的古瓜换五样料理。' }
       if (c.level < 101) return { kind: 'locked', step: { text: '101 级以上，完成伊甸寻根、精灵王线和幻影之界' } }
       if (!c.end(81) || !c.end(72) || !c.end(84)) return { kind: 'locked', step: { text: '要先做完伊甸寻根、精灵王线和幻影之界' } }
       const hans = at(7129, 34, 16, '汉斯'), eig = at(7000, 155, 147, '伊吉欧'), eng = at(7133, 12, 11, '英嘉')
@@ -809,7 +809,8 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
         }
         return { kind: c.now(98) ? 'doing' : 'todo', step: { text: c.now(98) ? '五样食材交给餐厅的古瓜' : '找塔耳塔餐厅的古瓜接委托', where: at(7130, 14, 6, '古瓜'), tip: '交付时五样食材都要带在自己身上' } }
       }
-      if (c.end(102)) return { kind: 'doing', step: { text: '找汉斯（战士铠）或卡尔夫（战士枪）领装备，英嘉那还有地魔法戒指3', where: hans }, reward: '战士铠或战士枪' }
+      if (c.end(102) && !c.end(104)) return { kind: 'doing', step: { text: '找英嘉领地魔法戒指3', where: eng } }
+      if (c.end(102)) return { kind: 'doing', step: { text: '找汉斯领战士铠或卡尔夫领战士枪', where: hans, tip: '卡尔夫在（35,21）。可选：带尼斯特产找塔耳塔餐厅的古瓜换五样料理。' }, reward: '战士铠或战士枪' }
       if (c.has('千年枪铠')) return { kind: 'doing', step: { text: '千年枪铠和 100 级古瓜交给汉斯', where: hans } }
       if (c.end(100) && !c.now(101)) { const need = itemNeed(c, '尼斯特产', at(2009, 18, 45, '雅修'), '带着古瓜找雅修购买；100 号完成后丢了可再次购买'); if (need) return need; }
       if (c.end(100)) return { kind: 'doing', step: c.now(101)
@@ -983,6 +984,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
       if (c.end(171) && c.end(172) && c.end(173) && c.end(174)) {
         if (c.has('威灵石') && c.floor !== 60101) { const need = itemNeed(c, '启动石', hans, '汉斯可补发启动石；带着启动石进巨石像，威灵石带去归还'); if (need) return need; }
         if (c.has('威灵石')) return { kind: 'doing', step: past() ? { text: '威灵石还给大地精灵', where: spirit } : { ...cave(), tip: '威灵石还给大地精灵：' + (cave().tip ?? '') } };
+        if (c.floor === 60082 || c.floor === 60083) return { kind: 'doing', step: { text: '离开前再对话一次领取威灵石', where: at(c.floor, 13, 10, c.floor === 60082 ? '团长亚克' : '英嘉') } };
         return { kind: 'done', reward: '战士装备或光/镜/石随机一件；威灵石换一块灵石（以后带珍珠能换硬壳之石）' };
       }
       if (!c.end(171)) {
@@ -1005,7 +1007,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
           : { kind: 'doing', step: { text: '卷轴送给英嘉', where: at(7133, 12, 11, '英嘉') } };
         return { kind: 'doing', step: { text: '找英嘉，帮战士团传话', where: at(7133, 12, 11, '英嘉') } };
       }
-      if (c.floor === 60082 || c.floor === 60083) return { kind: 'doing', step: { text: '找牢里的团长亚克', where: c.floor === 60082 ? at(60082, 13, 10, '团长亚克') : at(60083, 13, 10, '英嘉') } };
+      if (c.floor === 60082 || c.floor === 60083) return { kind: 'doing', step: { text: c.floor === 60082 ? '找团长亚克领奖，再对话领威灵石' : '找英嘉领威灵石', where: c.floor === 60082 ? at(60082, 13, 10, '团长亚克') : at(60083, 13, 10, '英嘉') } };
       return { kind: 'doing', step: { text: '找汉斯进监牢救团长', where: at(700, 103, 127, '汉斯（伊甸园区）'), tip: '硬仗：5 个 80~120 级警卫、成长 8。白天去；晚上来晚了，只拿得到威灵石' } };
     },
   },

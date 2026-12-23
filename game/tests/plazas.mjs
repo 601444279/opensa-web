@@ -99,3 +99,25 @@ test('顾客走到货毯旁，转向摊主、停留、再离开，不触发交�
   assert.equal(actors.size, 0);
   crowd.set(true);
 });
+
+// 启动素材服务后用 SA_MAP_URL=http://127.0.0.1:5180 node --test tests/plazas.mjs 检查实际地图。
+test('集市和摊位从村内落点可达，不能隔着围栏摆在外围草地', {skip:!process.env.SA_MAP_URL}, async () => {
+  const read = async path => (await fetch(process.env.SA_MAP_URL + '/api/' + path + '.json')).json();
+  const {warps} = await read('floors');
+  for (const [key,[cx,cy]] of Object.entries(plazas)) {
+    const f = Number(key), {w,h,block,events} = await read('map/' + f);
+    const open = (x,y) => x >= 0 && x < w && y >= 0 && y < h && !block[y*w+x];
+    for (const [x,y,type] of events) if ([3,4,6,7,8].includes(type)) block[y*w+x] = 1;
+    for (const [from,x,y] of warps) if (from === f) block[y*w+x] = 1;
+    assert.ok(open(cx,cy), key);
+    const region = new Set([cy*w+cx]);
+    for (const i of region) {
+      const x = i%w, y = Math.floor(i/w);
+      for (const [u,v] of [[x-1,y],[x+1,y],[x,y-1],[x,y+1]]) if (open(u,v)) region.add(v*w+u);
+    }
+    for (const [dx,dy] of stallOffsets) assert.ok(region.has((cy+dy)*w+cx+dx), key);
+    const landings = warps.filter(e=>e[3]===f);
+    if (landings.length) assert.ok(landings.some(([,,,,x,y])=>
+      [[x,y],[x-1,y],[x+1,y],[x,y-1],[x,y+1]].some(([u,v])=>region.has(v*w+u))), key);
+  }
+});

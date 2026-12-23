@@ -17,10 +17,12 @@ export function rebirthRoute(c: Ctx) {
     steps.push({ id, done, level, label });
   }
   add('e2'); add('e3'); add('e15', undefined, 10); add('e16', undefined, 16);
-  add('g1', undefined, 15); add('g6', undefined, 15); add('g18', undefined, 15);
-  add('e4', undefined, 30); add('e13'); add('g20'); add('g17'); add('m35');
+  add('g1', undefined, 15); add('g6', undefined, 15); add('g18', c.end(18), 15);
+  add('e4', undefined, 30); add('e13'); add('g20', c.end(21)); add('g17'); add('m35');
   add('l44', undefined, 30);
-  add('l37', undefined, 50); add('ls32'); add('lj27'); add('e9'); add('lj28'); add('lj29');
+  add('l37', undefined, 50); add('ls32'); add('lj27');
+  add('e9', c.end(9)); // 霍特尔拿勾玉时计分（12），回柯尔克领谢礼后才换任务（9）
+  add('lj28'); add('lj29', c.end(30) && c.end(29) && c.end(54));
   add('tearth', c.end(39), 65); add('tfire', c.end(40), 65); add('twind', c.end(42), 70);
   add('twater', c.end(46), 65); add('ls45', undefined, 60);
   add('lb63', c.now(63) || c.end(63), 80, '接救孙女 · 先别交龙王');
@@ -32,10 +34,15 @@ export function rebirthRoute(c: Ctx) {
     const starter = (c.ownPets ?? c.pets).find(p => ['乌力乌力','凯比','克克尔','威伯'].includes(p.name) && p.trans);
     add('tmaley', c.end(70));
     add('tpet', !!starter && (c.now(71) || c.end(71)), 80, '出生宠一转 · 由主角办理');
-    add('ld81', c.end(81), 81);
+    add('ld81', c.end(81) && !c.has('飞龙研究报告'), 81);
     add('ld82', c.end(82) && c.end(83), 81, '动物园 · 交宠前完成里拉拉和拉拉');
     add('tpet2', c.end(72) && (starter?.trans ?? 0) >= 2, 80, '天空之岛、水晶洞窟及出生宠二转');
-    for (const [id, n] of Object.entries({ ld84:84, ld87:87, ld98:105, lf171:174, lf110:110,
+    add('ld84', c.end(84) && c.end(85), 140);
+    add('ld87', c.end(87), 140);
+    add('ld98', c.end(105), 140);
+    // 白天救出团长后还要再对话一次。还石没有单独的完成标记，老存档在牢外且没有石头时放行。
+    add('lf171', [171,172,173,174].every(c.end) && !c.has('威灵石') && c.floor !== 60082 && c.floor !== 60083, 140);
+    for (const [id, n] of Object.entries({ lf110:110,
       lf111:111, lf112:112, lf113:113, lf114:114, lf115:115, lf116:116, t175:175, t176:176 }))
       add(id, c.end(n), 140);
     add('tshards', c.count('魔界之门的碎片') >= 15, 140);

@@ -771,6 +771,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   questUI.onHandbookDex = source => pxWin.openGuide(source);
   questUI.onOpenChange = open => hudBar?.setOpen('quests', open);
   questUI.onRequest = () => session.requestQuestFlags();
+  questUI.onPreparation = message => chat.add(message);
   questUI.floorName = (f) => world.floorName(f);
   questUI.currentFloor = () => world.miniInfo()?.floor ?? 0;
   questUI.onGuide = (f, x, y, label, id) => {

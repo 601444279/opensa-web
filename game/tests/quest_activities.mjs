@@ -13,6 +13,16 @@ const state = (id, extra = {}, items = []) => QUESTS.find(q => q.id === id).stat
   has:name => items.includes(name), count:name => items.filter(s => s === name).length, ...extra,
 });
 
+test('三村守护石从暗号门一路指向梦德，取石后先交卡坦再交霍特尔', () => {
+  const goal = (floor, items = []) => state('e9', { floor, now:n => [9,10,11].includes(n) }, items).step.where;
+  for (const floor of [100,11101,11102,11103,11104,11105,11106,11107]) {
+    const w = goal(floor);
+    assert.deepEqual([w.floor,w.x,w.y], [11107,24,6]);
+  }
+  assert.equal(goal(11107, ['卡坦的保护石','霍特尔的保护石']).floor, 1400);
+  assert.equal(goal(1400, ['霍特尔的保护石']).floor, 1300);
+});
+
 test('手册的每条任务都有效，覆盖全部活动和装备挑战', () => {
   const ids = Object.values(HANDBOOK).flat().flatMap(t => t.quests ?? []);
   for (const id of ids) assert.equal(QUESTS.filter(q => q.id === id).length, 1, id);

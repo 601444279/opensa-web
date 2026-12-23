@@ -142,7 +142,7 @@ export const QUESTS: QuestDef[] = [
       if (c.has('霍特尔的保护石')) return { kind: 'doing', step: { text: '霍特尔保护石交出去', where: at(1300, 65, 65, '霍特尔村的村姑') } };
       if (!c.now(10) && !c.end(10)) return { kind: 'doing', step: { text: '找霍特尔村的村姑', where: at(1300, 65, 65, '霍特尔村的村姑') } };
       if (!c.now(11) && !c.end(11)) return { kind: 'doing', step: { text: '找卡坦的年轻人', where: at(1400, 71, 76, '卡坦的年轻人') } };
-      return { kind: 'doing', step: { text: '盗贼基地找族长要石头', where: at(100, 443, 127, '盗贼（暗号门）'), tip: '在盗贼面前说“在卡坦有梦德”；硬仗：最底层悟、唐一场 4 只，最高 61 级' } };
+      return { kind: 'doing', step: { text: '去盗贼基地最底层找梦德族长取保护石', where: at(11107, 24, 6, '梦德族长'), tip: '入口在萨伊那斯（443,127），暗号“在卡坦有梦德”；硬仗：最底层悟、唐一场 4 只，最高 61 级' } };
     },
   },
   {
@@ -612,6 +612,7 @@ export class QuestPanel {
         text === '拿到朵拉比斯。') history.set('m35repeat', '朵拉比斯');
   }
   /** 要标记（发 "@quest"） */
+  onPreparation: (message: string) => void = () => {};
   onRequest: () => void = () => {};
   /** 点了“前往” */
   onCrystal: () => void = () => {};
@@ -678,6 +679,19 @@ export class QuestPanel {
       else this.list.scrollTop = 0;
     }
     this.dailyDate = today;
+    // 只在本次对话新完成事件时提示，登录和重复同步不重播，也不改变追踪目标。
+    if (this.got) {
+      const finished = (n: number) => (end[n >> 5] & ~this.end[n >> 5]) & (1 << (n & 31));
+      const hint = (text: string) => this.onPreparation('【可选奖励】' + text);
+      if ((finished(172) || finished(173)) && this.currentFloor() === 60082)
+        this.onPreparation('【威灵石】离开牢房后无法再进，请先和团长亚克再对话一次，拿到威灵石再走。');
+      if (finished(63)) hint('再找龙王对话，可领两个龙王的守护。');
+      if (finished(83) && !(end[2] & (1 << (82 & 31)))) hint('想拿里拉拉铠，交宠前带动物园拉斯基、贝壳和白萝卜找里拉拉说“啦啦”，换到 11/11 再交宠。');
+      if (finished(82)) hint('若已备好最后的白萝卜和不可思议的贝壳，可找里拉拉（83,37）说“啦啦”换铠甲。');
+      if (finished(102)) hint('带尼斯特产找塔耳塔餐厅的古瓜（14,6），可换五样料理。');
+      if (finished(111)) hint('找柜台柯亚传送，向沙拉曼达（29,15）领火魔法戒指3。');
+      if (finished(116)) hint('从水灵神殿（15,13）进洞，找阿葵丽雅（13,11）领水魔法戒指3。');
+    }
     this.habitats = habitats; this.end = end; this.now = now; this.got = true; if (this.open) this.render(); this.updateTracker(); }
   /** 对话框关了、道具变了：任务可能有进展，重新要一次（追踪条一直要跟着走） */
   refresh(urgent = false) {
