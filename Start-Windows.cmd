@@ -4,7 +4,7 @@ cd /d "%~dp0"
 chcp 65001 >nul
 if not exist "base.tar.xz" goto missing
 if not exist "opensa-linux.tar.gz" goto missing
-if not exist "Update825\start.sh" goto missing
+if not exist "Update826\start.sh" goto missing
 docker info --format "{{.OSType}}" | findstr /i /r "^linux" >nul
 if errorlevel 1 goto desktop
 docker ps -q --filter "name=^/opensa-web-80$" --filter "label=opensa.version=8.0.3" | findstr . >nul
@@ -16,7 +16,7 @@ docker load -i opensa-linux.tar.gz
 if errorlevel 1 goto error
 :launch
 if not exist "Saves" mkdir Saves
-docker run -d --rm --init --platform linux/amd64 --stop-timeout 60 --name opensa-web-80 --label opensa.version=8.0.3 -p 127.0.0.1:5180:5180 -v opensa-data-80:/play -v "%CD%:/bundle:ro" -v "%CD%\Saves:/backup" --entrypoint bash opensa-local:8.0.3 /bundle/Update825/start.sh
+docker run -d --rm --init --platform linux/amd64 --stop-timeout 60 --name opensa-web-80 --label opensa.version=8.0.3 -p 127.0.0.1:5180:5180 -v opensa-data-80:/play -v "%CD%:/bundle:ro" -v "%CD%\Saves:/backup" --entrypoint bash opensa-local:8.0.3 /bundle/Update826/start.sh
 if errorlevel 1 goto error
 :ready
 echo 首次启动需要解压原图并准备地图，请等待浏览器自动打开……
@@ -25,7 +25,7 @@ if errorlevel 1 goto error
 start "" "http://127.0.0.1:5180/"
 exit /b 0
 :missing
-echo 请确认 v8.0.3 完整包与 Update825 文件夹都在游戏目录内。
+echo 请确认 v8.0.3 完整包与 Update826 文件夹都在游戏目录内。
 goto failed
 :desktop
 echo 请安装并打开 Docker Desktop，使用 Linux 容器，等引擎运行后重新双击。

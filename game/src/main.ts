@@ -32,6 +32,7 @@ import { PartyUI } from './ui/party.ts';
 import { TradeUI } from './ui/trade.ts';
 import { QuestPanel } from './ui/quest.ts';
 import { Guide } from './ui/guide.ts';
+import { gameKey } from './ui/game_keys.ts';
 import { escInstall, escIdle, escOpen, escRegister } from './ui/esc.ts';
 import { MiniMap } from './ui/minimap.ts';
 import { itoa62 } from './net/status.ts';
@@ -588,11 +589,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     { label: () => '系统', click: () => sysWin?.toggle() },
     { label: () => (world.hd ? '画质：高清(H)' : '画质：原图(H)'), click: toggleHd },
   ];
-  window.addEventListener('keydown', (e) => {
-    const t = e.target as HTMLElement;
-    if ((e.key === 'h' || e.key === 'H') && t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA') toggleHd();
-  });
-  sound.onChange = () => { if (sysWin?.isOpen) sysWin.render(); };
+  sound.onChange = () => { hudBar?.setMuted(sound.settings.muted); if (sysWin?.isOpen) sysWin.render(); };
   // 常驻界面（M6-1）：左上、右上按钮石板，底部菜单；新窗口：系统设定、名片/邮件、相簿
   sysWin = new SystemWindow(document.body, {
     expRate: { get: () => expRate, set: rate => session.talk(`@xprate ${rate}`) },
@@ -619,11 +616,6 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     healers.push({ status: session.status, useMagic: (slot, t) => session.useMagic(slot, t), useItem: (slot, t) => { sound.playNo(212); session.useItem(slot, t); } });
     void quickHeal({ healers, inBattle: () => battle.active, say: (t) => chat.add(t), ...opt });
   };
-  window.addEventListener('keydown', (e) => {
-    const t = e.target as HTMLElement;
-    if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === 'b' || e.key === 'B') doHeal();
-  });
   noEnemy.attach({ talk: (t) => session.talk(t) });
   if (!noEnemyHooked) { noEnemyHooked = true; noEnemy.onChange((v) => hudBar?.setNoEnemy(v)); }
   idle.attach({
@@ -721,6 +713,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     else if (a.emotionSpr !== undefined) world.playSelfEmotion(a.emotionSpr);
   };
   hudBar = new Hud(document.body, {
+    mute: () => sound.toggleMute(), hd: toggleHd,
     map: () => miniMap.toggleWin(), status: () => panels!.toggleStatus(), pets: () => panels!.togglePets(), items: () => panels!.toggleItems(),
     mail: () => mw.toggle(),
     // 左上「名片」钮：跟面朝的玩家交换名片（原版 field.cpp FIELD_FUNC_CARD → lssproto_AAB_send；在队伍里不行）
@@ -746,6 +739,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     dexCatch: () => { autoCatch.setDex(!autoCatch.dex); showBottomLine(`点亮图鉴${autoCatch.dex ? '开了（开着自动捉宠才抓）' : '关了'}`); },
     record: () => { void ask('回记录点？').then((go) => { if (go) session.charLogout(1); }); },
   });
+  hudBar.setMuted(sound.settings.muted);
   hudBar.setActMark(aiMode.on, idle.on || idle.pendingStart);
   autoCatchWin.onOpenChange = open => hudBar?.setBtnOn('pick', open);
   pxWin.onRewardReady = ready => hudBar?.setRewardReady(ready);
@@ -871,6 +865,10 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
 
 /** 用选好的角色进入游戏，收起登录层、打开游戏界面 */
 let inGame = false;
+// 只绑定一次，每次按键都取当前角色的操作。方向键在地图走路之前交给对话框。
+window.addEventListener('keydown', e => {
+  if (inGame && hudBar) gameKey(e, hudBar.actions, dialog, chat, battle.active);
+}, true);
 let stopProfile: (() => void) | undefined;
 let linkRole: ((name:string) => Promise<void>) | undefined;
 async function enterGame(charName: string, face = 0) {

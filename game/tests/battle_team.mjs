@@ -92,3 +92,18 @@ test('主角无宠时刷新战场，伙伴仍能给自己的宠物下令', () =>
   ui.commit('G');
   assert.equal(ui.phase, 'pet');
 });
+
+test('后台无画面刷新时仍推进战斗，切回时不重复推进', () => {
+  let ticks = 0;
+  const battle = Object.create(BattleUI.prototype);
+  const now = performance.now();
+  Object.assign(battle, {
+    stage: { tick: () => ticks++, tickText() {} }, lastTick: now - 1000, lastTextTick: now - 1000,
+    nixTick() {}, draw() { assert.fail('后台不绘制'); },
+  });
+  battle.advanceStage(true);
+  assert.ok(ticks > 30 && ticks <= 250);
+  const prior = ticks;
+  battle.advanceStage(false);
+  assert.ok(ticks - prior < 5);
+});

@@ -103,3 +103,16 @@ test('职业13级和26级按本人职业和领取进度提示，不读取剩余�
     assert.equal(state('gear-mastery-'+prof).kind,'locked');
   }
 });
+
+test('白虎骑乘只认四种胜场，领取记录不抵胜场，转生后保留解锁', () => {
+  const trial = (trans, level, wins) => state('beast-trials', { trans, level, end:n => wins.includes(n) });
+  assert.equal(trial(4, 140, []).kind, 'locked');
+  assert.equal(trial(5, 139, []).kind, 'locked');
+  assert.equal(trial(5, 140, [129,130,131,132]).kind, 'todo');
+  for (let missing = 216; missing <= 219; missing++) {
+    const s = trial(6, 140, [216,217,218,219].filter(n => n !== missing));
+    assert.equal(s.kind, 'doing');
+    assert.equal(s.step.where.x, 37 + 2 * (missing - 216));
+  }
+  assert.equal(trial(6, 1, [216,217,218,219]).kind, 'done');
+});

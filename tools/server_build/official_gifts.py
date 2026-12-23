@@ -3,7 +3,7 @@
 由 fix_data_text.py 调用（在 special_pets 前面，不受「个人设置.json」开关管：这些都是官服宠）。也可以单独跑：python3 official_gifts.py <运行目录>/gmsv/data
 
 通用来吉卡不分怪物等级，每日签到得游乐场积分，银行用积分换签。兑换时再按角色转数筛选，详见 unlock。
-五转赠白虎，空位不足或旧档可找使者补领。其余三只要五转 140 级完成天空之岛。
+五转及以上达到135级找使者领白虎，沿用旧档领取标记。其余三只要五转 140 级完成天空之岛。
        布尔摩（官服火牛任务奖品，活动早结束）：三转后找使者直接领一只；
        卡克亚斯、卡克戴蒙（台服勇闯怪物岛 II，8.0 没有）：改成图鉴奖励，在 game/src/ui/pokedex.ts DEX_REWARDS（网页发 [gm petmake 奖励怪号]）。
        事件标记：布尔摩 128，四圣兽 129~132（150、158 原卡克兄弟，不再用）。
@@ -186,6 +186,15 @@ def add_items(data: Path, rid):
     return len(new)
 
 
+# 挑战战绩 216~219 与赠宠记录分开。每场一只主将、四名护卫。
+BEAST_TRIALS = [
+    ('青龙·凯恩', 1275, 198, 1289, 124),
+    ('白虎·佩露夏', 1273, 196, 1124, 18),
+    ('玄武·美拉', 1274, 195, 1288, 335),
+    ('朱雀·菲奇亚', 1276, 197, 17, 303),
+]
+
+
 def add_enemies(data: Path, rid, info):
     p = data / 'enemy1.txt'
     lines = rd(p)
@@ -194,8 +203,16 @@ def add_enemies(data: Path, rid, info):
     for k, (t, n, _, lv) in enumerate(TRIALS):
         new.append(enemy_line(f'试炼的{n}', BOSS0 + k, t, lv, lv, False, boss=True))
     new = [line for line in new if line.split(',')[3] not in existing]
-    if not new:
-        return 0
+    lines = [l for l in lines if not l.startswith('圣战·')]
+    occupied = {c[3].strip() for c in (l.split(',') for l in lines) if len(c) > 3}
+    for i, (_, *team) in enumerate(BEAST_TRIALS):
+        for j, t in enumerate(team):
+            eid = 15510 + i * 4 + j
+            if str(eid) in occupied:
+                raise ValueError(f'圣兽挑战怪编号冲突 {eid}')
+            lv = 165 if j == 0 else 105
+            row = enemy_line('圣战·' + info[t][0], eid, t, lv, lv, False, boss=True)
+            new.append(row.replace('wa:0;0;2;0;0;0;0;', 'wa:0;0;2;2;2;2;2;'))
     while lines and not lines[-1].strip():
         lines.pop()
     wr(p, lines + new + [''])
@@ -429,7 +446,7 @@ EventEnd
 MESSENGER = '''NEWWARPMAN
 NOFREE
 FREE:LV>0
-NomalMsg:三转后可以来领布尔摩，五转后可补领白虎。五转且达到140级、走过天空之岛后，还能领取凯恩、美拉和菲奇亚。要回吉鲁岛，请走（53,49）的出口。
+NomalMsg:三转后可以来领布尔摩，五转及以上达到135级可领白虎。五转且达到140级、走过天空之岛后，还能领取凯恩、美拉和菲奇亚。要回吉鲁岛，请走（53,49）的出口。
 WARP:0,0,0
 OVER
 
@@ -470,7 +487,7 @@ def add_npcs(data: Path, rid, info):
     beasts.remove(tiger)
     ev = []
     give = lambda t, n, f: f'AddPet:{rid[t]}\nEvent_End:{f}\n'
-    ev.append(('LV>0&TRANS>4&ENDEV!=130', '五转的礼物，白虎佩露夏。学过骑乘就可以骑。', give(*tiger)))
+    ev.append(('LV>134&TRANS>4&ENDEV!=130', '五转135级的礼物，白虎佩露夏。五转140级起，战胜四圣兽才能骑白虎。', give(*tiger)))
     last = beasts[-1][2]
     ev.append((f'LV>0&ENDEV={last}&ENDEV={bull[2]}', '四圣兽和布尔摩都已经交给你了，好好照顾它们。', ''))
     ev.append((f'LV>0&TRANS>2&ENDEV={last}', f'这是{bull[1]}，交给你了。', give(*bull)))
@@ -479,7 +496,7 @@ def add_npcs(data: Path, rid, info):
         ev.append((f'{c5}&ENDEV={beasts[k - 1][2]}', f'这是{n}，交给你了。（天空奖励 {k + 1}/3）', give(t, n, f)))
     t, n, f = beasts[0]
     ev.append((c5, f'精灵王看到了你的力量。这是{n}，交给你了。（天空奖励 1/3，再来找我领下一只）', give(t, n, f)))
-    ev.append((f'LV>0&ENDEV={bull[2]}', '布尔摩已经给过你了。五转、140 级、走过天空之岛以后，再来领另外三只圣兽。', ''))
+    ev.append((f'LV>0&ENDEV={bull[2]}', '布尔摩已领。五转及以上达到135级可领白虎，140级且走过天空之岛可领另外三只圣兽。', ''))
     ev.append(('LV>0&TRANS>2', f'三转了啊。这是{bull[1]}，交给你了。', give(*bull)))
     events = ''.join(GIVE.format(n=i + 1, cond=c, msg=m, act=act) for i, (c, m, act) in enumerate(ev))
     def pets(pairs):
@@ -541,6 +558,17 @@ def add_npcs(data: Path, rid, info):
     create.extend(['{', 'name=职业技能大师', f'floorid={floor}', f'borncenter={x-2},{y}',
                    'time=0', 'dir=6', 'createnum=1', 'ignoreinvincible=1',
                    'enemy=ProfessionShop|file:official_gifts/master.arg', 'graphicname=16185', '}'])
+    for i, (name, boss, *_) in enumerate(BEAST_TRIALS):
+        x, y = TRIAL_SPOTS[i + 1]
+        file = f'beast{i}.arg'
+        create.extend(['{', f'name={name}', f'floorid={TRIAL_FL}', f'borncenter={x},{y}',
+                       'time=0', 'dir=4', 'createnum=1', 'ignoreinvincible=1',
+                       f'enemy=sb_dou|file:official_gifts/{file}', f'graphicname={info[boss][1]}', '}'])
+        ids = [str(15510 + 4 * i + j) for j in (0, 1, 2, 3, 3)]
+        files[file] = '\n'.join([
+            'entype:1', f'askbattlemsg1:{name}，五转140级起。战胜全部四圣兽可解锁白虎骑乘。现在挑战吗？',
+            'startmsg:接受挑战吧！', 'dieact:0', 'enemyno:' + ','.join(ids), f'BeastTrial:{216+i}',
+            'alreadymsg:还有人在挑战，请稍候。', 'onebattle:1', 'deniedmsg:请先满足挑战条件。', ''])
     for old in [d / 'trial.template', *d.glob('guard*.arg')]:   # 12-18 试炼守护者撤了
         if old.exists():
             old.unlink()

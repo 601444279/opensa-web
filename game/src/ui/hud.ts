@@ -1,12 +1,13 @@
 // 常驻界面（M6-1）：照原版 system/field.cpp（地图上的按钮）和 menu.cpp（底部菜单）摆方向 D 的高清图。
-//   左上：裁短的石板 99120 + 不遇敌/原地遇敌/自动战斗/自动捉宠/选要抓的/点亮图鉴/回记录点/一键补血（12-17 老板：单机用不到的菜单、名片、组队、交易、摆摊拿掉，常用的放一排）
-//   右上：按钮石板 26260 + 昼夜钟 + 快速旅行/家族/精灵召唤/动作（rightUpPanelX = 504 + DISPLACEMENT_X，这里 DISPLACEMENT_X = 80；参战、决斗、? 拿掉）
+//   左上：裁短的石板 99120 + 不遇敌/原地遇敌/自动战斗/自动捉宠/选要抓的/点亮图鉴/回记录点/一键补血/快速旅行（12-17 老板：单机用不到的菜单、名片、组队、交易、摆摊拿掉，常用的放一排）
+//   右上：按钮石板 26260 + 昼夜钟 + 静音/家族/精灵召唤/动作（rightUpPanelX = 504 + DISPLACEMENT_X，这里 DISPLACEMENT_X = 80；参战、决斗、? 拿掉）
 //   底部：木条 26012 + 地圖、狀況、寵物、道具、任務（原郵件格）、相簿、系統（menu.cpp 的 TASK_BAR，锚点 (320, 468)，720 宽时居中在 360）
 // 每个钮按原版的说明（ShowBottomLineString）在底部写一句；原版有、这边还没做的功能，点了在底部说“还没做”。
 import { noEnemy } from './no_enemy.ts';
 import { meta, imgButton, touchTap, pic, showBottomLine, type ImgButton } from './skin.ts';
 
 export interface HudActions {
+  mute: () => void; hd: () => void;
   map: () => void; status: () => void; pets: () => void; items: () => void; mail: () => void; album: () => void; system: () => void;
   /** 左上「名片」钮：跟面朝的玩家交换名片 */
   card: () => void;
@@ -46,6 +47,7 @@ const SUN_R = 15;
 
 export class Hud {
   private root = document.createElement('div');
+  private mute = document.createElement('button');
   private clock: HTMLDivElement;
   private clockHit = document.createElement('button');
   private clockMenu = document.createElement('dialog');
@@ -58,7 +60,9 @@ export class Hud {
   /** 左上、右上两组（原版 field.cpp drawFieldButtonFlag：开着任何菜单窗口时这两组都不画） */
   private field: HTMLElement[] = [];
 
+  readonly actions: HudActions;
   constructor(host: HTMLElement, a: HudActions) {
+    this.actions = a;
     this.root.id = 'hudLayer';
     this.root.hidden = true;
     host.appendChild(this.root);
@@ -74,17 +78,24 @@ export class Hud {
 
     // ---- 左上 ----
     // 12-17 老板：单机用不到的菜单、名片、组队、交易、摆摊拿掉，换成常用的：回记录点、一键补血、自动捉宠；家族、精灵召唤、导师留着。
-    // 保留石板和 Mail 热区，八个图标均匀排满第一行。
+    // 保留石板和 Mail 热区，九个图标均匀排满第一行。
     add(pic(99120, 0, 0, 'tl'));
-    const IC = (i: number) => 8 + i * 35;
-    b('noenemy', 99121, 99122, IC(0), 5, 'tl', '不遇敌', '不遇敌：点一下开 / 关。开着时走路不遇怪、钮发金光；和原地遇敌不能同时开。', a.noEnemy);
+    const IC = (i: number) => 8 + i * 31;
+    b('noenemy', 99121, 99122, IC(0), 5, 'tl', '不遇敌', '不遇敌（N）：点一下开 / 关。开着时走路不遇怪、钮发金光；和原地遇敌不能同时开。', a.noEnemy);
     b('idle', 99123, 99124, IC(1), 5, 'tl', '原地遇敌', '原地遇敌（G）：点一下开 / 关。开着时钮发金光。城里不能开。', a.idle);
-    b('auto', 99125, 99126, IC(2), 5, 'tl', '自动战斗', '自动战斗：点一下开 / 关（同 PageUp/PageDown）。设定在「動作」面板里。', a.autoBattle);
-    b('catch', 99131, 99132, IC(3), 5, 'tl', '自动捉宠', '自动捉宠：点一下开 / 关，开着发金光。自动战斗且宠物未满 5 只时生效；抓什么在「動作」面板的「选要抓的」「点亮图鉴」里设。', a.autoCatch);
+    b('auto', 99125, 99126, IC(2), 5, 'tl', '自动战斗', '自动战斗（F）：点一下开 / 关（同 PageUp/PageDown）。设定在「動作」面板里。', a.autoBattle);
+    b('catch', 99131, 99132, IC(3), 5, 'tl', '自动捉宠', '自动捉宠（T）：点一下开 / 关，开着发金光。自动战斗且宠物未满 5 只时生效；抓什么在「動作」面板的「选要抓的」「点亮图鉴」里设。', a.autoCatch);
     b('pick', 99141, 99142, IC(4), 5, 'tl', '选要抓的', '选要抓的：列出当前地图会遇到的宠物，勾上就抓、抓到留着；还能设「点亮图鉴」。', a.pickCatch);
     b('dex', 99143, 99144, IC(5), 5, 'tl', '点亮图鉴', '点亮图鉴：点一下开 / 关，开着发金光。没勾的宠里图鉴还没有的就抓（不管几级），记进图鉴后自动放生；1 级的、特殊宠留着。要开着自动捉宠才抓。', a.dexCatch);
     b('record', 99127, 99128, IC(6), 5, 'tl', '回记录点', '回记录点：回到最后记录的村子（战斗中、当队员时不能回）。', a.record);
     b('heal', 99129, 99130, IC(7), 5, 'tl', '一键补血', '一键补血（B）：全队先吃肉、用耐久力回复药，再用精灵。缺血又缺气时才回气继续补血。战斗里不能用。', a.heal);
+
+    const travelArt = meta(99145) && meta(99146);
+    b('travel', travelArt ? 99145 : 99135, travelArt ? 99146 : 99136, IC(8), 5, 'tl', '快速旅行', '快速旅行（K）：前往已探索的村庄和伊甸。', a.travel);
+    if (!travelArt) {
+      this.btn.travel.classList.add('travel-pin');
+      delete this.btn.travel.dataset.originalLabel;
+    }
 
     // 信灯：有没读的信时在名片钮旁边一闪一闪（原版 field.cpp mailLamp：CG_FIELD_MAIL_LAMP 画在 (52,28)，1 秒亮 1 秒灭）
     this.lamp = add(pic(26107, 52, 28, 'tl', 'sk-pic mail-lamp')) as HTMLImageElement;
@@ -145,16 +156,22 @@ export class Hud {
       menu.showModal();
       this.drawClock();
     };
-    // 12-17 老板：参战、决斗单机用不到，「?」任务挪到底栏；三格换成不遇敌、原地遇敌、自动战斗（开着发金光）
-    const travelArt = meta(99145) && meta(99146);
-    b('travel', travelArt ? 99145 : 99135, travelArt ? 99146 : 99136, RX - 16, 5, 'tr', '快速旅行', '快速旅行：前往已探索的村庄和伊甸。', a.travel);
-    if (!travelArt) {
-      this.btn.travel.classList.add('travel-pin');
-      delete this.btn.travel.dataset.originalLabel;
-    }
+    const mute = this.mute;
+    mute.type = 'button';
+    mute.className = 'sk-ib hud-name hud-tr hud-mute';
+    mute.style.right = 'calc(var(--u) * ' + (720 - (RX - 16) - 28) + ')';
+    mute.setAttribute('aria-keyshortcuts', 'M');
+    mute.innerHTML = '<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 10h5l6-5v18l-6-5H4Z" fill="currentColor" stroke="#164817" stroke-linejoin="round"/><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M18 10q3 4 0 8M21 6q7 8 0 16"/><path d="M18 11l6 6m0-6-6 6"/></g></svg><span></span>';
+    mute.onclick = a.mute;
+    mute.onpointerenter = () => showBottomLine('音乐和音效一起静音或恢复（M）');
+    mute.onpointerleave = () => showBottomLine('');
+    touchTap(mute);
+    add(mute);
+    this.setMuted(false);
+
     b('channel', 99135, 99136, RX + 15, 5, 'tr', '家族', '家族功能。', a.family);
     b('angel', 99137, 99138, RX + 46, 5, 'tr', '精灵召唤', '精灵召唤：你当勇者、队里的伙伴当使者，接一个召唤任务（100 级以上，地水火风四条按你的进度挑一条）。', a.angel);
-    b('act', 26115, 26116, RX + 68, 32, 'tr', '动作', '人物动作、自动战斗设定、自动捉宠设定、停手血量、战斗速度等。', a.action);
+    b('act', 26115, 26116, RX + 68, 32, 'tr', '动作', '动作（O）：自动战斗设定、自动捉宠设定、停手血量、战斗速度等。', a.action);
     this.setNoEnemy(noEnemy.on);
     for (const key of ['act', 'pick', 'channel', 'menu']) this.setBtnOn(key, false);
 
@@ -163,12 +180,12 @@ export class Hud {
     add(pic(26012, 360, 468, 'bar', 'sk-pic bar-strip'));
     add(pic(26012, 360, 468, 'bar', 'sk-pic bar-strip bar-strip2'));   // 窄屏拆两排时下排的木条（平时不显示）
     const bar: [string, number, string, string, () => void][] = [
-      ['map', 26150, '地图', '地图（Ctrl+M）：周围的地形和坐标。整张地图点哪走哪按 Tab。', a.map],
+      ['map', 26150, '地图', '地图（J 或 Ctrl+M）：周围的地形和坐标。整张地图点哪走哪按 Tab。', a.map],
       ['status', 26152, '状况', '人物状况（C）：数值、加点。', a.status],
       ['pets', 26154, '宠物', '宠物（P）：出战、技能、骑乘。', a.pets],
       ['items', 26156, '道具', '道具（I）：装备、使用。', a.items],
       ['quests', 26158, '任务', '任务查询（Q）：现在可以干嘛、进行中、能接的任务。', a.quests],   // 12-17 老板：原来的「郵件」格改成任务（图重出成「任務」）
-      ['album', 26160, '宠物图鉴', '宠物图鉴：查宠物属性、出现地区，一键去抓。', a.album],
+      ['album', 26160, '宠物图鉴', '宠物图鉴（L）：查宠物属性、出现地区，一键去抓。', a.album],
       ['system', 26162, '系统', '系统设定：登出、背景音乐、音效、画质。', a.system],
     ];
     for (const [k, g, label, tip, fn] of bar) {
@@ -229,6 +246,11 @@ export class Hud {
   /** 开关类的钮：开着发金光（自动战斗、原地遇敌、不遇敌、自动捉宠） */
   setLit(key: string, on: boolean) { this.setBtnOn(key, on); }
   setActMark(ai: boolean, idleOn: boolean) { this.setLit('auto', ai); this.setLit('idle', idleOn); }
+  setMuted(muted: boolean) {
+    this.mute.setAttribute('aria-pressed', String(muted));
+    this.mute.setAttribute('aria-label', '静音');
+    this.mute.querySelector('span')!.textContent = muted ? '恢复声音（M）' : '静音（M）';
+  }
   setNoEnemy(on: boolean) { this.setLit('noenemy', on); }
   destroy() { clearInterval(this.clockTimer); this.root.remove(); }
 }

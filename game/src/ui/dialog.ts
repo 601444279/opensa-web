@@ -46,6 +46,30 @@ export class DialogUI {
   get isOpen() { return this.current !== null || this.talkSpeaker !== null; }
   get isServerWindow() { return this.current !== null; }
 
+  // 多选时先用方向键选定，避免回车直接卖宠、融合或接受交易。
+  key(key: string) {
+    const box = this.box;
+    const options = [...box.querySelectorAll<HTMLElement>('.option')];
+    const buttons = [...box.querySelectorAll<HTMLButtonElement>('.buttons button:not(:disabled)')];
+    const choices = [...options, ...buttons];
+    const at = choices.findIndex(el => el === document.activeElement);
+    if (key === 'Enter') {
+      if (at >= 0) choices[at].click();
+      else if (options.length) options[0].focus();
+      else if (!box.classList.contains('pet-dialog')) {
+        const next = buttons.find(b => b.dataset.reply === String(BTN.NEXT))
+          ?? buttons.find(b => b.dataset.reply === String(BTN.OK));
+        if (next) next.click();
+        else if (buttons.length === 1) buttons[0].click();
+        else buttons[0]?.focus();
+      }
+    } else if (choices.length) {
+      const delta = key === 'ArrowDown' || key === 'ArrowRight' ? 1 : -1;
+      const i = at < 0 ? (delta > 0 ? 0 : choices.length - 1) : (at + delta + choices.length) % choices.length;
+      choices[i].focus();
+    }
+  }
+
   onSkillGuide = () => {};
   exchangeInfo: (points: number) => string = () => '';
   requestExchange = () => {};
@@ -93,6 +117,7 @@ export class DialogUI {
       div.textContent = line || ' ';
       if (start >= 0 && i >= start && line) {
         div.classList.add('option');
+        div.tabIndex = -1;
         div.onclick = () => this.reply(0, String(i - start + 1));
       }
       box.appendChild(div);
@@ -143,6 +168,7 @@ export class DialogUI {
     for (const [bit, label] of btns) {
       const b = document.createElement('button');
       b.textContent = label;
+      b.dataset.reply = String(bit);
       b.disabled = petPool && !(w.buttons & bit);
       b.onclick = () => this.reply(bit, input ? input.value : '0');
       bar.appendChild(b);

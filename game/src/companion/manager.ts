@@ -508,7 +508,7 @@ export class CompanionManager {
         // 四属性随机（12-16 老板：原来全是 5 地 5 水）：随机挑一对相邻属性（地水/水火/火风/风地，对立的地火、水风服务端会拒），10 点随机分
         const attrs = [0, 0, 0, 0], i = Math.floor(Math.random() * 4), a = Math.floor(Math.random() * 11);
         attrs[i] = a; attrs[(i + 1) % 4] = 10 - a;
-        // 12-17 老板：全队 5 人四种颜色要齐，不然有的老虎没人能骑。长相按老板和已建好的伙伴补缺
+        // 按主角和已建伙伴补齐五组限定坐骑、四虎和四色
         const me = lookFromFace(this.host.ownerSession.status.face);
         this.save.look = pickTeamLook([...(me ? [me] : []), ...otherCompanionLooks(this.host.ownerUser, this.host.ownerChar, this.def.idx)]);
         this.persist();

@@ -158,7 +158,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
         }
         return { kind: 'doing', step: { ...toSpiritKing(c, '第六次转生'), tip: '全队下骑、卸装，留好宠物位。精灵王会收走 15 个魔界之门的碎片，出生宠不收' }, reward: reward6 };
       }
-      const gift = n === 4 ? '机暴帖拉所伊朵和白虎佩露夏（宠栏满可找精灵王的使者补领白虎）' : '一只转生宠物（乌力斯坦/奇娜/多鲁宝/诺加洛之一，按出生村轮）';
+      const gift = n === 4 ? '机暴帖拉所伊朵（五转后达到135级，可另找精灵王的使者领白虎佩露夏）' : '一只转生宠物（乌力斯坦/奇娜/多鲁宝/诺加洛之一，按出生村轮）';
       const reward = `第 ${n + 1} 转：回 1 级、属性点按历次等级和做过的事件重算，送${gift}，转完送回出生村`;
       if (c.level < 80) return { kind: 'locked', step: { text: '人物达到 80 级，完成地、火、风、水四精灵任务，再到漆黑洞窟抓守护兽' }, reward };
       const miss = [[39, '大地'], [40, '火'], [42, '风'], [46, '水']].filter(([f]) => !c.end(f as number)).map(([, s]) => s);

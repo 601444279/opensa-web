@@ -402,6 +402,17 @@ export class BattleUI {
   mapShot: () => { canvas: HTMLCanvasElement; rect: DOMRect } | null = () => null;
   private unitEls = new Map<number, UnitEl>();
   private animRaf: number | null = null;
+  private backgroundTimer = 0;
+  // 隐藏页没有画面帧，仍要消费战斗消息，才能发下一回合指令和结束回执。
+  private syncBattleClock = () => {
+    clearInterval(this.backgroundTimer);
+    this.backgroundTimer = 0;
+    if (document.hidden && this.active) {
+      this.backgroundTimer = window.setInterval(() => {
+        if (this.active && !this.ending && document.hidden) this.advanceStage(true);
+      }, 200);
+    }
+  };
   /** 演出舞台（battle_movie.ts，照原版 oft.cpp）：单位的位置、动作都在里面一拍一拍推进（一拍 = 原版 16 毫秒 ÷ 战斗速度） */
   private stage!: Stage;
   /** 演出放着的时候，后面的消息（BC、BA…）排队等它演完，照原版 battle_proc 的顺序 */
@@ -556,7 +567,7 @@ export class BattleUI {
       [26373, '宠物', '宠物：换出战的宠物或收回。', () => this.petSwitchMenu()],
       [26371, '逃跑', '逃跑：不一定跑得掉。', () => this.commit('E')],
       // 第二排最左边原版空着，12-11 老板要放“自动战斗”（原版没有这个钮；图 99101/99100 是照这套钮的画风新画的）
-      [99101, '自动战斗', '自动战斗：点了这回合起替全队下指令。和 PageUp/PageDown、右上「動作」面板、右下角“自动战斗/手动”是同一个开关；开着时战斗里点右下角那行字关。', () => aiMode.set(!aiMode.on)],
+      [99101, '自动战斗', '自动战斗：点了这回合起替全队下指令。和 F、PageUp/PageDown、右上「動作」面板、右下角“自动战斗/手动”是同一个开关；开着时战斗里点右下角那行字关。', () => aiMode.set(!aiMode.on)],
     ]);
     // 战斗快捷钮随整排一起缩放，给后排队员留出位置。
     {
@@ -673,6 +684,7 @@ export class BattleUI {
    * 原版 1 倍时两段各约 1.5 秒；这里按战斗速度缩短（一拍 = 16 ÷ 倍数 毫秒）。
    */
   private inProduce(): Promise<void> {
+    if (document.hidden) return Promise.resolve();
     const snap = this.mapShot();
     const host = this.root.parentElement;
     if (!host) return Promise.resolve();
@@ -703,7 +715,8 @@ export class BattleUI {
     const id = this.battleId;
     return new Promise<void>((resolve) => {
       let t0 = performance.now();
-      const end = () => { cv.remove(); resolve(); };
+      const end = () => { document.removeEventListener('visibilitychange', end); cv.remove(); resolve(); };
+      document.addEventListener('visibilitychange', end);
       const stepOne = () => {
         if (started < 64) {
           const left = ps.filter((p) => p.st === 0);
@@ -718,7 +731,7 @@ export class BattleUI {
         }
       };
       const tick = () => {
-        if (id !== this.battleId || !this.active) { end(); return; }
+        if (!cv.isConnected || id !== this.battleId || !this.active) { end(); return; }
         const want = Math.floor((performance.now() - t0) / battleSpeed.tickMs);
         while (frame < want && done < 64) { stepOne(); frame++; }
         g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
@@ -734,7 +747,7 @@ export class BattleUI {
           // 地图掉完：等战场背景画好（最多等 1.5 秒）再掉战场那张
           mode = 3; ps = make(-1); started = 0; done = 0; frame = 0; img = null;
           let go = false;
-          const begin = () => { if (go) return; go = true; img = battleShot(); t0 = performance.now(); requestAnimationFrame(tick); };
+          const begin = () => { if (go || !cv.isConnected) return; go = true; img = battleShot(); t0 = performance.now(); requestAnimationFrame(tick); };
           void this.groundReady.then(begin); setTimeout(begin, 1500);
           return;
         }
@@ -893,6 +906,8 @@ export class BattleUI {
     this.resultBox.hidden = true;
     this.log(aiMode.on ? '自动战斗 · '+plans[battleKind.plan] : '遇到敌人了！');
     this.holdUntil = 0; clearTimeout(this.holdTimer);
+    document.addEventListener('visibilitychange', this.syncBattleClock);
+    this.syncBattleClock();
     this.introPlaying = true;
     this.root.classList.add('entering');
     const id = this.battleId;
@@ -1053,12 +1068,21 @@ export class BattleUI {
   private animate = () => {
     this.animRaf = null;
     if (!this.active) return;
+    if (!document.hidden) {
+      this.advanceStage(false);
+      this.draw();
+    }
+    this.requestFrame();
+  };
+
+  private advanceStage(background: boolean) {
     const now = performance.now();
     const T = battleSpeed.tickMs;
     if (!this.lastTick) this.lastTick = now;
     let n = Math.floor((now - this.lastTick) / T);
     this.lastTick += n * T;
-    if (n > 30) { n = 30; this.lastTick = now; }   // 切到后台回来，别一口气补几千拍
+    const limit = background ? 250 : 30;
+    if (n > limit) { n = limit; this.lastTick = now; }   // 切到后台回来，别一口气补几千拍
     try {
       for (let k = 0; k < n; k++) { this.nixTick(now); this.stage.tick(); }
     } catch (error) {
@@ -1069,11 +1093,9 @@ export class BattleUI {
     if (!this.lastTextTick) this.lastTextTick = now;
     let nt = Math.floor((now - this.lastTextTick) / TT);
     this.lastTextTick += nt * TT;
-    if (nt > 30) { nt = 30; this.lastTextTick = now; }
+    if (nt > limit) { nt = limit; this.lastTextTick = now; }
     for (let k = 0; k < nt; k++) this.stage.tickText();
-    this.draw();
-    this.requestFrame();
-  };
+  }
 
   /** 不听指挥：照 pet_nix_tbl 左右扭头，“No!”到时收起 */
   private nixTick(now: number) {
@@ -1973,6 +1995,8 @@ export class BattleUI {
     this.onSound('bgmFade');
     void this.outProduce().then(() => {
       this.active = false;
+      document.removeEventListener('visibilitychange', this.syncBattleClock);
+      this.syncBattleClock();
       if (this.animRaf !== null) cancelAnimationFrame(this.animRaf);
       this.animRaf = null;
       this.root.hidden = true;
@@ -1985,6 +2009,7 @@ export class BattleUI {
 
   /** 收场的四块滑出：把战斗画面复制成四份，各留一个角，往外斜着滑；底下是黑的 */
   private outProduce(): Promise<void> {
+    if (document.hidden) return Promise.resolve();
     const root = this.root, host = root.parentElement;
     if (!host) return Promise.resolve();
     const back = document.createElement('div');
@@ -2001,7 +2026,10 @@ export class BattleUI {
       return c.animate([{ transform: 'none' }, { transform: `translate(${dir[i][0] * 360 * U}px, ${dir[i][1] * 360 * U}px)` }], { duration: battleSpeed.ms(90), easing: 'linear', fill: 'forwards' });   // 原版 Produce4Way 90 帧
     });
     root.style.visibility = 'hidden';
+    const skip = () => pieces.forEach(a => a.finish());
+    document.addEventListener('visibilitychange', skip);
     return Promise.all(pieces.map((a) => a.finished.catch(() => {}))).then(() => {
+      document.removeEventListener('visibilitychange', skip);
       pieces.forEach((a) => (a.effect as KeyframeEffect).target?.remove());
       back.remove();
       root.style.visibility = '';

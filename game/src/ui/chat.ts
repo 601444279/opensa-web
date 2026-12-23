@@ -23,6 +23,8 @@ export class ChatUI {
     this.input.maxLength = 60;
     this.input.addEventListener('keydown', (e) => {
       e.stopPropagation();
+      if (e.isComposing || e.keyCode === 229 || e.repeat) return;
+      if (e.key === 'Enter' && !this.input.value.trim()) { this.input.blur(); return; }
       if (e.key === 'Enter' && this.input.value.trim()) { this.onSend(this.input.value.trim()); this.input.value = ''; if (touch) this.input.blur(); }
     });
     const bar = document.createElement('div');

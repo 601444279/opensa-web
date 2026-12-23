@@ -15,7 +15,7 @@ export SA_GAME_PORT="${SA_GAME_PORT:-19065}" SA_AC_PORT="${SA_AC_PORT:-10001}"
 export SA_WEB_PORT="${SA_WEB_PORT:-5180}" SA_GATEWAY_PORT="${SA_GATEWAY_PORT:-5175}" SA_ASSET_PORT="${SA_ASSET_PORT:-5174}"
 export SA_PORT="$SA_GAME_PORT"   # 转接层要连的游戏端口
 R="$SA_RUN_DIR"
-export SA_BIN_DIR="${SA_BIN_DIR:-$ROOT/upstream/_build_mac823}"
+export SA_BIN_DIR="${SA_BIN_DIR:-$ROOT/upstream/_build_mac826}"
 BIN="$SA_BIN_DIR"
 URL="http://127.0.0.1:$SA_WEB_PORT"
 LOG="$R/gmsv/log/stdout.log"

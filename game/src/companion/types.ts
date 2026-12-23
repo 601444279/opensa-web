@@ -33,7 +33,7 @@ export const COMPANION_DEFS: CompanionDef[] = [
     intro: { speaker: '卡鲁它那村的传闻', text: '听说玄黄洞窟的风之竖琴被你拿到了。卡鲁它那村广场有个高手想跟你一起走，去找他吧。' } },
 ];
 
-/** 伙伴的造型、发色、性格全随机（12-11 老板定）。造型/脸图公式照建角色界面 charmake.ts：
+/** 伙伴建角时按队伍缺项随机选择。造型/脸图公式照建角色界面 charmake.ts：
  *  12 个人物 × 4 种颜色，造型 = 100000 + 人物×20 + 颜色×5，脸图 = 30000 + 人物×100 + 颜色×25 + 眼×5 + 嘴 */
 export interface CompanionLook { who: number; color: number; eye: number; mouth: number }
 export const lookGfx = (l: CompanionLook) => 100000 + l.who * 20 + l.color * 5;
@@ -49,17 +49,36 @@ export function lookFromFace(face: number): CompanionLook | null {
   if (face < 30000 || face >= 31200) return null;
   return { who: Math.floor((face - 30000) / 100), color: Math.floor(((face - 30000) % 100) / 25), eye: 0, mouth: 0 };
 }
-/** 12-17 老板：老板加 4 个伙伴共 5 人，四种颜色、四种老虎都要有人能骑。新伙伴建角色时补队里缺的老虎（优先）和缺的颜色，人物在最合适的里随机 */
+// ridePetTable 中每种基础人物恰好对应一组限定坐骑。
+const MOUNT_OF = [100352, 100396, 100351, 100353, 100396, 100353,
+                  100354, 100354, 100352, 100351, 100353, 100396];
+const LOOKS = TIGER_OF.flatMap((row, who) => row.map((_, color) => ({ who, color, eye: 0, mouth: 0 })));
+const mount = (l: CompanionLook) => MOUNT_OF[l.who];
+const tiger = (l: CompanionLook) => TIGER_OF[l.who][l.color];
+
+// 只抽仍能凑齐五组坐骑、四虎和四色的造型，避免最后一人无解。
 export function pickTeamLook(team: CompanionLook[]): CompanionLook {
-  const tigers = new Set(team.map((l) => TIGER_OF[l.who]?.[l.color]));
-  const colors = new Set(team.map((l) => l.color));
-  let best: CompanionLook[] = [], top = -1;
-  for (let who = 0; who < 12; who++) for (let color = 0; color < 4; color++) {
-    const sc = (tigers.has(TIGER_OF[who][color]) ? 0 : 2) + (colors.has(color) ? 0 : 1);
-    if (sc > top) { top = sc; best = []; }
-    if (sc === top) best.push({ who, color, eye: 0, mouth: 0 });
+  const missing = (party: CompanionLook[]) => LOOKS.filter(l => !party.some(p => mount(p) === mount(l)));
+  function canFinish(party: CompanionLook[]): boolean {
+    const left = 5 - party.length;
+    const colors = new Set(party.map(l => l.color)).size;
+    const tigers = new Set(party.map(tiger)).size;
+    if (colors + left < 4 || tigers + left < 4) return false;
+    if (!left) return new Set(party.map(mount)).size === 5;
+    const choices = missing(party);
+    // 未来补位的顺序无关，只需要试第一组的所有配色。
+    return choices.some(l => mount(l) === mount(choices[0]) && canFinish([...party, l]));
   }
-  return best[rnd(best.length)];
+  const candidates = missing(team);
+  const valid = candidates.filter(l => canFinish([...team, l]));
+  if (valid.length) return { ...valid[rnd(valid.length)] };
+
+  // 老队伍已有重复组时，尽量补缺，保留已招募角色。
+  const score = (l: CompanionLook) => (team.some(p => tiger(p) === tiger(l)) ? 0 : 2)
+    + (team.some(p => p.color === l.color) ? 0 : 1);
+  const top = Math.max(...candidates.map(score));
+  const best = candidates.filter(l => score(l) === top);
+  return { ...best[rnd(best.length)] };
 }
 
 /** 性格：决定属性加点和说话口气（入队对话、入队/重登回队/逃跑走散回队/离队时说的话） */

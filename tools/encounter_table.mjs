@@ -48,8 +48,9 @@ const TIGER_COLOR = {
   100330: '豆丁3色、赛亚人4色、辫子男孩2色、酷哥3色、熊皮男3色、大个3色、豆丁妹2色、熊皮妹3色、帽子妹1色、短发夹妹2色、手套女4色、辣妹1色',
 };
 function rideHow(gfx) {
-  if (TIGER_COLOR[gfx]) return `学会骑乘就能骑，但看人物颜色，只有这些能骑：${TIGER_COLOR[gfx]}`;
-  if (RIDE_WHO[gfx]) return `学会骑乘就能骑，只有${RIDE_WHO[gfx].join('、')}能骑`;
+  if (gfx === 100872) return '五转140级起，在精灵王的使者旁战胜四圣兽，再学会骑乘即可骑白虎。';
+  if (TIGER_COLOR[gfx]) return `学会骑乘，适配造型：${TIGER_COLOR[gfx]}。五人队缺对应造型时，伙伴可借用骑乘外观。`;
+  if (RIDE_WHO[gfx]) return `学会骑乘，适配造型：${RIDE_WHO[gfx].join('、')}。五人队缺对应造型时，伙伴可借用骑乘外观。`;
   if (!ALL_RIDERS.has(gfx)) return '';
   const manor = CERT_MANOR[gfx];
   return manor ? `原${manor}庄园家族坐骑。所有人物学会骑乘即可骑，免同意书。` : '学会骑乘就能骑，所有人物都能骑';
@@ -657,7 +658,7 @@ for (const [k, b] of petByKey) {
         const run = ['', '伊甸 EOT', '加鲁卡 JOT', '萨伊那斯 SOT'][o.tier];
         addHow(b.no, { kind: 'npc', source: o.name.slice(-2) + '签', trans: o.trans, tier: o.tier, price: OG.prices[o.tier], text: `${run} 完赛得 ${OG.points[o.tier]} 游乐场积分，可累计。在环岛终点旁或游乐场银行用 ${OG.prices[o.tier]} 积分换「${o.name}」。拿到${ogVillage}神社交换所随机换宠${gate}。同等签连续两次重复，下次必出未集齐的宠`, fl: OG.exchanger[0], x: OG.exchanger[1], y: OG.exchanger[2] });
       } else if (b.no === 777) {
-        addHow(b.no, { kind: 'npc', source: '使者赠送', trans: 5, text: '五转与机暴一起送，学过骑乘即可骑。宠栏满或旧档未领可找精灵王的使者补领', fl: OG.trialFl, x: OG.messenger[0], y: OG.messenger[1] });
+        addHow(b.no, { kind: 'npc', source: '使者赠送', trans: 5, text: '五转及以上、人物达到135级，找精灵王的使者（35,13）领取一次。留一个宠物空位，旧版已领不重复发放', fl: OG.trialFl, x: OG.messenger[0], y: OG.messenger[1] });
       } else if (o.kind === 'beast') {
         addHow(b.no, { kind: 'npc', source: '使者赠送', trans: o.trans, text: `五转、140 级、做完天空之岛后，找${ogTrialMap}精灵王旁边的「精灵王的使者」，每找一次给一只没领过的圣兽（凯恩→美拉→菲奇亚），1 级`, fl: OG.trialFl, x: OG.messenger[0], y: OG.messenger[1] });
       } else if (o.kind === 'bull') {

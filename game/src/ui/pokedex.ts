@@ -16,7 +16,7 @@ import { attrBars, ATTR_COLORS } from './bars.ts';
 import { SpritePreview } from './charmake.ts';
 import { loadSpr } from '../sprites.ts';
 import { iconUrl, bindPreviewTurn } from './panels.ts';
-import { refGrowth, totalGrowth, type PetBase } from './petgrowth.ts';
+import { growthTier, refGrowth, totalGrowth, type PetBase } from './petgrowth.ts';
 import { autoCatch, targetKey, POKEDEX_PETS, specialKind, SPECIAL_KIND_NAMES, type PokedexPet, type PokedexZone, type PokedexHow } from './auto_catch.ts';
 
 type TabKey = 'all' | 'earth' | 'water' | 'fire' | 'wind' | 'ride' | 'wild' | 'special' | 'caught';
@@ -73,6 +73,7 @@ function matchesAttr(attr: [number, number, number, number], idx: number): boole
 }
 
 /** 每级平均成长和总评（复用 petgrowth.ts refGrowth 与总评公式 攻 + 防 + 敏，血量单列） */
+let growthScores: number[] | undefined;
 function growthSummary(p: PokedexPet): { avg: number[]; score: number } | null {
   if (!p.init || !p.base.some((x) => x > 0)) return null;
   const b: PetBase = { no: p.no, name: p.name, gfx: p.gfx, init: p.init, lvup: p.lvup, base: p.base, rank: p.rank };
@@ -830,8 +831,9 @@ export class PokedexWindow {
     const gs = growthSummary(p);
     if (gs) {
       const f = (n: number) => n.toFixed(2);
-      const gHead = el('div', 'px-sec-t', `成长参考（${p.rank} 档 · 均评 ${f(gs.score)}）`);
-      gHead.title = '按服务端 enemybase 模板与 petgrowth.ts 公式估算每升一级平均成长（攻 + 防 + 敏，血量单列）';
+      growthScores ??= POKEDEX_PETS.flatMap(pet => growthSummary(pet)?.score ?? []);
+      const gHead = el('div', 'px-sec-t', `成长参考（${growthTier(gs.score, growthScores)} 级 · 均评 ${f(gs.score)}）`);
+      gHead.title = '原版为了平衡宠物，基础属性越高，升级时给予的成长系数越低。\n评级按全图鉴每级平均攻、防、敏成长之和排名，血量单列。';
       const gRow = el('div', 'px-grow', `每级均长：血 ${f(gs.avg[0])}　攻 ${f(gs.avg[1])}　防 ${f(gs.avg[2])}　敏 ${f(gs.avg[3])}`);
       grow.append(gHead, gRow);
     } else {

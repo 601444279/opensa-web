@@ -117,11 +117,6 @@ class Idle {
       this.bar.onclick = () => this.stop('');
       document.body.appendChild(this.bar);
       window.addEventListener('pagehide', () => this.stop(''));
-      window.addEventListener('keydown', (e) => {
-        const t = e.target as HTMLElement;
-        if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
-        if (e.key === 'g' || e.key === 'G') this.toggle();
-      });
     }
   }
 

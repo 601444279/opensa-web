@@ -55,6 +55,13 @@ export function refGrowth(b: PetBase, rank = b.rank) {
 // 三维成长用于同种排名和图鉴均评，血量单独展示。
 export const totalGrowth = (g: number[]) => g[1] + g[2] + g[3];
 
+// 按图鉴显示的两位小数并列，排名只计算分数更高的种类。
+export function growthTier(score: number, scores: number[]) {
+  const higher = scores.filter(n => Number(n.toFixed(2)) > Number(score.toFixed(2))).length;
+  const pct = higher * 100 / scores.length;
+  return pct < 5 ? 'SS' : pct < 15 ? 'S' : pct < 30 ? 'A' : pct < 50 ? 'B' : pct < 75 ? 'C' : 'D';
+}
+
 // 零转穷举四项各 ±2 的组合，转宠按转数共用固定样本。用每级期望值消除样本当前等级的影响。
 function rng(seed: number) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
 

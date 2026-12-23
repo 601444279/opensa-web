@@ -39,9 +39,9 @@ const TITLE_BGM = 2;                   // 原版拿到角色列表、进选人�
 const BGM_BOOST = 4;   // 见 ensure() 里的说明
 
 /** 照原版系统设定（menu.cpp systemWndNo 3/4、t_music.cpp）：
- *  bgm、se 是音量 1~15（手机由系统控制）；stereo 是音效立体声/单声道；
+ *  bgm、se 是音量 0~15；stereo 是音效立体声/单声道；
  *  pitch 是每首背景音乐的“节奏”（-8~+8，原版按半音改播放频率，存每首自己的） */
-interface Settings { bgm: number; se: number; stereo: boolean; pitch: Record<number, number> }
+interface Settings { muted: boolean; bgm: number; se: number; stereo: boolean; pitch: Record<number, number> }
 // 音量 15 时的实际大小（原来调好的默认响度：总 0.7 × 音乐 0.6 / 音效 0.8）
 const MASTER = 0.7, MUSIC_FULL = 0.6, SE_FULL = 0.8;
 
@@ -54,32 +54,38 @@ export class Sound {
   private bgmNo = -1;          // 现在放的
   private wantBgm = -1;        // 该放的（还没解锁声音时先记着）
   mapBgm = -1;                 // 当前地图的音乐（打完仗回到这首）
-  settings: Settings = { bgm: 15, se: 15, stereo: true, pitch: {} };
+  settings: Settings = { muted: false, bgm: 15, se: 15, stereo: true, pitch: {} };
   onChange: () => void = () => {};
 
   constructor() {
     try {
-      // 手机只用系统音量，不沿用以前的静音或变速设置。
-      if (!matchMedia('(pointer: coarse)').matches) {
-        const o = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-        if (Number.isInteger(o.bgm)) this.settings.bgm = Math.min(15, Math.max(1, o.bgm));
-        if (Number.isInteger(o.se)) this.settings.se = Math.min(15, Math.max(1, o.se));
-        if (typeof o.stereo === 'boolean') this.settings.stereo = o.stereo;
-        if (o.pitch && typeof o.pitch === 'object') this.settings.pitch = o.pitch;
+      const o = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+      for (const k of ['bgm', 'se'] as const) {
+        if (Number.isInteger(o[k])) this.settings[k] = Math.min(15, Math.max(0, o[k]));
       }
+      this.settings.muted = o.muted === true;
+      if (typeof o.stereo === 'boolean') this.settings.stereo = o.stereo;
+      if (o.pitch && typeof o.pitch === 'object') this.settings.pitch = o.pitch;
     } catch { /* 用默认 */ }
     // 浏览器规定要用户先点一下页面才能出声
+    // 同一网站同时开了两个窗口时，最近操作的窗口接管声音。
+    const mobile = matchMedia('(pointer: coarse)').matches;
+    const channel = mobile && 'BroadcastChannel' in window ? new BroadcastChannel('sa.sound') : null;
+    const pause = () => { if (this.ctx) void this.ctx.suspend().catch(() => {}); };
+    if (channel) channel.onmessage = pause;
     const unlock = () => {
+      if (document.hidden) return;
       const ctx = this.ensure();
       if (ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => {});
+      channel?.postMessage('active');
     };
-    // iPhone 在手指抬起后才可能允许恢复音频。切走时暂停，避免 Safari 和主屏幕同时放歌。
     window.addEventListener('touchend', unlock, { capture: true, passive: true });
+    const visible = () => { if (this.ctx && !document.hidden) unlock(); };
     document.addEventListener('visibilitychange', () => {
-      if (!this.ctx || !matchMedia('(pointer: coarse)').matches) return;
-      if (document.hidden) void this.ctx.suspend().catch(() => {});
-      else unlock();
+      if (document.hidden) pause(); else visible();
     });
+    window.addEventListener('pagehide', pause);
+    window.addEventListener('pageshow', visible);
     window.addEventListener('pointerdown', unlock, true);
     window.addEventListener('keydown', unlock, true);
   }
@@ -104,6 +110,8 @@ export class Sound {
     return this.ctx;
   }
 
+  toggleMute() { this.set({ muted: !this.settings.muted }); }
+
   set(p: Partial<Settings>) {
     Object.assign(this.settings, p);
     try { localStorage.setItem(KEY, JSON.stringify(this.settings)); } catch { /* 无痕模式 */ }
@@ -117,10 +125,10 @@ export class Sound {
     const adjust = (param: AudioParam, value: number) => {
       const current = param.value;
       param.cancelScheduledValues(t);
-      param.setValueAtTime(current, t);
+      param.setValueAtTime(value === 0 ? 0 : current, t);
       param.linearRampToValueAtTime(value, t + 0.03);
     };
-    adjust(this.masterGain.gain, MASTER);
+    adjust(this.masterGain.gain, s.muted ? 0 : MASTER);
     adjust(this.musicGain.gain, MUSIC_FULL * s.bgm / 15);
     adjust(this.seGain.gain, SE_FULL * s.se / 15);
     // 单声道：音效合成一路再出（原版 stereo_flg 只管音效）
@@ -141,15 +149,20 @@ export class Sound {
     return p;
   }
 
-  /** 放第 no 首背景音乐（原版编号），和现在的一样就不动；旧的淡出 */
+  private stopLoop() {
+    const old = this.bgmNode;
+    this.bgmNode = null;
+    if (old) { old.gain.disconnect(); old.src.stop(); }
+  }
+
+  /** 先断开旧曲，避免手机切图、进战斗时两个循环同时出声。 */
   playBgm(no: number) {
     if (!BGM[no] || no === this.bgmNo) return;
     if (!this.ctx) { this.wantBgm = no; return; }
     const request = ++this.bgmRequest;
     this.bgmNo = no;
     const [name, vol] = BGM[no];
-    const old = this.bgmNode; this.bgmNode = null;
-    if (old) { const t = this.ctx.currentTime; old.gain.gain.setTargetAtTime(0, t, 0.25); old.src.stop(t + 1.2); }
+    this.stopLoop();
     void this.load('bgm', name).then((buf) => {
       if (request !== this.bgmRequest) return;   // 快速切图后又回到同一首，旧请求不能再开一条循环
       if (!buf && this.bgmNo === no) {   // 没取到（素材服务在重启之类）：5 秒后再试，还是这首才放
@@ -172,11 +185,10 @@ export class Sound {
   get pitch() { return this.settings.pitch[this.bgmNo] ?? 0; }
   setPitch(v: number) { if (this.bgmNo >= 0) this.set({ pitch: { ...this.settings.pitch, [this.bgmNo]: v } }); }
 
-  /** 背景音乐淡出、不再放（断线时，原版 fade_out_bgm） */
+  /** 停止背景音乐（断线时，原版 fade_out_bgm） */
   stopBgm() {
     this.bgmRequest++;
-    const old = this.bgmNode; this.bgmNode = null; this.bgmNo = -2; this.wantBgm = -1;
-    if (old && this.ctx) { const t = this.ctx.currentTime; old.gain.gain.setTargetAtTime(0, t, 0.5); old.src.stop(t + 2.5); }
+    this.stopLoop(); this.bgmNo = -2; this.wantBgm = -1;
   }
 
   /** 登录、选人、建角色画面的音乐 */

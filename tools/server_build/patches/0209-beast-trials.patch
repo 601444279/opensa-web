@@ -1,0 +1,117 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -2097,4 +2097,5 @@
+ int RIDEPET_getRideNo(int index, int ti);
+ int RIDEPET_getRideImage(int charindex, int petindex);
++BOOL RIDEPET_tigerLocked(int owner, int petNo);
+ 
+ #ifdef _FUSION_TWO
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -415,4 +415,9 @@
+ 
+ // 获取骑宠的GraphNo
++/* Permanent victories 216..219, separate from the four gift receipts. */
++BOOL RIDEPET_tigerLocked(int owner, int petNo) {
++  return petNo == 100872 && (CHAR_getInt(owner, CHAR_ENDEVENT7) & 0x0f000000) != 0x0f000000;
++}
++
+ int RIDEPET_getRideImage(int char_index, int pet_index) {
+ 
+@@ -421,4 +426,5 @@
+   int charNo = CHAR_getInt(char_index, CHAR_BASEBASEIMAGENUMBER);
+   int petNo = CHAR_getInt(pet_index, CHAR_BASEBASEIMAGENUMBER);
++  if (RIDEPET_tigerLocked(char_index, petNo)) return -1;
+   int i;
+   for (i = 0; i < arraysizeof(ridePetTable); i++) {
+@@ -4276,4 +4282,5 @@
+ #ifdef _NEW_RIDEPETS
+ int CHAR_CheckLearnCode(int char_index, int ride_no) {
++  if (RIDEPET_tigerLocked(char_index, ride_no)) return -1;
+   int i;
+   int gRideCodeModeLen = sizeof(gRideCodeMode) / sizeof(RideCodeMode);
+--- a/server/gmsv/char/family.c
++++ b/server/gmsv/char/family.c
+@@ -2546,4 +2546,8 @@
+     return 0;
+   }
++  if (RIDEPET_tigerLocked(meindex, CHAR_getInt(petindex, CHAR_BASEBASEIMAGENUMBER))) {
++    CHAR_talkToCli(meindex, -1, "白虎骑乘需通过四圣兽挑战。五转140级起，到精灵王的使者附近挑战。", CHAR_COLORYELLOW);
++    return 0;
++  }
+   if (!PET_CanDeploy(meindex, petindex))
+     return 0;
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -1223,4 +1223,11 @@
+   }
+   {
++    int rideSlot = CHAR_getInt(char_index, CHAR_RIDEPET);
++    if (CHAR_CHECKPETINDEX(rideSlot)) {
++      int mount = CHAR_getCharPet(char_index, rideSlot);
++      if (CHAR_CHECKINDEX(mount) &&
++          RIDEPET_tigerLocked(char_index, CHAR_getInt(mount, CHAR_BASEBASEIMAGENUMBER)))
++        CHAR_setInt(char_index, CHAR_RIDEPET, -1);
++    }
+     int EQ_BBI = -1, EQ_ARM = -1, EQ_NUM = -1, EQ_BI = -1;
+     int CH_BI = CHAR_getInt(char_index, CHAR_BASEIMAGENUMBER);
+--- a/server/gmsv/npc/npc_transmigration.c
++++ b/server/gmsv/npc/npc_transmigration.c
+@@ -1105,11 +1105,11 @@
+ #ifdef _PET_TRANS
+ #ifdef _PROSK99
+-  int endevflg[] = {180, 128, 129, 130, 132, 170, 202, 203, 204, 205, 206, 69,  70,  71,  72,  109, 118, 122,
++  int endevflg[] = {216, 217, 218, 219, 180, 128, 129, 130, 132, 170, 202, 203, 204, 205, 206, 69,  70,  71,  72,  109, 118, 122,
+                     131, 127, 158, 159, 181, -1}; // 181:白狼奖品
+ #else
+ #ifdef _CLR_PETTRANS_
+-  int endevflg[] = {180, 128, 129, 130, 132, 170, 202, 203, 204, 205, 206, 69, 70, 71, 72, 109, 118, 122, 131, 127, 158, 159, -1};
+-#else
+-  int endevflg[] = {180, 128, 129, 130, 132, 170, 202, 203, 204, 205, 206, 69, 70, 71, 72, 109, 118, 122, 131, 127, 158, 159, -1};
++  int endevflg[] = {216, 217, 218, 219, 180, 128, 129, 130, 132, 170, 202, 203, 204, 205, 206, 69, 70, 71, 72, 109, 118, 122, 131, 127, 158, 159, -1};
++#else
++  int endevflg[] = {216, 217, 218, 219, 180, 128, 129, 130, 132, 170, 202, 203, 204, 205, 206, 69, 70, 71, 72, 109, 118, 122, 131, 127, 158, 159, -1};
+ #endif
+ #endif
+--- a/server/gmsv/npc/npc_npcenemy.c
++++ b/server/gmsv/npc/npc_npcenemy.c
+@@ -213,4 +213,9 @@
+ }
+ 
++static BOOL beastEligible(int c) {
++  return CHAR_CHECKINDEX(c) && CHAR_getInt(c, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER &&
++         CHAR_getInt(c, CHAR_TRANSMIGRATION) >= 5 && CHAR_getInt(c, CHAR_LV) >= 140;
++}
++
+ /* GearTrial: stable slot, minimum level, profession (0=all), prerequisite
+  * clear mask, then up to 24 selectable items. Low bits = pending rewards,
+@@ -570,4 +575,16 @@
+   NPC_Util_GetArgStr(meindex, argstr, sizeof(argstr));
+   GearTrial trial;
++  int beast = NPC_Util_GetNumFromStrWithDelim(argstr, "BeastTrial");
++  if (beast >= 216 && beast <= 219) {
++    for (int slot = 0; slot < 5; slot++) {
++      int c = BattleArray[battleindex].Side[0].Entry[slot].char_index;
++      if (!beastEligible(c) || NPC_EventCheckFlg(c, beast)) continue;
++      NPC_EventSetFlg(c, beast);
++      CHAR_talkToCli(c, -1, RIDEPET_tigerLocked(c, 100872)
++          ? "本场圣兽挑战已通过，可在任务里查看剩余挑战。"
++          : "四圣兽挑战全部通过，已永久解锁白虎骑乘！", CHAR_COLORWHITE);
++    }
++    return TRUE;
++  }
+   if (gearRead(argstr,&trial)) {
+     for (int slot=0;slot<(trial.job?5:1);slot++) {
+@@ -827,4 +844,12 @@
+   GearTrial trial;
+   if (gearRead(argstr,&trial) && !gearDialog(meindex,char_index,&trial,0,0)) return FALSE;
++  int beast = NPC_Util_GetNumFromStrWithDelim(argstr, "BeastTrial");
++  if (beast >= 216 && beast <= 219) {
++    if (!beastEligible(char_index) || !NPC_Util_charIsInFrontOfChar(char_index, meindex, 1) ||
++        CHAR_getWorkInt(char_index, CHAR_WORKPARTYMODE) == CHAR_PARTY_CLIENT) {
++      CHAR_talkToCli(char_index, -1, "请由五转或以上、达到140级的队长到圣兽面前挑战。", CHAR_COLORYELLOW);
++      return FALSE;
++    }
++  }
+   if (gym > 0) {
+     ret = BATTLE_CreateVsEnemy(char_index, 2, meindex);

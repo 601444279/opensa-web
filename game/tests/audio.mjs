@@ -22,14 +22,18 @@ test('电脑音量和原速在重新打开游戏后保留', () => {
   assert.ok(saved.rate(5) > 1);
 });
 
-test('手机忽略已保存的静音和变速设置', t => {
+test('手机和电脑都能保存零音量，静音开关不覆盖两路音量', t => {
   t.mock.method(globalThis, 'matchMedia', () => ({ matches: true }));
-  new Sound().set({ bgm: 0, se: 0, pitch: { 4: 3, 5: -2 } });
+  new Sound().set({ bgm: 0, se: 0 });
   const sound = new Sound();
-  assert.equal(sound.rate(4), 1);
-  assert.equal(sound.rate(5), 1);
-  assert.equal(sound.settings.bgm, 15);
-  assert.equal(sound.settings.se, 15);
+  assert.equal(sound.settings.bgm, 0);
+  assert.equal(sound.settings.se, 0);
+  sound.set({ se: 9 });
+  sound.toggleMute();
+  const saved = new Sound();
+  assert.equal(saved.settings.muted, true);
+  saved.toggleMute();
+  assert.deepEqual([saved.settings.muted, saved.settings.bgm, saved.settings.se], [false, 0, 9]);
 });
 
 test('解码期间切图又返回，只启动最后一次请求的音乐', async () => {
@@ -46,4 +50,40 @@ test('解码期间切图又返回，只启动最后一次请求的音乐', async
   await Promise.resolve();
   assert.equal(starts, 1);
   assert.equal(sound.playingBgm, 4);
+});
+
+test('地图、战斗、断线之间始终只留一条音乐循环', async () => {
+  const sound = new Sound();
+  let live = 0, connections = 0;
+  sound.ctx = {
+    createBufferSource: () => ({
+      playbackRate: {}, connect() {}, start() { live++; }, stop() { live--; },
+    }),
+    createGain: () => ({ gain: { setTargetAtTime() {} }, connect() { connections++; }, disconnect() { connections--; } }),
+  };
+  sound.load = async () => ({});
+  for (const n of [4, 5, 0, 4]) {
+    sound.playBgm(n);
+    assert.equal(live, 0);
+    await Promise.resolve();
+    assert.deepEqual([live, connections], [1, 1]);
+  }
+  sound.stopBgm();
+  assert.deepEqual([live, connections], [0, 0]);
+});
+
+test('静音立即切断总音量，再按恢复调好的比例', () => {
+  const sound = new Sound();
+  const node = () => ({ gain: { value: 1, cancelScheduledValues() {},
+    setValueAtTime(v) { this.value = v; }, linearRampToValueAtTime(v) { this.value = v; } } });
+  sound.ctx = { currentTime: 0 };
+  sound.masterGain = node(); sound.musicGain = node(); sound.seGain = node();
+  sound.set({ bgm: 0, se: 8, muted: false });
+  const se = sound.seGain.gain.value;
+  sound.toggleMute();
+  assert.equal(sound.masterGain.gain.value, 0);
+  sound.toggleMute();
+  assert.ok(sound.masterGain.gain.value > 0 && se > 0);
+  assert.equal(sound.musicGain.gain.value, 0);
+  assert.equal(sound.seGain.gain.value, se);
 });

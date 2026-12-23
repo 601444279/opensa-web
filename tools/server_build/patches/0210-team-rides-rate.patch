@@ -1,0 +1,60 @@
+--- a/server/gmsv/char/char_data.c
++++ b/server/gmsv/char/char_data.c
+@@ -1153,7 +1153,10 @@
+   if (CHAR_CHECKINDEX(ci) && CHAR_getWorkInt(ci, CHAR_WORKPARTYMODE) == CHAR_PARTY_CLIENT)
+     ci = CHAR_getWorkInt(ci, CHAR_WORKPARTYINDEX1);
+-  if (!CHAR_CHECKINDEX(ci)) return getSpExpRate();
+-  int rate = CHAR_getInt(ci, CHAR_SP_EXP_RATE);
+-  return rate >= 1 && rate <= 20 ? rate * 100 : getSpExpRate();
++  int rate = CHAR_CHECKINDEX(ci) ? CHAR_getInt(ci, CHAR_SP_EXP_RATE) : 0;
++  if (rate <= 0) {
++    int percent = getSpExpRate();
++    rate = percent >= 500 ? 5 : (percent + 50) / 100;
++  }
++  return rate < 1 ? 100 : rate > 5 ? 500 : rate * 100;
+ }
+ 
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -1145,5 +1145,7 @@
+     char reply[64], *end, *arg = messageeraseescape + 8;
+     long rate = strtol(arg, &end, 10);
+-    int ok = end != arg && !*end && rate >= 0 && rate <= 20 &&
++    int current = CHAR_adventureRate(index) / 100;
++    int ok = end != arg && !*end && rate >= 1 && rate <= 5 &&
++             (rate == current - 1 || rate == current + 1) &&
+              CHAR_getWorkInt(index, CHAR_WORKBATTLEMODE) == BATTLE_CHARMODE_NONE &&
+              CHAR_getWorkInt(index, CHAR_WORKPARTYMODE) != CHAR_PARTY_CLIENT;
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -432,4 +432,30 @@
+         ridePetTable[i].petNo == petNo)
+       return ridePetTable[i].rideNo;
++  }
++  // A full legacy party can lack a native rider. Only borrow artwork for
++  // the same mount, and only for a companion. Never change the base look.
++  if (CHAR_getWorkInt(char_index, CHAR_WORKPARTYMODE) == CHAR_PARTY_CLIENT &&
++      ((petNo >= 100327 && petNo <= 100330) ||
++       (petNo >= 100351 && petNo <= 100354) || petNo == 100396)) {
++    int looks[5], best = -1, image = -1;
++    for (int slot = 0; slot < 5; slot++) {
++      int member = CHAR_getPartyIndex(char_index, slot);
++      if (!CHAR_CHECKINDEX(member)) return -1;
++      looks[slot] = CHAR_getInt(member, CHAR_BASEBASEIMAGENUMBER);
++    }
++    for (i = 0; i < arraysizeof(ridePetTable); i++) {
++      int rider = ridePetTable[i].charNo;
++      if (ridePetTable[i].petNo != petNo || rider < 100000 || rider > 100235) continue;
++      for (int slot = 0; slot < 5; slot++)
++        if (looks[slot] == rider) return -1;
++      int score = 4 * (rider / 20 == charNo / 20) +
++                  2 * ((rider < 100120) == (charNo < 100120)) +
++                  (rider % 20 == charNo % 20);
++      if (score > best) {
++        best = score;
++        image = ridePetTable[i].rideNo;
++      }
++    }
++    return image;
+   }
+   // 在ridePetTable中没有

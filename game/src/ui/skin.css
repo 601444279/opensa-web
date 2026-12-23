@@ -110,6 +110,16 @@ html.skin button.sk-lbl.hot, html.skin button.sk-plain.hot { filter: drop-shadow
   z-index: 9; touch-action: manipulation;
 }
 .sk-ib > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+#hudLayer .hud-mute {
+  top: calc(var(--u) * 5); width: calc(var(--u) * 28); height: calc(var(--u) * 28);
+  background: url('/api/ui/game/blank_btn.png') center / 100% 100% no-repeat;
+  color: #00c700;
+}
+#hudLayer .hud-mute svg { display: block; width: 90%; margin: auto; }
+#hudLayer .hud-mute[aria-pressed=true] { color: #226527; filter: saturate(.65) brightness(.76); }
+.hud-mute[aria-pressed=true] g path:first-child, .hud-mute[aria-pressed=false] g path:last-child { display: none; }
+.hud-mute:active { transform: translateY(var(--u)); }
+#dialog .option:focus, #dialog .buttons button:focus-visible { outline: 2px solid #ffda5e; outline-offset: -2px; }
 /* 顶上图标钮：鼠标移上去在钮正下方显示中文名（hud.ts 加 hud-name） */
 #hudLayer .sk-ib.hud-name > span { width: auto; height: auto; clip: auto; overflow: visible; left: 50%; top: 100%; transform: translate(-50%, calc(var(--u) * 2)); white-space: nowrap;
   font-size: calc(var(--u) * 10); line-height: 1.3; padding: calc(var(--u) * 1) calc(var(--u) * 4); color: #fff6dc; background: rgba(40, 24, 10, .88); border-radius: calc(var(--u) * 3); pointer-events: none; opacity: 0; transition: opacity .12s; z-index: 20; }
@@ -218,7 +228,7 @@ html.skin body #trade { width: min(calc(var(--u) * 420), calc(100vw - 16px)); to
 /* 系统设定（原版 menu.cpp）：一行一个文字选项，鼠标移上去出框；黄字是“目前的音量/节奏”，青字是“回上一页” */
 html.skin body #systemWin { display: flex; flex-direction: column; }
 html.skin body #systemWin[data-page="main"] { left: calc(var(--u) * 4); top: calc(var(--u) * 4); width: min(max(168px, calc(var(--u) * 192)), calc(100vw - 8px)); height: auto; min-height: min(calc(var(--u) * 384), calc(100vh - var(--u) * 34)); }   /* 原版 3×7；加了经验倍率后窄屏按内容增高且不超视口 */
-html.skin body #systemWin[data-page="bgm"], html.skin body #systemWin[data-page="se"], html.skin body #systemWin[data-page="exp"] { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(max(240px, calc(var(--u) * 256)), calc(100vw - 16px)); height: calc(var(--u) * 384); }
+html.skin body #systemWin[data-page="keys"], html.skin body #systemWin[data-page="bgm"], html.skin body #systemWin[data-page="se"], html.skin body #systemWin[data-page="exp"] { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(max(240px, calc(var(--u) * 256)), calc(100vw - 16px)); height: calc(var(--u) * 384); }
 html.skin body #systemWin[data-page="se"] { height: calc(var(--u) * 288); }
 html.skin body #systemWin[data-page="exp"] { height: auto; min-height: min(calc(var(--u) * 288), calc(100vh - var(--u) * 34)); }
 /* 登出确认窗（原版 3×3 正中，标题“登出”，确定 / 不要） */
@@ -232,8 +242,6 @@ html.skin body #systemWin .sk-opt.aqua { color: #7ff; }
 html.skin body #systemWin .sk-optrow { display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 4); width: calc(100% - var(--u) * 12); }
 html.skin body #systemWin .sk-optrow .sk-opt { min-width: 0; flex: 1 1 0; padding: calc(var(--u) * 3) calc(var(--u) * 4); text-align: center; font-variant-numeric: tabular-nums; }
 html.skin body #systemWin .sk-optnote { color: #ff0; white-space: pre; padding: calc(var(--u) * 3) 0; font-variant-numeric: tabular-nums; }
-html.skin body #systemWin .sk-optnote.sk-exp-pending { color: var(--txt); }
-html.skin body #systemWin .sk-optnote.sk-exp-dirty { color: var(--gold); font-weight: 700; }
 /* 左上“菜单”的开关窗（原版 field.cpp etcSwitch：MakeWindowDisp(16, 16, 3×5 格)，没有标题；
    第 i 行点击框 (x+18, y+30i+23) 157×22，字在 x+20、值在 x+105；关闭钮 26042 中心在窗内 (96, 200)。框边 12，里面的坐标都减 12） */
 html.skin body #etcSwitch { position: fixed; left: calc(var(--u) * 16); top: calc(var(--u) * 16); width: calc(var(--u) * 192); height: calc(var(--u) * 240); padding: 0; z-index: 13; }
@@ -1028,9 +1036,9 @@ html.skin body #pokedexWin {
 .sk-cleanpop .buttons { display: flex; gap: calc(var(--u) * 8); justify-content: center; margin-top: calc(var(--u) * 6); }
 .sk-cleanpop .buttons button { width: auto; }
 
-#hudLayer .sk-ib:not(.bar-btn)[aria-pressed=false]:not(:disabled) { filter: saturate(.65) brightness(.76); }
-#hudLayer .sk-ib:not(.bar-btn)[aria-pressed=false]:hover { filter: brightness(.94); }
-#hudLayer .sk-ib:not(.bar-btn)[aria-pressed=true]:not(:disabled) { filter: brightness(1.15) drop-shadow(0 0 3px #ffbe42); }
+#hudLayer .sk-ib:not(.bar-btn, .hud-mute)[aria-pressed=false]:not(:disabled) { filter: saturate(.65) brightness(.76); }
+#hudLayer .sk-ib:not(.bar-btn, .hud-mute)[aria-pressed=false]:hover { filter: brightness(.94); }
+#hudLayer .sk-ib:not(.bar-btn, .hud-mute)[aria-pressed=true]:not(:disabled) { filter: brightness(1.15) drop-shadow(0 0 3px #ffbe42); }
 #hudLayer .bar-btn.reward-ready, #pokedexWin .px-switch.ready { overflow: visible; }
 
 #hudLayer .bar-btn.reward-ready::after, #hudLayer .bar-btn.hot::after, #pokedexWin .px-switch.ready span::after {

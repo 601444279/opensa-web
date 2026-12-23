@@ -164,12 +164,6 @@ export class Panels {
     this.nameBox = el('div', 'panel'); this.nameBox.id = 'nameChange'; this.nameBox.hidden = true;
     host.append(this.bar, this.inv, this.petBox, this.charBox, this.nameBox, this.memberBar);
     this.bar.hidden = true;
-    window.addEventListener('keydown', (e) => {
-      if ((e.target as HTMLElement).tagName === 'INPUT') return;
-      if (e.key === 'i' || e.key === 'I') this.toggle(this.inv);
-      if (e.key === 'p' || e.key === 'P') this.toggle(this.petBox);
-      if (e.key === 'c' || e.key === 'C') this.toggle(this.charBox);
-    });
   }
 
   show() { this.bar.hidden = false; this.render('P'); }

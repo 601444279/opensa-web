@@ -324,6 +324,20 @@ const LATE_DUP = new Set(['l39', 'l41', 'l46', 'lq44', 'lh136', 'ltrue']);
 QUESTS.push(...[...LATE_ISLAND_QUESTS, ...LATE_REGION_QUESTS, ...LATE_TRANS_QUESTS, ...LATE_TRANS6_QUESTS].filter((q) => !LATE_DUP.has(q.id)) as QuestDef[]);
 QUESTS.push(...MISSING_QUESTS, ...ACTIVITY_QUESTS);
 
+const beastTrials: [string, number, number][] = [
+  ['青龙·凯恩', 37, 15], ['白虎·佩露夏', 39, 17], ['玄武·美拉', 41, 19], ['朱雀·菲奇亚', 43, 21],
+];
+QUESTS.push({ id: 'beast-trials', title: '四圣兽挑战 · 白虎骑乘', level: 140, state(c) {
+  const left = beastTrials.filter((_, i) => !c.end(216 + i));
+  if (!left.length) return { kind: 'done', reward: '永久解锁白虎骑乘，仍需学会骑乘' };
+  const [name, x, y] = left[0];
+  const locked = (c.trans ?? 0) < 5 || c.level < 140;
+  return { kind: locked ? 'locked' : left.length < 4 ? 'doing' : 'todo',
+    step: { where: at(32021, x, y, name),
+      text: (locked ? '五转140级开放 · ' : '') + '已胜 ' + (4 - left.length) + '/4 · 待挑战 ' + left.map(([n]) => n.split('·')[0]).join('、'),
+      tip: '精灵王的使者旁，顺序不限。建议组满队，带好复活和群疗。五转及以上、达到140级且留在战斗中的队员记胜。四战全胜永久解锁白虎骑乘，仍需学会骑乘。' } };
+} });
+
 // 顺序对应 tools/server_build/gear_trials.py 的永久存档位。
 const gearTrials: [number, string, number, number, number, number, number, number, string][] = [
   [4, '魔王的挑战一', 147, 14, 5, 75, 0, 0, '魔魂枪、铠、兜'],
@@ -630,11 +644,6 @@ export class QuestPanel {
     host.append(this.box);
     this.bar = document.createElement('div');
     this.bar.id = 'qtrack'; this.bar.hidden = true;
-    window.addEventListener('keydown', (e) => {
-      const t = e.target as HTMLElement;
-      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') return;
-      if (e.key === 'q' || e.key === 'Q') this.toggle();
-    });
     // 进游戏后还没拿到标记就隔几秒要一次（追踪条不开面板也要有内容）
     setInterval(() => { if ((!this.got || (this.dailyDate !== this.chinaDay())) && this.currentFloor()) this.ask(); }, 4000);
     // 走动、换图以后“离得近”的推荐会变，隔几秒重算一次（不发包）

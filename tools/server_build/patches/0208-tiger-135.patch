@@ -1,0 +1,42 @@
+--- a/server/gmsv/npc/npc_transmigration.c
++++ b/server/gmsv/npc/npc_transmigration.c
+@@ -22,5 +22,4 @@
+ static void NPC_Transmigration_selectWindow(int meindex, int toindex, int num);
+ static int NPC_TransmigrationCheck(int meindex, int talker);
+-BOOL NPC_TransmigrationAddPet(int meindex, int talker, int petid);
+ // æ¥®é†’åŠçƒ‚è’
+ int NPC_StartpointCheck(int meindex, int talker);
+@@ -861,12 +860,4 @@
+   CHAR_setInt(toindex, CHAR_LV, 1);
+   CHAR_setMaxExp(toindex, 0);
+-  /* Same reward and receipt as the messenger. A full bag leaves it claimable. */
+-  if (CHAR_getInt(toindex, CHAR_TRANSMIGRATION) == 5 &&
+-      !NPC_EventCheckFlg(toindex, 130)) {
+-    if (NPC_TransmigrationAddPet(meindex, toindex, 15440))
+-      s_eventsetend(toindex, 130);
+-    else
+-      CHAR_talkToCli(toindex, -1, "³èÎïÀ¸ÒÑÂú£¬ÁôÒ»¸ö¿ÕÎ»ÕÒ¾«ÁéÍõµÄÊ¹Õß²¹Áì°×»¢¡£", CHAR_COLORWHITE);
+-  }
+   // Robin 0718
+   {
+@@ -1104,14 +1095,4 @@
+ }
+ 
+-BOOL NPC_TransmigrationAddPet(int meindex, int talker, int petid) {
+-  int owner = questRecipient(talker);
+-  if (CHAR_getCharPetElement(owner) < 0) return FALSE;
+-  int pet = prepareGift(owner, petid);
+-  if (!CHAR_CHECKINDEX(pet)) return FALSE;
+-  questNotice(talker, owner, pet, 1);
+-  deliverGift(owner, pet);
+-  return TRUE;
+-}
+-
+ #ifdef _TEACHER_SYSTEM
+ extern int FMAdvTbl[];
+@@ -1425,5 +1406,4 @@
+   // Snapshot before the leader resets quest flags. Levels and stats remain individual.
+   const int score = NPC_TransmigrationQuestCheck(leader);
+-  // Deliver all primary pets before the optional fifth-turn white tiger.
+   for (int n = 0; n < count; n++) deliverGift(members[n], gifts[n]);
+   for (int n = 0; n < count; n++) {
