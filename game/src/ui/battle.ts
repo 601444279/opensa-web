@@ -1582,6 +1582,7 @@ export class BattleUI {
   /** 这个单位能不能当这条指令的目标（只用来高亮和挡掉明显不对的点击，最终由服务端判） */
   private canTarget(p: Pending, u: BattleUnit): boolean {
     const enemy = (u.no >= SIDE_OFFSET) !== (this.myNo >= SIDE_OFFSET);
+    if (p.kind === 'skill' && p.target === SKILL_DEATH) return !enemy && (!!(u.flags & BC_FLG_DEAD) || u.hp <= 0);
     const self = p.cmd === 'W' ? this.myPetNo : this.myNo;
     if (p.kind === 'item' && p.label === '神圣驱魔咒语') return this.isSardon(u);
     if (p.cmd === 'T') return enemy && !(u.flags & BC_NO_CAPTURE);

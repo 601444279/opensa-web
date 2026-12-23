@@ -751,7 +751,7 @@ export class World {
     window.addEventListener('blur', () => { fingers.clear(); pinch = 0; });
     const canvasPoint = (e: { clientX: number; clientY: number }) => {
       const r = this.app.canvas.getBoundingClientRect();
-      return { x: e.clientX - r.left, y: e.clientY - r.top };
+      return { x: (e.clientX - r.left) * this.app.screen.width / r.width, y: (e.clientY - r.top) * this.app.screen.height / r.height };
     };
     window.addEventListener('pointermove', (e) => {
       if (this.holdWalk?.id !== e.pointerId) return;
@@ -1365,8 +1365,7 @@ export class World {
   private pointerDir(me: Actor): number {
     const hw = this.holdWalk;
     if (!hw) return -1;
-    const scale = this.scene.scale.x || this.zoom || 1;
-    const lx = (hw.x - this.scene.x) / scale, ly = (hw.y - this.scene.y) / scale;
+    const { x: lx, y: ly } = this.scene.toLocal(hw);
     const origin = iso(me.gx, me.gy);
     const vx = lx - origin.x, vy = ly - origin.y;
     if (Math.hypot(vx, vy) < HOLD_DEADZONE) return -1;

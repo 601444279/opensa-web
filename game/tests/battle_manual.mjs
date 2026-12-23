@@ -281,3 +281,13 @@ test('人物选攻击、捕捉、防御、逃跑等动作按钮有明确选中�
   assert.equal(isSelected('逃跑'), true);
   assert.equal(isSelected('攻击'), false);
 });
+
+test('复活技能只选己方倒下的单位，不能沿用到活人或敌方', () => {
+  const { ui } = createManualBattle();
+  const p = { cmd: 'W', kind: 'skill', target: 10, arg: 2 };
+  assert.equal(ui.canTarget(p, ui.units.get(0)), false);
+  ui.units.get(10).flags = 2;
+  assert.equal(ui.hasValidTarget(p), false);
+  ui.units.get(0).flags = 2;
+  assert.equal(ui.hasValidTarget(p), true);
+});
