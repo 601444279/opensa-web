@@ -6,6 +6,7 @@ globalThis.window = {};
 const store = new Map();
 globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
 const { PokedexWindow, DEX_REWARDS } = await import('../src/ui/pokedex.ts');
+const { Panels, previewDirs, bindPreviewTurn } = await import('../src/ui/panels.ts');
 const { POKEDEX_PETS } = await import('../src/ui/auto_catch.ts');
 
 function album() {
@@ -222,4 +223,157 @@ test('旧角色十二档以服务端进度为准，保留旧记录且四档既�
   w.circuit.dexAwards = 65535;
   assert.equal(w.readyRewards().length, 0);
   assert.equal(store.get('test'), old);
+});
+
+test('宠物预览方向提取与单击转向只循环现有方向素材且保持动画', () => {
+  const spr = {
+    actions: {
+      3: {
+        0: { time: 800, frames: [{ bmp: 1 }] },
+        2: { time: 800, frames: [{ bmp: 2 }] },
+        5: { time: 800, frames: [] },
+        6: { time: 800, frames: [{ bmp: 3 }] },
+      },
+      4: {
+        2: { time: 800, frames: [{ bmp: 11 }, { bmp: 12 }] },
+        6: { time: 800, frames: [{ bmp: 13 }, { bmp: 14 }] },
+      },
+    },
+  };
+  assert.deepEqual(previewDirs(spr, 3), [0, 2, 6]);
+  assert.deepEqual(previewDirs(spr, 4), [2, 6]);
+  assert.deepEqual(previewDirs(spr, 9), [0, 2, 6]);
+
+  const view = { dir: 0, action: 4, canvas: { style: {}, title: '', onclick: undefined } };
+  bindPreviewTurn(view, spr);
+  assert.equal(view.canvas.style.pointerEvents, 'auto');
+  assert.equal(view.canvas.style.cursor, 'pointer');
+  let stopped = 0;
+  view.canvas.onclick({ stopPropagation() { stopped++; } });
+  assert.equal(view.dir, 6);
+  view.canvas.onclick({ stopPropagation() { stopped++; } });
+  assert.equal(view.dir, 2);
+  view.canvas.onclick({ stopPropagation() { stopped++; } });
+  assert.equal(view.dir, 6);
+  assert.equal(view.action, 4);
+  assert.equal(stopped, 3);
+
+  const single = { dir: 0, action: 3, canvas: { style: {}, title: '', onclick: undefined } };
+  bindPreviewTurn(single, { actions: { 3: { 0: { frames: [{ bmp: 1 }] } } } });
+  assert.equal(single.canvas.onclick, undefined);
+  assert.equal(single.canvas.style.pointerEvents, undefined);
+});
+
+test('图鉴详情大图与宠物面板状况页预览单击切换朝向，列表缩略图和面板重绘不受影响', async () => {
+  const makeNode = (tag, cls = '') => {
+    const classes = new Set(cls ? cls.split(/\s+/).filter(Boolean) : []);
+    const node = {
+      tag,
+      className: cls,
+      dataset: {},
+      style: { setProperty(k, v) { this[k] = v; } },
+      children: [],
+      get firstChild() { return this.children[0] ?? null; },
+      classList: {
+        add(...xs) { xs.forEach(x => classes.add(x)); node.className = [...classes].join(' '); },
+        remove(...xs) { xs.forEach(x => classes.delete(x)); node.className = [...classes].join(' '); },
+        contains(x) { return classes.has(x); },
+        toggle(x, on) { const next = on ?? !classes.has(x); if (next) classes.add(x); else classes.delete(x); node.className = [...classes].join(' '); return next; },
+      },
+      setAttribute(k, v) { this[k] = v; },
+      addEventListener() {},
+      append(...xs) { this.children.push(...xs); },
+      appendChild(x) { this.children.push(x); return x; },
+      replaceChildren(...xs) { this.children = [...xs]; },
+      remove() {},
+    };
+    return node;
+  };
+  const oldDoc = globalThis.document;
+  const oldFetch = globalThis.fetch;
+  const oldRaf = globalThis.requestAnimationFrame;
+  const oldCaf = globalThis.cancelAnimationFrame;
+  const oldImage = globalThis.Image;
+  const cancelled = [];
+  let rafId = 1;
+  const sprData = {
+    spr: 199901,
+    actions: {
+      3: {
+        0: { time: 800, frames: [{ bmp: 1, w: 10, h: 10, ox: 0, oy: 0, dx: 0, dy: 0 }, { bmp: 2, w: 10, h: 10, ox: 0, oy: 0, dx: 0, dy: 0 }] },
+        3: { time: 800, frames: [{ bmp: 3, w: 10, h: 10, ox: 0, oy: 0, dx: 0, dy: 0 }, { bmp: 4, w: 10, h: 10, ox: 0, oy: 0, dx: 0, dy: 0 }] },
+        6: { time: 800, frames: [{ bmp: 5, w: 10, h: 10, ox: 0, oy: 0, dx: 0, dy: 0 }, { bmp: 6, w: 10, h: 10, ox: 0, oy: 0, dx: 0, dy: 0 }] },
+      },
+    },
+  };
+  globalThis.document = {
+    documentElement: makeNode('html', 'skin'),
+    createElement: (tag) => makeNode(tag),
+  };
+  globalThis.fetch = async (url) => ({
+    ok: String(url).includes('/api/spr/199901.json'),
+    json: async () => sprData,
+  });
+  globalThis.requestAnimationFrame = () => rafId++;
+  globalThis.cancelAnimationFrame = (id) => { cancelled.push(id); };
+  globalThis.Image = class { src = ''; };
+  try {
+    // 图鉴：详情大图可单击转向，列表缩略图不绑转向
+    const w = album();
+    w.previews = new Map();
+    const bigSlot = makeNode('span', 'px-big');
+    bigSlot.dataset.preview = '199901';
+    const thumbSlot = makeNode('span', 'px-thumb');
+    thumbSlot.dataset.preview = '199901';
+    await w.playIcon(bigSlot);
+    await w.playIcon(thumbSlot);
+    const bigView = w.previews.get(bigSlot);
+    const thumbView = w.previews.get(thumbSlot);
+    assert.equal(bigView.action, 3);
+    assert.equal(bigView.dir, 0);
+    assert.equal(typeof bigView.canvas.onclick, 'function');
+    assert.equal(thumbView.canvas.onclick, undefined);
+    bigView.canvas.onclick({ stopPropagation() {} });
+    assert.equal(bigView.dir, 3);
+    bigView.canvas.onclick({ stopPropagation() {} });
+    assert.equal(bigView.dir, 6);
+    bigView.canvas.onclick({ stopPropagation() {} });
+    assert.equal(bigView.dir, 0);
+    assert.equal(cancelled.length, 0);
+
+    // 宠物面板状况页：单击转向并在状态包重绘时保持朝向与动画
+    const pet = {
+      name: '乌力', freeName: '', gfx: 199901, level: 10, exp: 100, maxExp: 200,
+      hp: 80, maxHp: 80, mp: 10, maxMp: 10, atk: 20, def: 15, quick: 12, ai: 100,
+      earth: 50, water: 50, fire: 0, wind: 0, maxSkill: 7,
+    };
+    const panels = Object.assign(Object.create(Panels.prototype), {
+      petBox: makeNode('div', 'panel'),
+      petPage: 'status',
+      petNo: 0,
+      viewing: 'self',
+      status: { player: { ridePetNo: -1 }, pets: [pet], petState: [0], petSkills: [[]], battlePet: -1, items: [] },
+      members: () => [],
+      battleMount: () => undefined,
+    });
+    panels.renderPetsSkin();
+    await new Promise(r => setTimeout(r, 0));
+    const pv = panels.petPreview;
+    assert.ok(pv);
+    assert.equal(pv.view.canvas.style.pointerEvents, 'auto');
+    assert.equal(pv.view.canvas.style.cursor, 'pointer');
+    assert.equal(pv.view.dir, 0);
+    pv.view.canvas.onclick({ stopPropagation() {} });
+    assert.equal(pv.view.dir, 3);
+    panels.renderPetsSkin();
+    assert.equal(panels.petPreview, pv);
+    assert.equal(panels.petPreview.view.dir, 3);
+    assert.equal(cancelled.length, 0);
+  } finally {
+    if (oldDoc === undefined) delete globalThis.document; else globalThis.document = oldDoc;
+    if (oldFetch === undefined) delete globalThis.fetch; else globalThis.fetch = oldFetch;
+    if (oldRaf === undefined) delete globalThis.requestAnimationFrame; else globalThis.requestAnimationFrame = oldRaf;
+    if (oldCaf === undefined) delete globalThis.cancelAnimationFrame; else globalThis.cancelAnimationFrame = oldCaf;
+    if (oldImage === undefined) delete globalThis.Image; else globalThis.Image = oldImage;
+  }
 });

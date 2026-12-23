@@ -1062,6 +1062,7 @@ export class Panels {
             k.sprite(pet.gfx, 200, 144);
             return;
           }
+          bindPreviewTurn(view, spr);
           void view.set(pet.gfx);
         });
       }
@@ -1320,6 +1321,33 @@ export class Panels {
     setTimeout(finish, 600);   // 道具栏的更新（I 状态）和 PS 回复前后脚到，等一下再对比
   }
 
+}
+
+/** 宠物预览可用的朝向编号（取当前动作，缺则回退到站立动作 3） */
+export function previewDirs(spr: { actions?: Record<string, Record<string, { frames?: unknown[] }>> } | null, action: number): number[] {
+  const act = spr?.actions?.[String(action)] ?? spr?.actions?.['3'];
+  if (!act) return [];
+  return Object.entries(act)
+    .filter(([, d]) => (d?.frames?.length ?? 0) > 0)
+    .map(([k]) => Number(k))
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+}
+
+/** 给宠物预览画布绑单击转向（只在实际存在的方向间循环，保持动画） */
+export function bindPreviewTurn(view: SpritePreview, spr: Parameters<typeof previewDirs>[0]): number[] {
+  const dirs = previewDirs(spr, view.action);
+  if (dirs.length <= 1) return dirs;
+  const canvas = view.canvas;
+  canvas.style.pointerEvents = 'auto';
+  canvas.style.cursor = 'pointer';
+  canvas.title = '单击切换朝向';
+  canvas.onclick = (e) => {
+    e?.stopPropagation?.();
+    const cur = dirs.indexOf(view.dir);
+    view.dir = dirs[(cur < 0 ? 1 : cur + 1) % dirs.length];
+  };
+  return dirs;
 }
 
 /** 忠诚：原版宠物窗只写数字（menu.cpp sprintf "%3d"），没有条和说明字。

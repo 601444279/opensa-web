@@ -44,6 +44,9 @@ const CA_TO_ANIM: Record<number, number> = {
   19: ACT.STAND,  // CHAR_ACTACTIONSTAND
 };
 const STEP_MS = 220;      // 走一格的时间：地图上斜着走一格（x、y 都变，屏幕上是正上下左右）
+const HOLD_WALK_MS = 180; // 左键按住超过该时间进入持续走路
+const HOLD_WALK_DRAG = 12;// 左键按住拖动超过该像素提前进入持续走路
+const HOLD_DEADZONE = 16; // 指针离主角脚下过近时原地停住
 // 原版 map.cpp 按地图坐标每帧（16ms）匀速走 4（一格 64）：只变 x 或只变 y 的一格 16 帧，x、y 都变的一格 64√2/4≈22.6 帧，
 // 时间比 1:√2。我们原来两种都按 220，屏幕上 45° 斜走（只变一个坐标，屏幕位移 40）就比上下左右（64、48）慢一大截（老板 12-10 提）。
 // 照原版比例：只变一个坐标的一格 220/√2≈156ms，屏幕上斜走的速度落在横走和竖走之间。服务端只按格子收 W、走路额度每 10 秒补 100（补丁 0001），不卡时间
@@ -579,6 +582,7 @@ export class World {
   private stepClock = 0;
   private zoom = 1.5;
   private held = new Set<string>();   // 按住的方向键
+  private holdWalk: { id: number; startX: number; startY: number; x: number; y: number; downAt: number; active: boolean } | null = null;
   private fade!: HTMLDivElement;      // 换地图时的黑幕
   private drawLoads: Promise<unknown>[] = [];   // 最近一次重画地图时在下载的图（换图后等它们到齐再淡入）
   private mapToken = 0;
@@ -619,7 +623,7 @@ export class World {
     } catch { return null; }
   }
 
-  stopWalking() { this.path = []; this.marker.visible = false; this.pendingTalk = null; }
+  stopWalking() { this.path = []; this.marker.visible = false; this.pendingTalk = null; this.endHoldWalk(); }
   private pendingTalk: Actor | null = null;
   private eventAt = new Map<number, number>();   // 格子 -> 事件种类（当前地图）
   private serverEvents = new Map<number, Map<number, number>>();   // 地图编号 -> 服务端给的事件格（以它为准）
@@ -681,11 +685,12 @@ export class World {
       if (!k || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;   // Cmd+W、Ctrl+S 这类不当走路
       e.preventDefault();
       this.held.add(k);
+      this.endHoldWalk();
       this.unstick();
       this.navCancel();
     });
     window.addEventListener('keyup', (e) => { const k = dirKey(e); if (k) this.held.delete(k); });
-    window.addEventListener('blur', () => this.held.clear());
+    window.addEventListener('blur', () => { this.held.clear(); this.endHoldWalk(); });
     this.things.sortableChildren = true;
     this.scene.addChild(this.ground, this.things);
     this.app.stage.addChild(this.scene);
@@ -744,45 +749,43 @@ export class World {
     this.app.stage.on('pointerupoutside', e => release(e.pointerId));
     this.app.canvas.addEventListener('pointercancel', e => release(e.pointerId));
     window.addEventListener('blur', () => { fingers.clear(); pinch = 0; });
+    const canvasPoint = (e: { clientX: number; clientY: number }) => {
+      const r = this.app.canvas.getBoundingClientRect();
+      return { x: (e.clientX - r.left) * this.app.screen.width / r.width, y: (e.clientY - r.top) * this.app.screen.height / r.height };
+    };
+    window.addEventListener('pointermove', (e) => {
+      if (this.holdWalk?.id !== e.pointerId) return;
+      const p = canvasPoint(e);
+      this.updateHoldWalk(e.pointerId, p.x, p.y, e.buttons);
+    });
+    window.addEventListener('pointerup', e => this.endHoldWalk(e.pointerId));
+    window.addEventListener('pointercancel', e => this.endHoldWalk(e.pointerId));
     this.app.stage.on('pointerdown', e => {
       if (phone.matches && e.pointerType === 'touch') {
         fingers.set(e.pointerId, e.global.clone());
         if (fingers.size === 2) pinch = distance() / factor;
         return;
       }
-      tap(e.global);
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      this.endHoldWalk();
+      if (this.handleTap(e.global) && e.pointerType !== 'touch' && e.button === 0) {
+        this.beginHoldWalk(e.pointerId, e.global.x, e.global.y);
+      }
     });
     this.app.stage.on('pointerup', e => {
       const start = fingers.get(e.pointerId);
-      if (start && !pinch && Math.hypot(e.global.x - start.x, e.global.y - start.y) < 12) tap(e.global);
+      if (start && !pinch && Math.hypot(e.global.x - start.x, e.global.y - start.y) < 12) this.handleTap(e.global);
       release(e.pointerId);
     });
-    const tap = (point: { x: number; y: number }) => {
-      if (!this.unstick()) return;
-      const hit = this.actorAt(point.x, point.y);
-      // 点到路人（M11，纯画面）：不走过去，朝他转个身，他说句话
-      if (hit && hit.data.id.startsWith('crowd')) {
-        const me = this.self;
-        if (me) { const dx = Math.sign(hit.gx - me.gx), dy = Math.sign(hit.gy - me.gy); const d = DIRS.findIndex(([x, y]) => x === dx && y === dy); if (d >= 0) me.face(d); }
-        this.onFakeClick(hit.data.id);
-        return;
-      }
-      if (this.isFollower) { this.onInfo('组队中，跟着队长走；要自己走先离队'); return; }
-      this.onUserMove();
-      this.navCancel();
-      const p = this.scene.toLocal(point);
-      const cx = Math.round((p.x / 32 - p.y / 24) / 2), cy = Math.round((p.x / 32 + p.y / 24) / 2);
-      if (hit && hit !== this.self && this.talkTo(hit)) return;
-      this.pendingTalk = null;
-      this.walkTo(cx, cy);
-      if (!this.path.length && (cx !== this.self?.gx || cy !== this.self?.gy)) this.onInfo('那里走不过去');
-    };
     this.app.canvas.addEventListener('wheel', (e) => { e.preventDefault(); this.zoom = Math.min(3, Math.max(0.75, this.zoom * (e.deltaY < 0 ? 1.1 : 0.9))); }, { passive: false });
     // 游戏逻辑、动画时钟仍每帧走，只在画面有变化时向 GPU 提交新帧。
     this.app.ticker.remove(this.app.render, this.app);
     this.things.on('childRemoved', this.invalidate);
     this.app.canvas.addEventListener('webglcontextrestored', this.invalidate);
-    document.addEventListener('visibilitychange', this.invalidate);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { this.held.clear(); this.endHoldWalk(); }
+      this.invalidate();
+    });
     this.app.ticker.add((tk) => {
       this.tick(tk.deltaMS);
       if (this.dirty || this.markerShown !== this.marker.visible) {
@@ -826,7 +829,7 @@ export class World {
     if (changedMap) {
       const token = ++this.mapToken;
       this.loadingFloor = pos.floor;
-      this.path = []; this.steppedOnto = false;
+      this.path = []; this.steppedOnto = false; this.endHoldWalk();
       // 旧地图上的人马上从名单里拿掉（新地图的人可能在下地图文件时就到了），画面上等黑幕拉上再删
       const old = [...this.actors.values()];
       this.predictedSteps.length = 0;
@@ -853,7 +856,7 @@ export class World {
       if (!data) this.onInfo(`地图 ${pos.floor} 在原版客户端里没有对应文件`);
     } else if (this.self && (Math.abs(this.self.gx - pos.x) > 1 || Math.abs(this.self.gy - pos.y) > 1)) {
       this.predictedSteps.length = 0;
-      this.path = []; this.self.teleport(pos.x, pos.y);   // 服务端把我放到了别处，以服务端为准
+      this.path = []; this.endHoldWalk(); this.self.teleport(pos.x, pos.y);   // 服务端把我放到了别处，以服务端为准
     }
     if (changedMap) { this.toneAt = { x: -999, y: -999 }; this.tones = null; }
     this.redrawMapIfNeeded(pos.x, pos.y);
@@ -940,7 +943,7 @@ export class World {
     if (!this.self && !this.switching && this.map) { this.selfFix++; this.restoreSelf(x, y, dir); }
     const me = this.self;
     if (!me) return;
-    this.path = []; this.marker.visible = false; this.pendingTalk = null;
+    this.path = []; this.marker.visible = false; this.pendingTalk = null; this.endHoldWalk();
     if (me.gx !== x || me.gy !== y) me.teleport(x, y);
     me.face(dir);
   }
@@ -972,7 +975,7 @@ export class World {
             actor.face(dir);
           }
         }
-        this.path = []; this.marker.visible = false; this.pendingTalk = null;
+        this.path = []; this.marker.visible = false; this.pendingTalk = null; this.endHoldWalk();
       }
       a.teleport(ev.x, ev.y); a.face(ev.dir);
       return;
@@ -1001,7 +1004,7 @@ export class World {
     for (const id of this.party) if (ids.length < 2 || !ids.includes(id)) this.actors.get(id)?.spread(0, 0, Infinity);
     if (ids.length !== this.party.length || ids.some((id, i) => id !== this.party[i])) this.predictedSteps.length = 0;
     this.party = ids;
-    if (this.isFollower) { this.path = []; this.marker.visible = false; this.pendingTalk = null; }
+    if (this.isFollower) { this.path = []; this.marker.visible = false; this.pendingTalk = null; this.endHoldWalk(); }
   }
 
   private spreadParty(dt: number) {
@@ -1310,6 +1313,69 @@ export class World {
     return !(dx && dy) || (this.walkable(x + dx, y) && this.walkable(x, y + dy));
   }
 
+  private handleTap(point: { x: number; y: number }): boolean {
+    if (!this.unstick() || this.switching) return false;
+    const hit = this.actorAt(point.x, point.y);
+    // 点到路人（M11，纯画面）：不走过去，朝他转个身，他说句话
+    if (hit && hit.data.id.startsWith('crowd')) {
+      const me = this.self;
+      if (me) { const dx = Math.sign(hit.gx - me.gx), dy = Math.sign(hit.gy - me.gy); const d = DIRS.findIndex(([x, y]) => x === dx && y === dy); if (d >= 0) me.face(d); }
+      this.onFakeClick(hit.data.id);
+      return false;
+    }
+    if (this.isFollower) { this.onInfo('组队中，跟着队长走；要自己走先离队'); return false; }
+    this.onUserMove();
+    this.navCancel();
+    const p = this.scene.toLocal(point);
+    const cx = Math.round((p.x / 32 - p.y / 24) / 2), cy = Math.round((p.x / 32 + p.y / 24) / 2);
+    if (hit && hit !== this.self && this.talkTo(hit)) return false;
+    this.pendingTalk = null;
+    this.walkTo(cx, cy);
+    if (!this.path.length && (cx !== this.self?.gx || cy !== this.self?.gy)) this.onInfo('那里走不过去');
+    return true;
+  }
+
+  private beginHoldWalk(id: number, x: number, y: number, now = performance.now()) {
+    if (this.frozen || this.switching || this.isFollower || now < this.warpWaitUntil) return;
+    this.holdWalk = { id, startX: x, startY: y, x, y, downAt: now, active: false };
+  }
+  private activateHoldWalk() {
+    if (!this.holdWalk || this.holdWalk.active) return;
+    this.holdWalk.active = true;
+    this.path = [];
+    this.marker.visible = false;
+    this.pendingTalk = null;
+    this.navCancel();
+    this.onUserMove();
+  }
+  private updateHoldWalk(id: number, x: number, y: number, buttons?: number) {
+    const hw = this.holdWalk;
+    if (!hw || hw.id !== id) return;
+    if (buttons !== undefined && (buttons & 1) === 0) { this.endHoldWalk(id); return; }
+    hw.x = x; hw.y = y;
+    if (!hw.active && Math.hypot(x - hw.startX, y - hw.startY) >= HOLD_WALK_DRAG) this.activateHoldWalk();
+  }
+  private endHoldWalk(id?: number) {
+    const hw = this.holdWalk;
+    if (!hw || (id !== undefined && hw.id !== id)) return;
+    this.holdWalk = null;
+    if (hw.active) { this.path = []; this.marker.visible = false; }
+  }
+  /** 按住鼠标左键时，把指针相对主角的方向映射为 8 方向；正前方走不通就试试左右偏一格的方向 */
+  private pointerDir(me: Actor): number {
+    const hw = this.holdWalk;
+    if (!hw) return -1;
+    const { x: lx, y: ly } = this.scene.toLocal(hw);
+    const origin = iso(me.gx, me.gy);
+    const vx = lx - origin.x, vy = ly - origin.y;
+    if (Math.hypot(vx, vy) < HOLD_DEADZONE) return -1;
+    const dgx = (vx / 32 - vy / 24) / 2, dgy = (vx / 32 + vy / 24) / 2;
+    const d = (Math.round((Math.atan2(dgy, dgx) + Math.PI / 2) / (Math.PI / 4)) + 8) % 8;
+    for (const c of [d, (d + 1) % 8, (d + 7) % 8]) if (this.canStep(me.gx, me.gy, c) && !this.npcAt(me.gx + DIRS[c][0], me.gy + DIRS[c][1])) return c;
+    me.face(d);
+    return -1;
+  }
+
   /** 按住的方向键合成一个方向；正前方走不通就试试左右偏一格的方向，贴着墙也能滑过去 */
   private keyDir(me: Actor): number {
     let sx = 0, sy = 0;
@@ -1427,16 +1493,20 @@ export class World {
         this.steppedOnto = false;
         const ev = this.eventAt.get(me.gy * this.map.w + me.gx);
         if (ev && WARP_EVENTS.has(ev)) {
-          this.path = []; this.marker.visible = false;
+          this.path = []; this.marker.visible = false; this.endHoldWalk();
           this.warpWaitUntil = performance.now() + 3000;
           this.onWarp(ev, me.gx, me.gy);
         }
         // 不在本地掷遇敌：遇敌由服务端在走路时判定（本地掷中会把自己冻住，但服务端那边没开战，就再也走不动）
       }
       const warpWait = performance.now() < this.warpWaitUntil;
+      if (this.frozen || this.switching || this.isFollower || warpWait) this.endHoldWalk();
+      if (this.holdWalk && !this.holdWalk.active && performance.now() - this.holdWalk.downAt >= HOLD_WALK_MS) this.activateHoldWalk();
       if (!me.moving && this.stepClock >= me.stepDur && !this.frozen && !this.isFollower && !warpWait) {
         const kd = this.held.size ? this.keyDir(me) : -1;
-        if (kd >= 0) { this.path = [kd]; this.pendingTalk = null; }   // 按着方向键：一格一格往那边走，盖过点地面的路线
+        const md = kd < 0 && this.holdWalk?.active ? this.pointerDir(me) : -1;
+        const dir = kd >= 0 ? kd : md;
+        if (dir >= 0) { this.path = [dir]; this.pendingTalk = null; this.marker.visible = false; }   // 按着方向键或左键：一格一格往那边走，盖过点地面的路线
         // 路上忽然有 NPC 站到前面（或者路是在他出现前找的）：停下，不穿过去
         if (this.path.length && this.npcAt(me.gx + DIRS[this.path[0]][0], me.gy + DIRS[this.path[0]][1])) { this.path = []; this.marker.visible = false; }
         if (this.path.length) {
@@ -1763,7 +1833,7 @@ export class World {
       for (const [f, groups] of Object.entries(zones)) this.navRegions.set(+f, groups.map(group => new Set(group)));
       if (floor === 32010 && x === 54 && y === 30) this.navGoalRegion = this.navRegions.get(floor)?.find(c => c.has('54,30'));
     }
-    this.pendingTalk = null; this.path = [];
+    this.pendingTalk = null; this.path = []; this.endHoldWalk();
     this.onNav(`带路：去 ${this.nav.label}`, false);
   }
   navCancel() { if (this.nav) { this.nav = null; this.onNav('', true); } }
