@@ -849,7 +849,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
       if (torch.every((m) => m.includes('熄灭'))) return { kind: 'doing', step: { text: '火把灭了，回拉法特换一个', where: larf, tip: '换火把时身上的肉会被一起收走' } };
       const [m, w] = miss[0];
       const monster = m.replace('的肉', '');
-      const text = c.floor === w.floor ? `原地遇敌（F）打120级${monster}` : `带火把去${w.floor - 60337}楼打${monster}（缺${miss.length}种）`;
+      const text = c.floor === w.floor ? `原地遇敌（Shift+F）打120级${monster}` : `带火把去${w.floor - 60337}楼打${monster}（缺${miss.length}种）`;
       return { kind: 'doing', step: { text, where: w, tip: '队长带点燃的圣火火把，在本层反复遇敌。只有120级的火山怪掉祭品肉，普通怪不掉。' } };
     },
   },

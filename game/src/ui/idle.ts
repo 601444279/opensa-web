@@ -1,6 +1,6 @@
 // 原地挂机（老板 12-11 要的，原版没有）：开了以后人在原地和旁边一格来回走，靠服务端走路遇敌，
 // 战斗交给现有的 AI 自动战斗（battle_ai.ts，挂机期间强制开 AI，停了恢复原来的开关），打完接着走。
-// 开关：F 键，或系统设定“原地挂机”；停手血量线在系统设定里调（10%~50%，默认 30%）。
+// 开关：Shift+F 直切，F 轮换遇敌模式；停手血量线在系统设定里调（10%~50%，默认 30%）。
 // 自己停的情况：人或出战宠物血低于停手线、身上又没有回复手段（回复耐久力的道具，或 AI 设定里够气的补血精灵）；
 // 宠物全倒了；人倒了；开了对话/商店/交易；被传送（换了地图或离原地超过 3 格）；玩家自己点地走路。
 // 城里（不在服务端 encount.txt 的遇敌区域里）不能开。画面上方中间一行“挂机中 · 已打 N 场 · 获得经验 X”。
@@ -123,8 +123,24 @@ class Idle {
   /** 战斗里点了「开」：打完这场自动开（12-16 老板：战斗里也要能切） */
   pendingStart = false;
   private pendTimer = 0;
+  private starting = false;
+
+  cycleEncounter() {
+    // 用实际开关和预约状态判断下一档，鼠标操作或失去首饰后也能接着切。
+    if (this.on || this.pendingStart || this.starting) {
+      this.stop('');
+      if (noEnemy.wanted) noEnemy.set(false);
+      this.say('已切换为正常遇敌');
+    } else if (noEnemy.available && !noEnemy.wanted) {
+      noEnemy.set(true);
+    } else {
+      if (noEnemy.wanted) noEnemy.set(false);
+      this.toggle();
+    }
+  }
+
   toggle() {
-    if (this.on) { this.stop(''); return; }
+    if (this.on || this.starting) { this.stop(''); return; }
     if (this.pendingStart) { this.cancelPending(); return; }
     if (this.inBattle()) {
       this.pendingStart = true;
@@ -138,12 +154,19 @@ class Idle {
   private cancelPending() { this.pendingStart = false; clearInterval(this.pendTimer); for (const f of this.listeners) f(); }
 
   async start() {
+    if (this.starting || this.on) return;
+    const id = ++this.startId;
+    this.starting = true;
+    try { await this.prepareStart(id); }
+    finally { if (id === this.startId) this.starting = false; }
+  }
+
+  private async prepareStart(id: number) {
     const w = this.w, s = this.s;
     if (!w || !s || this.on) return;
     if (this.inBattle()) { this.say('战斗中不能开原地遇敌，打完再开'); return; }
     const me = w.tile();
     if (!me) return;
-    const id = ++this.startId;
     const enc = await w.canEncounter(me.x, me.y);
     if (id !== this.startId) return;
     if (enc === false) { this.say('这里不会遇到敌人（城里、村里），到野外或洞窟再开原地遇敌'); return; }
@@ -166,6 +189,7 @@ class Idle {
     this.aiWas = aiMode.on;
     if (!aiMode.on) aiMode.set(true);
     this.on = true;
+    this.say('已切换为原地遇敌');
     this.releaseDisplay = keepDisplayAwake();
     this.paint();
     this.timer = window.setInterval(() => { if (!document.hidden) this.step(); }, 250);
@@ -175,6 +199,7 @@ class Idle {
   /** 停下来；why 是写进聊天框的原因（空就不写） */
   stop(why: string) {
     ++this.startId;
+    this.starting = false;
     if (this.pendingStart) this.cancelPending();
     if (!this.on) return;
     this.releaseDisplay?.();

@@ -34,7 +34,7 @@ test('队长刚转生，第二个伙伴仍是131级时不发单独降级指令',
   const cm = Object.assign(Object.create(CompanionManager.prototype), {
     comp:{status:{player:{level:131,transmigration:0,ridePetNo:1},skillUpPoints:0}},
     host:{ownerSession:{status:{player:{level:1,transmigration:1}}}},
-    callGm:(...args)=>calls.push(args),
+    requestCompanion:(...args)=>calls.push(args),
   });
   cm.onCompPlayerStatus();
   assert.deepEqual(calls, []);
@@ -46,7 +46,7 @@ test('伙伴转宠要求在队，队长进入精灵王两格内才发送申请',
   const cm = Object.assign(Object.create(CompanionManager.prototype), {
     online: true, save: { charName: '伙伴' }, comp: { status: { pets: [{ level: 80 }] } },
     host: { ownerSession: { status: { party } }, ownerPos: () => pos, ownerFloor: () => floor },
-    callGm: async (action, args) => { sent.push([action, args]); return true; },
+    requestCompanion: async (action, args) => { sent.push([action, args]); return true; },
   });
   assert.match((await cm.petTrans(0)).msg, /加入队伍/);
   party.push({ name: '伙伴' });

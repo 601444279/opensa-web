@@ -4,7 +4,7 @@ import type { ChatUI } from './chat.ts';
 import { escOpen } from './esc.ts';
 
 const keys: Partial<Record<string, keyof Omit<HudActions, 'setTime'>>> = {
-  m: 'mute', f: 'idle', g: 'autoBattle', pageup: 'autoBattle', pagedown: 'autoBattle',
+  m: 'mute', f: 'cycleEncounter', g: 'autoBattle', pageup: 'autoBattle', pagedown: 'autoBattle',
   n: 'noEnemy', t: 'autoCatch', b: 'heal', h: 'hd', o: 'action',
   j: 'map', k: 'travel', c: 'status', p: 'pets', i: 'items', q: 'quests', l: 'album',
 };
@@ -15,7 +15,8 @@ export function gameKey(e: KeyboardEvent, a: HudActions, dialog: DialogUI, chat:
   const enter = e.key === 'Enter';
   const editing = t?.isContentEditable || t?.closest('input,textarea,select');
   if (editing && !(enter && t?.matches('#dialog input'))) return;
-  const action = keys[e.key.toLowerCase()];
+  const key = e.key.toLowerCase();
+  const action = key === 'f' && e.shiftKey ? 'idle' : keys[key];
   if (!action && !enter && !(dialog.isOpen && e.key.startsWith('Arrow'))) return;
   if (t?.closest('dialog[open]') || [...document.querySelectorAll<HTMLElement>('[data-popup],[data-cancel]')].some(el => el.getClientRects().length)) return;
   let run: () => void;
@@ -28,7 +29,7 @@ export function gameKey(e: KeyboardEvent, a: HudActions, dialog: DialogUI, chat:
     if (t?.closest('button,a') || escOpen().length) return;
     run = () => chat.focus();
   } else {
-    if (!action || (fighting && !['idle', 'autoBattle', 'autoCatch'].includes(action))) return;
+    if (!action || (fighting && !['idle', 'cycleEncounter', 'autoBattle', 'autoCatch'].includes(action))) return;
     run = a[action];
   }
   e.preventDefault();

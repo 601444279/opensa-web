@@ -275,7 +275,11 @@ export function imgButton(up: number, down: number | null, ax: number, ay: numbe
   setImg(up);
   if (down != null && !b.dataset.originalLabel) new Image().src = uiUrl(down);
   b.setAttribute('aria-label', label);
-  b.onpointerdown = () => { if (down != null) setImg(down); b.classList.add('down'); };
+  b.onpointerdown = () => {
+    if (b.getAttribute('aria-disabled') === 'true') return;
+    if (down != null) setImg(down);
+    b.classList.add('down');
+  };
   const release = () => { setImg(up); b.classList.remove('down'); };
   b.onpointerup = b.onpointercancel = release;
   b.onpointerleave = () => { release(); showBottomLine(''); };

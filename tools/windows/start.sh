@@ -9,11 +9,11 @@ if [ ! -f .base-80 ]; then
   touch .base-80
 fi
 cp -R /opt/app/. .
-cp /bundle/Update828/单机数值.cf .
-cp -R /bundle/Update828/app/. .
-cp -R /bundle/Update828/deps/@noble /opt/node_modules/
+cp /bundle/Update829/单机数值.cf .
+cp -R /bundle/Update829/app/. .
+cp -R /bundle/Update829/deps/@noble /opt/node_modules/
 mkdir -p /play/bin804
-cp /bundle/Update828/linux/{saac,gmsv} /play/bin804/
+cp /bundle/Update829/linux/{saac,gmsv} /play/bin804/
 chmod +x /play/bin804/{saac,gmsv}
 export SA_BIN_DIR=/play/bin804
 if [ -f /bundle/hd-8.0.3-1.zip ] && [ ! -d data/hd-8.0.3 ]; then

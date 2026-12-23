@@ -1038,8 +1038,9 @@ html.skin body #pokedexWin {
 .sk-cleanpop .buttons { display: flex; gap: calc(var(--u) * 8); justify-content: center; margin-top: calc(var(--u) * 6); }
 .sk-cleanpop .buttons button { width: auto; }
 
-#hudLayer .sk-ib:not(.bar-btn, .hud-mute)[aria-pressed=false]:not(:disabled) { filter: saturate(.65) brightness(.76); }
-#hudLayer .sk-ib:not(.bar-btn, .hud-mute)[aria-pressed=false]:hover { filter: brightness(.94); }
+#hudLayer .sk-ib.hud-name[aria-disabled=true] { filter: grayscale(1) brightness(.62); cursor: help; }
+#hudLayer .sk-ib:not(.bar-btn, .hud-mute, [aria-disabled=true])[aria-pressed=false]:not(:disabled) { filter: saturate(.65) brightness(.76); }
+#hudLayer .sk-ib:not(.bar-btn, .hud-mute, [aria-disabled=true])[aria-pressed=false]:hover { filter: brightness(.94); }
 #hudLayer .sk-ib:not(.bar-btn, .hud-mute)[aria-pressed=true]:not(:disabled) { filter: brightness(1.15) drop-shadow(0 0 3px #ffbe42); }
 #hudLayer .bar-btn.reward-ready, #pokedexWin .px-switch.ready { overflow: visible; }
 

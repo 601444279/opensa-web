@@ -567,7 +567,7 @@ export class BattleUI {
       this.shortcuts.hidden = true;
       const b = imgButton(99101, null, 0, 0, 'abs', '自动战斗', '自动战斗：点一下切换自动或手动。', () => aiMode.set(!aiMode.on)) as ImgButton;
       this.autoBtn = b;
-      const ib = imgButton(99103, null, 0, 0, 'abs', '原地遇敌', '原地遇敌（F）：开启时图标亮起，点一下关；关着时点一下，这场打完就开始。', () => idle.toggle()) as ImgButton;
+      const ib = imgButton(99103, null, 0, 0, 'abs', '原地遇敌', '原地遇敌（Shift+F）：开启时图标亮起，点一下关；关着时点一下，这场打完就开始。', () => idle.toggle()) as ImgButton;
       ib.id = 'idleBattle';
       const paintIdle = () => {
         ib.setOn(idle.on || idle.pendingStart);

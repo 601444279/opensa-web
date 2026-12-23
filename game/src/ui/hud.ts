@@ -4,7 +4,7 @@
 //   底部：木条 26012 + 地圖、狀況、寵物、道具、任務（原郵件格）、相簿、系統（menu.cpp 的 TASK_BAR，锚点 (320, 468)，720 宽时居中在 360）
 // 每个钮按原版的说明（ShowBottomLineString）在底部写一句；原版有、这边还没做的功能，点了在底部说“还没做”。
 import { gameHour, syncGameTime } from '../world/daylight.ts';
-import { noEnemy } from './no_enemy.ts';
+import { noEnemy, noEnemyTip } from './no_enemy.ts';
 import { meta, imgButton, touchTap, pic, showBottomLine, type ImgButton } from './skin.ts';
 
 export interface HudActions {
@@ -23,6 +23,7 @@ export interface HudActions {
   action: () => void;
   /** 右上「原地遇敌」快捷钮（12-11 老板：常用，放外面一点就切） */
   idle: () => void;
+  cycleEncounter: () => void;
   heal: () => void;
   /** 不遇敌开关 */
   noEnemy: () => void;
@@ -80,8 +81,8 @@ export class Hud {
     // 保留石板和 Mail 热区，九个图标均匀排满第一行。
     add(pic(99120, 0, 0, 'tl'));
     const IC = (i: number) => 8 + i * 31;
-    b('noenemy', 99121, 99122, IC(0), 5, 'tl', '不遇敌', '不遇敌（N）：点一下开 / 关。开着时走路不遇怪、钮发金光；和原地遇敌不能同时开。', a.noEnemy);
-    b('idle', 99123, 99124, IC(1), 5, 'tl', '原地遇敌', '原地遇敌（F）：点一下开 / 关。开着时钮发金光。城里不能开。', a.idle);
+    b('noenemy', 99121, 99122, IC(0), 5, 'tl', '不遇敌', noEnemyTip + '与原地遇敌互斥。', a.noEnemy);
+    b('idle', 99123, 99124, IC(1), 5, 'tl', '原地遇敌', '原地遇敌（Shift+F）：点一下开关。F 轮换不遇敌、原地遇敌、正常遇敌。', a.idle);
     b('auto', 99125, 99126, IC(2), 5, 'tl', '自动战斗', '自动战斗（G）：点一下开 / 关（同 PageUp/PageDown）。设定在「動作」面板里。', a.autoBattle);
     b('catch', 99131, 99132, IC(3), 5, 'tl', '自动捉宠', '自动捉宠（T）：点一下开 / 关，开着发金光。自动战斗且宠物未满 5 只时生效；抓什么在「動作」面板的「选要抓的」「点亮图鉴」里设。', a.autoCatch);
     b('pick', 99141, 99142, IC(4), 5, 'tl', '选要抓的', '选要抓的：列出当前地图会遇到的宠物，勾上就抓、抓到留着；还能设「点亮图鉴」。', a.pickCatch);
@@ -257,6 +258,11 @@ export class Hud {
     this.mute.setAttribute('aria-label', '静音');
     this.mute.querySelector('span')!.textContent = muted ? '恢复声音（M）' : '静音（M）';
   }
-  setNoEnemy(on: boolean) { this.setLit('noenemy', on); }
+  setNoEnemy(on: boolean) {
+    const button = this.btn.noenemy;
+    button.setAttribute('aria-disabled', String(!noEnemy.available));
+    button.setAttribute('aria-label', noEnemy.available ? '不遇敌' : noEnemyTip);
+    this.setLit('noenemy', noEnemy.available && on);
+  }
   destroy() { clearInterval(this.clockTimer); this.root.remove(); }
 }

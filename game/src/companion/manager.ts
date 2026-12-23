@@ -1,7 +1,7 @@
 // M9 AI 伙伴生命周期管理（第二版）：
 // - 伙伴是真实角色号（伙伴 1~4 各一个，新账号按主账号和角色区分）：独立 Session 连同一 gateway，本机测试服 AutoReg 自动注册，无角色时 createChar 出生在自己的村子（types.ts COMPANION_DEFS）。
 // - 监听老板任务标记（伙伴 1：e15 完成 / e16 进行中；2：13 号；3：21 号；4：41/42 号）：弹一句提示（不改原版台词），让伙伴上线站在自己村子广场。
-// - 入队：确保老板开启组队开关（FS_FLAG.PARTY），通过本机 gateway 的 GM 接口定级/传送到老板相邻格，伙伴朝向老板发 PR(1)。
+// - 入队：确保老板开启组队开关（FS_FLAG.PARTY），通过本机网关核对两条连接后定级/传送到老板相邻格，伙伴朝向老板发 PR(1)。
 // - 逃跑/断队自动回队：原版服务端 battle/battle_event.c:4222（BATTLE_Escape）逃跑成功会调用 CHAR_DischargePartyNoMsg，
 //   char/char_party.c:381-448 队长调用时整队解散。我们在双方均离开战斗且 save.joined 为真时自动把伙伴挪回老板身边重新入队并说性格台词。
 // - 战斗经验：监听伙伴自己的 RS 战斗结算（battle/battle.c:4052-4150 BATTLE_GetExpGold），把伙伴（及伙伴宠物）经验转发给老板战斗结算窗显示。
@@ -377,7 +377,7 @@ export class CompanionManager {
   }
 
   /** 由本机网关核对两条连接，再把限定的伙伴操作交给游戏服 */
-  private async callGm(action: 'bind' | 'level' | 'send' | 'stats' | 'pettrans', extra: Record<string, number>): Promise<boolean> {
+  private async requestCompanion(action: 'bind' | 'level' | 'send' | 'stats' | 'pettrans', extra: Record<string, number>): Promise<boolean> {
     const pos = this.host.ownerPos();
     try {
       if (location.port === '5181') {
@@ -524,7 +524,7 @@ export class CompanionManager {
       }
       await s.charLogin(charName);
       // 导师和技能店按本次连接确认伙伴编号，重登后也要重新登记。
-      if (!this.destroyed && location.port !== '5181' && !await this.callGm('bind', {})) {
+      if (!this.destroyed && location.port !== '5181' && !await this.requestCompanion('bind', {})) {
         this.host.onChat(this.displayName + ' 的伙伴身份未确认，请检查更新包并重新登录。');
         s.close();
         brain.destroy();
@@ -651,7 +651,7 @@ export class CompanionManager {
   /** 传送伙伴到指定位置（若已经在目标格附近就不重复传） */
   private async moveCompTo(floor: number, tx: number, ty: number): Promise<boolean> {
     if (this.compPos.floor === floor && this.compPos.x === tx && this.compPos.y === ty) return true;
-    const ok = await this.callGm('send', { floor, tx, ty });
+    const ok = await this.requestCompanion('send', { floor, tx, ty });
     if (!ok) return false;
     for (let n = 0; n < 20 && !this.destroyed; n++) {
       await sleep(100);
@@ -690,9 +690,9 @@ export class CompanionManager {
       const curLv = this.comp.status.player.level ?? 1;
       const met = !!this.save.levelInited;   // 召回（招募过）用回队台词
       if (!this.comp.status.player.transmigration && curLv <= targetLv && (!met || curLv < targetLv)) {
-        await this.callGm('level', { level: targetLv });
+        await this.requestCompanion('level', { level: targetLv });
         await sleep(150);
-        await this.callGm('stats', { level: targetLv });
+        await this.requestCompanion('stats', { level: targetLv });
         await sleep(450);
         this.save.levelInited = true;
       }
@@ -1119,8 +1119,8 @@ export class CompanionManager {
     if ((pet.transmigration ?? 0) > 1) return { ok: false, msg: "这只已经二转过了。" };   // 二转要老板做过 180 号，服务端会说
     const hint = this.petTransHint();
     if (hint) return { ok: false, msg: hint };
-    const ok = await this.callGm('pettrans', { slot: compSlot });
-    return ok ? { ok: true, msg: '已申请转生，结果请看聊天栏。' } : { ok: false, msg: '转生没发出去（要 GM 号、老板在线）。' };
+    const ok = await this.requestCompanion('pettrans', { slot: compSlot });
+    return ok ? { ok: true, msg: '已申请转生，结果请看聊天栏。' } : { ok: false, msg: '转生申请未送达，请确认主角和伙伴都在线后重试。' };
   }
 
   /** 两名在队伙伴直接交接。没有收到确认时不重发，也不走主角交易。 */

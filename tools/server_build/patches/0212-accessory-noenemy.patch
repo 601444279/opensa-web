@@ -1,0 +1,46 @@
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -1119,9 +1119,11 @@
+      就是 NPC 脚本里 ENDEV=n / NOWEV=n 查的那两组（npc/npcutil.c NPC_EventCheckFlg、NPC_NowEventCheckFlg）。
+      客户端收到后自己拦下，不显示在聊天框。 */
+-  if (!strcmp(messageeraseescape, "@moon on") || !strcmp(messageeraseescape, "@moon off")) {
+-    int on = !strcmp(messageeraseescape, "@moon on");
+-    int allowed = CHAR_canToggleNoEnemy(index);
+-    CHAR_setWorkInt(index, CHAR_WORKMOON_ON, on && allowed);
+-    if (on && !allowed) CHAR_talkToCli(index, -1, "请装备太阳神首饰或随身携带月亮首饰 Lv 3。", CHAR_COLORYELLOW);
++  if (!strcmp(messageeraseescape, "@moon on") || !strcmp(messageeraseescape, "@moon off") ||
++      !strcmp(messageeraseescape, "@noenemy 1") || !strcmp(messageeraseescape, "@noenemy 0")) {
++    int on = !strcmp(messageeraseescape, "@moon on") || !strcmp(messageeraseescape, "@noenemy 1");
++    int enabled = on && CHAR_canToggleNoEnemy(index);
++    CHAR_setWorkInt(index, CHAR_WORKMOON_ON, enabled);
++    CHAR_talkToCli(index, -1, enabled ? "@NE 1" : "@NE 0", CHAR_COLORWHITE);
++    if (on && !enabled) CHAR_talkToCli(index, -1, "不遇敌需装备太阳神首饰或随身携带月亮首饰 Lv 3。", CHAR_COLORYELLOW);
+     return;
+   }
+@@ -1155,10 +1157,4 @@
+     snprintf(reply, sizeof(reply), "@CLOCK %d", gameDaySeconds());
+     CHAR_talkToAll(-1, reply, CHAR_COLORWHITE);
+-    return;
+-  }
+-  if (!strcmp(messageeraseescape, "@noenemy 1") || !strcmp(messageeraseescape, "@noenemy 0")) {
+-    int enabled = messageeraseescape[9] == '1';
+-    CHAR_setWorkInt(index, CHAR_WORKNOENEMY, enabled);
+-    CHAR_talkToCli(index, -1, enabled ? "@NE 1" : "@NE 0", CHAR_COLORWHITE);
+     return;
+   }
+--- a/server/gmsv/char/char_walk.c
++++ b/server/gmsv/char/char_walk.c
+@@ -572,5 +572,5 @@
+ #endif
+           {
+-            if (entflag && !CHAR_getWorkInt(char_index, CHAR_WORKNOENEMY)) {
++            if (entflag) {
+ #ifdef _Item_MoonAct
+               if (getEqRandenemy(enfd) > 0) {
+@@ -2059,5 +2059,5 @@
+ #endif
+ #endif
+-            if (entflag && !CHAR_getWorkInt(char_index, CHAR_WORKNOENEMY)) {
++            if (entflag) {
+ #ifdef _Item_MoonAct
+               if (getEqRandenemy(enfd) > 0) {

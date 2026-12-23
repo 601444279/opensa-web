@@ -876,7 +876,7 @@ export class PokedexWindow {
           this.onGoCatch(p, z, this.autoIdle);
           const tip = this.autoIdle
             ? `已把「${p.name}」加入定向抓，到了会自动开原地遇敌抓 ${p.name}`
-            : `已把「${p.name}」加入定向抓。到了开原地遇敌（F）+ 自动战斗就会自动抓 ${p.name}`;
+            : `已把「${p.name}」加入定向抓。到了开原地遇敌（Shift+F）+ 自动战斗就会自动抓 ${p.name}`;
           showBottomLine(tip);
         };
         go.onpointerenter = () => showBottomLine(`自动走到 ${z.label} (${z.x},${z.y})，并把「${p.name}」加入定向抓名单。`);

@@ -54,7 +54,7 @@ import { CompanionManager } from './companion/manager.ts';
 import { CompanionUI } from './companion/panel.ts';
 import { PERSONALITIES } from './companion/types.ts';
 import { ask } from './ui/windows.ts';
-import { noEnemy } from './ui/no_enemy.ts';
+import { noEnemy, noEnemyTip } from './ui/no_enemy.ts';
 import { VillageMarket } from './ui/market.ts';
 import { crowd } from './ui/crowd.ts';
 
@@ -272,7 +272,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       dialog.refreshExchange();
       lastQuestFlags = [end, now]; questUI?.setFlags(end, now, habitats, circuit?.daily, circuit?.gear, circuit?.angel, circuit?.circuitGear, circuit?.guildGear, circuit?.points, circuit?.rebirth); eachCm((m) => m.onQuestFlags(end, now)); },
     onStatus: (k) => {
-      if (k === 'I') { pokedexWin?.refreshCollection(); dialog.refreshExchange(); }
+      if (k === 'I') { noEnemy.sync(session.status.items); pokedexWin?.refreshCollection(); dialog.refreshExchange(); }
       if (k === 'E') world.setEncounterRate(session.status.encounter.min, session.status.encounter.max);
       if (k === 'N') syncParty();
       if (k === 'F') partyUI?.render();
@@ -617,8 +617,14 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     healers.push({ status: session.status, useMagic: (slot, t) => session.useMagic(slot, t), useItem: (slot, t) => { sound.playNo(212); session.useItem(slot, t); } });
     void quickHeal({ healers, inBattle: () => battle.active, say: (t) => chat.add(t), ...opt });
   };
-  noEnemy.attach({ talk: (t) => session.talk(t) });
-  if (!noEnemyHooked) { noEnemyHooked = true; noEnemy.onChange((v) => hudBar?.setNoEnemy(v)); }
+  noEnemy.attach((t) => session.talk(t));
+  if (!noEnemyHooked) {
+    noEnemyHooked = true;
+    noEnemy.onChange(v => {
+      hudBar?.setNoEnemy(v);
+      if (v) chat.add('已切换为不遇敌');
+    });
+  }
   idle.attach({
     world: { tile: () => world.idleTile(), canEncounter: (x, y) => world.idleCanEncounter(x, y), walkable: (x, y) => world.idleWalkable(x, y), walkTo: (x, y) => world.idleWalkTo(x, y), busy: () => world.idleBusy(), stayEncount: () => session.stayEncount(),
       prepareItems: (f, x, y) => prepare(questUI?.supplies(f, x, y, undefined, true)) },
@@ -731,8 +737,13 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     angel: () => session.angelCall(),
     action: () => actionWin?.toggle(),
     idle: () => idle.toggle(),
+    cycleEncounter: () => idle.cycleEncounter(),
     heal: () => doHeal(),
-    noEnemy: () => { if (!noEnemy.wanted && idle.on) idle.stop(''); noEnemy.set(!noEnemy.wanted); },
+    noEnemy: () => {
+      if (!noEnemy.available) { showBottomLine(noEnemyTip); chat.add(noEnemyTip); return; }
+      idle.stop('');
+      noEnemy.set(!noEnemy.wanted);
+    },
     // 12-17 老板：動作面板里常用的拆到顶上
     autoBattle: () => aiMode.set(!aiMode.on),
     autoCatch: () => { autoCatch.set(!autoCatch.on); showBottomLine(`自动捉宠${autoCatch.on ? '开了（自动战斗时生效）' : '关了'}`); },
@@ -881,7 +892,6 @@ async function enterGame(charName: string, face = 0) {
   session.status.face = face;
   mailWin?.setOwner(loggedUser, charName);   // 收到的信按账号+角色存在本机；服务端进游戏时就发名片表，所以要在登录前设好
   await session.charLogin(charName);
-  noEnemy.apply();
   inGame = true;
   stopBackground?.();
   stopBackground = backgroundClock(elapsed => {

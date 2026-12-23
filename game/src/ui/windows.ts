@@ -111,7 +111,7 @@ export class SystemWindow extends SkWindow {
       );
     } else if (this.page === 'keys') {
       this.body.replaceChildren(
-        line('F 原地遇敌　G 自动战斗'), line('M 静音　B 全队补血'), line('N 不遇敌　T 自动捉宠'),
+        line('F 轮换遇敌　G 自动战斗'), line('Shift+F 原地　N 不遇敌'), line('M 静音　B 补血　T 捉宠'),
         line('C 状况　P 宠物　I 道具'), line('Q 任务　L 图鉴　J 地图'), line('K 传送　O 动作　H 画质'),
         line('回车 对话或聊天'), line('方向键选项　Esc 返回'),
         opt('回上一页', go('main'), 'aqua'),
