@@ -112,6 +112,7 @@ export function petCommand(skills: PetSkill[], myNo: number, units: Iterable<Uni
           if (r.target === 'self' && u !== owner || r.target === 'pet' && u !== pet ||
               r.target === 'people' && u.no % 10 >= 5 || r.target === 'pets' && u.no % 10 < 5) return false;
           if (k.target === 0 && u !== pet || k.target === 5 && u !== owner) return false;
+          if (g === '治疗' && r.source && r.percent === 100) return true;
           const c = claim(u.no);
           return g === '治疗' ? u.hp < u.maxHp*r.percent/100 && !c.heal && !c.petHeal : (u.flags ?? 0) & mask & ~c.cure;
         }).sort((a,b) => a.hp/a.maxHp - b.hp/b.maxHp);

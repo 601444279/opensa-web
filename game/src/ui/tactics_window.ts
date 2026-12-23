@@ -141,7 +141,7 @@ export function openTactics(roles: Role[], aiWin: AiSettingWindow) {
       }
       const mana = a==='mp';
       if (capture) cond.textContent='抓宠一次';
-      else if (a === 'protect' && r.source) number('血低于（100 常驻）',r.percent===100?'常驻':'血<','percent',1,100);
+      else if ((a === 'protect' || a === '治疗') && r.source) number('血低于（100 常驻）',r.percent===100?'常驻':'血<','percent',1,100);
       else if (threshold.includes(a)) number(mana?'气低于':a==='guard'?'血低于（100 常驻）':'血低于',mana?'气<':'血<','percent',1,100);
       if (offensive.includes(a) || a==='group') number(a==='group'?'至少伤员数':'至少敌人数',a==='group'?'伤≥':'敌≥','count',a==='群攻'?2:1,10);
       if (!cond.childNodes.length) cond.textContent=a==='revive'?'倒地':a==='mirror'?'缺镜子':friendly.includes(a)?'异常':'—';

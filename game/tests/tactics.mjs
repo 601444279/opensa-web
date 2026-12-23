@@ -408,6 +408,51 @@ test('日常和 Boss 点名嗜血优先于攻击，自动补气仍保护血线',
     assert.equal(run(49),'J|1|A');
   }
 });
+test('指定水灵滋润 100 常驻，满血、已有治疗也不普攻，换宠和普通血线照旧',()=>{
+  const team=[unit(0),unit(5),unit(10)];
+  const water=[normal,{id:602,slot:2,target:2,field:1}];
+  const run=(moves=water)=>petCommand(moves,0,team,10,false,0,'水魔');
+  selectRole('test','水魔');
+  const b=loadBook();
+  for(const en of [1,6]){
+    battleKind.fromOwner(en);
+    const row={...rule('治疗',100,'all'),source:'602'};
+    b.pets[battleKind.plan]=[row];
+    saveBook(b);
+    team[0].hp=100;
+    assert.equal(run(),'W|2|14');
+    team[0].hp=80;
+    assert.equal(run(),'W|2|14');
+    assert.equal(run([normal]),'W|0|A');
+    row.percent=70;
+    saveBook(b);
+    assert.equal(run(),'W|0|A');
+  }
+});
+
+test('日常回合按顺序发出群补、嗜血或攻击，水魔每轮群补',async t=>{
+  const { aiMode }=await import('../src/ui/ai_mode.ts');
+  t.mock.getter(aiMode,'on',()=>true);
+  selectRole('test','实战指令');
+  const b=loadBook(), s=status('实战指令'), sent=[];
+  b.people[1]=[rule('group',70,'people'),{...rule('mp',50,'self'),source:'P11'},rule('magic',100,'weak')];
+  b.pets[1]=[{...rule('治疗',100,'all'),source:'602'}];
+  saveBook(b);
+  s.proSkills=[{id:11,use:1,slot:3,mp:0,level:100}];
+  s.magics.push(spell(4,'攻击','',9));
+  s.petSkills=[[normal,{id:602,slot:2,target:2,field:1}]];
+  const me=unit(0), units=new Map([me,unit(5),unit(10)].map(u=>[u.no,u]));
+  const ui=Object.assign(Object.create(BattleUI.prototype),{status:s,units,myNo:0,bpFlag:0,
+    turn:-1,aiFirst:true,onCommand:c=>sent.push(c),sub:{replaceChildren(){}},stopCountdown(){},log(){},render(){}});
+  battleKind.fromOwner(1);
+  for(const [turn,hp,mp,cmd] of [[0,65,49,'J|2|14'],[1,80,49,'P|3|0'],[2,65,0,'P|3|0'],[3,100,50,'J|4|A']]){
+    me.hp=hp; ui.mp=mp;
+    ui.process('BA|0|'+turn);
+    assert.deepEqual(sent.splice(0),[cmd,'W|2|14']);
+  }
+  battleKind.end();
+});
+
 test('点名全体补血按当前血量判断，未指定的群补仍避免重复，缺气时按下一条换气',()=>{
   selectRole('test','双法师');
   const book=loadBook(), group={...rule('group',90,'people',2),source:'J恩惠的精灵 Lv4'};

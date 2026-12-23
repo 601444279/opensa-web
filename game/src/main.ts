@@ -517,7 +517,9 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     void (kind === 'pet' ? sender.takePet(slot, recipient) : sender.takeItem(slot, false, recipient)).then(say);
   };
   panels.onGivePet = (no, to) => { void cmOf(to)?.givePet(no).then(say); };
-  panels.onDropPet = (no) => { act().dropPet(no); };
+  panels.onDropPet = (member, no) => {
+    (member === 'self' ? session : cmOf(member)?.session)?.dropPet(no);
+  };
   panels.onDropItem = (slot) => { act().dropItem(slot); };
   // 12-16 老板：一键整理背包，连伙伴身上的一起（ui/bag_clean.ts）
   panels.onPileBag = () => {

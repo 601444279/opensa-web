@@ -137,7 +137,7 @@ export class Panels {
   /** 用道具；target 照原版 ID 包：0 自己、1~5 第几只宠物（+1）、6~10 第几个队友（+6）（server gmsv_server_recv.c Callfromcli_Util_getTargetCharaindex） */
   onUseItem: (slot: number, target?: number) => void = () => {};
   /** 把宠物丢在地上 */
-  onDropPet: (no: number) => void = () => {};
+  onDropPet: (member: string, no: number) => void = () => {};
   onMoveItem: (from: number, to: number) => void = () => {};
   onSelectPet: (no: number) => void = () => {};
   /** 骑上第 no 只宠物；-1 是下来 */
@@ -574,7 +574,6 @@ export class Panels {
     };
     box.append(b);
   }
-  /** 宠物状况页的「丢宠物」：丢在脚下（原版宠物窗把宠物拖出去丢），先问一句。12-16 老板：原来和「宠物技能」同一行压住了，挪到右上「更改姓名」那一行的右边（下面两行都没空位） */
   /** 伙伴的宠物转生（12-17 老板）：看伙伴的宠物时，80 级以上、转过不到两次的出这颗钮，与更改姓名同排 */
   private compPetTransBtn(box: HTMLElement, slot: number, pet: { level: number; transmigration?: number; name: string; freeName: string }) {
     if (pet.level < 80 || (pet.transmigration ?? 0) > 1) return;   // 一转、二转都行（二转要老板领过第二只玛蕾菲雅，服务端查）
@@ -597,11 +596,11 @@ export class Panels {
   }
 
   private dropPetBtn(box: HTMLElement, slot: number, name: string) {
-    const b = imgButton(99114, null, 232, 69, 'abs', '丢宠物', '', () => {}) as HTMLButtonElement;
+    const member = this.viewing, status = this.status, pet = status.pets[slot];
+    // 伙伴的转生按钮在改名右侧，丢宠物放在它上方。
+    const b = imgButton(99114, null, member === 'self' ? 232 : 200, member === 'self' ? 69 : 42, 'abs', '丢宠物', '', () => {});
     b.classList.add('sk-drop-pet');
-    const item = this.status.items[slot];
-    const ore = name === '阿斯玛鲁矿石';
-    b.title = ore ? '矿石丢弃后会消失' : `把「${name}」丢在脚下（丢了别人也能捡）`;
+    b.title = `把「${name}」丢在脚下（丢了别人也能捡）`;
     const p = this.status.player;
     if (p.ridePetNo === slot) { b.disabled = true; b.title = '骑着的宠物不能丢，先下来'; }
     else if (this.status.battlePet === slot) { b.disabled = true; b.title = '出战的宠物不能丢，先换下来'; }
@@ -609,7 +608,12 @@ export class Panels {
       e.stopPropagation();
       if (b.disabled) return;
       this.lastXY = [e.clientX, e.clientY];
-      this.popPick(`把「${name}」丢在地上？`, [['丢掉', () => this.onDropPet(slot)], ['算了', () => {}]]);
+      this.popPick(`把「${name}」丢在地上？`, [['丢掉', () => {
+        if (member !== this.viewing || status !== this.status || this.petNo !== slot) return;
+        if (member !== 'self' && this.statusOf(member) !== status) return;
+        if (!pet || status.pets[slot] !== pet || (pet.freeName || pet.name) !== name) return;
+        if (status.player.ridePetNo !== slot && status.battlePet !== slot) this.onDropPet(member, slot);
+      }], ['算了', () => {}]]);
     };
     box.append(b);
   }
@@ -1101,8 +1105,8 @@ export class Panels {
       k.btn(26043, null, 152, 312, '回上一页', '回到宠物一览', () => { if (this.nameMode?.mode === 'pet') this.closeName(true); this.petPage = 'list'; this.renderPets(); });
       box.append(growthStrip(pet, () => { if (this.petPage === 'status' && !this.petBox.hidden) this.renderPets(); }));
       this.transferBtn(box, 'pet', this.petNo, pet.freeName || pet.name);
-      if (!this.viewingCompanion) this.dropPetBtn(box, this.petNo, pet.freeName || pet.name);
-      else this.compPetTransBtn(box, this.petNo, pet);
+      this.dropPetBtn(box, this.petNo, pet.freeName || pet.name);
+      if (this.viewingCompanion) this.compPetTransBtn(box, this.petNo, pet);
       return;
     }
     // 宠物技能（26130）：七条技能栏（26131~），名字一行一个，指着的那条下面写说明；加工、料理这类平时用的技能点了选道具合成
