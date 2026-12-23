@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+globalThis.location = { port: '5280' };
+globalThis.window = { setInterval: () => 1 };
+globalThis.localStorage = { getItem: () => null };
+const { BattleUI, parseBC } = await import('../src/ui/battle.ts');
+const { CompanionBrain } = await import('../src/companion/brain.ts');
+const { aiMode } = await import('../src/ui/ai_mode.ts');
+
+function team(count = 5) {
+  const bc = 'BC|0|' + Array.from({length: 11}, (_, i) =>
+    i.toString(16) + '|角色' + i + '||1|5A|100|100|0|0||0|0|0|').join('');
+  const sent = Array.from({length: count}, () => []);
+  const status = i => ({player: {name:'角色'+i}, battlePet: i, petSkills: [], pets: [], items: [], magics: []});
+  const ui = Object.assign(Object.create(BattleUI.prototype), {
+    partnerPicks:new WeakMap(), active:true, turn:-1, phase:'none', myNo:0, mp:20, bpFlag:0, status:status(0),
+    units:new Map(parseBC(bc).map(u => [u.no,u])), cnt:{}, sub:{replaceChildren(){}},
+    render(){}, log(){}, tick(){}, onCommand: cmd => sent[0].push(cmd),
+  });
+  const brains = sent.slice(1).map((out, i) => {
+    const brain = new CompanionBrain({status:status(i+1), battleCommand:cmd => out.push(cmd)}, () => '角色0');
+    brain.onManualReady = () => ui.partnerReady();
+    brain.onEncounter(6);
+    brain.onBattleLine('BP|'+(i+1)+'|0|15');
+    brain.onBattleLine(bc);
+    return brain;
+  });
+  ui.takePartner = turn => {
+    for (const b of brains) { const next = b.takeManual(turn); if (next) return next; }
+  };
+  return {ui, brains, sent};
+}
+
+test('五人五宠共用两分钟，伙伴先到，重复 BA 不重复出招', () => {
+  const {ui, brains, sent} = team();
+  for (const b of brains) { b.onBattleLine('BA|0|0'); b.onBattleLine('BA|0|0'); }
+  const now = Date.now();
+  ui.process('BA|0|0');
+  const deadline = ui.cntEnd;
+  assert.ok(deadline >= now+120000 && deadline <= Date.now()+120000);
+  for (let i=0; i<5; i++) {
+    assert.equal(ui.actorNo, i);
+    assert.equal(ui.s.battlePet, i);
+    assert.equal(ui.actorMp, i ? 21 : 20);
+    assert.equal(ui.phase,'player');
+    ui.debugClickUnit(10);
+    assert.equal(ui.phase,'pet');
+    ui.commit('W|'+i+'|A');
+    assert.equal(ui.cntEnd, deadline);
+    assert.deepEqual(sent[i], ['H|A','W|'+i+'|A']);
+  }
+  assert.equal(ui.phase,'none');
+  assert.equal(ui.actorNo,0);
+});
+
+test('伙伴晚到、超时只补未选的人宠', () => {
+  const {ui, brains, sent} = team(4);
+  ui.process('BA|0|0');
+  ui.commit('G'); ui.commit('W|0|A');
+  brains[0].onBattleLine('BA|0|0');
+  ui.commit('G');
+  brains[1].onBattleLine('BA|0|0');
+  ui.timeUp();
+  brains[2].onBattleLine('BA|0|0');
+  assert.deepEqual(sent,[['G','W|0|A'],['G','W|FF|FF'],['N','W|FF|FF'],['N','W|FF|FF']]);
+});
+
+test('中途切自动不重复发人物指令，缺席的宠物待机', () => {
+  const {ui, brains, sent} = team(2);
+  ui.units.delete(5);
+  ui.process('BA|0|0');
+  brains[0].onBattleLine('BA|0|0');
+  ui.commit('G'); ui.commit('G');
+  aiMode.set(true);
+  try { ui.switchToAuto(); } finally { aiMode.set(false); }
+  assert.deepEqual(sent[0],['G','W|FF|FF']);
+  assert.equal(sent[1].length,2);
+  assert.match(sent[1][1],/^W\|/);
+  assert.equal(ui.phase,'none');
+});

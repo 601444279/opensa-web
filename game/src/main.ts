@@ -431,6 +431,9 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     }),
   });
   battle.onCatchBlocked = msg => { chat.add(msg); showBottomLine(msg); };
+  battle.takePartner = turn => {
+    for (const m of companionMgrs) { const actor = m.takeManual(turn); if (actor) return actor; }
+  };
   battle.onCommand = (c) => { battleLog.push('> ' + c); session.battleCommand(c); };
   let bagFullSaid = 0;
   let returning = new Set<CompanionManager>();
@@ -930,7 +933,7 @@ async function enterGame(charName: string, face = 0) {
       wsUrl,
       ownerUser: loggedUser,
       ownerChar: charName,
-      ownerSession: session, catchTeam: battle.catchTeam,
+      ownerSession: session, catchTeam: battle.catchTeam, onManualReady: () => battle.partnerReady(),
       ownerFloor: () => world.miniInfo()?.floor ?? 0,
       ownerPos: () => { const s = world.miniInfo()?.self; return s ? { x: s.x, y: s.y } : { x: session.pos.x, y: session.pos.y }; },
       walkable: (x, y) => world.idleWalkable(x, y),

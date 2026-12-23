@@ -1,0 +1,81 @@
+--- a/server/gmsv/include/battle.h
++++ b/server/gmsv/include/battle.h
+@@ -492,6 +492,7 @@
+   int battle_index; /* バトル番号  (战斗编号) */
+   int mode;         /* バトルモード  (战斗模式) */
+   int type;         /* 战斗类型 (0:PVE)(1:DUEL)(2:PVP) */
++  int bossEncounter; /* EN 6 */
+   int dpbattle;     /* DPバトルか?  (是否DP战斗) */
+   int norisk;       /* 死んでもリスクのないバトルか?  (死亡也无风险的战斗) */
+   unsigned int fixedTargets; /* attackers that must skip instead of retargeting */
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -670,6 +670,7 @@
+   pBattle->use = TRUE;
+   pBattle->mode = BATTLE_MODE_INIT;
+   pBattle->turn = 0;
++  pBattle->bossEncounter = 0;
+   pBattle->dpbattle = 0;
+   pBattle->norisk = 0;
+   pBattle->flg = 0;
+@@ -2297,7 +2298,8 @@
+   BattleArray[battle_index].Side[1].type = BATTLE_S_TYPE_ENEMY;
+   BattleArray[battle_index].leaderindex = char_index;
+   BattleArray[battle_index].type = BATTLE_TYPE_P_vs_E;
+-  BattleArray[battle_index].createindex = npcindex; /* PvE */
++  BattleArray[battle_index].createindex = npcindex;
++  BattleArray[battle_index].bossEncounter = TRUE;
+   BATTLE_EnemyStart(battle_index, char_index, 1);
+   BattleArray[battle_index].field_no = field_no;
+   BattleArray[battle_index].BattleFloor = CHAR_getInt(char_index, CHAR_FLOOR);
+@@ -2489,7 +2491,8 @@
+   BattleArray[battle_index].Side[1].type = BATTLE_S_TYPE_ENEMY;
+   BattleArray[battle_index].leaderindex = char_index;
+   BattleArray[battle_index].type = BATTLE_TYPE_P_vs_E;
+-  BattleArray[battle_index].createindex = npcindex; /* PvE */
++  BattleArray[battle_index].createindex = npcindex;
++  BattleArray[battle_index].bossEncounter = TRUE;
+   BATTLE_EnemyStart(battle_index, char_index, 1);
+   BattleArray[battle_index].field_no = field_no;
+   BattleArray[battle_index].BattleFloor = CHAR_getInt(char_index, CHAR_FLOOR);
+@@ -2725,7 +2728,8 @@
+   BattleArray[battle_index].Side[1].type = BATTLE_S_TYPE_ENEMY;
+   BattleArray[battle_index].leaderindex = char_index;
+   BattleArray[battle_index].type = BATTLE_TYPE_P_vs_E;
+-  BattleArray[battle_index].createindex = npcindex; /* PvE */
++  BattleArray[battle_index].createindex = npcindex;
++  BattleArray[battle_index].bossEncounter = mode == 1;
+   BATTLE_EnemyStart(battle_index, char_index, mode);
+   BattleArray[battle_index].field_no = field_no;
+   BattleArray[battle_index].BattleFloor = CHAR_getInt(char_index, CHAR_FLOOR);
+@@ -3622,18 +3626,11 @@
+     }
+   }
+ 
+-  if (BeOk > 0) {
+ #ifdef _BATTLECOMMAND_TIME
+-    if (BattleArray[battle_index].PartTime <= 0) {
+-      // 如果战役中有任一人执行指令, 则延迟时间设为120秒
+-      BattleArray[battle_index].PartTime = (int)time(NULL) + 120;
+-    }
+-#endif
+-  } else {
+-    if (BattleArray[battle_index].PartTime <= 0) {
+-      BattleArray[battle_index].PartTime = (int)time(NULL) + 99;
+-    }
+-  }
++  /* Allow for client entry and action playback before the 120s command window. */
++  if (BattleArray[battle_index].PartTime <= 0)
++    BattleArray[battle_index].PartTime = (int)time(NULL) + 150;
++#endif
+   return iRet;
+ }
+ 
+@@ -4498,6 +4495,7 @@
+   /* Snapshot before Exit restores HP. Escapes leave empty slots. */
+   int homeFl = 0, homeX = 0, homeY = 0, wipe = FALSE;
+   if (BattleArray[battle_index].type == BATTLE_TYPE_P_vs_E &&
++      (!BattleArray[battle_index].bossEncounter || BattleArray[battle_index].dpbattle) &&
+       !BattleArray[battle_index].norisk && BattleArray[battle_index].winside == 1 &&
+       BATTLE_CountAlive(battle_index, 0) == 0) {
+     for (i = 0; i < BATTLE_ENTRY_MAX; ++i) {

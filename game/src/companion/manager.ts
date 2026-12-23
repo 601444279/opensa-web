@@ -34,6 +34,7 @@ export interface CompanionHost {
   ownerUser: string;
   ownerChar: string;
   ownerSession: Session;
+  onManualReady?: () => void;
   catchTeam?: CompanionBrain['catchTeam'];
   ownerFloor: () => number;
   ownerPos: () => { x: number; y: number };
@@ -243,6 +244,7 @@ export class CompanionManager {
   /** 伙伴的连线（在线时）：人物、宠物、道具窗切到伙伴时，直接拿它的状态、用它发换装/出战/骑乘 */
   get session(): Session | null { return this.online ? this.comp : null; }
 
+  takeManual(turn: number) { return this.brain?.takeManual(turn); }
   get battleMp() { return this.brain?.battleMp; }
   get battleLog(): string[] { return this.brain?.log ?? []; }
 
@@ -478,6 +480,7 @@ export class CompanionManager {
       },
     });
     const brain = new CompanionBrain(s, () => this.host.ownerChar);
+    brain.onManualReady = this.host.onManualReady;
     brain.catchTeam = this.host.catchTeam;
     brain.onPetMissing = name => {
       this.host.onCompStatus?.('K');
