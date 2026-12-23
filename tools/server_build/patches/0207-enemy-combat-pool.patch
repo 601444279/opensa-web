@@ -1,0 +1,604 @@
+--- /dev/null
++++ b/server/gmsv/battle/enemy_pool.h
+@@ -0,0 +1,170 @@
++/* Combat IDs from petskill2.txt and magic.txt. Conditional and story moves never enter the general lottery. */
++static const int petForce[] = {
++  3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 30, 31, 39, 40, 41,
++  42, 50, 51, 52, 53, 54, 120, 121, 150, 151, 152, 503, 504, 505, 515,
++  518, 519, 520, 521, 541, 543, 544, 545, 546, 547, 548, 549, 550, 551, 566,
++  568, 569, 570, 571, 588, 589, 596, 605, 615, 616, 623, 640, 651, 652, 655,
++  656, 657, 659, 665, 666, 670, 671, 697, 698, 699, 700, 718, 825, 826, 827,
++  828, 829, 830, 853, 878, 896, 898, 913,
++};
++static const int petConditional[] = {
++  20, 21, 22, 210, 609, 610, 611, 625, 636, 824, 890,
++};
++static const int petFast[] = {
++  60, 61, 113, 114, 212, 506, 507, 508, 513, 517, 542, 558, 577, 578, 590,
++  595, 617, 618, 620, 621, 674, 707, 711, 831, 847, 851, 857, 865, 874, 875,
++  889, 914,
++};
++static const int petControl[] = {
++  80, 90, 100, 110, 111, 112, 509, 510, 511, 512, 514, 559, 560, 575, 576,
++  579, 580, 586, 594, 627, 629, 672, 673, 708, 709, 710, 712, 733, 833, 876,
++  877, 897,
++};
++static const int petSpell[] = {
++  301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315,
++  316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 552, 553, 554, 555, 556,
++  557, 565, 587, 600, 601, 603, 604, 612, 630, 632, 658, 660, 662, 663, 675,
++  676, 677, 678, 679, 701, 702, 703, 704, 705, 724, 725, 728, 790, 791, 792,
++  793, 800, 801, 802, 803, 804, 805, 806, 807, 808, 809, 810, 811, 834, 836,
++  837, 844, 854, 855, 856, 884, 886, 887, 892, 893, 894, 899, 900, 901, 902,
++  903, 904, 905, 906, 907, 908, 909, 910, 911, 912,
++};
++static const int petSpecial[] = {
++  500, 501, 502, 582,
++};
++static const int petMulti[] = {
++  516, 561, 562, 563, 564, 567, 613, 619, 624, 633, 634, 638, 641, 649, 650,
++  653, 654, 664, 667, 668, 669, 713, 714, 715, 716, 719, 720, 721, 812, 813,
++  814, 815, 816, 817, 818, 819, 820, 821, 822, 823, 832, 838, 839, 840, 841,
++  842, 845, 848, 849, 850, 852, 859, 860, 861, 862, 863, 864, 866, 867, 868,
++  869, 870, 871, 872, 879, 880, 881, 882, 883, 888, 891, 895,
++};
++static const int petClean[] = {
++  522, 583, 584, 591, 592, 593, 637, 648,
++};
++static const int petHeal[] = {
++  523, 573, 585, 602, 645, 646, 661, 717, 726, 794, 835, 843, 846, 873, 885,
++};
++static const int spiritHeal[] = {
++  0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16, 17, 18,
++  19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
++};
++static const int spiritRevive[] = {
++  50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 280, 290, 300,
++};
++static const int spiritClean[] = {
++  60, 61, 70, 71, 80, 81, 90, 91, 100, 101, 110, 111, 120, 121, 402,
++  403, 404, 405, 406, 407, 408, 409, 411,
++};
++static const int spiritStatus[] = {
++  130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 150, 151, 152, 153, 154,
++  155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169,
++  170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184,
++  185, 186, 187, 188, 189, 390, 391, 397, 398, 412, 413, 414, 415, 416, 423,
++  424, 425, 426, 427, 428, 429, 430, 431, 432, 433, 434, 435, 436, 437, 438,
++  439, 440, 441, 442, 443, 444, 445, 446, 447, 448, 449, 463, 464, 465, 466,
++  467, 468, 469,
++};
++static const int spiritField[] = {
++  190, 191, 192, 193, 194, 195, 200, 201, 202, 203, 204, 205, 210, 211, 212,
++  213, 214, 215, 220, 221, 222, 223, 224, 225, 230, 240, 241,
++};
++static const int spiritDefend[] = {
++  250, 251, 252, 253, 254, 255, 260, 261, 262, 263, 264, 265, 270, 271, 272,
++  273, 274, 275, 392, 393, 417, 418, 419, 420, 421, 422, 460, 461,
++};
++static const int spiritAttack[] = {
++  301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315,
++  316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 356, 357, 358, 359, 360,
++  394, 395, 396, 470, 471, 472, 473, 474, 475, 476, 477, 480, 481, 482, 483,
++  484, 490, 491, 492, 493, 500, 501, 502, 503, 504, 505, 506, 507, 510, 511,
++  512, 513, 514, 520, 521, 522, 523, 530, 531, 532, 533, 534, 535, 536, 537,
++  540, 541, 542, 543, 544, 550, 551, 552, 553, 560, 561, 562, 563, 564, 565,
++  566, 567, 570, 571, 572, 573, 574, 580, 581, 582, 583, 637, 638, 639, 640,
++  641, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654, 655,
++  656, 657, 658, 660, 661, 662, 663, 664, 665, 667,
++};
++
++#include "magic_base.h"
++#define POOL_PICK(list) ((list)[RAND(0,(int)arraysizeof(list)-1)])
++static int PoolHas(const int *list, int size, int id) {
++  for (int i=0; i<size; ++i) if (list[i]==id) return TRUE;
++  return FALSE;
++}
++#define POOL_HAS(list,id) PoolHas(list,arraysizeof(list),id)
++
++static int EnemyRow(int no) {
++  return no < SIDE_OFFSET/2 ? TARGET_SIDE_0_B_ROW : TARGET_SIDE_0_F_ROW;
++}
++
++/* Cleanses must match the ailment. The first six use original status effects. */
++static int EnemyAilment(int ci) {
++  static const int keys[] = {CHAR_WORKPOISON,CHAR_WORKPARALYSIS,CHAR_WORKSTONE,
++    CHAR_WORKCONFUSION,CHAR_WORKDRUNK,CHAR_WORKSLEEP,CHAR_WORKDEEPPOISON,
++    CHAR_WORKBARRIER,CHAR_WORKNOCAST,CHAR_WORKWEAKEN};
++  for (int i=0;i<10;i++) if (CHAR_getWorkInt(ci,keys[i])>0) return i;
++  return -1;
++}
++static int EnemyCure(int ci, int human) {
++  int condition = EnemyAilment(ci);
++  if (condition < 0) return -1;
++  if (human) {
++    const int start[] = {70,80,90,100,110,120,402,404,406,408};
++    if (condition==8 && RAND(0,1)) return 411;
++    if (condition<6 && RAND(0,1)) return 60+RAND(0,1);
++    return start[condition]+RAND(0,1);
++  }
++  if (condition<6) {
++    const int choices[] = {522,592,637,648};
++    return POOL_PICK(choices);
++  }
++  const int extra[] = {584,591,583,593};
++  return extra[condition-6];
++}
++
++/* Same per-actor budget as equipment spirits. No inventory or MP mutation. */
++static int EnemyCast(BATTLE *b, int ci, int self, int id, int to, int cost,
++                     int friendly, struct B_AI_RESULT *r) {
++  BATTLE_ENTRY *e=&b->Side[1].Entry[self-SIDE_OFFSET];
++  int index=MAGIC_getMagicArray(id);
++  if (index<0 || !MAGIC_getMagicFuncPointer(MAGIC_getChar(index,MAGIC_FUNCNAME)) ||
++      CHAR_getWorkInt(ci,CHAR_WORKNOCAST) || e->spiritSpent+cost>12*b->enemyTier) return FALSE;
++  int kind=MAGIC_getInt(index,MAGIC_TARGET);
++  int group=kind==3 || kind==4 || kind==8 || kind==10 || kind==11 || kind==2;
++  int control=POOL_HAS(spiritStatus,id);
++  if (group && (b->enemyTier<4 || b->turn<b->nextArea)) return FALSE;
++  if (control && (b->turn<b->nextControl || EnemyDisabled(b->Side[0].Entry[to].char_index))) return FALSE;
++  if (POOL_HAS(spiritHeal,id)) {
++    if (e->spiritHeals>=2 || (kind==0 && to!=self)) return FALSE;
++    ++e->spiritHeals;
++  }
++  if (POOL_HAS(spiritRevive,id)) {
++    if (b->revived || b->enemyTier<5) return FALSE;
++    b->revived=1;
++  }
++  if (group) {
++    b->nextArea=b->turn+2;
++    to=kind==10 ? EnemyRow(to) : friendly ? TARGET_SIDE_1 : TARGET_SIDE_0;
++  }
++  if (control) b->nextControl=b->turn+3;
++  e->spiritSpent+=cost;
++  r->command=BATTLE_COM_JYUJYUTU;
++  r->target=to;
++  CHAR_SETWORKINT_LOW(ci,CHAR_WORKBATTLECOM3,id);
++  CHAR_SETWORKINT_HIGH(ci,CHAR_WORKBATTLECOM3,ENEMY_VIRTUAL_CAST);
++  return TRUE;
++}
++
++static int EnemyExtraSpirit(BATTLE *b,int ci,int self,int hp,struct B_AI_RESULT *r) {
++  int tier=b->enemyTier, roll=RAND(0,9), id, friend=FALSE;
++  if (hp<=55 && roll<4) {
++    friend=TRUE;
++    id=tier==6 ? POOL_PICK(spiritHeal) : RAND(0,tier-3)+10;
++  } else if (roll<2 && tier>=5) {
++    friend=TRUE;
++    id=POOL_PICK(spiritDefend);
++  } else if (roll<3 && tier>=4) id=POOL_PICK(spiritField);
++  else if (roll<6) id=tier>=5 ? POOL_PICK(spiritStatus) : 130+RAND(0,2);
++  else id=tier==6 ? POOL_PICK(spiritAttack) : 301+6*RAND(0,3)+RAND(0,tier-3);
++  return EnemyCast(b,ci,self,id,friend ? self : r->target,12,friend,r);
++}
+--- a/server/gmsv/battle/enemy_policy.h
++++ b/server/gmsv/battle/enemy_policy.h
+@@ -80,12 +80,15 @@
+          CHAR_getWorkInt(ci, CHAR_WORKPARALYSIS) || CHAR_getWorkInt(ci, CHAR_WORKCONFUSION);
+ }
+ 
++#include "enemy_pool.h"
++
+ /* Use original item templates for spells and cost. Only inspect self, the
+    original target, or a fallen ally. No additional target selection for attacks. */
+ static int EnemySpirit(BATTLE *b, int ci, int self, int hp, int target, struct B_AI_RESULT *r) {
+   int tier = b->enemyTier;
+   if (tier < 3 || !EnemyHuman(ci) || CHAR_getWorkInt(ci, CHAR_WORKNOCAST)) return FALSE;
+   BATTLE_ENTRY *e = &b->Side[1].Entry[self - SIDE_OFFSET];
++  if (RAND(0,2)==0 && EnemyExtraSpirit(b,ci,self,hp,r)) return TRUE;
+   int role = CHAR_getInt(ci, CHAR_PETID) % 3;
+   int items[] = {role == 0 ? 1453 : 2605, role == 1 ? 2493 : role == 2 ? 2606 : 2520,
+                  role == 2 ? 2489 : 2551};
+--- a/server/gmsv/battle/boss_tactics.h
++++ b/server/gmsv/battle/boss_tactics.h
+@@ -58,14 +58,19 @@
+ }
+ 
+ /* Slots identify the creature's moves. Only sensitive actions require explicit enablement. */
++/* An enabled legacy slot must not bypass the combat-only filter. */
++static int EnemyPetAllowed(int id) {
++  return POOL_HAS(petForce,id) || POOL_HAS(petFast,id) || POOL_HAS(petSpell,id) ||
++         POOL_HAS(petControl,id) || POOL_HAS(petMulti,id) || POOL_HAS(petConditional,id) ||
++         POOL_HAS(petSpecial,id) || POOL_HAS(petHeal,id) || POOL_HAS(petClean,id);
++}
++
+ static int EnemyNative(int ci, const int *enabled) {
+   int choice = 0, count = 0;
+   for (int i = 0; i < CHAR_MAXPETSKILLHAVE; ++i) {
+     int id = CHAR_getPetSkill(ci, i);
+     if (id == 65) id = 10; /* undefined move on 2638-2640 */
+-    if (id <= 2 || id == 200 || id == 201 || id == 540 || id == 572 ||
+-        id == 622 || id == 644 || PETSKILL_getPetskillArray(id) < 0) continue;
+-    if (!enabled[i] && (id == 130 || id == 140 || id == 211 || id == 608)) continue;
++    if (!EnemyPetAllowed(id)) continue;
+     ++count;
+     if (RAND(1, count) == 1) choice = id;
+   }
+@@ -161,16 +166,35 @@
+     skill = variants[((b->turn - 1) / 3) % 3];
+   }
+   if (ci == boss && id == 1801 && skill == 90 && (b->turn / 3) % 2) skill = 110;
+-  if (skill == 500 || skill == 501 || skill == 602 || skill == 645 || skill == 717) {
+-    int needed = 0;
+-    for (int i = 0; i < BATTLE_ENTRY_MAX; ++i) {
+-      int ally = b->Side[1].Entry[i].char_index;
++  if (!EnemyPetAllowed(skill)) skill=10;
++  int allyTarget=-1;
++  if (skill==500 || skill==501 || POOL_HAS(petHeal,skill) || POOL_HAS(petClean,skill)) {
++    int clean=POOL_HAS(petClean,skill), lowest=skill==501 ? 66 : 100;
++    for (int i=0;i<BATTLE_ENTRY_MAX;i++) {
++      int ally=b->Side[1].Entry[i].char_index;
+       if (!CHAR_CHECKINDEX(ally)) continue;
+-      if (skill == 500 ? CHAR_getFlg(ally, CHAR_ISDIE) :
+-          (!CHAR_getFlg(ally, CHAR_ISDIE) && CHAR_getInt(ally, CHAR_HP) > 0 &&
+-           BossHP(ally) < (skill == 501 ? 66 : 100))) needed = 1;
+-    }
+-    if (!needed || (skill == 500 && b->revived) || (skill != 500 && entry->spiritHeals >= 2)) skill = 10;
++      if (skill==500) {
++        if (CHAR_getFlg(ally,CHAR_ISDIE)) { allyTarget=SIDE_OFFSET+i; break; }
++        continue;
++      }
++      if (CHAR_getFlg(ally,CHAR_ISDIE) || CHAR_getInt(ally,CHAR_HP)<=0) continue;
++      if (clean) {
++        int cond=EnemyAilment(ally);
++        if (cond<0 || (cond<6 ? skill==522 || skill==592 || skill==637 || skill==648 :
++            skill==EnemyCure(ally,FALSE))==FALSE) continue;
++        allyTarget=SIDE_OFFSET+i;
++        break;
++      }
++      if (skill==573 && (ally==ci || BossHP(ci)<=60)) continue;
++      if (BossHP(ally)<lowest && BATTLE_NeedsHeal(bi,SIDE_OFFSET+i)) {
++        lowest=BossHP(ally);
++        allyTarget=SIDE_OFFSET+i;
++      }
++    }
++    if (muted || allyTarget<0 || (skill==500 ? b->revived : !clean && entry->spiritHeals>=2)) {
++      skill=10;
++      allyTarget=-1;
++    }
+   }
+   if (skill == 502) {
+     int freeSlot = 0;
+@@ -178,24 +202,53 @@
+       if (b->Side[1].Entry[i].char_index < 0) freeSlot = 1;
+     if (!freeSlot || b->bossSummoned) skill = 10;
+   }
+-  int control = skill == 80 || skill == 90 || skill == 100 || skill == 110 || skill == 111 || skill == 580 || skill == 559;
++  int slot=PETSKILL_getPetskillArray(skill);
++  if (slot<0) return FALSE;
++  int type=PETSKILL_getInt(slot,PETSKILL_TARGET);
++  int control = POOL_HAS(petControl,skill) || POOL_HAS(petMulti,skill) ||
++                skill==625 || skill==636 || skill==824 || skill==890;
+   int poison = skill == 60 || skill == 61;
+   int magic = skill >= 301 && skill <= 325;
+-  int area = skill == 558 || skill == 560 || skill == 576 || skill == 578 ||
+-             skill == 579 || skill == 594 || skill == 602 || skill == 645 || skill == 717 ||
+-             skill == 580 || skill == 559 || skill == 633 || skill == 634 || (magic && (skill == 303 || skill == 305 ||
++  int area = type==PETSKILL_TARGET_ALLMYSIDE || type==PETSKILL_TARGET_ALLOTHERSIDE || type==8 || POOL_HAS(petMulti,skill) ||
++             (skill>=553 && skill<=557) || skill==679 || (magic && (skill == 303 || skill == 305 ||
+                        skill == 311 || skill == 317 || skill == 321 || skill == 323 ||
+                        skill == 325 || skill % 6 == 0));
+   int target = basic && ci != boss && !control && !poison ? r->target :
+                BossTarget(b, aim, control, poison);
+   if (target < 0 || (control && b->turn < b->nextControl) ||
+-      ((magic || skill == 580 || skill == 559) && muted) || (area && b->turn < b->nextArea)) {
++      (muted && (POOL_HAS(petSpell,skill) || skill==580 || skill==559 || skill==672 || skill==876 ||
++                 skill==586 || skill==627 || skill==629 || skill==733 || skill==833)) ||
++      (area && b->turn < b->nextArea)) {
++    allyTarget=-1;
+     if (id == 2254 && muted) return FALSE;
+     skill = id == 2254 ? 315 : 10;
+     control = area = 0;
+     target = BossTarget(b, aim, 0, 0);
+   }
+   if (target < 0) return FALSE;
++  /* Recovery commands 500/501 find allies at execution. Keep the opponent
++     as their fallback attack target in case another actor healed first. */
++  if (allyTarget>=0 && skill!=500 && skill!=501) target=allyTarget;
++  if (POOL_HAS(petConditional,skill)) {
++    if (basic && r->target>=0 && r->target<SIDE_OFFSET) target=r->target;
++    int foe=b->Side[0].Entry[target].char_index;
++    if (!CHAR_CHECKINDEX(foe) ||
++        (skill==210 && BATTLE_getRidePet(foe)<0) ||
++        (skill==609 && !CHAR_getWorkInt(foe,CHAR_WORKDAMAGEABSROB)) ||
++        (skill==610 && !CHAR_getWorkInt(foe,CHAR_WORKDAMAGEREFLEC)) ||
++        (skill==611 && !CHAR_getWorkInt(foe,CHAR_WORKDAMAGEVANISH)) ||
++        (control && (CHAR_getInt(foe,CHAR_WHICHTYPE)!=CHAR_TYPEPET || EnemyDisabled(foe))) ||
++        (skill>=20 && skill<=22 && self<SIDE_OFFSET+5)) return FALSE;
++  }
++  if (skill==663 || (skill>=790 && skill<=792) || (skill>=854 && skill<=856)) target=self;
++  if (skill==559 || skill==672 || skill==876) {
++    r->target=TARGET_SIDE_0;
++    r->command=BATTLE_COM_S_NOCAST;
++    CHAR_SETWORKINT_LOW(ci,CHAR_WORKBATTLECOM3,PETSKILL_getPetskillArray(skill));
++    b->nextArea=b->turn+2;
++    b->nextControl=b->turn+3;
++    return TRUE;
++  }
+   /* Equivalent three-turn 50% silence. The player pet handler is disabled. */
+   if (skill == 580) {
+     r->target = TARGET_SIDE_0;
+@@ -206,14 +259,6 @@
+     b->nextControl = b->turn + 3;
+     return TRUE;
+   }
+-  if (skill == 559) {
+-    r->target = TARGET_SIDE_0;
+-    r->command = BATTLE_COM_S_NOCAST;
+-    CHAR_SETWORKINT_LOW(ci, CHAR_WORKBATTLECOM3, PETSKILL_getPetskillArray(skill));
+-    b->nextArea = b->turn + 2;
+-    b->nextControl = b->turn + 3;
+-    return TRUE;
+-  }
+   if (skill == 633 || skill == 634 || skill == 582) {
+     r->target = target;
+     r->command = skill == 633 ? BATTLE_COM_S_BAT_FLY :
+@@ -233,7 +278,7 @@
+   }
+   if (skill == 502) b->bossSummoned = 1;
+   if (skill == 500) b->revived = 1;
+-  if (skill == 501 || skill == 602 || skill == 645 || skill == 717) entry->spiritHeals++;
++  if (skill == 501 || POOL_HAS(petHeal,skill)) entry->spiritHeals++;
+   if (CHAR_getWorkInt(ci, CHAR_WORKBATTLECOM1) == BATTLE_COM_S_EARTHROUND1) {
+     /* This command carries its attack percentage through the hidden turn. */
+     int power = CHAR_getWorkInt(ci, CHAR_WORKBATTLECOM3);
+@@ -254,6 +299,19 @@
+   if (control) b->nextControl = b->turn + 3;
+   if (area) b->nextArea = b->turn + 2;
+   if (r->command == BATTLE_COM_S_ATTACK_MAGIC || r->command == BATTLE_COM_JYUJYUTU) {
++    int spell=CHAR_GETWORKINT_LOW(ci,CHAR_WORKBATTLECOM3);
++    if (skill==627 && spell==21) { /* mixed offensive and recovery spell */
++      if (entry->spiritHeals>=2 || BossHP(ci)>65) return FALSE;
++      ++entry->spiritHeals;
++      r->target=TARGET_SIDE_1;
++    }
++    if (skill==648) {
++      int cond=EnemyAilment(b->Side[1].Entry[target-SIDE_OFFSET].char_index);
++      if (cond<0 || cond>=6) return FALSE;
++      CHAR_SETWORKINT_LOW(ci,CHAR_WORKBATTLECOM3,71+10*cond);
++    }
++    if (skill==801 || skill==804 || skill==807 || skill==810) r->target=EnemyRow(target);
++    if ((skill>=553 && skill<=557) || skill==679) r->target=TARGET_SIDE_0;
+     CHAR_SETWORKINT_HIGH(ci, CHAR_WORKBATTLECOM3, ENEMY_VIRTUAL_CAST);
+   } else if (ci == boss || leader != 1404) {
+     entry->tacticSkill = skill;
+@@ -309,7 +367,7 @@
+       continue;
+     }
+     if (CHAR_getInt(ally, CHAR_HP) <= 0) continue;
+-    if (EnemyDisabled(ally) || CHAR_getWorkInt(ally, CHAR_WORKPOISON)) ill = i;
++    if (EnemyAilment(ally)>=0) ill = i;
+     if (BossHP(ally) < lowest && BATTLE_NeedsHeal(bi,SIDE_OFFSET+i)) {
+       lowest = BossHP(ally);
+       hurt = i;
+@@ -318,51 +376,107 @@
+   int revive = tier >= 5 && dead >= 0 && !b->revived;
+   int cleanse = tier >= 5 && ill >= 0;
+   if (!revive && !cleanse && (hurt < 0 || e->spiritHeals >= 2)) return FALSE;
++  int who=revive ? dead : cleanse ? ill : hurt;
++  int ally=b->Side[1].Entry[who].char_index;
+   if (!human) {
+-    if (!BossAction(ci,r,TRUE,NULL,revive ? 500 : cleanse ? 592 : 501)) return FALSE;
+-    if (!revive && cleanse) r->target = SIDE_OFFSET + ill;
++    int skill=revive ? 500 : cleanse ? EnemyCure(ally,FALSE) :
++              tier>=4 && RAND(0,2)==0 ? POOL_PICK(petHeal) : 501;
++    if (!BossAction(ci,r,TRUE,NULL,skill)) return FALSE;
+   } else {
+-    int cost = revive ? 24 : 12;
+-    if (e->spiritSpent+cost > 12*tier) return FALSE;
+-    e->spiritSpent += cost;
+-    r->command = BATTLE_COM_JYUJYUTU;
+-    r->target = SIDE_OFFSET + (revive ? dead : cleanse ? ill : hurt);
+-    CHAR_SETWORKINT_LOW(ci, CHAR_WORKBATTLECOM3, revive ? 51 : cleanse ? 60 : 11);
+-    CHAR_SETWORKINT_HIGH(ci, CHAR_WORKBATTLECOM3, ENEMY_VIRTUAL_CAST);
+-    if (revive) b->revived = 1;
+-    else if (!cleanse) ++e->spiritHeals;
++    int spell=revive ? POOL_PICK(spiritRevive) : cleanse ? EnemyCure(ally,TRUE) :
++              tier==6 ? POOL_PICK(spiritHeal) : 11;
++    if (spell<10 && ci!=ally) spell=11;
++    if (!EnemyCast(b,ci,self,spell,SIDE_OFFSET+who,revive ? 24 : 12,TRUE,r)) return FALSE;
+   }
+   b->nextArea = b->turn+2;
+   return TRUE;
+ }
+ 
+ #ifdef _PROFESSION_SKILL
++/* Each extra choice replaces a role choice, never adds a second cast roll. */
++static int EnemyExtraJob(BATTLE *b,int ci,int self,int job,int area,int control,int *to) {
++  int tier=b->enemyTier, foe=b->Side[0].Entry[*to].char_index;
++  if (tier<3) return 0;
++  if (job==0) {
++    if (tier>=4 && BATTLE_getRidePet(foe)>=0 && RAND(0,1)) return 54;
++    if (area && RAND(0,1)) { *to=EnemyRow(*to); return 41; }
++    if (tier>=5 && BossHP(ci)>50 && RAND(0,3)==0) return 40;
++    if (tier>=4 && BossHP(ci)>50 && b->turn>=b->nextArea) {
++      for (int i=0;i<BATTLE_ENTRY_MAX;i++) {
++        int ally=b->Side[1].Entry[i].char_index;
++        if (ally!=ci && CHAR_CHECKINDEX(ally) && !CHAR_getFlg(ally,CHAR_ISDIE) &&
++            BossHP(ally)<=50 && b->Side[1].Entry[i].guardian<0) {
++          *to=SIDE_OFFSET+i;
++          return 34;
++        }
++      }
++    }
++    *to=self;
++    return RAND(35,37);
++  }
++  if (job==1) {
++    if (CHAR_getWorkInt(ci,CHAR_WORKNOCAST)) return 0;
++    if (area && RAND(0,1)) {
++      int id=tier>=5 && RAND(0,2)==0 ? 3 : RAND(0,1) ? 2 : 9;
++      *to=id==9 ? EnemyRow(*to) : TARGET_SIDE_0;
++      return id;
++    }
++    if (control && RAND(0,3)==0) return 5;
++    if (RAND(0,2)==0) {
++      *to=self;
++      return RAND(0,3)==0 ? 21 : RAND(15,17);
++    }
++    return tier>=5 && RAND(0,2)==0 ? 13 : RAND(0,1) ? 10 : 14;
++  }
++  if (tier>=4 && control && CHAR_getInt(foe,CHAR_WHICHTYPE)==CHAR_TYPEPET &&
++      !CHAR_getWorkInt(foe,CHAR_WORKINSTIGATE) && !CHAR_getWorkInt(foe,CHAR_WORKOBLIVION))
++    return RAND(0,1) ? 52 : 62;
++  if (tier>=4 && b->turn>=b->nextArea) {
++    for (int i=0;i<4;i++)
++      if (CHAR_getWorkInt(foe,CHAR_WORKFIXEARTHAT_BOUNDARY+i)>0) return 72;
++    BATTLE_ENTRY *e=&b->Side[1].Entry[self-SIDE_OFFSET];
++    if (BossHP(ci)<=50 && e->spiritHeals<2 && e->spiritSpent+12<=12*tier) {
++      *to=TARGET_SIDE_1;
++      return 67;
++    }
++    if (RAND(0,1)) {
++      *to=TARGET_SIDE_1;
++      return RAND(68,71);
++    }
++  }
++  *to=self;
++  return tier>=5 && RAND(0,2)==0 ? 66 : RAND(59,61);
++}
++
+ /* Only active combat skills with no player inventory, mount or quest dependency. */
+ static int EnemyProfession(BATTLE *b, int ci, int self, int job, int area, struct B_AI_RESULT *r) {
+   int tier = b->enemyTier, foe = b->Side[0].Entry[r->target].char_index;
+   int control = tier >= 3 && b->turn >= b->nextControl && !EnemyDisabled(foe) &&
+                 !CHAR_getWorkInt(foe,CHAR_WORKENTWINE) && !CHAR_getWorkInt(foe,CHAR_WORKDRAGNET);
+-  int id, to = r->target;
+-  if (job == 0) {
+-    if (tier >= 4 && CHAR_getWorkInt(foe,CHAR_WORKBATTLECOM1) == BATTLE_COM_GUARD && RAND(0,1)) id = 39;
+-    else if (tier >= 5 && control && RAND(0,2) == 0) id = 42;
+-    else id = tier >= 4 && RAND(0,2) == 0 ? 24 : RAND(0,1) ? 22 : 23;
+-  } else if (job == 1) {
+-    if (CHAR_getWorkInt(ci,CHAR_WORKNOCAST)) return FALSE;
+-    if (area) {
+-      to = TARGET_SIDE_0;
+-      id = tier >= 5 && RAND(0,1) ? 8 : RAND(0,1) ? 4 : 7;
+-    } else id = tier >= 4 && RAND(0,2) == 0 ? 6 : RAND(0,1) ? 1 : 12;
+-  } else {
+-    if (control && RAND(0,1)) id = tier >= 4 && RAND(0,1) ? 48 : 46;
+-    else if (tier >= 4 && !CHAR_getWorkInt(ci,CHAR_WORKTRAP) && RAND(0,3) == 0) {
+-      id = 47;
+-      to = self;
+-    } else if (CHAR_getInt(foe,CHAR_WHICHTYPE) == CHAR_TYPEPET &&
+-             (CHAR_getWorkInt(foe,CHAR_WORKPOISON) || RAND(0,1))) id = 51;
+-    else if (!CHAR_getWorkInt(foe,CHAR_WORKPOISON)) id = 50;
+-    else if (tier >= 4 && !CHAR_getWorkInt(ci,CHAR_WORKTRAP)) { id = 47; to = self; }
+-    else return FALSE;
++  int to = r->target;
++  int id=tier>=3 && RAND(0,2)==0 ? EnemyExtraJob(b,ci,self,job,area,control,&to) : 0;
++  if (!id) {
++    if (job == 0) {
++      if (tier >= 4 && CHAR_getWorkInt(foe,CHAR_WORKBATTLECOM1) == BATTLE_COM_GUARD && RAND(0,1)) id = 39;
++      else if (tier >= 5 && control && RAND(0,2) == 0) id = 42;
++      else id = tier >= 4 && RAND(0,2) == 0 ? 24 : RAND(0,1) ? 22 : 23;
++    } else if (job == 1) {
++      if (CHAR_getWorkInt(ci,CHAR_WORKNOCAST)) return FALSE;
++      if (area) {
++        to = TARGET_SIDE_0;
++        id = tier >= 5 && RAND(0,1) ? 8 : RAND(0,1) ? 4 : 7;
++      } else id = tier >= 4 && RAND(0,2) == 0 ? 6 : RAND(0,1) ? 1 : 12;
++    } else {
++      if (control && RAND(0,1)) id = tier >= 4 && RAND(0,1) ? 48 : 46;
++      else if (tier >= 4 && !CHAR_getWorkInt(ci,CHAR_WORKTRAP) && RAND(0,3) == 0) {
++        id = 47;
++        to = self;
++      } else if (CHAR_getInt(foe,CHAR_WHICHTYPE) == CHAR_TYPEPET &&
++               (CHAR_getWorkInt(foe,CHAR_WORKPOISON) || RAND(0,1))) id = 51;
++      else if (!CHAR_getWorkInt(foe,CHAR_WORKPOISON)) id = 50;
++      else if (tier >= 4 && !CHAR_getWorkInt(ci,CHAR_WORKTRAP)) { id = 47; to = self; }
++      else return FALSE;
++    }
+   }
+   int array = PROFESSION_SKILL_getskillArray(id);
+   if (!PROFESSION_SKILL_CHECKINDEX(array) ||
+@@ -373,11 +487,42 @@
+   if (!func || func(ci,to,array,NULL,10*tier) != TRUE) return FALSE;
+   r->command = CHAR_getWorkInt(ci,CHAR_WORKBATTLECOM1);
+   r->target = to;
+-  if (to == TARGET_SIDE_0) b->nextArea = b->turn+2;
+-  if (id == 42 || id == 46 || id == 48) b->nextControl = b->turn+3;
++  if (to>=TARGET_SIDE_0 || id==34 || id==72) b->nextArea=b->turn+2;
++  if (id==67) {
++    BATTLE_ENTRY *e=&b->Side[1].Entry[self-SIDE_OFFSET];
++    ++e->spiritHeals;
++    e->spiritSpent+=12;
++  }
++  if (id==5 || id==52 || id==62 || id == 42 || id == 46 || id == 48) b->nextControl = b->turn+3;
+   return TRUE;
+ }
+ #endif
++
++static int EnemyExtraPet(BATTLE *b,int ci,int self,int job,int area,int foe) {
++  int tier=b->enemyTier;
++  if (tier<3) return 0;
++  if (tier>=4 && RAND(0,1)) {
++    if (CHAR_getWorkInt(foe,CHAR_WORKDAMAGEREFLEC)) return 610;
++    if (CHAR_getWorkInt(foe,CHAR_WORKDAMAGEABSROB)) return 609;
++    if (CHAR_getWorkInt(foe,CHAR_WORKDAMAGEVANISH)) return 611;
++    if (BATTLE_getRidePet(foe)>=0) return 210;
++    if (CHAR_getInt(foe,CHAR_WHICHTYPE)==CHAR_TYPEPET && b->turn>=b->nextControl) {
++      const int againstPet[]={625,636,824,890};
++      return POOL_PICK(againstPet);
++    }
++    if (self>=SIDE_OFFSET+5) {
++      int ally=b->Side[1].Entry[self-SIDE_OFFSET-5].char_index;
++      if (CHAR_CHECKINDEX(ally) && !CHAR_getFlg(ally,CHAR_ISDIE) && BossHP(ally)<60)
++        return RAND(20,22);
++    }
++  }
++  if (tier>=5 && area && b->turn>=b->nextControl && RAND(0,3)==0) return POOL_PICK(petMulti);
++  if (b->turn>=b->nextControl && !EnemyDisabled(foe) && tier>=4 && RAND(0,4)==0)
++    return POOL_PICK(petControl);
++  if (tier<4) return job==2 ? 113 : 503;
++  if (job==1 && !CHAR_getWorkInt(ci,CHAR_WORKNOCAST)) return POOL_PICK(petSpell);
++  return job==2 ? POOL_PICK(petFast) : POOL_PICK(petForce);
++}
+ 
+ static int EnemyRoleMove(BATTLE *b, int ci, int self, int job, const int *enabled,
+                          int mirror, struct B_AI_RESULT *r) {
+@@ -395,6 +540,10 @@
+     }
+   }
+   int id, roll = RAND(0,99);
++  if (!EnemyHuman(ci) && tier>=3 && RAND(0,2)==0) {
++    int extra=EnemyExtraPet(b,ci,self,job,area,foe);
++    if (extra && BossAction(ci,r,TRUE,enabled,extra)) return TRUE;
++  }
+   if (EnemyHuman(ci)) {
+     if (tier >= 3 && b->enemyPolicy && (mirror || roll < (tier == 6 ? 55 : 30)) &&
+         EnemySpirit(b,ci,self,BossHP(ci),foe,r)) return TRUE;
+--- a/server/gmsv/battle/battle_magic.c
++++ b/server/gmsv/battle/battle_magic.c
+@@ -2066,7 +2066,16 @@
+     status = i;
+     break;
+   }
+-  if (i == MAXSTATUSTYPE)
++  /* Legacy magic.txt labels differ from MagicStatus. Use the numeric spell
++     identity for virtual enemy casts only. */
++  if (status<0 && CHAR_getInt(char_index,CHAR_WHICHTYPE)==CHAR_TYPEENEMY) {
++    int id=MAGIC_getInt(magic_index,MAGIC_ID);
++    if (id==392 || id==393 || id==460 || id==461) status=1;
++#ifdef _MAGICSTAUTS_RESIST
++    if (id>=417 && id<=422) status=5-(id-417)%3;
++#endif
++  }
++  if (status<0 || status>=MAXSTATUSTYPE)
+     return FALSE;
+   if (getStringFromIndexWithDelim(magicarg, "|", 2, buf1, sizeof(buf1)) ==
+       FALSE)
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -8465,7 +8465,11 @@
+     pos = BATTLE_Index2No(battleindex, char_index);
+     side = CHAR_getWorkInt(char_index, CHAR_WORKBATTLESIDE);
+ 
+-    if (skill_level >= 10) { // 我方全体
++    if (side==1 && CHAR_getInt(char_index,CHAR_WHICHTYPE)==CHAR_TYPEENEMY) {
++      /* NPC parties do not have an owner/pet slot pairing. */
++      if (defNo<SIDE_OFFSET || defNo>=2*SIDE_OFFSET || defNo==pos) return FALSE;
++      BattleArray[battleindex].Side[side].Entry[defNo-SIDE_OFFSET].guardian=pos;
++    } else if (skill_level >= 10) { // 我方全体
+       for (i = 0; i < 10; i++) {
+         if (pos != i)
+           BattleArray[battleindex].Side[side].Entry[i].guardian = pos;
