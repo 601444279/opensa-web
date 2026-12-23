@@ -931,9 +931,9 @@ export class BattleUI {
       // 自己的宠物不在场上了（被打飞、跑掉、被偷走，或开战时耐久力 0 没上场）：服务端已经把出战取消了（CHAR_DEFAULTPET = -1）
       // 但不另外通知客户端。原版在宠物离场的演出里自己把 pc.battlePetNo 改成 -1（oft.cpp monster() case 11/89/96），这里照样改，
       // 不然宠物窗还写“出战中”，下一场宠物却不出来。
-      if (this.status && this.s.battlePet >= 0 && !this.units.has(this.myNo + 5)) {
-        if (!prev.size) this.log(`${this.s.pets[this.s.battlePet]?.freeName || this.s.pets[this.s.battlePet]?.name || '宠物'} 没有上场（耐久力为 0 或不能出战）`);
-        this.s.battlePet = -1;
+      if (this.status && this.status.battlePet >= 0 && !this.units.has(this.myNo + 5)) {
+        if (!prev.size) this.log(`${this.status.pets[this.status.battlePet]?.freeName || this.status.pets[this.status.battlePet]?.name || '宠物'} 没有上场（耐久力为 0 或不能出战）`);
+        this.status.battlePet = -1;
       }
       for (const [no, u] of this.units) {
         const old = prev.get(no);

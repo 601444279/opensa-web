@@ -28,7 +28,7 @@ function team(count = 5) {
   ui.takePartner = turn => {
     for (const b of brains) { const next = b.takeManual(turn); if (next) return next; }
   };
-  return {ui, brains, sent};
+  return {ui, brains, sent, bc};
 }
 
 test('五人五宠共用两分钟，伙伴先到，重复 BA 不重复出招', () => {
@@ -77,4 +77,18 @@ test('中途切自动不重复发人物指令，缺席的宠物待机', () => {
   assert.equal(sent[1].length,2);
   assert.match(sent[1][1],/^W\|/);
   assert.equal(ui.phase,'none');
+});
+
+test('主角无宠时刷新战场，伙伴仍能给自己的宠物下令', () => {
+  const {ui, brains, bc} = team(2);
+  Object.assign(ui, { unitEls:new Map(), onSeen(){}, checkEnd(){} });
+  ui.units.delete(5);
+  ui.process('BA|0|0');
+  brains[0].onBattleLine('BA|0|0');
+  ui.commit('G');
+  ui.process(bc.replace('5|角色5||1|5A|100|100|0|0||0|0|0|',''));
+  assert.equal(ui.status.battlePet, -1);
+  assert.equal(ui.s.battlePet, 1);
+  ui.commit('G');
+  assert.equal(ui.phase, 'pet');
 });
