@@ -216,6 +216,81 @@ html.skin body #dialog .pet-card small { color: var(--txt-dim); }
 html.skin body #dialog .pet-card:hover:not(:disabled), html.skin body #dialog .pet-card:focus-visible { background: rgba(255,224,138,.12); border-color: var(--gold); }
 html.skin body #dialog .pet-card:disabled { filter: grayscale(1); opacity: .55; cursor: default; }
 html.skin body #dialog.pet-dialog .buttons { flex-wrap: wrap; }
+html.skin body #dialog.pet-shop:not([hidden]) {
+  display: flex; flex-direction: column; background: #392b20 padding-box; overflow: hidden;
+  width: clamp(960px, calc(var(--u) * 640), 1440px); max-width: calc(100vw - 12px);
+  font-size: clamp(14px, calc(var(--u) * 10), 22px);
+}
+#dialog.pet-shop .pet-scroll {
+  --pitch: clamp(86px, calc(var(--u) * 56), 136px);
+  --stone: min(calc(var(--pitch) * .84), 10vw);
+  height: calc((var(--team-size) + 1) * var(--pitch));
+  min-height: 0; overflow: auto; overscroll-behavior: contain;
+  background: #392f26; box-shadow: inset 0 3px 8px #180e06;
+}
+/* 寄放和出售没有寄放处那一行，把剩余高度均分给队员。 */
+#dialog.pet-shop .pet-scroll:not(.pet-draw) {
+  display: grid; grid-auto-rows: var(--pitch); align-content: space-around;
+}
+#dialog.pet-shop .pet-row {
+  display: grid; grid-template-columns: 14% repeat(5, minmax(0, 1fr)); grid-auto-rows: var(--pitch);
+  padding-inline: 8px; column-gap: clamp(12px, 1.4vw, 24px);
+}
+#dialog.pet-shop .pet-stored { background: #57422b; box-shadow: inset 0 2px #b28d55; }
+#dialog.pet-shop .pet-stored .pet-card:nth-child(5n+2) { grid-column: 2; }
+#dialog.pet-shop .pet-owner {
+  align-self: center; display: grid; grid-template-columns: auto auto; align-items: center;
+  justify-content: center; column-gap: .5em; color: var(--gold); font-weight: bold; text-align: center;
+}
+#dialog.pet-shop .pet-owner img {
+  grid-row: 1 / 3; width: min(6vw, calc(var(--pitch) * .62)); aspect-ratio: 1; object-fit: cover;
+  border-radius: 50%; border: 2px solid #d6b47c; background: #634b36; box-shadow: 0 2px 3px #170e08;
+}
+#dialog.pet-shop .pet-owner small { grid-column: -2; color: var(--txt-dim); font-weight: normal; }
+#dialog.pet-shop .pet-owner:not(:has(img)) { grid-template-columns: auto; }
+html.skin body #dialog.pet-shop .pet-card, html.skin body #dialog.pet-shop .pet-empty {
+  position: relative; box-sizing: border-box; height: 100%; min-width: 0; isolation: isolate;
+  justify-content: flex-end; padding: 0 0 4px; gap: 2px; line-height: 1.15;
+  background: transparent; border: 0; box-shadow: none;
+}
+/* 取原版 26455 背包第一块石片，按当前道具窗比例缩放。 */
+html.skin body #dialog.pet-shop :is(.pet-card,.pet-empty)::before {
+  content: ''; position: absolute; z-index: -1; left: 50%; top: 50%; transform: translate(-50%,-50%);
+  width: var(--stone); aspect-ratio: 48 / 38;
+  background: url(/api/ui/26455.png) 11.67% 45.26% / 635.42% 1210.53% no-repeat;
+  clip-path: polygon(49% 0, 64% 3%, 100% 48%, 98% 60%, 59% 100%, 41% 100%, 0 57%, 1% 44%, 37% 3%);
+}
+html.skin body #dialog.pet-shop .pet-card::before { top: 43%; }
+html.skin body #dialog.pet-shop .pet-card img { height: calc(var(--pitch) - 1.2em - 11px); }
+#dialog.pet-shop .pet-card b { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.skin body #dialog.pet-shop .pet-card :is(span,small) {
+  position: absolute; top: 7px; left: 2px; font-size: .85em; color: #ffe7ae;
+}
+html.skin body #dialog.pet-shop .pet-card small { left: auto; right: 2px; }
+html.skin body #dialog.pet-shop .pet-empty:disabled { cursor: default; }
+html.skin body #dialog.pet-shop button:is(.pet-card,.pet-empty):is(:hover,:focus-visible,[aria-pressed=true]):enabled {
+  box-shadow: inset 0 0 0 2px #f5c542; color: #ffe17d; background: #efb54224;
+}
+html.skin body #dialog.pet-shop .pet-empty[aria-pressed=true]::after {
+  content: '✓'; position: absolute; inset: 0; display: grid; place-items: center; font-size: calc(var(--stone) * .55); text-shadow: 0 1px 3px #160a01;
+}
+html.skin body #dialog.pet-shop .pet-draw .pet-row:not(.pet-stored) .pet-card { filter: none; opacity: .9; }
+@media (max-width: 920px) {
+  #dialog.pet-shop .pet-row { padding-inline: 2px; column-gap: 3px; }
+  #dialog.pet-shop .pet-owner { column-gap: 3px; }
+  html.skin body #dialog.pet-shop .pet-card { font-size: 13px; }
+}
+@media (max-width: 690px) {
+  html.skin body #dialog.pet-shop { padding: 4px; border-width: 9px; }
+  #dialog.pet-shop .pet-owner { grid-template-columns: auto; line-height: 1.25; font-size: 12px; }
+  #dialog.pet-shop .pet-owner img { width: min(10vw, 44px); margin: 0 auto 3px; }
+  #dialog.pet-shop .pet-scroll { --pitch: 106px; --stone: 12vw; }
+  html.skin body #dialog.pet-shop .pet-card { font-size: 12px; padding-top: 24px; justify-content: flex-start; }
+  html.skin body #dialog.pet-shop .pet-card img { height: 48px; }
+  html.skin body #dialog.pet-shop .pet-card b { white-space: normal; line-height: 1.1; max-height: 2.2em; }
+  html.skin body #dialog.pet-shop .pet-card :is(span,small) { top: 0; }
+  html.skin body #dialog.pet-shop .pet-card small { top: 11px; left: 0; right: auto; }
+}
 /* 商店：原版 26138 道具店窗 432×420，木杆框 */
 html.skin body #shop, html.skin body #petSkillShop { width: min(calc(var(--u) * 432), calc(100vw - 16px)); max-height: calc(100vh - var(--u) * 40); }
 html.skin body #shop .good, html.skin body #petSkillShop .good { border-bottom-color: rgba(214,184,130,.25); }
