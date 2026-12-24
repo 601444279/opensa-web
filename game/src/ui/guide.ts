@@ -5,7 +5,7 @@
 
 interface Milestone { lv: number; text: string; where?: { floor: number; x: number; y: number; who: string } }
 const MILESTONES: Milestone[] = [
-  { lv: 10, text: '10 级了：可以去博士的研究所找恐龙博士哈鲁接委托（要带一只 15 级以上的鲁尼帖斯，萨伊那斯北边野外抓）。', where: { floor: 11006, x: 11, y: 11, who: '恐龙博士哈鲁' } },
+  { lv: 10, text: '10 级了：可以去博士的研究所找恐龙博士哈鲁接委托（要带一只鲁尼帖斯，等级不限，萨伊那斯北边野外抓）。', where: { floor: 11006, x: 11, y: 11, who: '恐龙博士哈鲁' } },
   { lv: 30, text: '30 级了：可以去海底通路地下 2 楼做成人仪式；在柯奥村买张通行证（200 石币）还能去第二个岛加鲁卡。', where: { floor: 10202, x: 31, y: 13, who: '仪的值班者' } },
   { lv: 80, text: '80 级了：可以转生了。做完前面的几个大事件、身上带一只守护兽，去漆黑的洞窟地下 20 楼找精灵王。', where: { floor: 32021, x: 31, y: 28, who: '精灵王' } },
 ];

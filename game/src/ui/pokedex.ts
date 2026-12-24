@@ -8,7 +8,7 @@
 //     可选勾选「到了自动开原地遇敌」（默认关）。
 //   - 正式服图鉴按账号和角色同步，本机保留副本。
 import { skey, dexKey } from '../store.ts';
-import { collection, circuitIds, exchangeHint } from './collection.ts';
+import { collection, circuitIds } from './collection.ts';
 import type { Circuit } from '../net/session.ts';
 import type { Item, Pet } from '../net/status.ts';
 import { claimSlot, showBottomLine } from './skin.ts';
@@ -458,7 +458,6 @@ export class PokedexWindow {
     return collection(this.getTrans(), p => this.isLit(p), this.getItems(), this.circuit);
   }
 
-  exchangeInfo(points: number) { return exchangeHint(this.progress(), points); }
 
   refreshCollection() {
     if (!this.isOpen || !this.box.classList.contains('progress-page')) return;
@@ -480,7 +479,7 @@ export class PokedexWindow {
       return b;
     }));
     this.sources.scrollTop = left;
-    const ticket = c.tickets.find(g => g.name === current.name);
+    const pointsPool = current.name === '神社积分抽奖';
     const detail = this.missing;
     detail.replaceChildren(el('b', 'px-sec-t', current.name + ' · ' + (current.missing.length ? '还缺 ' + current.missing.length + ' 种' : current.status)));
     if (current.name === '来吉卡') {
@@ -495,13 +494,7 @@ export class PokedexWindow {
       detail.append(el('div', 'px-grow', '按转数统计，同种只算一次。任务、道具和等级条件见各途径。'));
       if (!this.circuit?.village) detail.append(el('div', 'px-muted', '出生村未同步，前四转轮换赠宠暂不计入。'));
     }
-    if (ticket && ticket.missing.length) {
-      detail.append(el('div', 'px-grow', (this.circuit ? '连续重复 ' + ticket.repeats + ' 次' : '保底未同步，按整池估算') +
-        ' · 最多 ' + ticket.draws + ' 抽 · 已有 ' + ticket.held + ' 张 · 再换 ' + ticket.buy + ' 张（' + ticket.cost + ' 分）'));
-      if (this.circuit && ticket.left > ticket.missing.length)
-        detail.append(el('div', 'px-muted', '本角色保底还缺 ' + ticket.left + ' 种，伙伴点亮的也可能抽到。'));
-      detail.append(el('div', 'px-grow', current.open[0].text));
-    }
+    if (pointsPool) detail.append(el('div', 'px-grow', '萨村签到领积分，到神社（62,92）20分一抽。按本角色记录补缺，最多5抽获得新宠或新装备，直到当前转数集齐。'));
     const added = new Set(current.added);
     for (const p of [...added, ...current.missing.filter(p => !added.has(p))]) {
       const routes = current.open.filter(r => r.pet === p);
@@ -509,7 +502,7 @@ export class PokedexWindow {
       row.append(el('b', 'px-sec-t', p.name + '　#' + p.no + (added.has(p) ? ' · 本转新增' : '')));
       if (current === t) {
         row.append(el('div', 'px-grow', [...new Set(routes.map(r => r.source))].join('、')));
-      } else if (!ticket) {
+      } else if (!pointsPool) {
         for (const r of routes) {
           const flag = r.bit == null || this.habitats == null ? '' : this.habitats & (1 << r.bit) ? '已解锁 · ' : '待完成 · ';
           row.append(el('div', 'px-grow', flag + r.text));

@@ -35,19 +35,6 @@ export interface QuestBag extends BagHolder {
   take: (slot: number) => Promise<{ ok: boolean; msg: string }>;
 }
 
-// 与神社交换所的 EVENT 顺序和最低转数一致。没中的签只会被销毁，不从伙伴取。
-const shrineItems: [string, number][] = [
-  ['长毛象签·三等', 0], ['长毛象签·二等', 1], ['长毛象签·一等', 4],
-  ['来吉卡（初代）', 0], ['来吉卡（马年）', 1], ['来吉卡（羊年）', 2], ['来吉卡（通用）', 0],
-];
-
-export function shrineNeed(turn: number, items: (Item | null)[], mates: QuestBag[]): Needs | undefined {
-  const unlocked = shrineItems.filter(([, min]) => turn >= min);
-  if (unlocked.some(([name]) => itemCount(items, name))) return;
-  const next = unlocked.find(([name]) => mates.some(b => b.ready() && itemCount(b.items, name)));
-  if (next) return new Map([[next[0], 1]]);
-}
-
 const wait = () => new Promise(resolve => setTimeout(resolve, 100));
 
 /** 一次只发一笔队内转移，等主角背包实际更新后才继续。服务端按整格移动。 */

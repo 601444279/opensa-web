@@ -15,8 +15,7 @@ for (const pet of encounters.pets) {
 export function questReward(id: string, trans: number, flags?: number) {
   const score = id === 'checkin' ? 20 + 10 * Math.min(6, Math.max(0, trans)) : 0;
   if (score) {
-    const tickets = trans >= 4 ? '一至三等签' : trans >= 1 ? '二、三等签' : '三等签';
-    return { style: 'points', label: `签到 +${score} 积分 · 本转可抽${tickets}`, detail: '' };
+    return { style: 'points', label: `签到 +${score} 积分 · 神社20分一抽`, detail: '' };
   }
   const all = rewards.get(id);
   if (!all) return;

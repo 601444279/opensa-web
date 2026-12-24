@@ -1,9 +1,10 @@
+import { preparation, prepStarts } from './quest_prep.ts';
 import { rebirthRoute, scoreEvents } from './rebirth_route.ts';
 import { HANDBOOK, RECRUIT_ENTRY } from './quest_handbook.ts';
 import { ACTIVITY_QUESTS } from './quest_activities.ts';
 import { teamInventory, observeItems, neededAt } from './quest_inventory.ts';
 import { circuits, onceOnly, QuestHistory } from './quest_history.ts';
-import { itemNeed, shellNeed } from './quest_item_need.ts';
+import { itemNeed, shellMerchant, shellNeed } from './quest_item_need.ts';
 // 任务面板（按 Q）：已接的任务、现在这一步做什么、去哪里（地图名 + 坐标），点“带路”自动走过去。
 // 进度从服务端的事件标记读（补丁 0019：说 "@quest" 服务端只回给自己 ENDEV/NOWEV 两组标记），
 // 标记里看不出的细节（三兄弟打了几个）看身上的道具。
@@ -22,17 +23,21 @@ import { JOB_GUILDS, LATE_TRANS_QUESTS, lateGuides } from './quest_late_trans.ts
 import { MISSING_QUESTS } from './quest_missing.ts';
 
 export interface Where { floor: number; x: number; y: number; who: string }
+export function restingQuestPets(s: StatusStore) {
+  // 空格留给任务发宠时判断容量，忙碌的宠物仍然占格。
+  return s.pets.filter((p, i) => !p || (i !== s.battlePet && i !== s.player.ridePetNo && !s.petState?.[i]));
+}
+
 type PetWithHolder = NonNullable<StatusStore['pets'][number]> & { holder?: string };
 interface Step { subquest?: string; text: string; useCrystal?: boolean; requires?: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 export interface QState { kind: Kind; step?: Step; reward?: string }
-export interface Ctx { circuitGear?: number; ownItems?: ReturnType<typeof teamInventory>; angel?: number[]; gear?: number; guildGear?: number; profLevel?: number; petSpace?: boolean; gfx?: number; dragonGuard?: number; documentSpot?: Where; habitats?: number; equipped: (name: string) => boolean; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; ownPets?: Ctx['pets']; pets: { holder?: string; petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string; /** 人物转数 0~6 */ trans?: number; /** 职业 1 白狼勇士 2 暗灵法师 3 追猎者，0 没就职 */ prof?: number }
+export interface Ctx { circuitGear?: number; ownItems?: ReturnType<typeof teamInventory>; angel?: number[]; gear?: number; guildGear?: number; profLevel?: number; petSpace?: boolean; gfx?: number; dragonGuard?: number; documentSpot?: Where; habitats?: number; equipped: (name: string) => boolean; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; carriedPets?: Ctx['pets']; ownPets?: Ctx['pets']; pets: { holder?: string; petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string; /** 人物转数 0~6 */ trans?: number; /** 职业 1 白狼勇士 2 暗灵法师 3 追猎者，0 没就职 */ prof?: number }
 export interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 
 const floorRegions = FLOOR_REGION as Record<string, string>;
 const floorIslands = FLOOR_ISLAND as Record<string, string>;
 // 未收录地图按地图号区分，不能把所有未知地点当成同一地区。
-const regionOf = (floor: number) => floorRegions[String(floor)] ?? `地图 ${floor}`;
 
 /** 出生村 0~3（萨姆吉尔、玛丽娜丝、加加、卡鲁它那），建角色时记在本机（session.ts createChar）；不知道给 -1 */
 function homeOf(c: Ctx): number { try { const v = localStorage.getItem(`sa.hometown.${c.name}`); return v == null ? -1 : +v; } catch { return -1; } }
@@ -90,7 +95,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'e15', title: '恐龙博士的鲁尼帖斯（15 号）', level: 10,
     state: (c) => c.end(15) ? { kind: 'done', reward: '随机一件首饰或护身符' }
-      : c.now(15) ? { kind: 'doing', step: { text: '交一只 15 级鲁尼帖斯', where: at(11006, 11, 11, '恐龙博士哈鲁'), tip: '鲁尼帖斯在萨伊那斯北边野外' } }
+      : c.now(15) ? { kind: 'doing', step: { text: '交一只鲁尼帖斯（等级不限）', where: at(11006, 11, 11, '恐龙博士哈鲁'), tip: '只收休息中的宠物，保留骑宠和战宠。多只休息时按顺序收取。' } }
         : { kind: 'todo', step: { text: '找恐龙博士哈鲁', where: at(11006, 11, 11, '恐龙博士哈鲁') } },
   },
   {
@@ -119,8 +124,8 @@ export const QUESTS: QuestDef[] = [
     id: 'e16', title: '恐龙博士的贝鲁卡（16 号）', level: 16,
     state: (c) => c.end(16) ? { kind: 'done', reward: '宠物布克布克' }
       : !c.end(15) ? { kind: 'locked', step: { text: '先完成恐龙博士的鲁尼帖斯（15 号）' } }
-        : c.companion && !c.companion.joined ? { kind: 'doing', step: { text: `去萨姆吉尔村广场找${c.companion.name}`, where: at(c.companion.floor, c.companion.x, c.companion.y, c.companion.name), tip: '和他说话邀请入队，一起去抓 30 级贝鲁卡' } }
-          : c.now(16) ? { kind: 'doing', step: { text: '交一只 30 级贝鲁卡', where: at(11006, 11, 11, '恐龙博士哈鲁'), tip: '贝鲁卡在加鲁卡南边野外' } }
+        : c.companion && !c.companion.joined && !c.pets.some(p => p.name === '贝鲁卡') ? { kind: 'doing', step: { text: `去萨姆吉尔村广场找${c.companion.name}`, where: at(c.companion.floor, c.companion.x, c.companion.y, c.companion.name), tip: '和他说话邀请入队，一起去抓贝鲁卡' } }
+          : c.now(16) ? { kind: 'doing', step: { text: '交一只贝鲁卡（等级不限）', where: at(11006, 11, 11, '恐龙博士哈鲁'), tip: '只收休息中的宠物，保留骑宠和战宠。多只休息时按顺序收取。' } }
             : { kind: 'todo', step: { text: '再找博士接委托', where: at(11006, 11, 11, '恐龙博士哈鲁') } },
   },
   {
@@ -203,20 +208,20 @@ QUESTS.push(
   {
     id: 'g6', title: G + '不可思议的贝壳和乌力的情书（6、7、8 号）', level: 10,
     state: (c) => {
-      if (c.end(8)) return { kind: 'done', reward: '宠物特洛昆、红玉的手环' };
+      if (c.end(8)) return { kind: 'done', reward: '特洛昆或呼拔拔、红玉的手环' };
       const yo = at(20401, 14, 10, '乌力斯凯');
       if (c.end(6)) { const need = shellNeed(c); if (need) return need; }
-      if (c.has('乌力美的信')) return { kind: 'doing', step: { text: '回信交给乌力斯凯', where: yo, tip: '带着乌力美的信和不可思议的贝壳' } };
+      if (c.now(8) && c.has('乌力美的信')) return { kind: 'doing', step: { text: '回信交给乌力斯凯', where: yo, tip: '带着乌力美的信和不可思议的贝壳' } };
       if (c.end(7)) return { kind: 'doing', step: { text: '再和乌力美说话', where: at(20406, 36, 34, '乌力美'), tip: '带着不可思议的贝壳' } };
-      if (c.has('乌力斯凯的信')) return c.has('月光花')
+      if (c.now(7) && c.has('乌力斯凯的信')) return c.has('月光花')
         ? { kind: 'doing', step: { text: '信和月光花给乌力美', where: at(20406, 36, 34, '乌力美'), tip: '信、月光花和不可思议的贝壳都带着' } }
         : { kind: 'doing', step: { text: '先去花店拿月光花', where: at(20404, 44, 13, '乌力花店') } };
       if (c.end(6)) return { kind: 'doing', step: { text: '帮乌力斯凯送信', where: yo, tip: '身上没贝壳听不懂乌力说话' } };
       const n = c.count('不可思议的贝壳');
       // 商人要等接了 6 号才给贝壳（没接时点他没反应，M8 实测），所以先去接
       if (!c.now(6)) return { kind: 'todo', step: { text: '找年青人，答应帮忙', where: at(20401, 12, 13, '年青人') } };
-      if (n >= 2) return { kind: 'doing', step: { text: '带 2 个贝壳给年青人', where: at(20401, 12, 13, '年青人'), tip: '留 1 个贝壳，7、8 号要用' } };
-      return { kind: 'todo', step: { text: n ? '再要一个贝壳' : '找商人要 2 个贝壳', where: at(4000, 71, 97, '玛丽娜丝的商人'), tip: '只拿 1 个就做不了 7、8 号' } };
+      if (n >= 2) return { kind: 'doing', step: { text: '带两个贝壳，交一个给年青人', where: at(20401, 12, 13, '年青人'), tip: '可得特洛昆，留下的贝壳用来听懂乌力说话。' } };
+      return { kind: 'todo', step: { text: n ? '去卡鲁它那村再领一个贝壳' : '去卡鲁它那村领两个贝壳', where: shellMerchant } };
     },
   },
   {
@@ -243,7 +248,8 @@ QUESTS.push(
       if (c.end(18)) return c.has('折断的斧头')
         ? { kind: 'doing', step: { text: '（可选）斧头给哈恩改造', where: haan } }
         : { kind: 'done', reward: '巴尔的推荐书（去加加村打工）、哈恩改造的斧头' };
-      if (c.has('哈恩的斧头')) return { kind: 'doing', step: { text: '斧头交给樵夫巴尔', where: baru } };
+      if (!c.now(18) && !c.now(19) && !c.end(19)) return { kind: 'todo', step: { text: '巴尔要一把好斧头', where: baru } };
+      if (c.end(19) && c.has('哈恩的斧头')) return { kind: 'doing', step: { text: '斧头交给樵夫巴尔', where: baru } };
       const pot = c.memo('哈恩的壶');
       if (pot.length) { const need = itemNeed(c, '斧头制作依赖书', baru, '巴尔在 18 号未完成时可再给依赖书'); if (need) return need; }
       if (pot.some((m) => m.includes('水满'))) return { kind: 'doing', step: { text: '满壶交给哈恩', where: haan, tip: '哈恩的壶（水满）和斧头制作依赖书都带着' } };
@@ -256,12 +262,13 @@ QUESTS.push(
     id: 'gwood', title: G + '木材商的打工', level: 15,   // 12-17：推荐书只给一次、交木材时连许可证一起收走（jaruga/event/20501ev3、20501ev5），做不了第二次
     state: (c) => {
       const sai = at(3000, 114, 69, '木材商人赛尚');
+      if (!c.end(18)) return { kind: 'locked', step: { text: '先做樵夫巴尔的斧头' } };
       if (c.has('采伐许可证')) {
         const n = c.count('良质的木材');
         return { kind: 'doing', step: { text: `去森林打木材（${n} 根）`, where: n >= 5 ? sai : at(200, 700, 420, '加加村东边的森林'), tip: '只能交一次：1 根 400、5 根 4000、10 根 8000、14 根 2 万石币加杉的手环，攒够再交' } };
       }
-      if (c.has('巴尔的推荐书')) return { kind: 'doing', step: { text: '推荐书交给木材商人', where: sai } };
-      return { kind: c.end(18) ? 'done' : 'locked', step: { text: '先做樵夫巴尔的斧头' }, reward: '木材换过石币了（推荐书交一次就收走）' };
+      if (c.has('巴尔的推荐书')) return { kind: 'todo', step: { text: '把推荐书交给赛尚，领取采伐许可证后开始打工', where: sai } };
+      return { kind: 'done', reward: '木材换过石币了（推荐书交一次就收走）' };
     },
   },
   {
@@ -269,11 +276,11 @@ QUESTS.push(
     state: (c) => {
       const jide = at(3406, 27, 14, '吉德'), qiang = at(20607, 68, 5, '强恩'), sala = at(20608, 9, 3, '沙拉');
       if (c.end(21)) return { kind: 'done', reward: '山贼的小东西（强恩随机给）、卡娜的木笛（复活精灵 Lv2）' };
-      if (c.has('给双亲的信')) return { kind: 'doing', step: { text: '信交给吉德', where: jide } };
+      if (c.end(22) && c.now(21) && c.has('给双亲的信')) return { kind: 'doing', step: { text: '信交给吉德', where: jide } };
       if (c.end(22)) return { kind: 'doing', step: { text: '再找沙拉拿信', where: sala } };
       if (c.now(21)) return { kind: 'doing', step: { text: '跟强恩夫妻说一声', where: at(20607, 71, 7, '强恩的妻子') } };
       if (c.end(20)) return itemNeed(c, '母亲的发饰', undefined, '吉德的儿子只在 20 号进行中补发；20 号完成后丢失不确定从哪拿') || { kind: 'doing', step: { text: '发饰交给沙拉', where: sala, tip: '带着母亲的发饰' } };
-      if (c.now(20)) return c.has('母亲的发饰')
+      if (c.now(20)) return c.has('母亲的发饰') && (!c.equipped('母亲的发饰') || c.count('母亲的发饰') > 1)
         ? { kind: 'doing', step: { text: '去山贼窝找强恩', where: qiang, tip: '硬仗：7 楼三对一决斗，最高 46 级' } }
         : { kind: 'doing', step: { text: '找吉德的儿子拿发饰', where: at(3406, 28, 17, '吉德的儿子') } };
       if (c.has('开在奇喀喀的花')) return { kind: 'doing', step: { text: '戴着花找吉德', where: jide, tip: '别再点凯伊，花会被收回' } };
@@ -384,13 +391,6 @@ for (const { name, event, mentor } of JOB_GUILDS) {
   } });
 }
 const circuitSets = ['星光','月光','白虎'];
-QUESTS.push({ id: 'gear-bank', title: '签到积分换签和装备', level: 1, state(c) {
-  const counts = circuitSets.map((_,i) => ((c.circuitGear ?? 0) >>> (10*i)) & 1023);
-  return { kind:'todo', step: { where: at(1000,110,28,'每日签到员'),
-    text: counts.some(Boolean) ? '旧奖励待领 · ' + circuitSets.map((name,i) => name + counts[i] + '件').join('、') : '找签到员翻页换签和装备',
-    tip:'三、二、一等签分别10、25、50分。星光、月光、白虎和职业装每件75分，拉佛80分，周年庆之棒125分。' } };
-} });
-
 // 只替换当前步骤，追踪 ID、奖励和完成记录始终属于原任务。取物推演也走同一条路线。
 function questState(q: QuestDef, c: Ctx): QState {
   const state = q.state(c);
@@ -429,61 +429,9 @@ function guides(c: Ctx): Step[] {
   return out;
 }
 
-// ---- 新手指引：现在可以干嘛（12-11 老板：“不然不知道当前可以干嘛，也不知道推荐的任务”）----
-/** 医院护士（data/npc 里各村 *05 医院的护士，野外两岛各有几个） */
-const NURSE: Where[] = [
-  at(1005, 17, 13, '萨姆吉尔的护士'), at(1105, 18, 13, '柯奥的护士'), at(1205, 13, 7, '柯尔克的护士'), at(1405, 13, 13, '卡坦的护士'), at(2005, 11, 8, '玛丽娜丝的护士'),
-  at(100, 343, 464, '森林的护士'), at(100, 180, 339, '洞窟前的护士'),
-  at(3005, 18, 17, '加加的护士'), at(3105, 12, 13, '塔姆塔姆的护士'), at(3205, 16, 13, '多多的护士'), at(3305, 21, 16, '乌鲁力的护士'), at(3405, 18, 12, '奇喀喀的护士'), at(4005, 18, 16, '卡鲁它那的护士'),
-  at(200, 405, 374, '森林的护士'), at(200, 449, 985, '海岸的护士'),
-];
-const onIsland2 = (f: number) => f === 200 || f === 201 || (f >= 3000 && f < 5000) || f >= 20000;
-/** 离自己最近的护士：同一个村（门牌号前两位一样）> 同一片野外按距离 > 本岛的主村 */
-function nearestNurse(c: Ctx): Where {
-  const village = NURSE.find((n) => n.floor >= 1000 && Math.floor(n.floor / 100) === Math.floor(c.floor / 100));
-  if (village) return village;
-  const field = NURSE.filter((n) => n.floor === c.floor).sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y));
-  if (field.length) return field[0];
-  return onIsland2(c.floor) ? NURSE[11] : NURSE[1];
-}
 /** 能反复做的、活动类的，不当主线推荐 */
 const SIDE = new Set(QUESTS.filter(q => q.id.startsWith('gear-') || q.id.startsWith('activity-') || (q.id !== 'gjba' && q.id !== 'lsdia' && onceOnly(q)) || q.id === 'gwood').map(q => q.id));
 interface Rec { title: string; step: Step; qid?: string }
-/** 一次只推荐一件事：先保命（血少回医院）→ 没宠物先抓 → 进行中的任务 → 等级够、在本岛、离得近的主线 → 练级点 */
-function recommend(rows: Row[], c: Ctx): Rec {
-  if (c.maxHp > 0 && c.hp < c.maxHp * 0.3) {
-    const n = nearestNurse(c);
-    return { title: '回医院', step: { text: '血少：先去医院补血', where: n } };
-  }
-  if (!c.pets.length) return { title: '抓宠物', step: { text: '先去野外抓一只宠物', where: c.floor === 200 || c.floor >= 3000 && c.floor < 5000 ? at(200, 405, 380, '加鲁卡野外') : at(100, 628, 490, '萨姆吉尔村西门外'), tip: '打到血少再按“捕捉”' } };
-  const isl = onIsland2(c.floor);
-  const here = (r: Row) => !!r.s.step?.where && onIsland2(r.s.step.where.floor) === isl;
-  const near = (r: Row) => (r.s.step?.where?.floor === c.floor ? 0 : 1);
-  const local = (r: Row) => !!r.s.step?.where && regionOf(r.s.step.where.floor) === regionOf(c.floor);
-  // 70 级后跨地区衔接任务。已手动追踪的任务由 current() 优先处理。
-  if (c.level >= 70) {
-    const ready = rows.filter(r => (r.s.kind === 'doing' || r.s.kind === 'todo')
-      && r.s.step?.where && !SIDE.has(r.q.id) && suggestLv(r.q) <= c.level + 3);
-    const priority = (r: Row) => [
-      Number(suggestLv(r.q) < c.level - 10), Number(r.s.kind !== 'doing'),
-      suggestLv(r.q), Number(!local(r)), near(r),
-    ];
-    const pick = ready.sort((a, b) => {
-      const x = priority(a), y = priority(b);
-      for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i];
-      return 0;
-    })[0];
-    if (pick) return { title: pick.q.title, step: pick.s.step!, qid: pick.q.id };
-  }
-  const doing = rows.filter((r) => r.s.kind === 'doing' && r.s.step?.where && !SIDE.has(r.q.id)).sort((a, b) => Number(here(b)) - Number(here(a)) || near(a) - near(b));
-  if (doing.length) return { title: doing[0].q.title, step: doing[0].s.step!, qid: doing[0].q.id };
-  // 比自己低 15 级以上的小任务往后放；同一档先当前地区，再按推荐等级从低到高。
-  const stale = (r: Row) => Number(c.level - suggestLv(r.q) > 15);
-  const todo = rows.filter((r) => r.s.kind === 'todo' && here(r) && !SIDE.has(r.q.id)).sort((a, b) => stale(a) - stale(b) || Number(local(b)) - Number(local(a)) || suggestLv(a.q) - suggestLv(b.q) || near(a) - near(b));
-  if (todo.length) return { title: todo[0].q.title, step: todo[0].s.step!, qid: todo[0].q.id };
-  return { title: '练级', step: guides(c)[0] };
-}
-
 const LV = QUEST_LV as Record<string, { avg: number }>;
 const bossLevels: Record<string, number> = {
   t175: 140, t176: 200, lr185: 300, lrBird: 300, lr191: 300, lm107: 200,
@@ -538,7 +486,7 @@ const minLevel: Record<string, number> = {
   twind: 70, twater: 65, tjob: 80, lf110: 91, lf111: 101, lf112: 90, lf113: 90, lf116: 90, lf171: 91,
 };
 
-interface Row { q: QuestDef; s: QState; collection?: string }
+interface Row { q: QuestDef; s: QState; collection?: string; prep?: string }
 
 export class QuestPanel {
   private box: HTMLDivElement;
@@ -624,7 +572,7 @@ export class QuestPanel {
   currentPos: () => { x: number; y: number; gfx?: number } = () => ({ x: 0, y: 0 });
   /** 身边看得到叫这个名字的人吗（里奥捉迷藏用） */
   seen: (who: string) => boolean = () => true;
-  /** 伙伴 1 信息（M9：在 e16 交 30 级贝鲁卡前插入“去萨姆吉尔村广场找伙伴”一步，入队后消失） */
+  /** 伙伴 1 信息（M9：在 e16 交贝鲁卡前插入“去萨姆吉尔村广场找伙伴”一步，入队后消失） */
   companionInfo: () => { name: string; joined: boolean; ready: boolean; floor: number; x: number; y: number } | null = () => null;
   /** 哪个伙伴身上有这件道具（给伙伴名字，没有给 ''） */
   partyPets: () => (PetWithHolder | null)[] = () => [];
@@ -679,6 +627,7 @@ export class QuestPanel {
       else this.list.scrollTop = 0;
     }
     this.dailyDate = today;
+    const previous = this.got ? this.now : null;
     // 只在本次对话新完成事件时提示，登录和重复同步不重播，也不改变追踪目标。
     if (this.got) {
       const finished = (n: number) => (end[n >> 5] & ~this.end[n >> 5]) & (1 << (n & 31));
@@ -692,7 +641,18 @@ export class QuestPanel {
       if (finished(111)) hint('找柜台柯亚传送，向沙拉曼达（29,15）领火魔法戒指3。');
       if (finished(116)) hint('从水灵神殿（15,13）进洞，找阿葵丽雅（13,11）领水魔法戒指3。');
     }
-    this.habitats = habitats; this.end = end; this.now = now; this.got = true; if (this.open) this.render(); this.updateTracker(); }
+    this.habitats = habitats; this.end = end; this.now = now; this.got = true;
+    if (previous) {
+      for (const [event, id] of Object.entries(prepStarts)) {
+        const n = Number(event), mask = 1 << (n & 31);
+        if (!(now[n >> 5] & mask) || (previous[n >> 5] & mask) || (end[n >> 5] & mask)) continue;
+        const prep = preparation(id, this.ctx());
+        if (prep) this.onPreparation('【' + shortTitle(QUESTS.find(q => q.id === id)!.title) + '】' + prep.replaceAll('\n', ' '));
+      }
+    }
+    if (this.open) this.render();
+    this.updateTracker();
+  }
   /** 对话框关了、道具变了：任务可能有进展，重新要一次（追踪条一直要跟着走） */
   refresh(urgent = false) {
     // 道具、身上东西是本机就有的，先马上重算一遍追踪条（12-18 老板：追踪条要等 5 秒才变）
@@ -730,7 +690,8 @@ export class QuestPanel {
       this.dragonSearch = { player, guard, retry };
     }
     const petList = (list: (PetWithHolder | null)[]) => list.filter(Boolean).map((p) => ({ holder: p!.holder, name: p!.name, shown: p!.freeName || p!.name, petId: p!.petId, level: p!.level, trans: p!.transmigration ?? 0 }));
-    const ownPets = petList(this.status.pets);
+    const carriedPets = petList(this.status.pets);
+    const ownPets = petList(restingQuestPets(this.status));
     const partnerPets = this.partyPets?.() ?? [];
     return {
       dragonGuard: this.dragonSearch?.guard,
@@ -739,7 +700,7 @@ export class QuestPanel {
       equipped: name => this.status.items.slice(0, EQUIP_SLOTS).some(i => i?.name === name),
       ...items,
       ownItems: teamInventory(this.status.items),
-      petSpace: ownPets.length < 5 || partnerPets.some(p => !p),
+      carriedPets, petSpace: carriedPets.length < 5 || partnerPets.some(p => !p),
       ownPets, pets: [...ownPets, ...petList(partnerPets)],
       level: this.status.player.level ?? 1, floor, ...pos, seen: (who) => this.seen(who),
       hp: this.status.player.hp ?? 0, maxHp: this.status.player.maxHp ?? 0,
@@ -789,11 +750,15 @@ export class QuestPanel {
     const plan = rebirthRoute(c);
     const { id, level, label } = plan.current;
     const row = rows.find(r => r.q.id === id)!;
-    const title = label || shortTitle(row.q.title);
+    const status = id === 'g20' ? (row.s.kind === 'doing' ? '继续 · ' : row.s.kind === 'todo' ? '可接 · ' : '') : '';
+    const title = label || status + shortTitle(row.q.title);
     const held = c.ownItems ?? c;
     const hero = held.count('英雄的祝福'), tears = held.count('泪之石');
-    if ((c.trans ?? 0) >= 6) return { title: '六转养成', step: { text: hero + tears
-      ? '把上转保留的英雄祝福和泪之石用在主角身上' : '已到六转，可继续练到140级' } };
+    if ((c.trans ?? 0) >= 6) {
+      if (hero + tears) return { title: '六转养成', step: { text: '把保留的英雄祝福和泪之石用在主角身上' } };
+      if (c.level < 140) return { title: '六转练级', step: guides(c)[0] };
+      return { title: '已完成', step: { text: '六转满级，可继续做支线。' } };
+    }
     if (c.level < level) {
       const train = c.level >= 90 && !c.end(81)
         ? c.level >= 120 ? { text: '在泪之海海底南部练级', where: at(817, 189, 513, '洛林洞口附近') }
@@ -808,7 +773,7 @@ export class QuestPanel {
     }
     if (id === 'lbJade' && c.end(63) && row.s.kind === 'done')
       return { title, step: { text: '本轮没有完整的兑换记录。旧首饰不能证明本轮领齐，请核对勾玉和祝福。' } };
-    return { title, qid: id, step: row.s.step ?? { text: '未读到相应的计分记录，请先核对任务进度' } };
+    return { title, qid: id, step: row.s.step ?? { text: '请先核对任务进度' } };
   }
 
   private current(rows: Row[], c: Ctx): Rec {
@@ -824,7 +789,7 @@ export class QuestPanel {
       }
     }
     if (mine && (mine.s.kind === 'doing' || mine.s.kind === 'todo') && mine.s.step) return { title: mine.q.title, step: mine.s.step, qid: mine.q.id };
-    return recommend(rows, c);
+    return this.routeTarget(rows, c);
   }
 
   /** 排好序：同一类里按等级从低到高；人在第二个岛时加鲁卡的排前面 */
@@ -839,7 +804,7 @@ export class QuestPanel {
       const s = questState(q, c);
       if (q.id === 'ld82' && s.kind === 'doing' && c.now(82)) {
         const pets = zooPets(c);
-        const labels = ['1 级雷尔胖', '1 级波波顿', '动物园养的拉斯基'];
+        const labels = ['雷尔胖', '波波顿', '动物园养的拉斯基'];
         const collection = labels.map((name, i) =>
           name + '（' + (pets[i] ? pets[i]?.holder || '自己' : '缺') + '）').join('　');
         return { q, s, collection };
@@ -1023,16 +988,16 @@ export class QuestPanel {
   private checkinCard() {
     const card = el('div', 'qcard qcheckin');
     const title = el('div', 'qtitle');
-    title.append(el('span', 'qname', '每日签到与换签'),
+    title.append(el('span', 'qname', '每日签到与神社抽奖'),
       el('span', this.daily ? 'qkind doing' : 'qkind', this.daily ? '今日已签到' : '今日未签到'));
     card.append(title);
     if (!this.daily) card.append(el('div', 'qtext', questReward('checkin', this.status.player.transmigration ?? 0)!.label));
-    if (this.points != null) card.append(el('div', 'qtext', '当前积分 ' + this.points));
+    if (this.points != null) card.append(el('div', 'qtext', '当前积分 ' + this.points + ' · 可抽 ' + Math.floor(this.points / 20) + ' 次'));
     const pending = circuitSets.map((name,i) => name + ((this.circuitGear >>> (10*i)) & 1023) + '件');
     if (this.circuitGear) card.append(el('div', 'qtext', '旧奖励待领 · ' + pending.join('、')));
     const row = el('div', 'qact');
     const open = this.tipOpen.has('checkin');
-    const tip = el('button', 'noskin qexchange', open ? '收起' : '换签说明');
+    const tip = el('button', 'noskin qexchange', open ? '收起' : '抽奖说明');
     tip.setAttribute('aria-expanded', String(open));
     tip.onclick = () => {
       if (open) this.tipOpen.delete('checkin'); else this.tipOpen.add('checkin');
@@ -1043,9 +1008,9 @@ export class QuestPanel {
     card.append(row);
     const shrine = el('div', 'qact');
     shrine.append(el('span', 'qplace', '神社交换所（62,92）'));
-    this.appendGuide(shrine, {text:'带签抽奖', where:at(1000,62,92,'神社交换所')}, false);
+    this.appendGuide(shrine, {text:'积分抽奖', where:at(1000,62,92,'神社交换所')}, false);
     card.append(shrine);
-    if (open) card.append(el('div', 'qtip', '北京时间零点刷新签到，积分可累积。在签到员处翻页，用10、25、50积分换三等、二等、一等签，再去神社交换所抽奖。二等签从1转开始，一等签从4转开始。'));
+    if (open) card.append(el('div', 'qtip', '北京时间零点刷新签到，积分可累积。神社20积分单抽、200积分十连。当前转数还有缺项时，最多5抽补一只新宠或一件新装备。旧签仍可在神社使用。'));
     return card;
   }
 
@@ -1116,6 +1081,9 @@ export class QuestPanel {
     if (!this.got) { list.append(el('div', 'note', '正在读取任务进度…')); return; }
     const sec = (title: string) => { const h = el('div', 'qsec', title); list.append(h); return h; };
     const all = this.rows(c), rec = this.current(all, c);
+    for (const row of all) {
+      if (row.s.kind === 'doing' || row.s.kind === 'todo') row.prep = preparation(row.q.id, c);
+    }
     if (!this.daily && this.tracked !== 'perfect') list.append(this.checkinCard());
     if ((c.trans ?? 0) < 6 || this.tracked === 'perfect') this.routeCard(list, all, c);
     if (this.tracked === 'perfect') return;
@@ -1323,7 +1291,10 @@ export class QuestPanel {
         return d;
       }
       const reward = r ? this.appendReward(d, r.q.id) : '';
-      const tip = [area ? step.text : '', step.tip, reward].filter(Boolean).join('\n');
+      const prep = r?.prep ? '任务准备　' + r.prep : '';
+      const visible = kind === 'doing' || r?.q.id === 'e15' || r?.q.id === 'm35';
+      if (prep && visible) d.append(el('div', 'qtip', prep));
+      const tip = [area ? step.text : '', visible ? '' : prep, step.tip, reward].filter(Boolean).join('\n');
       const row = el('div', 'qact');
       if (step.where) {
         const { floor, who, x, y } = step.where;

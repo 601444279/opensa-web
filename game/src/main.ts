@@ -31,7 +31,7 @@ import { ShopUI } from './ui/shop.ts';
 import { Sound } from './audio.ts';
 import { PartyUI } from './ui/party.ts';
 import { TradeUI } from './ui/trade.ts';
-import { QuestPanel } from './ui/quest.ts';
+import { QuestPanel, restingQuestPets } from './ui/quest.ts';
 import { Guide } from './ui/guide.ts';
 import { gameKey } from './ui/game_keys.ts';
 import { escInstall, escIdle, escOpen, escRegister } from './ui/esc.ts';
@@ -40,7 +40,7 @@ import { itoa62 } from './net/status.ts';
 import { aiMode } from './ui/ai_mode.ts';
 import { confirmClean, type BagHolder } from './ui/bag_clean.ts';
 import { areaItems } from './ui/quest_inventory.ts';
-import { hasFreeSlot, itemCount, retrieve, shrineNeed, type QuestBag, type Needs } from './ui/quest_items_auto.ts';
+import { itemCount, retrieve, type QuestBag, type Needs } from './ui/quest_items_auto.ts';
 import { travelMenu } from './ui/travel.ts';
 import { idle } from './ui/idle.ts';
 import { openTactics } from './ui/tactics_window.ts';
@@ -269,10 +269,9 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     },
     onQuestFlags: (end, now, habitats, circuit) => {
       pokedexWin?.syncCollection(habitats, circuit);
-      dialog.refreshExchange();
       lastQuestFlags = [end, now]; questUI?.setFlags(end, now, habitats, circuit?.daily, circuit?.gear, circuit?.angel, circuit?.circuitGear, circuit?.guildGear, circuit?.points, circuit?.rebirth); eachCm((m) => m.onQuestFlags(end, now)); },
     onStatus: (k) => {
-      if (k === 'I') { noEnemy.sync(session.status.items); pokedexWin?.refreshCollection(); dialog.refreshExchange(); }
+      if (k === 'I') { noEnemy.sync(session.status.items); pokedexWin?.refreshCollection(); }
       if (k === 'E') world.setEncounterRate(session.status.encounter.min, session.status.encounter.max);
       if (k === 'N') syncParty();
       if (k === 'F') partyUI?.render();
@@ -409,14 +408,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   };
   world.onLook = (d, name, x, y) => {
     const start = world.miniInfo();
-    const shrine = start?.floor === 1000 && x === 62 && y === 92;
-    if (shrine && movingItems) return;
-    const need = shrine ? shrineNeed(ownerSession.status.player.transmigration ?? 0, owner.items, partyBags())
-      : start ? questUI?.supplies(start.floor, x, y) : undefined;
-    if (shrine && need) {
-      if (ownerSession.status.pets.every(Boolean) && !petPartners().some(s => s.pets.filter(Boolean).length < 5)) { showBottomLine('请先空出一个宠物位'); return; }
-      if (!hasFreeSlot(owner.items)) { showBottomLine('请先空出一格背包，才能取回伙伴的卡或签'); return; }
-    }
+    const need = start ? questUI?.supplies(start.floor, x, y) : undefined;
     void prepare(need, () => {
       const now = world.miniInfo();
       if (now?.floor === start?.floor && now?.self?.x === start?.self?.x && now?.self?.y === start?.self?.y) look(d, name);
@@ -682,8 +674,6 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   pxWin.getTrans = () => session.status.player.transmigration ?? 0;
   pxWin.getItems = () => session.status.items.concat(partyBags().flatMap(b => b.items));
   pxWin.requestCollection = () => session.requestQuestFlags();
-  dialog.requestExchange = pxWin.requestCollection;
-  dialog.exchangeInfo = points => pxWin.exchangeInfo(points);
   autoCatch.getTrans = pxWin.getTrans;
   pxWin.onClaim = (enemy) => {
     if (session.status.pets.filter(Boolean).length >= 5) { showBottomLine('宠物栏满了，空出一格再来领'); return false; }
@@ -805,8 +795,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   questUI.currentPos = () => { const s = world.miniInfo()?.self; return s ?? { x: 0, y: 0 }; };
   questUI.seen = (who) => !!world.miniInfo()?.actors.some((a) => a.name === who);
   questUI.companionInfo = () => companionMgr ? companionMgr.questStepInfo() : null;
-  questUI.partyPets = () => petPartners().flatMap(s => s.pets.filter((p, i) =>
-    !p || (i !== s.battlePet && i !== s.player.ridePetNo)).map(p => p && { ...p, holder: s.player.name }));
+  questUI.partyPets = () => petPartners().flatMap(s => restingQuestPets(s).map(p => p && { ...p, holder: s.player.name }));
   questUI.partyItems = () => partyBags().flatMap(b => b.items);
   questUI.companionHolding = (name) => companionMgrs.find((m) => !m.state.inParty && m.hasItem(name))?.displayName ?? '';
   guide.onGo = (f, x, y, label) => { pendingAutoIdle = false; void world.navigateTo(f, x, y, label); };

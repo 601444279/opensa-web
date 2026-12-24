@@ -2,7 +2,7 @@
 """官服送的宠，单机版怎么拿（老板 12-17 定：官服当年靠活动、礼包、抽奖、任务送的，按官服原来的路子改成单机能拿）。
 由 fix_data_text.py 调用（在 special_pets 前面，不受「个人设置.json」开关管：这些都是官服宠）。也可以单独跑：python3 official_gifts.py <运行目录>/gmsv/data
 
-通用来吉卡不分怪物等级，每日签到得游乐场积分，银行用积分换签。兑换时再按角色转数筛选，详见 unlock。
+通用来吉卡不分怪物等级，每日签到得积分，神社直接抽奖。兑换时再按角色转数筛选，详见 unlock。
 五转及以上达到135级找使者领白虎，沿用旧档领取标记。其余三只要五转 140 级完成天空之岛。
        布尔摩（官服火牛任务奖品，活动早结束）：三转后找使者直接领一只；
        卡克亚斯、卡克戴蒙（台服勇闯怪物岛 II，8.0 没有）：改成图鉴奖励，在 game/src/ui/pokedex.ts DEX_REWARDS（网页发 [gm petmake 奖励怪号]）。
@@ -268,13 +268,12 @@ def add_drops(data: Path):
 
 
 CHECKIN = (1000, 110, 28)
-PRICES = {3: 10, 2: 25, 1: 50}
-# Set absolute prices so repeated startup cannot compound discounts.
-BANK_PRICES = {13067:5,2435:10,11879:15,10076:20,19011:20,1452:25,
-               13090:25,13092:25,18558:30,8998:35,10092:40,18312:40,
-               18364:45,18547:50,19013:50,15206:55,14634:60,14933:60,
-               17559:65,17060:70}
+# 装备下标写进角色存档，只在末尾追加，不重排。
 ISLAND_ITEMS = (20571,20572,20570,20595,20596,20597,2122,2123,2119,2120,2121)
+POINT_GEAR = (*ISLAND_ITEMS,
+              *range(20720, 20743), 1979, 10076,1452,8998,10092,18312,18364,18547,
+              15206,14634,14933,17559,17060)
+POINT_ITEMS = (13067,2435,11879,19011,13090,13092,18558,19013)
 
 
 def trim_forest(data, info):
@@ -318,37 +317,22 @@ def trim_forest(data, info):
     wr(data / 'encount.txt', areas)
 
 
-def add_tickets(data: Path):
+def point_pool(data: Path, info):
     # Retire route NPCs and their question boards, keeping unrelated events.
     for path in ('sainasu/event/oev2.create','jaruga/event/oev.create','sa50/eot/oev2.create',
                  'genout/oev.create','genout/oev2.create','genout/eotkb.create'):
         (data/'npc'/path).unlink(missing_ok=True)
-    p = data / 'gambleitems.txt'
-    lines = rd(p)
-    # Put tickets and the three former circuit sets first. Keep original goods.
-    end = next(i for i, line in enumerate(lines) if line.startswith('END '))
-    catalog = [f'{name} {iid} {PRICES[tier]} 1' for iid, name, tier, _ in LOTS]
-    gear = [*ISLAND_ITEMS, *range(20720, 20743), 1979]
-    generated = set(gear) | {iid for iid, _, _, _ in LOTS}
-    if (data/'itemset6.txt').exists():
-        items = {int(c[16]): c[0] for c in (l.split(',') for l in rd(data/'itemset6.txt'))
-                 if len(c)>16 and c[16].isdigit()}
-        for i in gear:
-            price = 125 if i == 1979 else 80 if i >= 20738 else 75
-            catalog.append(f'{items[i]} {i} {price} 1')
-    for line in lines[:end]:
-        fields = line.split()
-        if not fields or fields[0] == 'NEXT' or int(fields[1]) in generated:
-            continue
-        if int(fields[1]) in BANK_PRICES:
-            fields[2] = str(BANK_PRICES[int(fields[1])])
-        catalog.append(' '.join(fields))
-    result = []
-    for row in catalog:
-        if len(result) % 7 == 6:
-            result.append('NEXT 0 0 0')
-        result.append(row)
-    wr(p, result + lines[end:])
+    # 复用积分表的四列。类型 11/12/13 为宠物、装备、道具。第三列为转数或装备存档位。
+    ids = reward_ids()
+    rows = [(info[t][0], ids[t], unlock(t), 11) for *_, pool in ticket_pools() for t, _ in pool]
+    names = {int(c[16]): c[0] for c in (l.split(',') for l in rd(data/'itemset6.txt'))
+             if len(c)>16 and c[16].isdigit()}
+    rows.extend((names[i], i, k, 12) for k, i in enumerate(POINT_GEAR))
+    rows.extend((names[i], i, 0, 13) for i in POINT_ITEMS)
+    if len(rows) >= 100 or len(POINT_GEAR) > 54:
+        raise ValueError('神社奖池超过服务端容量')
+    wr(data/'gambleitems.txt', [f"{''.join(name.split())} {i} {value} {kind}"
+                                for name, i, value, kind in rows] + ['END 0 0 0'])
 
 
 # 0129 只在成功交付后记永久解锁。水量按最初装水选择，老壶按交付时的物品区分。
@@ -437,7 +421,7 @@ EXCHANGE_NONE = '''
 EventNo:-1
 TYPE:MESSAGE
 EVENT:LV>0
-NomalWindowMsg:\\n\\n　　来吉卡七成宠、三成装备。同类卡宠物连重四次保底补缺。二等签一转、一等签四转起，五转起可换部分狗年兽，布鲁多基六转起。\\n萨村（110,28）签到换签和装备。同等签连续重复两次，下次必出未集齐的宠。野外怪偶尔掉通用卡。
+NomalWindowMsg:\\n\\n　　来吉卡七成宠、三成装备。同类卡宠物连重四次保底补缺。二等签一转、一等签四转起，五转起可换部分狗年兽，布鲁多基六转起。\\n萨村（110,28）签到领积分，神社20分一抽。同等签连续重复两次，下次必出未集齐的宠。野外怪偶尔掉通用卡。
 EventEnd
 '''
 
@@ -600,7 +584,7 @@ def names_json(data: Path) -> str:
     for k, (t, n, trans, lv) in enumerate(TRIALS):
         kind = 'beast' if t in BEASTS else 'bull' if trans == 3 else 'dex'
         out.setdefault(t, []).append({'kind': kind, 'trans': trans, 'reward': reward_ids()[t]})
-    return json.dumps({'dexNew': {t: rid[t] for t in DEX_NEW}, 'exchanger': list(EXCHANGER), 'prices': PRICES, 'trialFl': TRIAL_FL, 'messenger': list(TRIAL_SPOTS[0]),
+    return json.dumps({'dexNew': {t: rid[t] for t in DEX_NEW}, 'exchanger': list(EXCHANGER), 'trialFl': TRIAL_FL, 'messenger': list(TRIAL_SPOTS[0]),
                        'temps': {str(k): v for k, v in out.items()}, 'n': len(rid)}, ensure_ascii=False)
 
 
@@ -616,11 +600,11 @@ def main(data) -> None:
     b = add_enemies(data, rid, info)
     c = add_drops(data)
     trim_forest(data, info)
-    add_tickets(data)
+    point_pool(data, info)
     supply_medicine(data)
     add_habitats(data)
     e = add_npcs(data, rid, info)
-    print(f'官服送的宠（来吉卡、签到和积分兑换、圣兽）：道具 {a}，怪 {b}，掉来吉卡的怪 {c}，NPC 文件 {e}')
+    print(f'官服送的宠（来吉卡、签到和神社抽奖、圣兽）：道具 {a}，怪 {b}，掉来吉卡的怪 {c}，NPC 文件 {e}')
 
 
 if __name__ == '__main__':

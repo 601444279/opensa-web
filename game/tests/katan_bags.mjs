@@ -12,9 +12,9 @@ test('卡坦凭戒指续办，佩戴时先提示卸下，完成后才进入重�
   assert.match(first.state(c).step.text, /卸到背包/);
   c.equipped = () => false;
   c.has = n => n === '火难的戒指';
-  c.pets = [{ name: '加克拉', level: 27 }, { name: '克邦凯斯', level: 24 }];
-  assert.equal(first.state(c).step.text, '收集 25 级以上的克邦凯斯');
-  c.pets[1].level++;
+  c.pets = [{ name: '加克拉', level: 27 }];
+  assert.equal(first.state(c).step.text, '收集克邦凯斯');
+  c.pets.push({ name: '克邦凯斯', level: 1 });
   assert.match(first.state(c).step.text, /领修宝/);
   assert.equal(repeat.state(c).kind, 'locked');
   c.end = () => true;

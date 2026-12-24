@@ -16,6 +16,9 @@ test('莱比任务按贝壳、本人变身、进森林、领宠和交宠依次�
   assert.deepEqual(step({ gfx: 100820 }).where, etar);
   assert.equal(step({ floor: 7452 }).where.who, '比丝');
   assert.equal(step({ floor: 7452, now: () => true }).where.who, '莱多');
-  assert.match(step({ pets: [{ name: '莱比', level: 50 }] }).text, /60/);
-  assert.equal(step({ pets: [{ name: '莱比', level: 60 }] }).where.who, '欧弟');
+  for (const level of [1, 50, 60]) {
+    const pets = [{ name: '莱比', petId: 966, level }];
+    assert.equal(step({ floor: 7452, pets }).where.who, '比丝');
+    assert.equal(step({ end: n => n === 112 || n === 121, pets }).where.who, '欧弟');
+  }
 });

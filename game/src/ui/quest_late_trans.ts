@@ -17,7 +17,7 @@ type Kind = 'doing' | 'todo' | 'done' | 'locked';
 interface QState { kind: Kind; step?: Step; reward?: string }
 interface Ctx {
   end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number;
-  ownPets?: Ctx['pets']; pets: { petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[];
+  carriedPets?: Ctx['pets']; ownPets?: Ctx['pets']; pets: { petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[];
   level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string;
   companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean;
   compHas: (name: string) => string;
@@ -56,7 +56,7 @@ function toSpiritKing(c: Ctx, why: string): Step {
 const GUARD = ['大地守护兽', '水的守护兽', '火的守护兽', '风的守护兽'];
 
 function canBless(c: Ctx, turns: number) {
-  return c.pets.some(p => p.level >= 80 && (p.trans ?? 0) === turns &&
+  return [...(c.carriedPets ?? []), ...c.pets].some(p => p.level >= 80 && (p.trans ?? 0) === turns &&
     p.petId !== 718 && p.petId !== 401 && p.name !== '玛蕾菲雅');
 }
 
@@ -153,7 +153,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
         if (evs.length) return { kind: 'locked', step: { text: `还差：${evs.join('、')}`, tip: '五转以后这几件要（重新）做完，精灵王才肯转第六次' }, reward: reward6 };
         const shards = c.count('魔界之门的碎片');
         if (shards < 15) return { kind: 'doing', step: { text: `调查魔界之门拿碎片（${shards}/15）`, tip: '硬仗：200 级魔界之门、成长 8；先满级并准备转生强宠。做完雷尔以后反复去打，一次掉一个，要 15 个' }, reward: reward6 };
-        if (!(c.ownPets ?? c.pets).some((p) => ['乌力乌力', '凯比', '克克尔', '威伯'].includes(p.name) && (p.trans ?? 0) >= 2)) {
+        if (!(c.carriedPets ?? c.ownPets ?? c.pets).some((p) => ['乌力乌力', '凯比', '克克尔', '威伯'].includes(p.name) && (p.trans ?? 0) >= 2)) {
           return { kind: 'doing', step: { text: '身上带一只二转过的出生宠（乌力乌力、凯比、克克尔或威伯）', tip: '出生村村长给的那只，做两次宠物转生。不会被收走' }, reward: reward6 };
         }
         return { kind: 'doing', step: { ...toSpiritKing(c, '第六次转生'), tip: '全队下骑、卸装，留好宠物位。精灵王会收走 15 个魔界之门的碎片，出生宠不收' }, reward: reward6 };

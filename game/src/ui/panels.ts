@@ -1453,11 +1453,11 @@ export function growthStrip(pet: import('../net/status.ts').Pet, again: () => vo
   }
   wrap.append(head);
   const tb = el('div', 'pg-tab');
-  tb.append(...['每级', '理论', r.from === 'estimate' ? '估算' : '实际', '最低', '平均', '最高'].map(x => el('span', 'pg-h', x)));
-  const columns = [r.theory, r.growth, r.ref?.min, r.ref?.avg, r.ref?.max];
+  tb.append(...['每级', r.from === 'estimate' ? '估算' : '实际', '最低', '平均', '最高'].map(x => el('span', 'pg-h', x)));
+  const columns = [r.growth, r.ref?.min, r.ref?.avg, r.ref?.max];
   const row = (name: string, value: (g: number[]) => number) => {
     tb.append(el('span', 'pg-h', name), ...columns.map((g, i) => {
-      const score = i === 0 ? r.theoryScore : i === 1 ? r.score : undefined;
+      const score = i === 0 ? r.score : undefined;
       const n = g && (value === totalGrowth && score != null ? score : value(g));
       return el('span', i === 0 ? 'pg-v' : '', n?.toFixed(2) ?? '—');
     }));
@@ -1465,7 +1465,7 @@ export function growthStrip(pet: import('../net/status.ts').Pet, again: () => vo
   ['血', '攻', '防', '敏'].forEach((name, i) => row(name, g => g[i]));
   tb.classList.add('pg-scored');
   row('总成长', totalGrowth);
-  tb.title = '理论成长决定先天资质，实际成长按升级记录计算。总成长 = 攻 + 防 + 敏，血量单列';
+  tb.title = '总成长 = 攻 + 防 + 敏，血量单列';
   wrap.append(tb);
   if (!r.theory) wrap.append(el('div', 'pg-note', '缺少成长点，无法评定先天资质'));
   else if (!r.growth && r.note) wrap.append(el('div', 'pg-note', r.note));

@@ -319,7 +319,7 @@ test('培养宠不会被压血，零概率或连续失败转手动。代抓按�
   assert.match(plan().blocked,/保护/);
 });
 
-test('伊甸园选宠包含饲料怪，波波顿默认只抓 1 级并保留手动选择', async () => {
+test('伊甸园选宠包含饲料怪，波波顿默认不限等级并保留手动选择', async () => {
   const { catchOrder } = await import('../src/ui/battle.ts');
   const list = autoCatch.encountersOf(7000);
   assert.equal(list.filter(e => e.name === '雷尔胖').length, 1);
@@ -329,10 +329,10 @@ test('伊甸园选宠包含饲料怪，波波顿默认只抓 1 级并保留手�
   autoCatch.toggleTarget(pet.name, pet.gfx, 7000);
   const owner = unit(0, '主角', 90);
   const units = new Map([1, 2, 70].map((level, i) => [10 + i, { ...unit(10 + i, pet.name, level), gfx: pet.gfx }]));
-  assert.deepEqual(catchOrder(units, owner).map(u => u.level), [1]);
+  assert.equal(catchOrder(units, owner).length, 3);
   autoCatch.toggleTrain(pet.name, pet.gfx);
   autoCatch.addTarget(pet.name, pet.gfx, 7000);
-  assert.equal(catchOrder(units, owner).length, 3);
+  assert.deepEqual(catchOrder(units, owner).map(u => u.level), [1]);
   autoCatch.toggleTarget(pet.name, pet.gfx, 7000);
   assert.equal(autoCatch.hasTarget(pet.name, pet.gfx), false);
 });
@@ -385,5 +385,18 @@ test('三维分转后，定向抓和点亮图鉴都服从新门槛', async () =>
     autoCatch.clearTargets();
     autoCatch.setDex(false);
     autoCatch.getTrans = old;
+  }
+});
+
+test('落马标志按有符号数读取，回放骑宠只用于显示，不覆盖结算', async () => {
+  const { battleMount } = await import('../src/ui/battle.ts');
+  const s = {player:{ridePetNo:-1},pets:[null,{name:'贝鲁卡',level:76,maxHp:716,hp:1}]};
+  const unit = flag => parseBC('BC|0|0|队长||187C7|82|30|40|0|'+flag+'|贝鲁卡|4C|265|2CC|')[0];
+  assert.deepEqual(battleMount(s,unit('1')),{slot:1,hp:613});
+  assert.equal(s.player.ridePetNo,-1);
+  assert.equal(s.pets[1].hp,1);
+  for (const flag of ['FFFFFFFF','FFFFFFFE','FFFFFFFD']) {
+    assert.ok(unit(flag).ride < 0);
+    assert.equal(battleMount(s,unit(flag)).slot,-1);
   }
 });

@@ -46,13 +46,11 @@ test('玩法手册招募石器队友集中入口与四位AI伙伴代码数据一
     assert.ok(text.includes(keyword), keyword);
   }
 });
-test('撤下自创装备战，保留魔王存档顺序和独立的三岛领奖次数', () => {
+test('撤下自创装备战，保留魔王存档顺序和移除指定兑换任务', () => {
   for (const n of [0,1,2,3,8,9,10,11,12,13,14]) assert.ok(!QUESTS.some(q=>q.id==='gear-'+n));
   assert.equal(state('gear-5',{gear:16}).kind,'locked');
   assert.equal(state('gear-5',{gear:16<<16}).kind,'todo');
-  const step = state('gear-bank',{circuitGear:2+(3<<10)+(4<<20),floor:7200,y:58}).step;
-  assert.match(step.text,/星光2件、月光3件、白虎4件/);
-  assert.equal(step.where.x,110);
+  assert.ok(!QUESTS.some(q=>q.id==="gear-bank"));
 });
 test('61～132层按分段、传入坐标和守卫位置追踪', () => {
   assert.equal(data.guards.length,72);

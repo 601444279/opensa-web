@@ -652,11 +652,9 @@ for (const [k, b] of petByKey) {
     if (howByTemp.has(b.no)) howByTemp.set(b.no, howByTemp.get(b.no).filter((h) => !/^找(神社交换所|精灵王的使者)/.test(h.text)));
     for (const o of og) {
       if (o.kind === 'card') {
-        addHow(b.no, { kind: 'npc', source: '来吉卡', trans: o.trans, axe: o.axe || undefined, text: `野外可捕捉怪不限等级，有机会掉通用来吉卡。通用卡${o.series ? "或旧" + o.series + "卡" : ""}拿到${ogVillage}「神社交换所」随机换 1 级宠（${CN_TRANS[o.trans]}转起${o.axe ? "，需曾获得「很钝的斧」，解锁后永久有效" : ""}）`, fl: OG.exchanger[0], x: OG.exchanger[1], y: OG.exchanger[2] });
+        addHow(b.no, { kind: 'npc', source: '来吉卡', trans: o.trans, axe: o.axe || undefined, text: `野外可捕捉怪不限等级，有机会掉通用来吉卡。通用卡${o.series ? "或旧" + o.series + "卡" : ""}拿到${ogVillage}「神社交换所」混抽，普通抽取七成是1级宠，三成是装备（${CN_TRANS[o.trans]}转起${o.axe ? "，需曾获得「很钝的斧」，解锁后永久有效" : ""}）`, fl: OG.exchanger[0], x: OG.exchanger[1], y: OG.exchanger[2] });
       } else if (o.kind === 'lot') {
-        const gate = `（${CN_TRANS[o.trans]}转起可换到这只）`;
-        const run = ['', '伊甸 EOT', '加鲁卡 JOT', '萨伊那斯 SOT'][o.tier];
-        addHow(b.no, { kind: 'npc', source: o.name.slice(-2) + '签', trans: o.trans, tier: o.tier, price: OG.prices[o.tier], text: `${run} 完赛得 ${OG.points[o.tier]} 游乐场积分，可累计。在环岛终点旁或游乐场银行用 ${OG.prices[o.tier]} 积分换「${o.name}」。拿到${ogVillage}神社交换所随机换宠${gate}。同等签连续两次重复，下次必出未集齐的宠`, fl: OG.exchanger[0], x: OG.exchanger[1], y: OG.exchanger[2] });
+        addHow(b.no, { kind: 'npc', source: '神社积分抽奖', trans: o.trans, text: `萨村（110,28）签到领积分，神社（62,92）20分一抽，${CN_TRANS[o.trans]}转起可抽到这只。仍有缺项时最多5抽补一只新宠或一件新装备。旧「${o.name}」仍可用。`, fl: OG.exchanger[0], x: OG.exchanger[1], y: OG.exchanger[2] });
       } else if (b.no === 777) {
         addHow(b.no, { kind: 'npc', source: '使者赠送', trans: 5, text: '五转及以上、人物达到135级，找精灵王的使者（35,13）领取一次。留一个宠物空位，旧版已领不重复发放', fl: OG.trialFl, x: OG.messenger[0], y: OG.messenger[1] });
       } else if (o.kind === 'beast') {
@@ -669,8 +667,8 @@ for (const [k, b] of petByKey) {
   // 脚本只能读出交付道具，补上多阶段任务的前置条件，保留实际发宠 NPC 坐标。
   const routes = howByTemp.get(b.no) ?? [];
   for (const h of routes) {
-    if (b.no === 302 && h.fl === 812) h.text = '猜谜大师（44、47 号）：带 77 级金布伊找 12 楼伊那多，取得会员证。认定场答对全部 100 题，将谜之箱子交给大师的弟子（32,24），获得 1 级左迪洛斯。';
-    if (b.no === 274 && h.fl === 100) h.text = '完成卡坦的恐龙收集（35 号）后找卡坦（230,180）。第二轮先交火鸡和奇宝，再带火难的戒指交霍尔克和克克洛斯，四只宠均需至少 25 级。';
+    if (b.no === 302 && h.fl === 812) h.text = '猜谜大师（44、47 号）：领到金布伊就再找 12 楼伊那多，取得会员证。认定场答对全部 100 题，将谜之箱子交给大师的弟子（32,24），获得 1 级左迪洛斯。';
+    if (b.no === 274 && h.fl === 100) h.text = '完成卡坦的恐龙收集（35 号）后找卡坦（230,180）。第二轮先交火鸡和奇宝，再带火难的戒指交霍尔克和克克洛斯，四只宠都不限等级。';
     if (b.no === 303 && h.fl === 5511) h.text = '波拉岛「救孙女」（63 号）任务，找龙穴的龙王（17,12）领取。';
     if (b.no === 194 && h.fl === 5530) h.text = '完成波拉岛「救孙女」后接「四圣石」（64 号），收齐岳、涛、炎、岚四块圣石，交给海底洞窟的萨姆吉尔（28,8）。';
     if (b.no >= 161 && b.no <= 164) h.text = h.text.replace('做事件', '领取。零转、30 级以上且完成成人仪式，按人物造型发一只，仅限一次。');
@@ -696,7 +694,7 @@ for (const [k, b] of petByKey) {
   const minTrans = catchTrans.get(b.no) ?? habitat?.[0];
   if (earlyGifts.has(b.no)) {
     const tip = b.no === 1042 ? '零转时随队获得经验，练到 50 级可交任务。' :
-      b.no === 905 ? '零转可抓 1 级雷尔胖交动物园任务。' : '满足原条件即可领取奖励。';
+      b.no === 905 ? '零转可抓雷尔胖交动物园任务，等级不限。' : '满足原条件即可领取奖励。';
     addHow(b.no, { kind: 'npc', text: tip + '未满一转不能出战或骑乘。' });
   }
   if (catchTrans.has(b.no) && (rawList.length || howByTemp.get(b.no)?.some(h => h.kind === 'item'))) addHow(b.no, { kind: 'npc', text: `所有捕捉地点均要求人物${CN_TRANS[minTrans]}转，仍需满足原地图和道具条件。` });

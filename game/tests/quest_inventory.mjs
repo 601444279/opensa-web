@@ -340,7 +340,7 @@ test('四圣石总追踪从桥边切换到两封公文，按进度带到驻地�
   assert.deepEqual([...pass.supplies(500,438,407,'lb64').keys()].sort(),docs.sort());
   check([],[65],[],[],[5532,31,13],/泰坦队长/);
   check([66],[65],[],[],[5532,28,8],/领鲁乌/);
-  check([55],[65,66],[],[[720,'鲁乌',10]],[500,430,410],/练到 30/);
+  check([55],[65,66],[],[[720,'鲁乌',10]],[5532,31,13],/交泰坦队长/);
   check([55],[65,66],[],[[720,'鲁乌',30]],[5532,31,13],/交泰坦队长/);
   const e = [65,66,55], a = stones.slice(0,1);
   check([67],e,a,[],[5538,7,9],/领迪欧/);
@@ -616,11 +616,11 @@ test('动物园按持有人显示三宠，只在拉斯基共用步骤合并，�
   p.partyPets = () => mates;
   const zoo = () => p.visibleRows(p.rows(p.ctx())).filter(r => ['ld82','ld83'].includes(r.q.id));
   assert.equal(zoo().length,1);
-  assert.match(zoo()[0].collection,/1 级雷尔胖（青川）.*1 级波波顿（青川）.*拉斯基（缺）/);
+  assert.match(zoo()[0].collection,/雷尔胖（青川）.*波波顿（青川）.*拉斯基（缺）/);
   assert.equal(zoo()[0].s.step.where.who,'格尔希洛出没处');
-  mates[1].level = 2;
-  assert.equal(zoo().length,2);
-  assert.match(zoo()[0].collection,/波波顿（缺）/);
+  mates[1].level = 70;
+  assert.equal(zoo().length,1);
+  assert.match(zoo()[0].collection,/波波顿（青川）/);
   mates[1].level = 1;
   p.status.pets.push({name:'动物园养的拉斯基',level:1});
   assert.equal(zoo().length,2);
@@ -669,6 +669,162 @@ test('可以接按接取地点汇总，室内归村，公会与战场不混进�
   assert.deepEqual(groups[0].children.slice(1), ['test1000','test1001']);
   assert.equal(groups[0].children[0].children.at(-1).textContent, '2');
   assert.deepEqual(groups.map(g => g.open), [true,false,false,false]);
+});
+
+test('猜谜塔查克等三十关直接对话只取一张通用券，优先主角已有的券', () => {
+  const a = '猜拳的参加券', b = '猜谜的参加票';
+  const needs = (own, mate, floor = 801, x = 18, y = 19) => {
+    const p = panel(bag(...own.map(n=>item(n))),[bag(...mate.map(n=>item(n)))],[],[]);
+    p.currentFloor = () => floor;
+    return [...p.supplies(floor,x,y)];
+  };
+  for (const base of [800,820,840]) for (let i=0;i<10;i++) {
+    for (const n of [a,b]) assert.deepEqual(needs([], [n],base+i,i%2 ? 18 : 29), [[n,1]]);
+  }
+  assert.deepEqual(needs([b],[a]), [[b,1]]);
+  assert.deepEqual(needs([a,b],[]), [[a,1]]);
+  assert.deepEqual(needs([],[a,b]), [[a,1]]);
+  assert.deepEqual(needs(['道具交换卷','入场卷 A'],[]), []);
+  assert.deepEqual(needs([],[a],801,34,23), []);
+  assert.deepEqual(needs([],[b],812,28,14), []);
+});
+
+test('博士接单只提醒一次，已带的伙伴宠物计入下一轮，首轮交完不再要求重复抓', async () => {
+  const { preparation, prepStarts } = await import('../src/ui/quest_prep.ts');
+  for (const id of Object.values(prepStarts)) assert.ok(QUESTS.some(q => q.id === id), id);
+  const p = panel(bag(), [], [], []);
+  const messages = [];
+  p.box = { hidden: true };
+  p.got = false;
+  p.updateTracker = () => {};
+  p.onPreparation = text => messages.push(text);
+  p.partyPets = () => [{ name: '贝鲁卡', petId: 191, level: 1, holder: '青川' }];
+  p.setFlags([], [1 << 13]);
+  assert.deepEqual(messages, []);
+  for (let i = 0; i < 2; i++) p.setFlags([], [(1 << 13) | (1 << 15)]);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /鲁尼帖斯 0\/1.*贝鲁卡 1\/1/);
+  p.status.pets.push({ name: '鲁尼帖斯', petId: 74, level: 1 });
+  assert.match(preparation('e15', p.ctx()), /鲁尼帖斯 1\/1/);
+  p.setFlags([1 << 15], [1 << 16]);
+  assert.equal(messages.length, 2);
+  assert.doesNotMatch(messages[1], /鲁尼帖斯/);
+});
+
+test('卡坦两批宠物、跨队道具和随机委托分阶段显示', async () => {
+  const { preparation } = await import('../src/ui/quest_prep.ts');
+  const p = panel(bag(), [bag(item('合成服 8'))], [35], []);
+  assert.match(preparation('m35', p.ctx()), /加格.*邦恩吉.*\n.*克邦凯斯.*加克拉/);
+  p.status.items.push(item('火难的戒指'));
+  assert.doesNotMatch(preparation('m35', p.ctx()), /加格|邦恩吉/);
+  assert.match(preparation('lh126', p.ctx()), /合成服 8 1\/1.*砂鲨 0\/1/);
+  p.status.items.push(item('自然的勾玉'));
+  assert.doesNotMatch(preparation('lh126', p.ctx()), /砂鲨/);
+  assert.match(preparation('m170', p.ctx()), /每轮看新委托书/);
+});
+
+test('博士只收休息的贝鲁卡，骑乘、出战、待命和送信都占格但不能交', async () => {
+  const { preparation } = await import('../src/ui/quest_prep.ts');
+  const p = panel(bag(), [], [16], [15]);
+  p.status.player.ridePetNo = 1;
+  p.status.battlePet = 0;
+  p.status.petState = [0, 0, 1, 4, 0];
+  p.status.pets = [24,5,9,8,17].map(level => ({ name:'贝鲁卡', petId:191, level }));
+  assert.deepEqual(p.ctx().pets.map(q => q.level), [17]);
+  assert.equal(p.ctx().petSpace, false);
+  p.status.pets[4] = null;
+  assert.match(preparation('e16', p.ctx()), /贝鲁卡 0\/1/);
+  assert.equal(p.ctx().petSpace, true);
+  p.status.petState[2] = 0;
+  assert.match(preparation('e16', p.ctx()), /贝鲁卡 1\/1/);
+});
+
+test('默认主线与旧主线存档一致，取消追踪支线后回到主线，六转满级不再提示转生', () => {
+  const p = panel([], [], [], [2,3,5,15,16]);
+  p.status.player.level = 24;
+  p.trackedFor = '';
+  for (const id of [null, 'perfect', 'e16']) {
+    p.trackedId = id;
+    assert.equal(p.debugTracked().qid, 'g1');
+  }
+  p.trackedId = 'm35';
+  assert.equal(p.debugTracked().qid, 'm35');
+  p.trackedId = null;
+  assert.equal(p.debugTracked().qid, 'g1');
+  p.status.player.transmigration = 6;
+  assert.ok(p.debugTracked().step.where);
+  p.status.player.level = 140;
+  assert.equal(p.debugTracked().title, '已完成');
+});
+
+test('年青人收走唯一贝壳后可导航补领，伙伴有贝壳时直接去乌力斯凯，再送信取花', () => {
+  const shell = '不可思议的贝壳';
+  const mates = [bag()];
+  const p = panel(bag(), mates, [], [1,2,5,15,16,6]);
+  p.status.player.level = 24;
+  const goal = () => p.debugTracked().step.where;
+  assert.deepEqual(goal(), {floor:4000,x:71,y:97,who:'玛丽娜丝的商人'});
+  assert.match(p.debugTracked().step.text, /免费补领/);
+  mates[0].push(item(shell));
+  assert.deepEqual(goal(), {floor:20401,x:14,y:10,who:'乌力斯凯'});
+  assert.equal(p.supplies(20401,14,10).get(shell),1);
+  p.status.items.push(item('乌力斯凯的信'));
+  assert.equal(goal().who,'乌力斯凯');
+  p.now = [1 << 7];
+  assert.equal(goal().floor,20404);
+  p.status.items.push(item('月光花'));
+  assert.equal(goal().floor,20406);
+  p.status.items.push(item('乌力美的信'));
+  assert.equal(goal().floor,20406);
+  p.end[0] |= 1 << 7;
+  p.now = [1 << 8];
+  assert.equal(goal().who,'乌力斯凯');
+});
+
+test('上轮道具不能启动造斧、打工、邮寄、寻根、四圣石或两族送信', () => {
+  const old = ['哈恩的斧头','斧头制作依赖书','巴尔的推荐书','采伐许可证','邮寄物',
+    'PC团老大悔过书','炎之圣石','埋龙王守护的钥匙','帕鲁的信','给双亲的信'];
+  const state = (id, now=[], end=[4,23]) => {
+    const p = panel(bag(),[bag(...old.map(n=>item(n)))],now,end);
+    return QUESTS.find(q=>q.id===id).state(p.ctx());
+  };
+  for (const id of ['g18','g20','l37','ld81','lj23']) assert.equal(state(id).kind,'todo',id);
+  for (const id of ['gwood','lb64b']) assert.equal(state(id).kind,'locked',id);
+  assert.equal(state('g18',[18]).step.where.who,'造斧专家哈恩');
+  assert.equal(state('gwood',[],[18]).kind,'doing');
+  assert.equal(state('l37',[37]).kind,'doing');
+  assert.equal(state('ld81',[81]).step.where.who,'霍特雷敦');
+  assert.equal(state('lb64b',[64],[63]).kind,'done');
+  assert.equal(state('lj23',[25]).kind,'doing');
+});
+
+test('已穿戴的发饰不代替背包里要交的那一件', () => {
+  const gear = bag();
+  gear[3] = item('母亲的发饰');
+  const p = panel(gear,[],[20],[4]);
+  const target = () => QUESTS.find(q=>q.id==='g20').state(p.ctx()).step.where.who;
+  assert.equal(target(),'吉德的儿子');
+  gear.push(item('母亲的发饰'));
+  assert.equal(target(),'强恩');
+});
+
+test('交巴尔只解锁打工，继续已有的村长女儿进度，换证后才算接单', () => {
+  const end = [1,2,3,4,5,6,7,8,13,14,15,16,19];
+  const before = panel(bag(item('哈恩的斧头'),item('母亲的发饰')),[],[18,20],end);
+  assert.equal(before.debugTracked().step.where.who,'樵夫巴尔');
+  const after = panel(bag(item('巴尔的推荐书'),item('折断的斧头'),item('母亲的发饰')),[],[20],[...end,18]);
+  const wood = () => after.debugStates().find(s=>s.id==='gwood');
+  assert.equal(wood().kind,'todo');
+  assert.equal(wood().step.where.who,'木材商人赛尚');
+  assert.equal(after.debugTracked().step.where.who,'强恩');
+  assert.match(after.debugTracked().title,/继续/);
+  after.status.items = bag(item('采伐许可证'));
+  assert.equal(wood().kind,'doing');
+  after.status.items = bag();
+  assert.equal(wood().kind,'done');
+  const fresh = panel(bag(item('巴尔的推荐书')),[],[],[...end,18]);
+  assert.match(fresh.debugTracked().title,/可接/);
+  assert.equal(fresh.debugTracked().step.where.who,'吉德的朋友凯伊');
 });
 
 test('猜谜塔查克等三十关直接对话只取一张通用券，优先主角已有的券', () => {

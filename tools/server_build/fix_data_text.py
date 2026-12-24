@@ -547,6 +547,59 @@ def main(data_dir: str) -> None:
     gear_trials.main(Path(data_dir))
     print(f'任务对白修正：改了 {fix_quest_dialogue(data_dir)} 行')
 
+    fix_delivery_quests(Path(data_dir))
+
+
+def fix_delivery_quests(data):
+    # 抓宠和任务赠宠都可直接交。保留领取流程、模板号、数量、转生和分档兑换规则。
+    elephant = [('成年大象', '大象'), ('这种成象', '这种大象'), ('白色Lv82以上的大象', '白色的大象')]
+    quiz = [(r'还有若是宠物的等级超过了LV77\n的话就无法去认定所\n个别要注意喔。', '拿到金布伊就带给伊那多看吧！')]
+    edits = {
+        'quiz/equiz_01': quiz,
+        'quiz/equiz_02': quiz + [('把我交给你的稀有宠物练到77级，再带回来给我看', '把我交给你的金布伊带给我看')],
+        'eden3/pig/oody': [],
+        'eden3/pig/bess': [('帮我训练他到六十级好吗？', '帮我把他带回欧弟身边好吗？')],
+        'eden3/karo/kidd': [('啊～公主真的五十级了（真是没想到啊～）', '啊～你把公主带来了')],
+        'sa50/dodo/dodo4.arg': [],
+        'my/ruieryasi/gmother.arg': [],
+        'sa70/class/war.arg': [('宠物等级还不够耶，这样是不能过关的，记得要二十级才行。', '带着拉奇鲁哥、匕首和四件信物回来吧。')],
+        **{f'poru/{file}': [('你把加美训练到33级了？！', '你把加美带来啦！')]
+           for file in ('team01', 'team02', 'team03', 'mary04', 'mary05', 'mary06', 'mary14', 'mary15', 'mary16')},
+        'sainasu/event/event15_1': [('１５级的鲁尼帖斯', '鲁尼帖斯'), ('３０级的贝鲁卡', '一只贝鲁卡'),
+            (r'喂喂、就是那一只。要是有两只以上\n的话，把可以给我的那一只鲁尼帖斯先拿好，\n要不然我就自己挑了唷！', r'只收休息中的鲁尼帖斯，骑宠和战宠会保留。\n同种有多只休息时，收排在前面的一只。现在交吗？'),
+            (r'喂喂！就是那一只。如果你有两只以上的话，\n就把可以给我的那一只先拿着，\n不然的话，我就自己挑了唷！', r'只收休息中的贝鲁卡，骑宠和战宠会保留。\n同种有多只休息时，收排在前面的一只。现在交吗？'),
+            (r'嗯…没有鲁尼帖斯啊…。\n这样啊…不太可能啊…。\n怎么样都没办法吗？', r'还缺一只休息中的鲁尼帖斯。\n要放弃任务吗？'),
+            (r'这样啊…不能帮我啊…\n再怎么样都不行吗？', r'还缺一只休息中的贝鲁卡。\n要放弃任务吗？')],
+        'sainasu/event/event15_2': [('他希望能得到等级１５级以上的恐龙。不过，如果没有的话，帮我们养到１５级也行。', '抓到一只就能带回来交给博士，等级不限。')],
+        'jaruga/event/kikukuev': [],
+        'eden3/earth/earth7107_12_13': elephant,
+        'eden3/earth/earth7107_12_13.arg': elephant,
+        'sa50/haidao/hij2.arg': [('１００级的砂鲨', '砂鲨')],
+        'sa60/hidao2/hidao21.arg': [('还有人龙等级不能超过８０级喔！因为等级太高的人龙兽性太强，我的年纪太大了怕力量不够控制不住它。', '三种各一只，等级不限。')],
+        'sa70/wish/wish.arg': [],
+        'sa70/crisis/crisis1.arg': [('对了？邦洛洛克斯我要纯种的喔！纯种的意思就是要一级的啦，不是纯种的我就不收喔。', '带一只来就能换铁壁之石，等级不限。')],
+        'my/ruieryasi/diyien.arg': [('不过年纪太大的宠物皮肤会硬化，希望你可以抓幼小点的来，这样才有办法抽取出纯粹的红色成分。', '抓到就带来吧，等级不限。')],
+        'eden1/zoo1/manager82_01': [],
+        'eden1/zoo1/employee82_01': [],
+        'eden1/zoo1/employee82_02': [('刚出生的波波顿', '波波顿')],
+    }
+    for name, replacements in edits.items():
+        path = data / 'npc' / name
+        if not path.exists():
+            continue
+        raw = path.read_bytes()
+        text = raw.decode('gbk', 'surrogateescape')
+        # 原来的低等级提示不能跟着放宽，否则会与交付条件重叠。
+        text = re.sub(r'(?m)^EventNo:-?\d+\r?\nTYPE:MESSAGE\r?\nEVENT:[^\n]*'
+                      r'PET(?:<60-966|<49-1042|[<>][56]-946|<30-7(?:19|20)|<33-721|>1-786)\r?\n'
+                      r'(?:NomalWindowMsg\d*:.*\n)+EventEnd\r?\n', '', text)
+        text = re.sub(r'PET[<=>]\d+-', 'PET>0-', text)
+        for old, new in replacements:
+            text = text.replace(old, new)
+        updated = text.encode('gbk', 'surrogateescape')
+        if updated != raw:
+            path.write_bytes(updated)
+
 
 # 宠物属性（enemybase 第 16~19 列：地、水、火、风，10 点算 1 格）。12-17 老板：抽签一等的夏克、夏基服务端数据四属性全是 0，
 # 照台服资料站（welovesa.com）改：夏克水 10，夏基水 2 火 8。键是模板号（第 7 列），两份模板（1253/1254、1322/1323）都改

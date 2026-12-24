@@ -8,11 +8,11 @@ EventEnd
 
 EventNo:35
 TYPE:ACCEPT
-EVENT:LV>0&PET=25-221*1&PET=25-222*1&ITEM=2607&ENDEV!=35
-AcceptMsg:要交给我克邦凯斯、加克拉各一只和火难的戒指吗？\n我会收走各自排在最前面的满25级的宠物，送你修宝。\n选否就保留它们。
+EVENT:LV>0&PET>0-221*1&PET>0-222*1&ITEM=2607&ENDEV!=35
+AcceptMsg:要交给我克邦凯斯、加克拉各一只和火难的戒指吗？\n我会收走各自排在最前面的宠物，送你修宝。\n选否就保留它们。
 ThanksMsg:四只都收齐了，谢谢你！请照顾好修宝。
 PetFullMsg:请先给修宝留个空位。
-DelPet:PET=25-221*1,PET=25-222*1
+DelPet:PET>0-221*1,PET>0-222*1
 DelItem:2607
 GetPet:93
 EndSetFlg:35
@@ -21,36 +21,36 @@ EventEnd
 EventNo:35
 TYPE:MESSAGE
 EVENT:LV>0&ITEM=2607&ENDEV!=35
-NomalWindowMsg:加格、邦恩吉我已经收到了。\n还需要克邦凯斯和加克拉各一只，都要满25级。\n请把火难的戒指留在背包里。
+NomalWindowMsg:加格、邦恩吉我已经收到了。\n还需要克邦凯斯和加克拉各一只，等级不限。\n请把火难的戒指留在背包里。
 EventEnd
 
 EventNo:-1
 TYPE:ACCEPT
-EVENT:LV>0&PET=25-223*1&PET=25-224*1&ITEM!=2607&NOWEV=35&ENDEV!=35
-AcceptMsg:要交给我加格、邦恩吉各一只吗？\n我会收走各自排在最前面的满25级的宠物，给你火难的戒指作证明。\n选否就保留它们。
-ThanksMsg:收到加格和邦恩吉了。请把火难的戒指留在背包里。\n再带来满25级的克邦凯斯和加克拉，我就把修宝送给你。
+EVENT:LV>0&PET>0-223*1&PET>0-224*1&ITEM!=2607&NOWEV=35&ENDEV!=35
+AcceptMsg:要交给我加格、邦恩吉各一只吗？\n我会收走各自排在最前面的宠物，给你火难的戒指作证明。\n选否就保留它们。
+ThanksMsg:收到加格和邦恩吉了。请把火难的戒指留在背包里。\n再带来克邦凯斯和加克拉，我就把修宝送给你。
 ItemFullMsg:请在背包里留一格放火难的戒指。这次没有收宠。
-DelPet:PET=25-223*1,PET=25-224*1
+DelPet:PET>0-223*1,PET>0-224*1
 GetItem:2607
 EventEnd
 
 EventNo:-1
 TYPE:MESSAGE
 EVENT:LV>0&NOWEV=35&ENDEV!=35
-NomalWindowMsg:先带来加格和邦恩吉各一只，都要满25级。\n凑齐再交，这次我先不收。
+NomalWindowMsg:先带来加格和邦恩吉各一只，等级不限。\n凑齐再交，这次我先不收。
 EventEnd
 
 EventNo:35
 TYPE:REQUEST
 EVENT:LV>0&ENDEV!=35
-RequestMsg:我叫卡坦，想找四只满25级的恐龙。\n先交加格和邦恩吉，再交克邦凯斯和加克拉。\n集齐后送你修宝。愿意帮忙吗？
-ThanksMsg:先去找加格和邦恩吉吧。\n都满25级了，再一起带来给我。
+RequestMsg:我叫卡坦，想找四只恐龙。\n先交加格和邦恩吉，再交克邦凯斯和加克拉。\n集齐后送你修宝。愿意帮忙吗？
+ThanksMsg:先去找加格和邦恩吉吧。\n抓齐了，再一起带来给我。
 EventEnd
 
 EventNo:-1
 TYPE:ACCEPT
-EVENT:LV>0&PET=25-558*1&PET=25-293*1&ITEM=2607&ENDEV=35,LV>0&PET=25-292*1&PET=25-293*1&ITEM=2607&ENDEV=35
-AcceptMsg:要用满25级的霍尔克、克克洛斯各一只和火难的戒指换朵拉比斯吗？
+EVENT:LV>0&PET>0-558*1&PET>0-293*1&ITEM=2607&ENDEV=35,LV>0&PET>0-292*1&PET>0-293*1&ITEM=2607&ENDEV=35
+AcceptMsg:要用霍尔克、克克洛斯各一只和火难的戒指换朵拉比斯吗？
 ThanksMsg:收齐了！这只朵拉比斯送给你。
 PetFullMsg:请先给朵拉比斯留个空位。
 DelPet:EVDEL
@@ -61,21 +61,21 @@ EventEnd
 EventNo:-1
 TYPE:MESSAGE
 EVENT:LV>0&ITEM=2607&ENDEV=35
-NomalWindowMsg:火鸡和奇宝我已经收到了。\n请再带来满25级的霍尔克、克克洛斯各一只。\n火难的戒指要放在背包里。
+NomalWindowMsg:火鸡和奇宝我已经收到了。\n请再带来霍尔克、克克洛斯各一只。\n火难的戒指要放在背包里。
 EventEnd
 
 EventNo:-1
 TYPE:ACCEPT
-EVENT:LV>0&PET=25-291*1&PET=25-294*1&ITEM!=2607&ENDEV=35
-AcceptMsg:要交给我满25级的火鸡和奇宝各一只吗？\n我会给你火难的戒指作证明。
-ThanksMsg:收到火鸡和奇宝了。请把火难的戒指放在背包里，\n再带来满25级的霍尔克和克克洛斯。
+EVENT:LV>0&PET>0-291*1&PET>0-294*1&ITEM!=2607&ENDEV=35
+AcceptMsg:要交给我火鸡和奇宝各一只吗？\n我会给你火难的戒指作证明。
+ThanksMsg:收到火鸡和奇宝了。请把火难的戒指放在背包里，\n再带来霍尔克和克克洛斯。
 ItemFullMsg:请在背包里留一格放火难的戒指。这次没有收宠。
-DelPet:PET=25-291*1,PET=25-294*1
+DelPet:PET>0-291*1,PET>0-294*1
 GetItem:2607
 EventEnd
 
 EventNo:-1
 TYPE:MESSAGE
 EVENT:LV>0&ENDEV=35
-NomalWindowMsg:想再帮我收集恐龙吗？这次的奖励是朵拉比斯。\n先带来满25级的火鸡和奇宝各一只吧。
+NomalWindowMsg:想再帮我收集恐龙吗？这次的奖励是朵拉比斯。\n先带来火鸡和奇宝各一只吧。
 EventEnd

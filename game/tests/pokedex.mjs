@@ -106,7 +106,7 @@ test('可骑页按人物可用的造型列全坐骑，十座庄园都有来源�
     assert.equal(p.no,302);
     assert.equal(w.known(p),false);
     assert.deepEqual(p.how.map(h=>[h.fl,h.x,h.y]),[[812,32,24]]);
-    assert.match(p.how[0].text,/77 级金布伊.*100 题.*谜之箱子/);
+    assert.match(p.how[0].text,/领到金布伊.*100 题.*谜之箱子/);
   }
   w.recordPets([{name:'左迪洛斯',gfx:100372}]);
   assert.equal(w.isLit(w.filtered()[0]),true);

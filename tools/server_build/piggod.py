@@ -80,10 +80,28 @@ EventEnd
     return prefix + re.sub(r'EventNo:-1\nTYPE:ACCEPT\nEVENT:ITEM=(\d+)&[^\n]*\n(?s:.*?)EventEnd', order, script)
 
 
+def unrestricted_orders(script):
+    # 同种宠的多条条件会重复匹配同一只。检查和扣宠都按总数执行。
+    def combine(match):
+        pets = match[0].split(match[2])
+        return f'PET>0-{match[1]}*{len(pets)}'
+
+    script = re.sub(r'PET=\d+-([13])(?:\*1)?([&,])PET=\d+-\1(?:\*1)?(?:\2PET=\d+-\1(?:\*1)?)?', combine, script)
+    return script.replace('这个卷轴给你上面有写着乌力王可能的等级，找到这些等级的乌力后，请将它们带来让我检查。', '照卷轴上的种类和数量把宠物带来吧，等级不限。')
+
+
 if __name__ == '__main__':
     path = Path(sys.argv[1]) / 'npc/party/piggod/piggod'
     original = path.read_text(encoding='gbk')
-    updated = shorten(original)
+    updated = unrestricted_orders(shorten(original))
+    items = Path(sys.argv[1]) / 'itemset6.txt'
+    raw = items.read_bytes()
+    def describe(match):
+        count = match[1].count('、'.encode('gbk')) + 1
+        return f'寻找 {count} 只'.encode('gbk') + match[2]
+    fixed = re.sub('寻找 (\\d+(?:、\\d+){1,2}) 级(乌力斯坦|乌力)'.encode('gbk'), describe, raw)
+    if fixed != raw:
+        items.write_bytes(fixed)
     if updated != original:
         tmp = path.with_suffix('.tmp')
         tmp.write_text(updated, encoding='gbk')

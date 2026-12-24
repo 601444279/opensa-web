@@ -39,9 +39,7 @@ export interface PokedexHow {
   kind: 'npc' | 'item';
   source?: string;
   trans?: number;
-  tier?: number;
   axe?: boolean;
-  price?: number;
   byVillage?: number[];
   entrance?: boolean;
   questId?: string;
@@ -91,7 +89,7 @@ function catchTemplate(name: string, gfx: number) {
 
 /** 图鉴「特殊宠」页签的分类（0 = 普通宠），不影响放生。
  */
-export const SPECIAL_KIND_NAMES = ['', '前期野外少见', '任务捕捉', '签到积分抽签', '', '只在特殊地图出现', '野外遇不到'];
+export const SPECIAL_KIND_NAMES = ['', '前期野外少见', '任务捕捉', '神社积分抽奖', '', '只在特殊地图出现', '野外遇不到'];
 export function specialKind(p: PokedexPet): number {
   if (p.special) return p.special;
   if (!p.zones.length) return 6;
@@ -211,8 +209,7 @@ export const autoCatch = {
     const k = targetKey(name, gfx);
     if (!targets.has(k)) {
       targets.add(k);
-      // 伊甸动物园只收 1 级波波顿，水边却能遇到 1～70 级。
-      if (!QUEST_PETS.has(name) || (floor === 7000 && name === '波波顿')) train.add(k);
+      if (!QUEST_PETS.has(name)) train.add(k);
       saveTargets();
     }
   },
@@ -272,7 +269,7 @@ export class AutoCatchWindow {
 
     const hint = document.createElement('div');
     hint.className = 'ac-hint';
-    hint.textContent = floor === 7000 ? '波波顿需肉食性饲料二号（165,173），雷尔胖需专用饲料（83,177）。园长只收 1 级，请选「培养」。' : '勾选的全队每场只抓一只，抓到留着。培养只抓 1 级，任务不限级（最多高你 5 级）。没勾的看「点亮图鉴」';
+    hint.textContent = floor === 7000 ? '波波顿需肉食性饲料二号（165,173），雷尔胖需专用饲料（83,177）。园长不限等级，请选「任务」。' : '勾选的全队每场只抓一只，抓到留着。培养只抓 1 级，任务不限级（最多高你 5 级）。没勾的看「点亮图鉴」';
 
     const listEl = document.createElement('div');
     listEl.className = 'ac-list';

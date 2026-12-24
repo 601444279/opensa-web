@@ -1,0 +1,846 @@
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -1100,6 +1100,7 @@
+     "cardgear0", "cardgear1", "cardgear2", "cardgear3",
+     "gearrepeat", "gearcredit", "turncards",
+     "dexseen0", "dexseen1", "dexseen2", "dexseen3", "dexseen4", "dexseen5", "dexseen6", "dexseen7", "dexseen8", "dexseen9", "dexseen10", "dexseen11", "dexseen12", "dexseen13", "dexseen14",
++    "pointgear0", "pointgear1", "pointmiss",
+ };
+ 
+ char *CHAR_setchardata[CHAR_DATACHARNUM] = {
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -855,6 +855,7 @@
+   CHAR_CARDGEAR0, CHAR_CARDGEAR1, CHAR_CARDGEAR2, CHAR_CARDGEAR3,
+   CHAR_GEAR_REPEAT, CHAR_GEAR_CREDIT, CHAR_TURN_CARDS,
+   CHAR_DEX_FIRST, CHAR_DEX_LAST = CHAR_DEX_FIRST + 14,
++  CHAR_POINT_GEAR0, CHAR_POINT_GEAR1, CHAR_POINT_MISS,
+   CHAR_DATAINTNUM,
+ 
+ } CHAR_DATAINT;
+@@ -1579,6 +1580,7 @@
+   CHAR_WORKCARD_SEQ, CHAR_WORKCARD_SLOT, CHAR_WORKCARD_ITEM,
+   CHAR_WORKCARD_OPT0, CHAR_WORKCARD_OPT1, CHAR_WORKCARD_OPT2, CHAR_WORKCARD_OPT3, CHAR_WORKCARD_OPT4, CHAR_WORKCARD_OPT5,
+   CHAR_WORKPETSHOP_ACTION, CHAR_WORKPETSHOP_OWNER, CHAR_WORKPETSHOP_PET, CHAR_WORKPETSHOP_POS,
++  CHAR_WORKPOINT_MENU,
+   CHAR_WORKDATAINTNUM,
+   CHAR_WORKENCOUNTPROBABILITY_MIN = CHAR_NPCWORKINT1,
+   CHAR_WORKENCOUNTPROBABILITY_MAX = CHAR_NPCWORKINT2,
+--- a/server/gmsv/include/quest_pet.h
++++ b/server/gmsv/include/quest_pet.h
+@@ -20,8 +20,9 @@
+ 
+ static int questPet(int leader, int pos) {
+   int p = questOwner(leader, pos), slot = pos % CHAR_MAXPETHAVE;
+-  if (p < 0 || (p != leader && (CHAR_getInt(p, CHAR_RIDEPET) == slot ||
+-      CHAR_getInt(p, CHAR_DEFAULTPET) == slot))) return -1;
++  if (p < 0 || CHAR_getInt(p, CHAR_RIDEPET) == slot ||
++      CHAR_getInt(p, CHAR_DEFAULTPET) == slot ||
++      CHAR_getWorkInt(p, CHAR_WORK_PET0_STAT + slot) != PET_STAT_NONE) return -1;
+   return CHAR_getCharPet(p, slot);
+ }
+ 
+--- a/server/gmsv/npc/npc_exchangeman.c
++++ b/server/gmsv/npc/npc_exchangeman.c
+@@ -169,7 +169,6 @@
+ }
+ 
+ extern int Guild_member(int leader,int slot);
+-extern void Guild_choose(int npc,int leader,int seq,char *title);
+ static const int cardGear[]={
+       1397,1398,1399,1470,1471,1472,1473,1474,1475,1476,1477,1478,
+       1479,1610,1611,1618,1619,1620,1621,1690,1691,1692,1822,1823,
+@@ -194,137 +193,171 @@
+   if(left>0) CHAR_talkToCli(p,-1,"未领的转生来吉卡已保留，腾出背包后找萨村神社交换所补领。",CHAR_COLORWHITE);
+ }
+ 
+-static int cardJob(int p) {
+-  int member=Guild_member(p,CHAR_getWorkInt(p,CHAR_WORKCARD_SLOT));
+-  return CHAR_CHECKINDEX(member)?CHAR_getInt(member,PROFESSION_CLASS):-1;
++// Four stable 27-bit words, independent of the pet collection.
++static int gearSeen(int p,int k) {
++  return CHAR_getInt(p,CHAR_CARDGEAR0+k/27)&(1<<(k%27));
+ }
+ 
+-static int cardEligible(int k,int job) {
+-  int need=ITEMTBL_getInt(cardGear[k],ITEM_NEEDPROFESSION);
+-  return job>=0 && (!need || need==job);
++#include "quest_pet.h"
++
++// Same eligible companions and order as pet delivery. Check again after each draw.
++static int shrineBag(int leader) {
++  for(int i=0;i<QUEST_SLOTS;i+=CHAR_MAXPETHAVE) {
++    int who=questOwner(leader,i);
++    if(who>=0 && CHAR_findEmptyItemBox(who)>=0) return who;
++  }
++  return -1;
+ }
+ 
+-// Four stable 27-bit words, independent of the pet collection.
+-static int gearSeen(int p,int k) {
+-  return CHAR_getInt(p,CHAR_CARDGEAR0+k/27)&(1<<(k%27));
++static int shrineTicket(int p) {
++  int turn=CHAR_getInt(p,CHAR_TRANSMIGRATION);
++  for(int i=CHAR_STARTITEMARRAY;i<CheckCharMaxItem(p);i++) {
++    int it=CHAR_getItemIndex(p,i);
++    if(!ITEM_CHECKINDEX(it)) continue;
++    int id=ITEM_getInt(it,ITEM_ID);
++    if(id==29110 || (id==29111 && turn>=1) || (id==29112 && turn>=4)) return 1;
++  }
++  return 0;
+ }
+ 
+-static BOOL giveGear(int npc,int p,int k,int draw) {
++static BOOL giveGear(int npc,int p,int k,char *result) {
+   char id[16];
+   snprintf(id,sizeof id,"%d",cardGear[k]);
+-  if(CHAR_findEmptyItemBox(p)<0 || !NPC_EventAddItem(npc,p,id)) return FALSE;
++  int who=shrineBag(p);
++  if(who<0 || !NPC_EventAddItem(npc,who,id)) return FALSE;
++  if(result) snprintf(result,256,"装备 · %s（%s收取）",ITEMTBL_getChar(cardGear[k],ITEM_NAME),CHAR_getChar(who,CHAR_NAME));
+   int key=CHAR_CARDGEAR0+k/27;
+-  if(draw) CHAR_setInt(p,CHAR_GEAR_REPEAT,gearSeen(p,k)?min(2,CHAR_getInt(p,CHAR_GEAR_REPEAT)+1):0);
++  CHAR_setInt(p,CHAR_GEAR_REPEAT,gearSeen(p,k)?min(2,CHAR_getInt(p,CHAR_GEAR_REPEAT)+1):0);
+   CHAR_setInt(p,key,CHAR_getInt(p,key)|(1<<(k%27)));
+   return TRUE;
+ }
+ 
+-static BOOL rollGear(int npc,int p) {
+-  int n=0,m=0,any=-1,fresh=-1,job=cardJob(p);
++static BOOL rollGear(int npc,int p,char *result) {
++  int n=0,m=0,any=-1,fresh=-1;
++  int jobs[5], count=0;
++  for(int slot=0;slot<5;slot++) {
++    int member=Guild_member(p,slot);
++    if(CHAR_CHECKINDEX(member)) jobs[count++]=CHAR_getInt(member,PROFESSION_CLASS);
++  }
+   for(int k=0;k<arraysizeof(cardGear);k++) {
+-    if(!cardEligible(k,job)) continue;
++    int need=ITEMTBL_getInt(cardGear[k],ITEM_NEEDPROFESSION);
++    int eligible=(need==0);
++    for(int i=0;i<count && !eligible;i++) eligible=(need>0 && need==jobs[i]);
++    if(!eligible) continue;
+     if(rand()%++n==0) any=k;
+     if(!gearSeen(p,k) && rand()%++m==0) fresh=k;
+   }
+   if(any<0) return FALSE;
+-  return giveGear(npc,p,CHAR_getInt(p,CHAR_GEAR_REPEAT)>=2 && m?fresh:any,1);
++  return giveGear(npc,p,CHAR_getInt(p,CHAR_GEAR_REPEAT)>=2 && m?fresh:any,result);
+ }
+ 
+-// Retain one copy. Never take equipped items or items from another player.
+-static int spareSlot(int p,int k) {
+-  int found=0,slot=-1;
+-  for(int i=0;i<CheckCharMaxItem(p);i++) {
+-    int it=CHAR_getItemIndex(p,i);
+-    if(!ITEM_CHECKINDEX(it) || ITEM_getInt(it,ITEM_ID)!=cardGear[k]) continue;
+-    found++;
+-    if(i>=CHAR_STARTITEMARRAY) slot=i;
+-  }
+-  return found>1?slot:-1;
++
++enum { POINT_PET=11, POINT_GEAR=12, POINT_ITEM=13, POINT_COST=20 };
++
++static void pointWindow(int npc,int p,int seq,char *msg) {
++  char escaped[4096];
++  CHAR_setWorkInt(p,CHAR_WORKPOINT_MENU,seq);
++  GmsvServer_WN_send(getfdFromCharaIndex(p),
++    seq==28750 ? WINDOW_MESSAGETYPE_SELECT : WINDOW_MESSAGETYPE_MESSAGE,
++    seq==28750 ? WINDOW_BUTTONTYPE_CANCEL : WINDOW_BUTTONTYPE_OK,seq,
++    CHAR_getWorkInt(npc,CHAR_WORKOBJINDEX),makeEscapeString(msg,escaped,sizeof escaped));
+ }
+ 
+-static void cardMenu(int npc,int p,int seq,char *msg) {
+-  char esc[2048];
+-  CHAR_setWorkInt(p,CHAR_WORKCARD_SEQ,seq);
+-  GmsvServer_WN_send(getfdFromCharaIndex(p),WINDOW_MESSAGETYPE_SELECT,WINDOW_BUTTONTYPE_CANCEL,
+-                     seq,CHAR_getWorkInt(npc,CHAR_WORKOBJINDEX),makeEscapeString(msg,esc,sizeof esc));
++static void useShrineCard(int npc,int p);
++
++static void pointHome(int npc,int p) {
++  char msg[512];
++  snprintf(msg,sizeof msg,"3\n神社交换所 · 积分 %d\n普通抽奖：宠物40%%  装备35%%  道具25%%\n还有缺件时，最多再抽%d次必得新宠或新装备\n抽一次（20积分）\n十连抽（200积分）\n使用来吉卡（1张）",
++    CHAR_getInt(p,CHAR_GAMBLENUM),5-CHAR_getInt(p,CHAR_POINT_MISS));
++  if(shrineTicket(p)) strcat(msg,"\n兑换背包里的长毛象签");
++  pointWindow(npc,p,28750,msg);
+ }
+ 
+-static void cardHome(int npc,int p) {
+-  int credit=CHAR_getInt(p,CHAR_GEAR_CREDIT);
+-  char msg[384];
+-  snprintf(msg,sizeof msg,"1\n神社交换所 · 已交重复装备 %d/3\n本人职业抽卡或换签\n选在队伙伴职业抽卡\n%s",credit,
+-           credit<3?"交一件重复装备":"自选一件装备");
+-  cardMenu(npc,p,28740,msg);
++static int pointKnown(int p,GAMBLEBANK_ITEMS *r) {
++  if(r->type==POINT_PET)
++    return CHAR_getInt(p,CHAR_CIRCUIT_COLLECTION)&circuitBit(ENEMY_getEnemyTempNoFromId(r->ItemId));
++  if(r->type==POINT_GEAR)
++    return CHAR_getInt(p,CHAR_POINT_GEAR0+r->Gnum/27)&(1<<(r->Gnum%27));
++  return 1;
+ }
+ 
+-static void gearPage(int npc,int p,int offset) {
+-  int buy=CHAR_getInt(p,CHAR_GEAR_CREDIT)==3,job=cardJob(p),n=0;
+-  char msg[768];
+-  snprintf(msg,sizeof msg,"1\n%s",buy?"选一件 · 使用3件兑换额度":"选一件上交 · 保留最后一件");
+-  for(int k=offset;k<arraysizeof(cardGear);k++) {
+-    if(buy?!cardEligible(k,job):spareSlot(p,k)<0) continue;
+-    if(n==5) {
+-      CHAR_setWorkInt(p,CHAR_WORKCARD_OPT0+n++, -k-1);
+-      strcat(msg,"\n下一页");
+-      break;
+-    }
+-    CHAR_setWorkInt(p,CHAR_WORKCARD_OPT0+n++, k+1);
+-    snprintf(msg+strlen(msg),sizeof(msg)-strlen(msg),"\n%s",ITEM_getNameFromNumber(cardGear[k]));
++static void pointRecord(int p,GAMBLEBANK_ITEMS *r) {
++  if(r->type==POINT_GEAR) {
++    int key=CHAR_POINT_GEAR0+r->Gnum/27;
++    CHAR_setInt(p,key,CHAR_getInt(p,key)|(1<<(r->Gnum%27)));
++  } else if(r->type==POINT_PET) {
++    int bit=circuitBit(ENEMY_getEnemyTempNoFromId(r->ItemId));
++    CHAR_setInt(p,CHAR_CIRCUIT_COLLECTION,CHAR_getInt(p,CHAR_CIRCUIT_COLLECTION)|bit);
+   }
+-  if(!n) {
+-    CHAR_talkToCli(p,-1,"没有符合条件的装备。上交时须持有至少两件同编号来吉卡装备。",CHAR_COLORWHITE);
+-    return;
++}
++
++// Old saves may already have these prizes equipped, carried or in storage.
++static void pointInventory(int p) {
++  int end=CheckCharMaxItem(p);
++  for(int i=0;i<end+CHAR_MAXPOOLITEMHAVE;i++) {
++    int it=i<end ? CHAR_getItemIndex(p,i) : CHAR_getPoolItemIndex(p,i-end);
++    if(!ITEM_CHECKINDEX(it)) continue;
++    for(int j=0;j<arraysizeof(GB_ITEMS);j++)
++      if(GB_ITEMS[j].type==POINT_GEAR && GB_ITEMS[j].ItemId==ITEM_getInt(it,ITEM_ID))
++        pointRecord(p,&GB_ITEMS[j]);
+   }
+-  for(;n<6;n++) CHAR_setWorkInt(p,CHAR_WORKCARD_OPT0+n,0);
+-  cardMenu(npc,p,28743,msg);
++  for(int i=0;i<CHAR_MAXPETHAVE+CHAR_MAXPOOLPETHAVE;i++) {
++    int pet=i<CHAR_MAXPETHAVE ? CHAR_getCharPet(p,i) : CHAR_getCharPoolPet(p,i-CHAR_MAXPETHAVE);
++    if(CHAR_CHECKINDEX(pet)) CHAR_setInt(p,CHAR_CIRCUIT_COLLECTION,
++      CHAR_getInt(p,CHAR_CIRCUIT_COLLECTION)|circuitBit(CHAR_getInt(pet,CHAR_PETID)));
++  }
+ }
+ 
+-static void shrineReply(int npc,int p,int seq,int sel,int pick) {
+-  if(CHAR_getWorkInt(p,CHAR_WORKCARD_SEQ)!=seq) return;
+-  CHAR_setWorkInt(p,CHAR_WORKCARD_SEQ,0);
+-  if(sel || pick<1 || pick>6 || CHAR_getWorkInt(p,CHAR_WORKTRADEMODE)!=CHAR_TRADE_FREE ||
+-     CHAR_getWorkInt(p,CHAR_WORKBATTLEMODE)!=BATTLE_CHARMODE_NONE) return;
+-  int credit=CHAR_getInt(p,CHAR_GEAR_CREDIT);
+-  if(seq==28740) {
+-    if(pick==1) NPC_TypeCheck(npc,p,"");
+-    if(pick==3 && credit<3) gearPage(npc,p,0);
+-    if(pick==2 || (pick==3 && credit==3)) {
+-      int next=pick==2?28741:28742;
+-      CHAR_setWorkInt(p,CHAR_WORKCARD_SEQ,next);
+-      Guild_choose(npc,p,next,"按所选职业筛选装备，物品归本人");
++static GAMBLEBANK_ITEMS *pointPick(int p,int force) {
++  int roll=rand()%100, n=0, m=0;
++  int kind=roll<40 ? POINT_PET : roll<75 ? POINT_GEAR : POINT_ITEM;
++  GAMBLEBANK_ITEMS *any=NULL,*fresh=NULL;
++  for(int i=0;i<arraysizeof(GB_ITEMS);i++) {
++    GAMBLEBANK_ITEMS *r=&GB_ITEMS[i];
++    if(r->type==POINT_PET && r->Gnum>CHAR_getInt(p,CHAR_TRANSMIGRATION)) continue;
++    if(r->type==kind && rand()%++n==0) any=r;
++    if(force && !pointKnown(p,r) && rand()%++m==0) fresh=r;
++  }
++  return fresh ? fresh : any;
++}
++
++static void pointDraw(int npc,int p,int count) {
++  char msg[1800]="",reason[128]="";
++  int done=0;
++  if(CHAR_getInt(p,CHAR_GAMBLENUM)<count*POINT_COST) {
++    snprintf(msg,sizeof msg,"积分不足，本次需要%d积分。",count*POINT_COST);
++    pointWindow(npc,p,28751,msg);
++    return;
++  }
++  pointInventory(p);
++  for(;done<count;done++) {
++    int bag=shrineBag(p), pet=questRecipient(p);
++    if(bag<0 || CHAR_findSurplusPetBox(pet)<=0) {
++      strcpy(reason,bag<0?"全队背包已满，剩余次数不扣分。":"全队宠位已满，剩余次数不扣分。");
++      break;
+     }
+-  } else if(seq==28741 || seq==28742) {
+-    if(!CHAR_CHECKINDEX(Guild_member(p,pick-1))) return;
+-    CHAR_setWorkInt(p,CHAR_WORKCARD_SLOT,pick-1);
+-    if(seq==28741) NPC_TypeCheck(npc,p,"");
+-    else gearPage(npc,p,0);
+-  } else if(seq==28743) {
+-    int opt=CHAR_getWorkInt(p,CHAR_WORKCARD_OPT0+pick-1);
+-    if(opt<0) {gearPage(npc,p,-opt-1);return;}
+-    if(opt<1 || opt>arraysizeof(cardGear)) return;
+-    int k=opt-1;
+-    char msg[256];
+-    CHAR_setWorkInt(p,CHAR_WORKCARD_OPT0,k);
+-    if(credit<3) {
+-      int slot=spareSlot(p,k);
+-      if(slot<0) return;
+-      CHAR_setWorkInt(p,CHAR_WORKCARD_ITEM,CHAR_getItemIndex(p,slot));
+-      snprintf(msg,sizeof msg,"1\n确认交出背包第%d格的%s？\n确认上交一件",slot-CHAR_STARTITEMARRAY+1,ITEM_getNameFromNumber(cardGear[k]));
+-    } else snprintf(msg,sizeof msg,"1\n确认使用3件额度换取%s？\n确认兑换",ITEM_getNameFromNumber(cardGear[k]));
+-    cardMenu(npc,p,credit<3?28744:28745,msg);
+-  } else if(pick==1) {
+-    int k=CHAR_getWorkInt(p,CHAR_WORKCARD_OPT0);
+-    if(k<0 || k>=arraysizeof(cardGear)) return;
+-    if(seq==28744 && credit<3) {
+-      int slot=spareSlot(p,k);
+-      if(slot<0 || CHAR_getItemIndex(p,slot)!=CHAR_getWorkInt(p,CHAR_WORKCARD_ITEM) || !CHAR_DelItem(p,slot)) return;
+-      CHAR_setInt(p,CHAR_GEAR_CREDIT,credit+1);
+-      cardHome(npc,p);
+-    } else if(seq==28745 && credit==3 && cardEligible(k,cardJob(p))) {
+-      if(giveGear(npc,p,k,0)) CHAR_setInt(p,CHAR_GEAR_CREDIT,0);
+-      else CHAR_talkToCli(p,-1,"请空出一格背包，兑换额度已保留。",CHAR_COLORWHITE);
++    int miss=CHAR_getInt(p,CHAR_POINT_MISS);
++    GAMBLEBANK_ITEMS *r=pointPick(p,miss>=4);
++    if(!r) { strcpy(reason,"奖池未就绪，本次未扣分。"); break; }
++    int isNew=!pointKnown(p,r);
++    char id[16];
++    snprintf(id,sizeof id,"%d",r->ItemId);
++    if(!(r->type==POINT_PET ? NPC_EventAddPet(npc,p,id,1) : NPC_EventAddItem(npc,bag,id))) {
++      strcpy(reason,"发奖未成功，本次未扣分。");
++      break;
+     }
++    pointRecord(p,r);
++    CHAR_setInt(p,CHAR_POINT_MISS,isNew ? 0 : min(4,miss+1));
++    CHAR_setInt(p,CHAR_GAMBLENUM,CHAR_getInt(p,CHAR_GAMBLENUM)-POINT_COST);
++    int who=r->type==POINT_PET?pet:bag;
++    snprintf(msg+strlen(msg),sizeof(msg)-strlen(msg),"%s%s%s%s%s\n",
++      r->type==POINT_PET?"宠物 · ":r->type==POINT_GEAR?"装备 · ":"道具 · ",r->name,
++      isNew ? (miss>=4?"（保底补缺）":"（新）") : "",
++      who==p?"":" 代收：",who==p?"":CHAR_getChar(who,CHAR_NAME));
+   }
++  snprintf(msg+strlen(msg),sizeof(msg)-strlen(msg),"已抽%d次，扣%d积分，剩余%d积分。%s",
++    done,done*POINT_COST,CHAR_getInt(p,CHAR_GAMBLENUM),reason);
++  pointWindow(npc,p,28751,msg);
+ }
+ 
+ void NPC_ExChangeManTalked(int meindex, int talkerindex, char *szMes,
+@@ -343,9 +376,8 @@
+   /*--正奶皿  卞坌仃月--*/
+   if (circuitBlocked(meindex, talkerindex)) return;
+   if(shrine(meindex)) {
+-    CHAR_setWorkInt(talkerindex,CHAR_WORKCARD_SLOT,0);
+     deliverTurnCards(meindex,talkerindex);
+-    cardHome(meindex,talkerindex);
++    pointHome(meindex,talkerindex);
+     return;
+   }
+   NPC_TypeCheck(meindex, talkerindex, szMes);
+@@ -725,8 +757,18 @@
+   }
+ 
+   if (circuitBlocked(meindex, talkerindex)) return;
+-  if(shrine(meindex) && seqno>=28740 && seqno<=28745) {
+-    shrineReply(meindex,talkerindex,seqno,select,data?atoi(data):0);
++  if(shrine(meindex) && (seqno==28750 || seqno==28751)) {
++    if(CHAR_getWorkInt(talkerindex,CHAR_WORKPOINT_MENU)!=seqno ||
++       CHAR_getWorkInt(talkerindex,CHAR_WORKBATTLEMODE)!=BATTLE_CHARMODE_NONE ||
++       CHAR_getWorkInt(talkerindex,CHAR_WORKTRADEMODE)!=CHAR_TRADE_FREE) return;
++    CHAR_setWorkInt(talkerindex,CHAR_WORKPOINT_MENU,0);
++    if(seqno==28751) {
++      if(select==WINDOW_BUTTONTYPE_OK) pointHome(meindex,talkerindex);
++    } else if(!select && data) {
++      if(!strcmp(data,"3")) useShrineCard(meindex,talkerindex);
++      else if(!strcmp(data,"4") && shrineTicket(talkerindex)) NPC_TypeCheck(meindex,talkerindex,"ticket");
++      else if(!strcmp(data,"1") || !strcmp(data,"2")) pointDraw(meindex,talkerindex,data[0]=='1'?1:10);
++    }
+     return;
+   }
+   switch (seqno) {
+@@ -1203,7 +1245,7 @@
+ /*--------------------------------
+  *  矢永玄及伊矛伙毛民尼永弁允月
+  ---------------------------------*/
+-#include "quest_pet.h"
++
+ BOOL NPC_PetLvCheck(int meindex, int talker, char *buf, int mode) {
+   char argstr[NPC_UTIL_GETARGSTR_BUFSIZE];
+   char buff2[16];
+@@ -2942,7 +2984,7 @@
+  * 奶矛件玄
+  ----------------------------------------------------*/
+ /* CardDraw: series index (3 = universal), newest turn, older entries. */
+-static BOOL cardDraw(int npc, int player, char *pool, char *rule) {
++static BOOL cardDraw(int npc, int player, char *pool, char *rule, char *result) {
+   int series, turn, older;
+   if (sscanf(rule, "%d,%d,%d", &series, &turn, &older) != 3 || series < 0 || series > 3)
+     return FALSE;
+@@ -2974,12 +3016,9 @@
+   /* Equipment draws do not reset the pet pity counter. Reserve both slots
+    * before the roll so a full bag cannot be used to force a pet draw. */
+   if (!guaranteed) {
+-    if (CHAR_findEmptyItemBox(player)<0) return FALSE;
+-    int freePet=0;
+-    for(int i=0;i<CHAR_MAXPETHAVE;i++) if(CHAR_getCharPet(player,i)==-1) freePet=1;
+-    if (!freePet) return FALSE;
++    if (shrineBag(player)<0 || CHAR_findSurplusPetBox(questRecipient(player))<=0) return FALSE;
+     if (rand()%100 < 30) {
+-      return rollGear(npc,player);
++      return rollGear(npc,player,result);
+     }
+   }
+   int now = count[1] && (!count[0] || rand() % 100 < 70);
+@@ -2987,7 +3026,10 @@
+   int k = cardIndex(ENEMY_getEnemyTempNoFromId(id));
+   int duplicate = seen[k >= 18] & CARD_MASK(k);
+   snprintf(token, sizeof(token), "%d", id);
+-  if (!NPC_EventAddPet(npc, player, token, 1)) return FALSE;
++  int who=questRecipient(player), slot=0;
++  while(slot<CHAR_MAXPETHAVE && CHAR_getCharPet(who,slot)!=-1) slot++;
++  if (slot==CHAR_MAXPETHAVE || !NPC_EventAddPet(npc, player, token, 1)) return FALSE;
++  if(result) snprintf(result,256,"宠物 · %s（%s收取）",CHAR_getChar(CHAR_getCharPet(who,slot),CHAR_NAME),CHAR_getChar(who,CHAR_NAME));
+   seen[k >= 18] |= CARD_MASK(k);
+   repeats = need && duplicate ? repeats + 1 : 0;
+   CHAR_setInt(player, CHAR_CARD_LOW, seen[0]);
+@@ -2999,6 +3041,48 @@
+                 guaranteed ? "来吉卡保底抽到新宠！" : "来吉卡抽到新宠！");
+   CHAR_talkToCli(player, -1, msg, CHAR_COLORWHITE);
+   return TRUE;
++}
++
++// Use the first playable card, leader first. Take one only after successful delivery.
++static void useShrineCard(int npc,int p) {
++  char arg[NPC_UTIL_GETARGSTR_BUFSIZE], block[2048], rule[64], pool[512];
++  char result[256]="", msg[512];
++  int turn=CHAR_getInt(p,CHAR_TRANSMIGRATION), holder=-1, card=0, total=0;
++  for(int i=0;i<QUEST_SLOTS;i+=CHAR_MAXPETHAVE) {
++    int who=questOwner(p,i);
++    if(who<0) continue;
++    for(int j=CHAR_STARTITEMARRAY;j<CheckCharMaxItem(who);j++) {
++      int it=CHAR_getItemIndex(who,j);
++      if(!ITEM_CHECKINDEX(it)) continue;
++      int id=ITEM_getInt(it,ITEM_ID);
++      if(id<29100 || id>29103 || (id!=29103 && turn<id-29100)) continue;
++      total+=max(1,ITEM_getInt(it,ITEM_USEPILENUMS));
++      if(holder<0 || (holder==who && id<card)) { holder=who; card=id; }
++    }
++  }
++  if(holder<0) {
++    pointWindow(npc,p,28751,"全队没有当前转数可用的来吉卡。野外战斗有机会获得通用卡。");
++    return;
++  }
++  if(!NPC_Util_GetArgStr(npc,arg,sizeof arg)) return;
++  // The generated blocks for each series are ordered by descending unlock turn.
++  for(int i=1;getStringFromIndexWithDelim(arg,"EventEnd",i,block,sizeof block);i++) {
++    int series,level;
++    if(!NPC_Util_GetStrFromStrWithDelim(block,"CardDraw",rule,sizeof rule) ||
++       sscanf(rule,"%d,%d",&series,&level)!=2 || series!=card-29100 || level>turn ||
++       !NPC_Util_GetStrFromStrWithDelim(block,"GetPet",pool,sizeof pool)) continue;
++    if(!cardDraw(npc,p,pool,rule,result)) {
++      pointWindow(npc,p,28751,shrineBag(p)<0?"全队背包已满，未扣卡。":
++        CHAR_findSurplusPetBox(questRecipient(p))<=0?"全队宠位已满，未扣卡。":"发奖失败，未扣卡。");
++      return;
++    }
++    NPC_ActionDoPileDelItem(holder,card,1);
++    snprintf(msg,sizeof msg,"%s\n%s使用了1张%s。\n全队还可使用%d张来吉卡。",result,
++      CHAR_getChar(holder,CHAR_NAME),ITEMTBL_getChar(card,ITEM_NAME),total-1);
++    pointWindow(npc,p,28751,msg);
++    return;
++  }
++  pointWindow(npc,p,28751,"当前没有可用奖池，未扣卡。");
+ }
+ 
+ static BOOL circuitDraw(int npc, int player, char *pool, int tier) {
+@@ -3313,7 +3397,7 @@
+     if (NPC_Util_GetStrFromStrWithDelim(buf, "CircuitDraw", rule, sizeof(rule)))
+       given = circuitDraw(meindex, talker, buff2, atoi(rule));
+     else if (NPC_Util_GetStrFromStrWithDelim(buf, "CardDraw", rule, sizeof(rule)))
+-      given = cardDraw(meindex, talker, buff2, rule);
++      given = cardDraw(meindex, talker, buff2, rule,NULL);
+     else
+       given = NPC_EventAddPet(meindex, talker, buff2, 1);
+     if (!given) {
+--- a/server/gmsv/npc/npc_gamblebank.c
++++ b/server/gmsv/npc/npc_gamblebank.c
+@@ -19,7 +19,6 @@
+ 
+ static void NPC_GambleBank_selectWindow( int meindex, int toindex, int num, int flg);
+ int NPC_GambleBank_DoGold( int meindex, int toindex, int Gold, int flg);
+-BOOL NPC_GambleBank_AddItem( int meindex, int toindex, int itemId, int count);
+ 
+ enum	{
+ 	GAMBLE_START = 0,
+@@ -107,7 +106,7 @@
+     int owed = CHAR_getInt(player, CHAR_CIRCUIT_GEAR);
+     char msg[512], escaped[1024];
+     if (island < 0) {
+-        snprintf(msg,sizeof msg,"旧环岛待领（不扣积分）\n%s %d件\n%s %d件\n%s %d件\n积分兑换",
++        snprintf(msg,sizeof msg,"旧环岛待领（不扣积分）\n%s %d件\n%s %d件\n%s %d件",
+                  names[0],owed&1023,names[1],(owed>>10)&1023,names[2],(owed>>20)&1023);
+     } else {
+         if (island > 2) return;
+@@ -203,21 +202,15 @@
+         CHAR_setInt(talkerindex,CHAR_GAMBLENUM,score+gain);
+         snprintf(notice,sizeof notice,"签到成功，获得%d积分，现有%d分。",gain,score+gain);
+       } else if(day&7) snprintf(notice,sizeof notice,"今天已签到，现有%d积分。",score);
+-      else snprintf(notice,sizeof notice,"积分已满，请兑换后再签到。");
++      else snprintf(notice,sizeof notice,"积分已满，请抽奖后再签到。");
++      strcat(notice," 萨村神社（62,92）20积分抽一次。");
+       CHAR_talkToCli(talkerindex,-1,notice,CHAR_COLORYELLOW);
+     }
+     if (work_type == 3 && CHAR_getInt(talkerindex,CHAR_CIRCUIT_GEAR)>0) {
+       circuitGear(meindex,talkerindex,-1,0);
+       return;
+     }
+-    if (work_type == 3) {
+-      for (int i = 0; i < arraysizeof(GB_ITEMS); i++) {
+-        if (GB_ITEMS[i].ItemId != 29110) continue;
+-        CHAR_setWorkInt(talkerindex, CHAR_WORKSHOPRELEVANT,0);
+-        NPC_GambleBank_selectWindow(meindex, talkerindex, GAMBLE_MAN_CHANG1, 1);
+-        return;
+-      }
+-    }
++    if (work_type == 3) return;
+ 	CHAR_setWorkInt( talkerindex, CHAR_WORKSHOPRELEVANT, 1);
+ 	NPC_GambleBank_selectWindow( meindex, talkerindex, GAMBLE_START, 1);
+ }
+@@ -278,40 +271,7 @@
+         buttontype = WINDOW_BUTTONTYPE_YESNO;
+ 		windowno = NPC_GambleBank_BANK;
+ 	break;
+-
+-	case GAMBLE_MAN_CHANG1:	//换物
+-		{
+-			char snum[256];
+-			page = CHAR_getWorkInt( toindex, CHAR_WORKSHOPRELEVANT);
+-			strcpy( token, "换物");
+-			sprintf( token, "你有%d积分，想换哪一个奖品呢？\n", CHAR_getInt( toindex, CHAR_GAMBLENUM));
+-			for( i=(page*LIST_PAGE);i<(page*LIST_PAGE+LIST_PAGE);i++)	{
+-				if( i>=arraysizeof( GB_ITEMS))	{
+-					break;
+-				}
+-				if( !strcmp( GB_ITEMS[i].name,"NEXT") )	{
+-					strcat( token, "               下一页");
+-					break;
+-				}
+-				if( !strcmp( GB_ITEMS[i].name,"END") )	{
+-					strcat( token, "               取消\n");
+-					break;
+-				}
+-
+-				sprintf( snum,"%s%d\t%s",
+-								"积分：", GB_ITEMS[i].Gnum,
+-								GB_ITEMS[i].name);
+-				snum[36] = 0;
+-				strcat( token, snum);
+-				strcat( token,"\n");
+-				strcpy( snum, "\0");
+-			}
+ 
+-			windowtype = WINDOW_MESSAGETYPE_SELECT;
+-			buttontype = WINDOW_BUTTONTYPE_NONE;
+-	  		windowno = NPC_GambleBank_CHANG1;
+-		}
+-	break;
+ 	case GAMBLE_END:
+ 		CHAR_send_P_StatusString( toindex, CHAR_P_STRING_GOLD);
+ 		if( flg < 0  || flg > 6)	{
+@@ -376,17 +336,10 @@
+ 		return;
+ 	}
+ 	CHAR_setWorkInt( meindex, NPC_WORK_CURRENTTIME, NowTime.tv_sec);
+-    if (work_type == 3 && seqno >= 28720 && seqno <= 28723) {
+-        if (select != 0 || type < 1) return;
+-        if (seqno == 28720 && type == 4) {
+-            for (int i=0;i<arraysizeof(GB_ITEMS);i++) {
+-                if (GB_ITEMS[i].ItemId != 29110) continue;
+-                CHAR_setWorkInt(talkerindex,CHAR_WORKSHOPRELEVANT,0);
+-                NPC_GambleBank_selectWindow(meindex,talkerindex,GAMBLE_MAN_CHANG1,1);
+-                return;
+-            }
+-        } else if (seqno == 28720) circuitGear(meindex,talkerindex,type-1,0);
+-        else circuitGear(meindex,talkerindex,seqno-28721,type);
++    if (work_type == 3) {
++        if (select || type<1) return;
++        if(seqno==28720 && type<=3) circuitGear(meindex,talkerindex,type-1,0);
++        else if(seqno>=28721 && seqno<=28723) circuitGear(meindex,talkerindex,seqno-28721,type);
+         return;
+     }
+ 	switch( seqno) {
+@@ -401,9 +354,6 @@
+ 		  if( type == 1 )	{	//银行
+ 			CHAR_setWorkInt( talkerindex, CHAR_WORKSHOPRELEVANT, 2);
+ 			NPC_GambleBank_selectWindow( meindex, talkerindex, GAMBLE_MAN_BANK, flg);
+-		  }else if( type == 2 )	{	//换物
+-			CHAR_setWorkInt( talkerindex, CHAR_WORKSHOPRELEVANT, 0);
+-			NPC_GambleBank_selectWindow( meindex, talkerindex, GAMBLE_MAN_CHANG1, flg);
+ 		  }else	{
+ 			  NPC_GambleBank_selectWindow( meindex, talkerindex, GAMBLE_END, flg);
+ 		  }
+@@ -429,44 +379,6 @@
+ 				}
+ 			}
+ 			NPC_GambleBank_selectWindow( meindex, talkerindex, GAMBLE_END, flg);
+-		break;
+-	  case NPC_GambleBank_CHANG1:	//换物
+-		  {
+-			  int page,ItemID;
+-			  int count;
+-			  type -=1;
+-			  page = CHAR_getWorkInt( talkerindex, CHAR_WORKSHOPRELEVANT)*LIST_PAGE;
+-			  if( work_type != 3 && work_type != 4 )	{
+-					CHAR_setWorkInt( meindex , NPC_WORK_INDEX, -1);
+-					return;
+-			  }
+-
+-			  if( page < 0 )	//错误对话程序
+-				  return;
+-			  if( (page+type) < 0 || (page+type) >= arraysizeof( GB_ITEMS) )	{
+-				NPC_GambleBank_selectWindow( meindex, talkerindex, GAMBLE_END, flg);
+-			  }else	if( !strcmp( GB_ITEMS[page+type].name,"NEXT") ){
+-				  CHAR_setWorkInt( talkerindex, CHAR_WORKSHOPRELEVANT,
+-						CHAR_getWorkInt( talkerindex, CHAR_WORKSHOPRELEVANT) + 1);
+-				  NPC_GambleBank_selectWindow( meindex, talkerindex, GAMBLE_MAN_CHANG1, flg);
+-			  }else	if( !strcmp( GB_ITEMS[page+type].name,"END") ){
+-					CHAR_setWorkInt( meindex , NPC_WORK_INDEX, -1);
+-					CHAR_setWorkInt( talkerindex, CHAR_WORKSHOPRELEVANT, -1);
+-					return;
+-			  }else	{
+-				  if( type < 7 && type >= 0 )	{
+-						  if( GB_ITEMS[page+type].name == NULL ||
+-							  !strcmp( GB_ITEMS[page+type].name, "\0") )	{
+-						  }else	{
+-							  ItemID = GB_ITEMS[page+type].ItemId;	//ID
+-							  count = GB_ITEMS[page+type].Gnum;	//积分
+-							  NPC_GambleBank_AddItem( meindex, talkerindex, ItemID, count);
+-						  }
+-						  CHAR_setWorkInt( meindex , NPC_WORK_INDEX, -1);
+-				  }
+-				  CHAR_setWorkInt( talkerindex, CHAR_WORKSHOPRELEVANT, -1);
+-			  }
+-		  }
+ 		break;
+ 	  case NPC_GambleBank_END:
+ 		  CHAR_setWorkInt( talkerindex, CHAR_WORKSHOPRELEVANT, -1);
+@@ -544,68 +456,4 @@
+ 	return 0;
+ }
+ 
+-BOOL NPC_GambleBank_AddItem( int meindex, int toindex, int itemId, int count)
+-{
+-	int i=-1,item_index=-1;
+-	int ret=-1;
+-	char token[256];
+- 	strcpy( token,"\0");
+-	if( count < 0 || itemId < 0 )
+-		return FALSE;
+-
+-	if( CHAR_getInt( toindex, CHAR_GAMBLENUM) < count )	{
+-		sprintf( token,"游乐场积分不足！");
+-		CHAR_talkToCli( toindex, -1,token,CHAR_COLORWHITE);
+-		return FALSE;
+-	}
+-	for( i = 0 ; i <  CheckCharMaxItem(toindex)  ; i++ ){
+-		item_index=CHAR_getItemIndex( toindex , i );
+-		if( item_index == -1 )	{
+-			break;
+-		}
+-	}
+-	if( i ==  CheckCharMaxItem(toindex)  )	{
+-		snprintf( token,sizeof( token), "物品栏空间不足！！");
+-		CHAR_talkToCli( toindex, -1, token,  CHAR_COLORWHITE);
+-		return FALSE;
+-	}
+-	item_index = ITEM_makeItemAndRegist( itemId);
+-	if(item_index == -1)
+-		return FALSE;
+-
+-	ret = CHAR_addItemSpecificItemIndex( toindex, item_index);
+-	if( ret < 0 || ret >= CheckCharMaxItem(toindex) ) {
+-		ITEM_endExistItemsOne( item_index);
+-		return FALSE;
+-	}
+-		LogItem(
+-				CHAR_getChar( toindex, CHAR_NAME ),
+-				CHAR_getChar( toindex, CHAR_CDKEY ),
+-#ifdef _add_item_log_name  // WON ADD 在item的log中增加item名称
+-				item_index,
+-#else
+-				ITEM_getInt( item_index, ITEM_ID ),
+ #endif
+-				"G_BANK(游乐场积分兑换道具)",
+-				CHAR_getInt( toindex,CHAR_FLOOR),
+-				CHAR_getInt( toindex,CHAR_X ),
+-				CHAR_getInt( toindex,CHAR_Y ),
+-				ITEM_getChar( item_index, ITEM_UNIQUECODE),
+-				ITEM_getChar( item_index, ITEM_NAME),
+-				ITEM_getInt( item_index, ITEM_ID)
+-		);
+-	sprintf( token,"拿到%s",ITEM_getChar( item_index, ITEM_NAME));
+-	CHAR_talkToCli( toindex, -1,token,CHAR_COLORWHITE);
+-	CHAR_sendItemDataOne( toindex, ret);
+-	CHAR_setInt( toindex, CHAR_GAMBLENUM, CHAR_getInt( toindex, CHAR_GAMBLENUM) - count);
+-	sprintf( token,"游乐场积分剩余： %d", CHAR_getInt( toindex, CHAR_GAMBLENUM));
+-	CHAR_talkToCli( toindex, -1,token,CHAR_COLORWHITE);
+-	return TRUE;
+-}
+-
+-#endif
+-
+-
+-
+-
+-
+--- a/server/gmsv/npc/npc_newnpcman.c
++++ b/server/gmsv/npc/npc_newnpcman.c
+@@ -15,6 +15,7 @@
+ #include "handletime.h"
+ #include "npc_eventaction.h"
+ #include "pet.h"
++#include "quest_pet.h"
+ #define NEWNPCMAN_STANDBY	5000
+ #define NEWNPCMAN_WAITTIME	150
+ enum {
+@@ -646,7 +647,7 @@
+ 
+ 	for( i=0; i<CHAR_MAXPETHAVE; i++)	{
+ 		int array, ret;
+-		petindex = CHAR_getCharPet( toindex, i);
++		petindex = questPet(toindex, i);
+ 		if( !CHAR_CHECKINDEX( petindex) )continue;
+ 		if( CHAR_getInt( petindex, CHAR_PETID) != 1133 ) continue;
+ 		if( CHAR_getInt( petindex, CHAR_SLOT) != 7 ) continue;
+@@ -1116,7 +1117,7 @@
+ 	int k=0;
+ 	int petindex=-1;
+ 
+-	petindex = CHAR_getCharPet( talker, petsel);
++	petindex = petsel >= 0 && petsel < CHAR_MAXPETHAVE ? questPet(talker, petsel) : -1;
+ 	if( !CHAR_CHECKINDEX(petindex) )
+ 		return -1;
+ 
+--- a/server/gmsv/npc/npc_transmigration.c
++++ b/server/gmsv/npc/npc_transmigration.c
+@@ -172,7 +172,7 @@
+       }
+       int lv = CHAR_getInt(toindex, CHAR_LV), score = NPC_TransmigrationQuestCheck(toindex);
+       snprintf(token, sizeof(token),
+-               "全队计分 %d/20，主角 %d/140 级，红利 +%d。\n主角携带祝福 %d、泪之石 %d。\n%s确定转生吗？",
++               "全队计分 %d/20，主角 %d/140 级，红利 +%d。\n主角携带祝福 %d、泪之石 %d。转生会回收背包和仓库的临时任务物品。\n%s确定转生吗？",
+                score, lv, tenseiNo * 10, hero, tear,
+                lv < 140 || score < 20 || hero < 5 || tear < 5 ? "未达满点目标，建议先取消。" : "保留到转后再吃。");
+     }
+@@ -848,6 +848,81 @@
+   // CHAR_setWorkInt(talker,CHAR_TENSEICHECKED,TRUE);
+ 
+   return CHAR_getInt(talker, CHAR_TRANSMIGRATION);
++}
++
++// Only disposable, non-equippable story items. Zero means keep until rebirth.
++static const struct { int end, ids[12]; } questCleanup[] = {
++  {4, {2417}},                             // 仪的玉
++  {5, {2423}},                             // 马提的信
++  {8, {2425,2426}},                        // 乌力情书和回信
++  {9, {2419,2420}},                        // 两村保护石
++  {13, {2431}},                            // 盗贼足迹
++  {17, {2457,2458,2459}},                  // 龙的玉
++  {18, {2463,2464,2466}},                  // 水壶和造斧委托
++  {21, {2486,2488}},                       // 奇喀喀的花和家书
++  {25, {2499,2502}}, {26, {2500,2501}},    // 两族书信
++  {38, {2687}},                            // 马祖的邮寄物
++  {54, {2548,2549}},                       // 还镜后才回收真实之眼和钥匙
++  {65, {18551,18552}},                     // 两份公文
++  {64, {18556,18557,18558,18559,18561,18562}}, // 四圣石和埋藏钥匙
++  {81, {19696,19697,19698}},               // 伊甸寻根，报告仍要交给布鲁斯
++  {114, {20200}}, {115, {20198}},          // 王子委托书、局长悔过书
++  {136, {1679}},                           // 洛林的信
++  {0, {2467,2478,2484,2697,18553,18554,18555,19699}}, // 打工、改造、宝袋、驻地、报告
++};
++
++#define QUEST_CLEANUP_COUNT (sizeof questCleanup / sizeof questCleanup[0])
++
++static int disposableQuestItem(int it, int event) {
++  if (!ITEM_CHECKINDEX(it) || ITEM_getInt(it, ITEM_TYPE) != 16) return 0;
++  int id = ITEM_getInt(it, ITEM_ID);
++  for (unsigned r = 0; r < QUEST_CLEANUP_COUNT; r++) {
++    if (event && event != questCleanup[r].end) continue;
++    for (int j = 0; questCleanup[r].ids[j]; j++)
++      if (id == questCleanup[r].ids[j]) return 1;
++  }
++  return 0;
++}
++
++static void clearQuestItems(int who, int event) {
++  for (int slot = CHAR_STARTITEMARRAY; slot < CheckCharMaxItem(who); slot++) {
++    int it = CHAR_getItemIndex(who, slot);
++    if (!disposableQuestItem(it, event)) continue;
++    CHAR_setItemIndex(who, slot, -1);
++    ITEM_endExistItemsOne(it);
++    CHAR_sendItemDataOne(who, slot);
++  }
++  // Pool withdrawals use the displayed row number as the slot.
++  int next = 0;
++  for (int slot = 0; slot < CHAR_MAXPOOLITEMHAVE; slot++) {
++    int it = CHAR_getPoolItemIndex(who, slot);
++    if (!ITEM_CHECKINDEX(it)) continue;
++    if (disposableQuestItem(it, event)) {
++      CHAR_setPoolItemIndex(who, slot, -1);
++      ITEM_endExistItemsOne(it);
++    } else {
++      if (next != slot) {
++        CHAR_setPoolItemIndex(who, slot, -1);
++        CHAR_setPoolItemIndex(who, next, it);
++      }
++      next++;
++    }
++  }
++}
++
++void NPC_ClearFinishedItems(int leader, int event) {
++  if (event <= 0 || CHAR_getInt(leader, CHAR_WHICHTYPE) != CHAR_TYPEPLAYER) return;
++  for (unsigned r = 0; r < QUEST_CLEANUP_COUNT; r++) {
++    if (questCleanup[r].end != event) continue;
++    clearQuestItems(leader, event);
++    for (int m = 1; m < CHAR_PARTYMAX; m++) {
++      int p = questOwner(leader, m * CHAR_MAXPETHAVE);
++      if (p < 0 || CHAR_getInt(p, CHAR_TRANSMIGRATION) != CHAR_getInt(leader, CHAR_TRANSMIGRATION)) continue;
++      // Never consume supplies of a companion with independent progress.
++      if (NPC_EventCheckFlg(p, event)) clearQuestItems(p, event);
++    }
++    return;
++  }
+ }
+ 
+ static void finishRebirth(int meindex, int toindex, int item, int pet, int score) {
+@@ -856,6 +931,7 @@
+   CHAR_setInt(toindex, CHAR_TRANSMIGRATION, CHAR_getInt(toindex, CHAR_TRANSMIGRATION) + 1);
+   NPC_TransmigrationStatus(meindex, toindex, work, score);
+   CHAR_logPace(toindex, "rebirth", work[1], work[0], 0);
++  clearQuestItems(toindex, 0);
+   NPC_TransmigrationFlg_CLS(meindex, toindex);
+   CHAR_setInt(toindex, CHAR_LV, 1);
+   CHAR_setMaxExp(toindex, 0);
+--- a/server/gmsv/npc/npcutil.c
++++ b/server/gmsv/npc/npcutil.c
+@@ -1238,6 +1238,8 @@
+   }
+   return NPCUtil_enemytbl;
+ }
++
++void NPC_ClearFinishedItems(int leader, int event);
+ 
+ void NPC_EventSetFlg(int talker, int shiftbit)
+ 
+@@ -1259,7 +1261,8 @@
+   point = CHAR_getInt(talker, CHAR_ENDEVENT + array);
+ 
+   // Arminius 8.24 prevent wash dp
+-  if (!(point & (1 << shift))) {
++  const int firstCompletion = !(point & (1u << shift));
++  if (firstCompletion) {
+     // CoolFish: Family Adv 2001/8/4
+     CHAR_logPace(talker, "end", shiftbit, 0, 0);
+     AddFMAdv(talker, shiftbit);
+@@ -1303,6 +1306,7 @@
+ 
+   point = point | (1 << shift);
+   CHAR_setInt(talker, CHAR_ENDEVENT + array, point);
++  if (firstCompletion) NPC_ClearFinishedItems(talker, shiftbit);
+   if (shiftbit>=145 && shiftbit<=147)
+     CHAR_setInt(talker,CHAR_NOWEVENT5,CHAR_getInt(talker,CHAR_NOWEVENT5)&~(1<<shift));
+ }

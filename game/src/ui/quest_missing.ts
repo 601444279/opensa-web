@@ -13,21 +13,13 @@ interface QState { kind: 'doing' | 'todo' | 'done' | 'locked'; step?: { text: st
 interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 const at = (floor: number, x: number, y: number, who: string): Where => ({ floor, x, y, who });
 const katan = at(100, 230, 180, '卡坦');
-const katanTip = '到萨伊那斯（230,180）找卡坦对话。交付时会收走第一只满 25 级的同种宠物，想留下的请先寄存。';
-const hasPet = (c: Ctx, name: string, level: number) => c.pets.some((p) => p.name === name && p.level >= level);
+const katanTip = '到萨伊那斯（230,180）找卡坦对话。交付时会收走第一只休息中的同种宠物，想留下的请先寄存。';
+const hasPet = (c: Ctx, name: string) => c.pets.some((p) => p.name === name);
 function dinosaurs(c: Ctx, names: string[], reward: string): QState {
-  const missing = names.filter((n) => !hasPet(c, n, 25) && !(n === '克克洛斯' && hasPet(c, '材料克克洛斯', 25)));
-  return { kind: 'doing', step: { text: missing.length ? `收集 25 级以上的${missing.join('、')}` : `把${names.join('、')}交给卡坦${reward}`, where: katan, tip: katanTip } };
+  const missing = names.filter((n) => !hasPet(c, n) && !(n === '克克洛斯' && hasPet(c, '材料克克洛斯')));
+  return { kind: 'doing', step: { text: missing.length ? `收集${missing.join('、')}` : `把${names.join('、')}交给卡坦${reward}`, where: katan, tip: katanTip } };
 }
 const spiritTokens = ['大地的羁绊[地]', '火的羽毛饰品[火]', '风的锁 [风]', '水的戒指[水]'];
-// itemset6.txt 2838～2847、2880～2882：同名委托书，靠说明区分；宠物模板分别为 1/3。
-const pigOrders: [string, number[]][] = [
-  ['乌力', [1, 8]], ['乌力斯坦', [2, 7]], ['乌力', [3, 6]], ['乌力斯坦', [4, 5]],
-  ['乌力斯坦', [19, 21, 30]], ['乌力', [18, 22, 29]], ['乌力斯坦', [17, 23, 28]],
-  ['乌力', [16, 24, 27]], ['乌力斯坦', [15, 25, 26]], ['乌力', [31, 35, 36, 40]],
-  ['乌力斯坦', [32, 35, 36, 39]], ['乌力', [33, 35, 36, 38]], ['乌力斯坦', [34, 35, 36, 37]],
-];
-
 export const MISSING_QUESTS: QuestDef[] = [
   // npc/seimu/event/event02_1、event02_n.create；2607 实际名称为火难的戒指。
   {
@@ -48,8 +40,8 @@ export const MISSING_QUESTS: QuestDef[] = [
       if (c.equipped?.('火难的戒指')) return { kind: 'doing', step: { text: '把火难的戒指从饰品栏卸到背包', tip: '这是第一批交宠的证明。请保留戒指，不用再交第一批。' } };
       if (c.has('火难的戒指')) return dinosaurs(c, ['霍尔克', '克克洛斯'], '，换朵拉比斯');
       if (c.compHas('火难的戒指')) return itemNeed(c, '火难的戒指')!;
-      const ready = ['火鸡', '奇宝'].every((n) => hasPet(c, n, 25));
-      return { kind: ready ? 'doing' : 'todo', step: { text: ready ? '把 25 级以上的火鸡、奇宝交卡坦拿证明' : '找卡坦了解第二轮，收集 25 级以上的火鸡、奇宝', where: katan, tip: `${katanTip}再交霍尔克和克克洛斯可换朵拉比斯。材料克克洛斯也可以。` } };
+      const ready = ['火鸡', '奇宝'].every((n) => hasPet(c, n));
+      return { kind: ready ? 'doing' : 'todo', step: { text: ready ? '把火鸡、奇宝交卡坦拿证明' : '找卡坦了解第二轮，收集火鸡、奇宝', where: katan, tip: `${katanTip}再交霍尔克和克克洛斯可换朵拉比斯。材料克克洛斯也可以。` } };
     },
   },
   // npc/giiru/event/sikkoku05：兑换只需 LV>0；正常入口需 80 级及四精灵任务。
@@ -89,8 +81,8 @@ export const MISSING_QUESTS: QuestDef[] = [
         if (c.compHas(key)) return itemNeed(c, key, undefined, '', 2)!;
         if (c.has(key)) return { kind: 'doing', step: { text: '先找回另一把海贼王之钥，再去打贝克', tip: '两把钥匙必须一起带着；先检查仓库，丢失后的补领方式不确定，别急着再交三只人龙' } };
         const names = ['利则诺顿', '邦奇诺', '扬奇洛斯'];
-        const missing = names.filter((n) => !c.pets.some((p) => p.name === n && p.level < 81));
-        if (missing.length) return { kind: 'doing', step: { text: `准备 80 级以下的${missing.join('、')}`, tip: '三种各一只（绿、红、蓝人龙，模板 91、94、92），交杰克森时全部收走。' } };
+        const missing = names.filter((n) => !c.pets.some((p) => p.name === n));
+        if (missing.length) return { kind: 'doing', step: { text: `准备${missing.join('、')}`, tip: '三种各一只（绿、红、蓝人龙，模板 91、94、92），交杰克森时全部收走。' } };
         if (!c.has('伏特加') && c.gold < 300000) return itemNeed(c, '伏特加', undefined, '杰克森收一瓶伏特加（20213），或 30 万石币；酒的来源不确定')!;
         return { kind: 'doing', step: { text: '把三只人龙和伏特加或 30 万石币交给杰克森，换两把钥匙', where: at(3400, 44, 55, '杰克森'), tip: '有伏特加优先收酒，否则收钱；留两个道具空位，133 完成后不能再换钥匙' } };
       }
@@ -141,19 +133,15 @@ export const MISSING_QUESTS: QuestDef[] = [
       const need = itemNeed(c, '老乌力神委托书', god, '所有委托书都不在自己身上时，可找老乌力神补领一张初级委托书');
       if (need) return need;
       const memo = c.memo('老乌力神委托书');
-      const order = pigOrders.find(([name, levels]) => memo.some((s) => s.replace(/\s/g, '') === `寻找${levels.join('、')}级${name}`));
-      if (!order) return { kind: 'doing', step: { text: '查看老乌力神委托书说明，按上面要求交宠', where: god, tip: '委托书阶段不确定；同名有 13 种，不要只看名字交宠物' } };
-      const [name, levels] = order;
-      if (levels.length === 4) return { kind: 'doing', step: { text: '带旧委托书找老乌力神领乌力王', where: god, tip: '已完成两轮，不用再交宠。请留一个宠物空位。' } };
-      const pets = c.pets.filter(p => p.name === name).sort((a, b) => a.level - b.level);
-      const missing = levels.filter(lv => {
-        const i = pets.findIndex(p => p.level >= lv);
-        if (i < 0) return true;
-        pets.splice(i, 1);
-        return false;
-      });
-      const reward = levels.length === 3 ? ((c.trans ?? 0) < 3 ? '先领三等签，三转回领乌力王' : '领乌力王') : '换第二轮委托书';
-      return { kind: 'doing', step: { text: missing.length ? `按委托书收集 ${missing.join('、')} 级以上的${name}（每个等级各一只）` : `把委托书和 ${levels.length} 只${name}交老乌力神，${reward}`, where: god, tip: '第一轮交两只，第二轮交三只。每个等级各一只，达到或超过要求即可。会收走第一只够级的同种宠，想留的别带在身上。' } };
+      // 旧存档的说明仍可能列着等级，仅用来识别只数。
+      const order = memo.map(s => s.replace(/\s/g, '').match(/^寻找(?:(\d)只|([\d、]+)级)(乌力斯坦|乌力)$/)).find(Boolean);
+      if (!order) return { kind: 'doing', step: { text: '按委托书上的种类和数量交宠，等级不限', where: god } };
+      const count = order[1] ? Number(order[1]) : order[2].split('、').length;
+      const name = order[3];
+      if (count === 4) return { kind: 'doing', step: { text: '带旧委托书找老乌力神领乌力王', where: god, tip: '已完成两轮，不用再交宠。请留一个宠物空位。' } };
+      const missing = count - c.pets.filter(p => p.name === name).length;
+      const reward = count === 3 ? ((c.trans ?? 0) < 3 ? '先领三等签，三转回领乌力王' : '领乌力王') : '换第二轮委托书';
+      return { kind: 'doing', step: { text: missing > 0 ? `还差 ${missing} 只${name}（等级不限）` : `把委托书和 ${count} 只${name}交老乌力神，${reward}`, where: god, tip: '第一轮交两只，第二轮交三只。会按顺序收走休息中的同种宠物，想留的请先寄存。' } };
     },
   },
 ];

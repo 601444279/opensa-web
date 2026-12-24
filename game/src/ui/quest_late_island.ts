@@ -8,7 +8,7 @@ interface Where { floor: number; x: number; y: number; who: string }
 interface Step { text: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 interface QState { kind: Kind; step?: Step; reward?: string }
-interface Ctx { end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { name: string; shown: string; level: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string }
+interface Ctx { end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { petId?: number; name: string; shown: string; level: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string }
 interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 
 const at = (floor: number, x: number, y: number, who: string): Where => ({ floor, x, y, who });
@@ -29,7 +29,7 @@ export const LATE_ISLAND_QUESTS: QuestDef[] = [
       const mazu = at(1300, 70, 51, '马祖');
       if (c.end(38)) return { kind: 'done', reward: '马祖的斧头 / 马祖的矛 / 马祖的棍棒（随机一把）' };
       if (c.end(37)) return { kind: 'doing', step: { text: '回霍特尔村找马祖领谢礼', where: mazu, tip: '切绳石留着：迷宫里的宝袋用它能开出武器，丢了找卡伊特再要' } };
-      if (c.has('邮寄物')) return inFloors(c, 118, 122)
+      if (c.now(37) && c.has('邮寄物')) return inFloors(c, 118, 122)
         ? { kind: 'doing', step: { text: '穿过迷宫把邮寄物交给卡伊特', where: at(119, 97, 88, '卡伊特'), tip: '路线：122 迷宫 → 118 → 119；迷宫怪 30~50 级' } }
         : { kind: 'doing', step: { text: '去水田家旁的迷宫送邮寄物', where: at(120, 19, 15, '迷宫守卫'), tip: '守卫要 50 级、一个人进（不能组队）' } };
       if (c.level < 50) return { kind: 'locked', step: { text: '50 级以后找霍特尔村的马祖' } };
@@ -72,23 +72,22 @@ export const LATE_ISLAND_QUESTS: QuestDef[] = [
     },
   },
   {
-    // 47 号（quiz/equiz_02、wpm_810/830/850_28_13、quz_812_28_14、equiz_04）：做完 44 号后，带至少 77 级的金布伊找伊那多再拿会员证（接 47）
+    // 47 号（quiz/equiz_02、wpm_810/830/850_28_13、quz_812_28_14、equiz_04）：做完 44 号后，带金布伊找伊那多再拿会员证（接 47）
     // → 12 楼男孩子(28,13) 放进猜谜大师认定场 812 → 猜谜大师(28,14) 答题给谜之箱子 → 大师的弟子 812(32,24) 给宠物左迪洛斯（结 47）
-    id: 'l47', title: '猜谜大师认定（47 号）', level: 77,
+    id: 'l47', title: '猜谜大师认定（47 号）', level: 30,
     state: (c) => {
       const top = c.level >= 70 ? 850 : 810;
       if (c.end(47)) return { kind: 'done', reward: '宠物左迪洛斯' };
       if (!c.end(44)) return { kind: 'locked', step: { text: '先做猜谜三兄弟的家（44 号）' } };
       if (c.has('谜之箱子')) return { kind: 'doing', step: { text: '谜之箱子交给大师的弟子', where: at(812, 32, 24, '大师的弟子') } };
       // 伊那多给会员证那段是 MESSAGE 类型带 EventNo 47（equiz_02 第 3 段），npc_exchangeman.c 会顺手记上 47 号进行中；拿着会员证也当接了，保险
-      if (c.now(47) && c.floor !== 812 && !c.has('猜谜专家的会员证')) return itemNeed(c, '猜谜专家的会员证', c.pets.some(p => p.name === '金布伊' && p.level >= 77) ? at(top, 28, 16, '伊那多') : undefined, '带 77 级以上的金布伊找伊那多可再领会员证')!;
+      if (c.now(47) && c.floor !== 812 && !c.has('猜谜专家的会员证')) return itemNeed(c, '猜谜专家的会员证', c.pets.some(p => p.petId ? p.petId === 12 : p.name === '金布伊') ? at(top, 28, 16, '伊那多') : undefined, '带金布伊找伊那多可再领会员证')!;
       if (c.now(47) || c.has('猜谜专家的会员证')) return c.floor === 812
         ? { kind: 'doing', step: { text: '跟猜谜大师答题拿谜之箱子', where: at(812, 28, 14, '猜谜大师') } }
         : { kind: 'doing', step: { text: '找 12 楼的男孩子进猜谜大师认定场', where: at(top, 28, 13, '男孩子'), tip: '要带着会员证；重新进三兄弟的家还得买入场卷' } };
-      const kim = c.pets.find((p) => p.name === '金布伊');
-      if (!kim) return { kind: 'locked', step: { text: '带上 44 号给的金布伊，练到至少 77 级' } };
-      if (kim.level < 77) return { kind: 'doing', step: { text: `把金布伊练到 77 级以上（现在 ${kim.level} 级）`, tip: '77 级以上就行' } };
-      return { kind: 'todo', step: { text: '带 77 级以上的金布伊找伊那多', where: at(top, 28, 16, '伊那多'), tip: '从道场柜台买入场卷重新上 12 楼' } };
+      const kim = c.pets.find(p => p.petId ? p.petId === 12 : p.name === '金布伊');
+      if (!kim) return { kind: 'locked', step: { text: '带上 44 号给的金布伊' } };
+      return { kind: 'todo', step: { text: '带金布伊找伊那多', where: at(top, 28, 16, '伊那多'), tip: '刚领到金布伊就再对话一次。已离开才需要重新买票上楼。' } };
     },
   },
   {
@@ -175,13 +174,13 @@ export const LATE_ISLAND_QUESTS: QuestDef[] = [
     },
   },
   {
-    // sa70/crisis：凯丽 2000(64,77) 收 1 级的邦洛洛克斯（PET<2-331）换铁壁之石
+    // sa70/crisis：凯丽 2000(64,77) 收 邦洛洛克斯（PET>0-331）换铁壁之石
     id: 'lcrisis', title: '凯丽的邦洛洛克斯（能反复做）', level: 50,
     state: (c) => {
       if (c.has('铁壁之石')) return { kind: 'done', reward: '铁壁之石（复活守精灵，气绝回 500 耐久）' };
-      const p = c.pets.find((q) => q.name === '邦洛洛克斯' && q.level < 2);
-      if (p) return { kind: 'doing', step: { text: '1 级邦洛洛克斯交给凯丽', where: at(2000, 64, 77, '凯丽') } };
-      return { kind: 'todo', step: { text: '带一只 1 级的邦洛洛克斯找凯丽', where: at(2000, 64, 77, '凯丽'), tip: '只收 1 级的，抓到别练' } };
+      const p = c.pets.find((q) => q.name === '邦洛洛克斯');
+      if (p) return { kind: 'doing', step: { text: '邦洛洛克斯交给凯丽', where: at(2000, 64, 77, '凯丽') } };
+      return { kind: 'todo', step: { text: '带一只邦洛洛克斯找凯丽', where: at(2000, 64, 77, '凯丽'), tip: '等级不限，交付时会收走' } };
     },
   },
   {

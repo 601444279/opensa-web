@@ -188,7 +188,7 @@ export const LATE_TRANS6_QUESTS: QuestDef[] = [
       if (!c.now(190)) return { kind: 'todo', step: { text: '纱美加缺颜料', where: painter } };
       const colors = ['红色颜料', '黄色颜料', '黑色颜料', '白色颜料', '蓝色颜料'];
       if (colors.every(c.has)) return { kind: 'doing', step: { text: '五色颜料交纱美加', where: painter, tip: '脚本只列出 BBI=100000~100235、每隔 5 的人物造型；其他造型能否交付不确定' } };
-      return { kind: 'doing', step: { text: `找迪伊恩换颜料，还缺：${colors.filter((s) => !c.has(s)).join('、')}`, where: at(7509, 27, 47, '迪伊恩'), tip: '收 1 级宠物：大舌头→红、加比奥→黄、朵洛将恩→黑、格尔希洛→白、布林帖斯→蓝（模板 44/23/88/766/252，PET<2）；宠物会被收走' } };
+      return { kind: 'doing', step: { text: `找迪伊恩换颜料，还缺：${colors.filter((s) => !c.has(s)).join('、')}`, where: at(7509, 27, 47, '迪伊恩'), tip: '收宠物，等级不限：贝洛宝利（大舌头）→红、加比奥→黄、朵洛将恩→黑、格尔希洛→白、布林帖斯→蓝（模板 44/23/88/766/252）；宠物会被收走' } };
     },
   },
   {
@@ -196,7 +196,7 @@ export const LATE_TRANS6_QUESTS: QuestDef[] = [
     state: (c) => {
       if (c.end(191)) return { kind: 'done', reward: '19400（道具名在当前 itemset6.txt 未查到，不确定）' };
       const lock = prerequisiteLock(c, [184, 185, 187]); if (lock) return lock;
-      if (!c.now(191)) return { kind: 'todo', step: { text: '带 79 级以上的塔蜜提雅找大妈接封印任务', where: aunt, tip: 'PET=79-1192；收走塔蜜提雅和项链，给封印卷轴、鸠桃花的叶子 ×8。宠物模板无法仅凭名称确认' } };
+      if (!c.now(191)) return { kind: 'todo', step: { text: '带大妈给的塔蜜提雅和项链接封印任务', where: aunt, tip: '找好心的大妈交回任务宠和项链，领封印卷轴和 8 片鸠桃花的叶子。' } };
       if (!c.has('封印卷轴')) return { kind: 'doing', step: { text: '封印卷轴不在身上，补领方式不确定', tip: '先确认卷轴是否放在伙伴或仓库；不要重复交宠物' } };
       return { kind: 'doing', step: { text: '进入流冰回廊最深处，用卷轴封印艾斯卓恩', where: at(99, 21, 6, '艾斯卓恩'), tip: '入口无息之境 7600(163,149)，带卷轴进 95；99(22,19) 先打守护兽。冰龙 300 级、九只随从 200 级，打赢收卷轴、结 191 并给 19400' } };
     },

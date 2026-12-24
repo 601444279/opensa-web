@@ -48,6 +48,34 @@ def rules(list_path: Path = LIST):
     return official, ranges
 
 
+def _marju_shortcuts(floor, w, h, tiles, objs):
+    # 马祖送信。前两层沿原有路口打通三格宽的折线，保留宝袋支路。
+    roads = {
+        (122, 300, 200): [(7, 6, 78, 8), (76, 9, 78, 60), (79, 58, 174, 60),
+                          (172, 61, 174, 114), (175, 112, 258, 114),
+                          (256, 115, 258, 162), (259, 160, 288, 162),
+                          (156, 11, 161, 12)],  # 接通 (162,12) 宝袋旁的断路
+        (118, 250, 180): [(180, 12, 231, 14), (180, 15, 182, 33),
+                          (70, 31, 179, 33), (70, 9, 72, 30), (13, 9, 69, 11)],
+    }.get((floor, w, h))
+    if (floor, w, h) == (119, 200, 200):
+        # 每圈两排石墙的锚点错开，连同墙下的阻挡格一起清掉。
+        roads = [(x, y, x + 5, y + 4) for x, y in (
+            (95, 13), (87, 21), (99, 29), (102, 36),
+            (92, 43), (85, 50), (97, 57), (91, 64))]
+    if not roads:
+        return False
+    for left, top, right, bottom in roads:
+        for y in range(top, bottom + 1):
+            for x in range(left, right + 1):
+                i = y * w + x
+                if objs[i] in (2, 15201, 15205):
+                    objs[i] = 0
+                if not 4000 <= tiles[i] <= 4008:
+                    tiles[i] = 4000 + (x * 7 + y * 5 + x * y) % 9
+    return True
+
+
 def _layers(raw: bytes, rel: str, official: dict, ranges: list):
     """只解析一次。素材服务直接取图层，离线清理工具需要写回时才重新打包。"""
     m = parse(raw)
@@ -76,6 +104,8 @@ def _layers(raw: bytes, rel: str, official: dict, ranges: list):
             k += 1
     if k:
         notes.append(f"拿掉 {k} 个石头字")
+    if _marju_shortcuts(floor, w, h, tiles, objs):
+        notes.append("打通马祖送信迷宫近路")
     return (w, h, tiles, objs), notes
 
 
