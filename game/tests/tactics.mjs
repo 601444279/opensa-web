@@ -546,3 +546,35 @@ test('勾选只限制日常职业攻击自动选招，按50%判一次，气够�
   battleKind.fromOwner(6);
   assert.equal(run(),'P|0|A');
 });
+
+test('日常禁用按成员生效，满级仍可补气，指定、Boss 和恢复不受限', async t => {
+  const { saveTraining, trainingFor, autoSkills } = await import('../src/ui/training_store.ts');
+  selectRole('test','日常禁用');
+  battleKind.fromOwner(1);
+  t.after(() => battleKind.end());
+  t.mock.method(Math,'random',()=>.1);
+  const s = status('阿什');
+  s.prof = {cls:2};
+  s.proSkills = [{slot:3,id:6,use:1,mp:10,level:100},{slot:4,id:11,use:1,mp:0,level:100}];
+  const book = loadBook();
+  book.people[1] = [rule('mp',30),rule('skill',70,'strong',1,90)];
+  book.people[2] = [rule('skill')];
+  saveBook(book);
+  const act = (mp=50, actor=s) => tacticCommand(actor,0,[unit(0),unit(10)],mp,false);
+  saveTraining(s,{enabled:true,ids:[6],blocked:[6]});
+  assert.equal(act(),'H|A');
+  assert.deepEqual(trainingFor(s),{enabled:false,ids:[],blocked:[6]});
+  assert.deepEqual(autoSkills(s).map(k=>k.id),[11]);
+  assert.equal(act(10),'P|4|0');
+  assert.equal(act(50,{...s,player:{...s.player,name:'乙'}}),'P|3|A');
+  battleKind.fromOwner(6);
+  assert.equal(act(),'P|3|A');
+  battleKind.fromOwner(1);
+  book.people[1][1].source='P6';
+  saveBook(book);
+  assert.equal(act(),'P|3|A');
+  book.people[1][1].source='';
+  saveBook(book);
+  saveTraining(s,{enabled:false,ids:[],blocked:[]});
+  assert.equal(act(),'P|3|A');
+});

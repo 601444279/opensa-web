@@ -2,7 +2,7 @@ import { loadBook, rule, triggered, type Action } from './tactics_book.ts';
 import type { Magic, ProSkill, StatusStore } from '../net/status.ts';
 import { battleKind, pickProfessionSkill, tryMirror, sweepTarget, ailments, CURES, cureMatches, F, healAmount, isHealMagic, isMirrorMagic, isReviveMagic, isWhole, petAidClaims, type SupUnit } from './battle_support.ts';
 import { bloodCommand, mpItem, practiceTarget, recoverMp } from './profession_training.ts';
-import { trainingFor } from './training_store.ts';
+import { autoSkills, trainingFor } from './training_store.ts';
 import { trialMeat } from './meat_keep.ts';
 
 const statusMagic = (m: Magic) => /状态/.test(m.memo) && /回复|解除/.test(m.memo) && !isReviveMagic(m) && !isHealMagic(m);
@@ -68,6 +68,8 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
   const enemies = units.filter(u => u.no < 20 && (u.no < 10) !== (no < 10) && alive(u));
   const living = ours.filter(alive);
   // 规则都跳过时直接普攻，不能把没抽中的技能交回旧 AI 再抽。
+  const plan = battleKind.wild ? trainingFor(s) : null;
+  const automatic = plan ? autoSkills(s, plan) : s.proSkills;
   const rows = book.people[battleKind.plan];
   for (const r of [...rows, rule('attack',100,'weak')]) {
     const a = r.action;
@@ -96,10 +98,9 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
         const target = r.target === 'weak' ? sweepTarget(no,units,s.player.atk ?? 0,foe.no) ?? foe.no : foe.no;
         return target < 0 ? 'G' : 'H|'+X(target);
       }
-      if (battleKind.wild && a === 'skill' && !r.source) {
-        const plan = trainingFor(s);
+      if (plan && a === 'skill' && !r.source) {
         if (plan.enabled) {
-          const cmd = pickProfessionSkill(no, units, enemies, s.proSkills, mp, plan.ids);
+          const cmd = pickProfessionSkill(no, units, enemies, automatic, mp, plan.ids);
           if (cmd) return cmd;
           continue;
         }
@@ -116,7 +117,7 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
         const m = spells[0];
         if (m) return 'J|'+X(m.slot)+'|'+X(m.target === 11 ? 41-side : m.target === 10 ? row : foe.no);
       } else {
-        for (const k of s.proSkills ?? []) {
+        for (const k of (r.source ? s.proSkills : automatic) ?? []) {
           if (!k || k.mp > mp || !allow('P'+k.id)) continue;
           const kind = tacticTarget(k);
           if (!kind) continue;
@@ -156,7 +157,7 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
     if (a === 'mp' && !(mp < (s.player.maxMp ?? 0)*r.percent/100)) continue;
     if (a === 'mp' && (!r.source || r.source === 'P11')) {
       const cmd = r.source ? bloodCommand(s.proSkills, me, mp, catching, true)
-        : recoverMp(s.proSkills, s.items, me, mp, catching);
+        : recoverMp(automatic, s.items, me, mp, catching);
       if (cmd) return cmd;
       continue;
     }
@@ -178,7 +179,7 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
     if (targets.length < (a === 'group' ? r.count : 1)) continue;
     if (a === 'protect') {
       if (catching) continue;
-      for (const k of s.proSkills ?? []) {
+      for (const k of (r.source ? s.proSkills : automatic) ?? []) {
         if (!k || k.mp > mp || !allow('P'+k.id)) continue;
         const kind = tacticTarget(k);
         if (kind === 'capture') continue;

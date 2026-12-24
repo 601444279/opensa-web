@@ -836,6 +836,10 @@ html.skin body .fm-win > .sk-win.fm-frame { padding: 0; }
   text-shadow: 1px 1px 0 #000, 0 0 2px rgba(0,0,0,.6); }
 .pf-win .sv.pre { white-space: pre; }
 .pf-hit, .pf-tabhit, .pf-row { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; min-width: 0; cursor: pointer; }
+.pf-hit.pf-blocked::before {
+  content: '禁'; position: absolute; bottom: 0; right: 0; color: #ffe2ae; background: #872a18;
+  font: bold calc(var(--u) * 13)/1.15 sans-serif; padding: 0 .1em;
+}
 .pf-hit.pf-max::after {
   content: '满'; position: absolute; top: 0; left: 0; color: #ffdf52; background: #342319;
   font: bold calc(var(--u) * 13)/1.15 sans-serif; padding: 0 .1em; text-shadow: 1px 1px #000;
