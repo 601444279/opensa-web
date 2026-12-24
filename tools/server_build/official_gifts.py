@@ -3,8 +3,8 @@
 由 fix_data_text.py 调用（在 special_pets 前面，不受「个人设置.json」开关管：这些都是官服宠）。也可以单独跑：python3 official_gifts.py <运行目录>/gmsv/data
 
 通用来吉卡不分怪物等级，每日签到得积分，神社直接抽奖。兑换时再按角色转数筛选，详见 unlock。
-五转及以上达到135级找使者领白虎，沿用旧档领取标记。其余三只要五转 140 级完成天空之岛。
-       布尔摩（官服火牛任务奖品，活动早结束）：三转后找使者直接领一只；
+五转及以上达到135级找使者领白虎，沿用旧档领取标记。凯恩五转、美拉和菲奇亚六转，均需 140 级完成天空之岛。
+       布尔摩（官服火牛任务奖品，活动早结束）：四转后找使者直接领一只；
        卡克亚斯、卡克戴蒙（台服勇闯怪物岛 II，8.0 没有）：改成图鉴奖励，在 game/src/ui/pokedex.ts DEX_REWARDS（网页发 [gm petmake 奖励怪号]）。
        事件标记：布尔摩 128，四圣兽 129~132（150、158 原卡克兄弟，不再用）。
   转生送（奇娜、多鲁宝、洛卡伦恩、帖拉所伊朵）官服本来就有，不动；41 只融合宠走官服宠物融合，也不在这里。
@@ -43,6 +43,8 @@ CARD_TURNS = {t: level for level, pets in enumerate(CARD_EXTRAS) for t in pets}
 # 新怪号只追加。0137 补丁使用 15478～15481 记录图鉴领取，15482、15483 用于补抓。
 CARD_NEW = {733: 0, 1097: 2}
 CARD_TURNS.update(CARD_NEW)
+# 只改入池条件。CARD_EXTRAS 仍按原顺序分配怪号。
+CARD_TURNS.update({750: 0, 1112: 0, 1089: 1, 125: 3, 148: 3, 149: 3, 129: 4, 179: 4, 118: 5})
 DEX_NEW = (119, 117, 120, 749, 1090, 1091, 1070)
 QUEST_NEW = (160, 1114)
 CARD_PROB = 6          # 按千分算，SP_DROPRATE=200 时每只可掉卡的怪有 1.2% 概率掉通用来吉卡。
@@ -67,8 +69,8 @@ def ticket_pools():
 UNIVERSAL_CARD = 29103
 BEASTS = {918, 777, 1140, 933}   # 四圣兽，精灵王按这个顺序给
 TRIALS = [  # (模板号, 名字, 要几转, 守护者等级)；12-18 守护者撤了，这张表只用来排奖励怪号和事件标记
-    (169, '布尔摩', 3, 120),
-    (918, '凯恩', 5, 145), (777, '佩露夏', 5, 145), (1140, '美拉', 5, 145), (933, '菲奇亚', 5, 145),
+    (169, '布尔摩', 4, 120),
+    (918, '凯恩', 5, 145), (777, '佩露夏', 5, 145), (1140, '美拉', 6, 145), (933, '菲奇亚', 6, 145),
     (1251, '卡克亚斯', 5, 145), (1252, '卡克戴蒙', 5, 145),
 ]
 EXCHANGER = (1000, 62, 92)              # 交换所，沿用原交换所坐标
@@ -93,17 +95,16 @@ DEX_ONLY = {1244, 1245}
 def unlock(t):
     if t in CARD_TURNS:
         return CARD_TURNS[t]
-    if t in EXTRA[2]:
-        return 3
-    # 只换开放转数和份额，保留原奖励怪号及环岛存档位。
-    if t == 1182:
-        return 5
-    if t == 4008 or t in EXTRA[1]:
-        return 6
-    if t in (335, 1060, 968, 725, 1075, 1076, 1253, 1254):
+    if t in (903, 904, 1057, 335, 1060, 55, 1075, 1076):
         return 2
-    if t in (4009, 4010, 4011):
+    if t == 968 or t in EXTRA[2]:
+        return 3
+    if t == 1182:
+        return 4
+    if t in (1177, 4009, 4010, 4011):
         return 5
+    if t in (4008, 150):
+        return 6
     for series, ids in CARDS:
         if t in ids:
             return {'初代': 0, '马年': 1, '羊年': 3}[series]
@@ -435,7 +436,7 @@ EventEnd
 MESSENGER = '''NEWWARPMAN
 NOFREE
 FREE:LV>0
-NomalMsg:三转后可以来领布尔摩，五转及以上达到135级可领白虎。五转且达到140级、走过天空之岛后，还能领取凯恩、美拉和菲奇亚。要回吉鲁岛，请走（53,49）的出口。
+NomalMsg:四转后可以来领布尔摩，五转及以上达到135级可领白虎。140级且走过天空之岛后，五转可领凯恩，六转再领美拉和菲奇亚。要回吉鲁岛，请走（53,49）的出口。
 WARP:0,0,0
 OVER
 
@@ -469,8 +470,8 @@ OVER
 def add_npcs(data: Path, rid, info):
     d = data / 'npc' / 'official_gifts'
     d.mkdir(exist_ok=True)
-    beasts = [(t, n, FLAGS[k]) for k, (t, n, trans, _) in enumerate(TRIALS) if trans == 5 and t in BEASTS]
-    bull = next((t, n, FLAGS[k]) for k, (t, n, trans, _) in enumerate(TRIALS) if trans == 3)
+    beasts = [(t, n, FLAGS[k]) for k, (t, n, trans, _) in enumerate(TRIALS) if t in BEASTS]
+    bull = next((t, n, FLAGS[k]) for k, (t, n, trans, _) in enumerate(TRIALS) if t == 169)
     c5 = 'LV>139&TRANS>4&ENDEV=72'
     tiger = next(x for x in beasts if x[0] == 777)
     beasts.remove(tiger)
@@ -479,14 +480,14 @@ def add_npcs(data: Path, rid, info):
     ev.append(('LV>134&TRANS>4&ENDEV!=130', '五转135级的礼物，白虎佩露夏。五转140级起，战胜四圣兽才能骑白虎。', give(*tiger)))
     last = beasts[-1][2]
     ev.append((f'LV>0&ENDEV={last}&ENDEV={bull[2]}', '四圣兽和布尔摩都已经交给你了，好好照顾它们。', ''))
-    ev.append((f'LV>0&TRANS>2&ENDEV={last}', f'这是{bull[1]}，交给你了。', give(*bull)))
+    ev.append((f'LV>0&TRANS>3&ENDEV={last}', f'这是{bull[1]}，交给你了。', give(*bull)))
     for k in range(len(beasts) - 1, 0, -1):
         t, n, f = beasts[k]
-        ev.append((f'{c5}&ENDEV={beasts[k - 1][2]}', f'这是{n}，交给你了。（天空奖励 {k + 1}/3）', give(t, n, f)))
+        ev.append((f'LV>139&TRANS>5&ENDEV=72&ENDEV={beasts[k - 1][2]}', f'这是{n}，交给你了。（天空奖励 {k + 1}/3）', give(t, n, f)))
     t, n, f = beasts[0]
-    ev.append((c5, f'精灵王看到了你的力量。这是{n}，交给你了。（天空奖励 1/3，再来找我领下一只）', give(t, n, f)))
-    ev.append((f'LV>0&ENDEV={bull[2]}', '布尔摩已领。五转及以上达到135级可领白虎，140级且走过天空之岛可领另外三只圣兽。', ''))
-    ev.append(('LV>0&TRANS>2', f'三转了啊。这是{bull[1]}，交给你了。', give(*bull)))
+    ev.append((f'{c5}&ENDEV!={f}', f'精灵王看到了你的力量。这是{n}，交给你了。（六转后再领美拉和菲奇亚）', give(t, n, f)))
+    ev.append((f'LV>0&ENDEV={bull[2]}', '布尔摩已领。五转及以上达到135级可领白虎，140级且走过天空之岛后，五转可领凯恩，六转再领美拉和菲奇亚。', ''))
+    ev.append(('LV>0&TRANS>3', f'四转了啊。这是{bull[1]}，交给你了。', give(*bull)))
     events = ''.join(GIVE.format(n=i + 1, cond=c, msg=m, act=act) for i, (c, m, act) in enumerate(ev))
     def pets(pairs):
         ids = []
@@ -587,7 +588,7 @@ def names_json(data: Path) -> str:
             if t not in DEX_ONLY:
                 out.setdefault(t, []).append({'kind': 'lot', 'name': name, 'tier': tier, 'trans': unlock(t)})
     for k, (t, n, trans, lv) in enumerate(TRIALS):
-        kind = 'beast' if t in BEASTS else 'bull' if trans == 3 else 'dex'
+        kind = 'beast' if t in BEASTS else 'bull' if t == 169 else 'dex'
         out.setdefault(t, []).append({'kind': kind, 'trans': trans, 'reward': reward_ids()[t]})
     return json.dumps({'dexNew': {t: rid[t] for t in DEX_NEW}, 'exchanger': list(EXCHANGER), 'trialFl': TRIAL_FL, 'messenger': list(TRIAL_SPOTS[0]),
                        'temps': {str(k): v for k, v in out.items()}, 'n': len(rid)}, ensure_ascii=False)

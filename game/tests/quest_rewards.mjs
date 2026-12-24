@@ -15,22 +15,25 @@ test('所有任务补抓都能区分提前做、当前可解锁、跨转和已�
     const locked = questReward(id, level, 0);
     assert.equal(locked.style, 'ready');
     assert.ok(locked.label.includes(pet.name));
-    if (level > 0) {
+    if (level > 0 && !['lb63','ls45'].includes(id)) {
       assert.equal(questReward(id, level - 1, 0).style, 'later');
       assert.match(questReward(id, level - 1, -1).label, /无需重做/);
     }
     assert.equal(questReward(id, 6, -1).style, 'unlocked');
-    if (level < 6) assert.match(questReward(id, level + 1, 0).label, /可补解锁/);
+    if (level < 6 && !['lb63','ls45'].includes(id)) assert.match(questReward(id, level + 1, 0).label, /可补解锁/);
   }
   assert.deepEqual([total, ids.size, bits.size], [36, 24, 26]);
 });
 
 test('一转委托用服务端进度，旧服缺少记录时不宣称已解锁', () => {
-  for (const [id, bit] of [['lsgai', 1], ['ljpil', 2], ['lsdia', 3], ['ld82', 11]]) {
+  for (const [id, bit] of [['lsgai', 1], ['ljpil', 2], ['lsdia', 3]]) {
     assert.match(questReward(id, 1, 0).label, /★ 本转可解锁/);
     assert.equal(questReward(id, 1, 1 << bit).style, 'unlocked');
     assert.doesNotMatch(questReward(id, 1).label, /已解锁|★/);
   }
+  assert.match(questReward('ld82', 0, 0).label, /本转可解锁/);
+  assert.match(questReward('lb63', 2, 1 << 12).label, /可抓 特雷吉洛.*3 转起可抓 多鲁多/);
+  assert.match(questReward('ls45', 3, 1 << 10).label, /可抓 奇朋菲德、奇朋亚斯.*4 转起可抓 奇朋德美、奇朋洛依/);
   assert.equal(questReward('lsyao', 2, 16).style, 'unlocked');
   assert.equal(questReward('lb63', 2, 0).style, 'ready');
   assert.equal(questReward('lb65', 2, 0).style, 'ready');

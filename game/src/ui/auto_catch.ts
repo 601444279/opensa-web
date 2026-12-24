@@ -72,6 +72,7 @@ export interface PokedexPet {
   /** 单机特殊宠，分类见 SPECIAL_KIND_NAMES。 */
   special?: number;
   minTrans?: number;
+  deployTrans?: number;
   reward?: { percent: number; trans: number; enemy: number };
 }
 

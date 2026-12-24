@@ -861,6 +861,8 @@ export class PokedexWindow {
   private catchTag(p: PokedexPet, known: boolean) {
     if (p.minTrans && this.getTrans() < p.minTrans)
       return el('span', 'px-tag catch-locked', `需${'零一二三四五六'[p.minTrans] ?? p.minTrans}转才能捕捉`);
+    if (p.deployTrans && this.getTrans() < p.deployTrans)
+      return el('span', 'px-tag catch-locked', '新宠一转可出战、骑乘');
     if (!known) return null;
     const diff = catchDifficulty(p.get);
     const dTag = el('span', 'px-tag diff-' + diff.cls, `捕捉${diff.label}`);
