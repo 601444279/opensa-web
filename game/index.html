@@ -141,7 +141,10 @@
     @keyframes lv1pulse { from { box-shadow: 0 0 calc(var(--u, 1px) * 1) #ffd54a; } to { box-shadow: 0 0 calc(var(--u, 1px) * 6) #ffe98a; } }
     /* 开场走进来的那 0.7 秒不出指令石板、倒计时和血条（battle.ts 的 entering） */
     .bintro { position: fixed; z-index: 20; pointer-events: none; }
-    #battle.entering .cmds, #battle.entering .sk-cnt, #battle.entering .bunit .hp { visibility: hidden; }
+    #battle.entering .cmds, #battle.entering .sk-cnt, #battle.entering .bunit .hp, #battle.entering .bfield-attr { visibility: hidden; }
+    #battle .bfield-attr { position: absolute; left: calc(50% - var(--u, 1px) * 348); top: calc(50% - var(--u, 1px) * 204); z-index: 910; pointer-events: auto; }
+    #battle .bfield-attr[hidden] { display: none; }
+    #battle .bfield-attr img { display: block; width: calc(var(--u, 1px) * 32); height: calc(var(--u, 1px) * 32); image-rendering: auto; filter: drop-shadow(0 1px 2px rgba(0,0,0,.75)); }
     /* 战斗演出（battle_movie.ts）：飘字层压在单位上面；伤害数字照原版调色板（6 红 14 绿…），原版字体约 12px 带黑影 */
     #battle .beff { position: absolute; inset: 0; pointer-events: none; z-index: 900; }
     #battle .beff > * { position: absolute; }

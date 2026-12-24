@@ -434,6 +434,8 @@ export interface StageHooks {
   text: (lines: string[] | null) => void;
   /** BN 换装备：这个单位换造型 */
   gfx: (no: number, gfx: number) => void;
+  /** BV 场地属性变化（0 无、1 地、2 水、3 火、4 风） */
+  field?: (attr: number) => void;
 }
 
 /** 一场战斗的演出舞台：所有单位的位置和动作都在这里推进，battle.ts 只负责照着画 */
@@ -461,7 +463,7 @@ export class Stage {
   mapNo = -1;
   /** BK 文字框还要开几拍（原版 p_kanji 的 INT_WORK0） */
   private kanji = 0;
-  /** 场地属性（原版 ATR_ATTRIB(p_master)）：原版只记着，画面上不显示 */
+  /** 场地属性（原版 ATR_ATTRIB(p_master)：0 无、1 地、2 水、3 火、4 风） */
   field = 0;
   /** 正在放的攻击魔法（原版 AttMgc / bRunAttMgc） */
   /** 上一条 B+ 的后段动画号（打中时放在目标身上） */
@@ -512,8 +514,11 @@ export class Stage {
     this.effectSounds.clear();
     // 原版 battle_proc：piyo_point 每 8 拍走一格（慢放时 32 拍）
     if (!(this.tickNo & (this.slow > 0 ? 31 : 7))) this.piyoPoint = (this.piyoPoint + 1) & 63;
-    // 有人倒下时整场慢放：只在 4 拍里的 1 拍推进
-    if (this.slow > 0 && (this.tickNo & 3)) return;
+    // 有人倒下时整场慢放：只在 4 拍里的 1 拍推进；超时计数仍按实际拍数推进，避免慢放卡死被拉长 4 倍
+    if (this.slow > 0 && (this.tickNo & 3)) {
+      if (this.cmd && ++this.actionTicks > (this.m.who?.sync ? 600 : 1800)) this.abortMovie('动作超时');
+      return;
+    }
     const att0 = this.att;
     this.master();
     if (this.att && this.att === att0 && this.m.busy) this.runAttMagic();   // 原版读到 BJ 的那一拍不跑，下一拍起每拍跑
@@ -617,9 +622,9 @@ export class Stage {
       }
       case 'BV': {   // BV|编号|属性：场地属性变了，施法的人身上放一遍特效 100600（原版 ATT_VARIABLE）；编号不在场上（BV|15|0 回合到了恢复）只记属性
         const attr = c.num();
-        if (!a || a.hidden) { this.field = attr; return false; }
+        if (!a || a.hidden) { this.field = attr; this.hooks.field?.(attr); return false; }
         a.faceHome(); a.restart(); a.pattern(true);
-        this.animFx(SPR_EFFECT01, a, 'magic', this.midY(a), { speed: 5, done: () => { this.field = attr; this.m.done = this.m.cnt; } });
+        this.animFx(SPR_EFFECT01, a, 'magic', this.midY(a), { speed: 5, done: () => { this.field = attr; this.hooks.field?.(attr); this.m.done = this.m.cnt; } });
         this.begin(a, 1); return true;
       }
       case 'BR': {   // BR|编号|1 开 0 关：属性反转，头上挂标记（原版 ATT_REVERSE，不等）

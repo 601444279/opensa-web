@@ -282,6 +282,13 @@ export function battlePos(no: number): [number, number] {
 /** 双方站定后到第一回合之间至少停多久（毫秒），倍速再高也不短于它 */
 const SETTLE_MIN_MS = 800;
 const GROUND_BOX = { X0: -240, Y0: -160, W: 1200, H: 800, K: 2 } as const;
+/** 场地属性图标（BV|编号|属性：1 地 2 水 3 火 4 风）：优先用 40×40 大图 25132~25135，缺图时退回宠物属性大图标 */
+const FIELD_ATTR: Record<number, { name: string; icon: number; fallback: number }> = {
+  1: { name: '地', icon: 25132, fallback: 25120 },
+  2: { name: '水', icon: 25133, fallback: 25123 },
+  3: { name: '火', icon: 25134, fallback: 25126 },
+  4: { name: '风', icon: 25135, fallback: 25129 },
+};
 interface UnitEl { root: HTMLDivElement; body: HTMLImageElement; hp: HTMLDivElement; rhp: HTMLDivElement; no: HTMLImageElement; gfx: number; bmp: number; actor: Actor; drawnLife?: number; x?: number; y?: number; z?: number; hidden?: boolean }
 
 /** 战斗里单位和特效的帧图：下好、解码好才换上去（没好之前接着画上一帧，图和位置都不动）。
@@ -401,6 +408,8 @@ export class BattleUI {
   private groundReady: Promise<void> = Promise.resolve();
   /** 开场切场（地图碎块掉下去、战场碎块掉下来）还在放：这时不处理服务端消息（原版 BATTLE_SUBPROC_IN_PRODUCE 放完才收 BC） */
   private introPlaying = false;
+  /** 开场进场等待每场只触发一次，避免首回合 BA 到达前重复延迟 */
+  private introHeld = false;
   /** 双方走进场、站定之前不处理后面的消息（第一条 BA，也就是第一回合下指令），到这个时间（performance.now）为止 */
   private holdUntil = 0;
   private holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -409,7 +418,12 @@ export class BattleUI {
   private unitEls = new Map<number, UnitEl>();
   private animRaf: number | null = null;
   backgroundStep() {
-    if (this.active && !this.ending) this.advanceStage(true);
+    if (!this.active || this.ending) return;
+    if (!this.introPlaying && this.holdUntil && performance.now() >= this.holdUntil) {
+      this.releaseIntroHold();
+      this.pump();
+    }
+    this.advanceStage(true);
   }
   /** 演出舞台（battle_movie.ts，照原版 oft.cpp）：单位的位置、动作都在里面一拍一拍推进（一拍 = 原版 16 毫秒 ÷ 战斗速度） */
   private stage!: Stage;
@@ -432,6 +446,8 @@ export class BattleUI {
   private lastTextTick = 0;
   private effBox!: HTMLDivElement;
   private effEls = new Map<Effect, HTMLElement>();
+  private fieldAttr!: HTMLDivElement;
+  private drawnField = -1;
 
   private bar: HTMLDivElement;
   private sub: HTMLDivElement;
@@ -528,6 +544,8 @@ export class BattleUI {
     this.ground.after(this.quakeCv);
     this.fieldBox = el('bfield', this.root);
     this.effBox = el('beff', this.root);
+    this.fieldAttr = el('bfield-attr', this.root);
+    this.fieldAttr.hidden = true;
     this.newStage();
     this.tip = el('tip', this.root);
     this.bar = el('cmds', this.root);
@@ -713,7 +731,17 @@ export class BattleUI {
     const id = this.battleId;
     return new Promise<void>((resolve) => {
       let t0 = performance.now();
-      const end = () => { document.removeEventListener('visibilitychange', end); cv.remove(); resolve(); };
+      let ended = false;
+      const end = () => {
+        if (ended) return;
+        ended = true;
+        clearTimeout(guard);
+        document.removeEventListener('visibilitychange', end);
+        cv.remove();
+        resolve();
+      };
+      // 窗口被遮挡或浏览器节流 rAF 时兜底放行，避免 introPlaying 长期阻塞首回合 BA
+      const guard = setTimeout(end, Math.max(4000, Math.ceil(battleSpeed.ms(260) + 2000)));
       document.addEventListener('visibilitychange', end);
       const stepOne = () => {
         if (started < 64) {
@@ -827,6 +855,7 @@ export class BattleUI {
       preloadImg: loadImg,
       imgReady: bmp => imgReady.has(bmp),
       bgm: (no) => this.onBgm(no),
+      field: () => this.drawFieldAttr(),
     });
     this.queue = []; this.lastTick = 0; this.lastTextTick = 0;
     for (const el of this.effEls.values()) el.remove();
@@ -903,12 +932,47 @@ export class BattleUI {
     this.onSound('battleStart');
     this.resultBox.hidden = true;
     this.log(aiMode.on ? '自动战斗 · '+plans[battleKind.plan] : '遇到敌人了！');
-    this.holdUntil = 0; clearTimeout(this.holdTimer);
+    this.introHeld = false;
+    this.releaseIntroHold();
+    this.drawnField = -1;
+    this.drawFieldAttr();
     this.introPlaying = true;
     this.root.classList.add('entering');
     const id = this.battleId;
     void this.inProduce().then(() => { if (id !== this.battleId) return; this.introPlaying = false; this.pump(); });
     this.render();
+  }
+
+  private releaseIntroHold() {
+    clearTimeout(this.holdTimer);
+    this.holdTimer = undefined;
+    this.holdUntil = 0;
+    this.root?.classList?.remove('entering');
+  }
+
+  private drawFieldAttr() {
+    if (!this.fieldAttr) return;
+    const attr = this.stage?.field ?? 0;
+    const show = this.active && !this.ending && !!FIELD_ATTR[attr];
+    const key = show ? attr : 0;
+    if (key === this.drawnField) return;
+    this.drawnField = key;
+    if (!show) {
+      this.fieldAttr.hidden = true;
+      this.fieldAttr.replaceChildren();
+      delete this.fieldAttr.dataset.attr;
+      return;
+    }
+    const info = FIELD_ATTR[attr];
+    const iconId = meta(info.icon) ? info.icon : info.fallback;
+    const im = document.createElement('img');
+    im.src = uiUrl(iconId);
+    im.alt = `${info.name}属性`;
+    im.draggable = false;
+    this.fieldAttr.dataset.attr = String(attr);
+    this.fieldAttr.title = `场地属性：${info.name}`;
+    this.fieldAttr.replaceChildren(im);
+    this.fieldAttr.hidden = false;
   }
 
   /** 服务端发来的一行战斗消息 */
@@ -924,7 +988,18 @@ export class BattleUI {
       if (this.introPlaying) return;
       // 双方还在走进场、或刚站定：先别处理第一回合（BA 一到 AI 就下指令，没看清就开打了）
       const wait = this.holdUntil - performance.now();
-      if (wait > 0) return;   // 到点 holdTimer 会再叫 pump
+      if (wait > 0) {
+        if (!this.holdTimer) {
+          const id = this.battleId;
+          this.holdTimer = setTimeout(() => {
+            if (id !== this.battleId) return;
+            this.releaseIntroHold();
+            this.pump();
+          }, Math.ceil(wait));
+        }
+        return;   // 到点 holdTimer 会再叫 pump
+      }
+      if (this.holdUntil) this.releaseIntroHold();
       this.process(this.queue.shift()!);
     }
   }
@@ -992,9 +1067,11 @@ export class BattleUI {
       this.finish();
     } else if (/^[Bb][A-Za-z!#$%+]$/.test(tag)) {   // 其余 B 开头的都是演出串（以前只认 BH 等几种开头，BB、BY、BL、BK 开头的整串会被漏掉）
       (this.catches ??= new CatchHistory()).record(line, this.units, this.myNo);
+      const id = this.battleId;
       const played = this.stage.play(line);
       this.render();   // 先开演再重画：演出时血条收起
       void played.then(() => {
+        if (id !== this.battleId) return;
         // 自己逃掉了：服务端不再发别的，演完跑出画面就收场（原版 action_inf = 2）
         if (this.escapedSelf) { this.escapedSelf = false; this.finish(); return; }
         this.render(); this.pump();
@@ -1068,6 +1145,7 @@ export class BattleUI {
       this.advanceStage(false);
       this.draw();
     }
+    this.drawFieldAttr();
     this.requestFrame();
   };
 
@@ -1108,6 +1186,7 @@ export class BattleUI {
       el.style.left = `calc(50% + var(--u, 1px) * ${x - 360})`; el.style.top = `calc(50% + var(--u, 1px) * ${y - 240})`;
     };
     const st = this.stage;
+    this.drawFieldAttr();
     this.drawQuake();
     // 地震时（还有 148~150 号战场一直）单位按自己的纵坐标上下错开（原版 set_raster_pos）；跟着单位的特效一起错开
     const wave = st.quaking || this.waveMap();
@@ -1264,12 +1343,17 @@ export class BattleUI {
       // 走完再站一会儿才开第一回合（老板 12-11：“战斗开始还没看清直接就开干了”）：至少 0.8 秒，1 倍时 60 拍（0.96 秒）；
       // 手动、AI 自动、原地挂机都一样（pump 里第一条 BA 等到这时才处理）
       this.root.classList.add('entering');
-      if (!this.holdUntil) {
-        const wait = battleSpeed.ms(42) + Math.max(SETTLE_MIN_MS, battleSpeed.ms(60));
+      if (!this.introHeld) {
+        this.introHeld = true;
+        const wait = Math.ceil(battleSpeed.ms(42) + Math.max(SETTLE_MIN_MS, battleSpeed.ms(60)));
         this.holdUntil = performance.now() + wait;
         const id = this.battleId;
         clearTimeout(this.holdTimer);
-        this.holdTimer = setTimeout(() => { if (id !== this.battleId) return; this.root.classList.remove('entering'); this.pump(); }, wait);
+        this.holdTimer = setTimeout(() => {
+          if (id !== this.battleId) return;
+          this.releaseIntroHold();
+          this.pump();
+        }, wait);
       }
       root.animate([{ transform: `translate(calc(var(--u, 1px) * ${off}), calc(var(--u, 1px) * ${off}))` }, { transform: 'none' }], { duration: battleSpeed.ms(42), easing: 'ease-out' });
     }
@@ -1986,12 +2070,15 @@ export class BattleUI {
     this.partner = undefined;
     this.ending = true; this.phase = 'none'; this.pending = null;
     this.playerPickedLabel = '';
+    this.releaseIntroHold();
     this.stopCountdown();
     this.sub.replaceChildren();
     this.render();
     // 原版 BATTLE_SUBPROC_OUT_PRODUCE：音乐淡出，最后一个画面切成四块往四个角滑出去（Produce4Way(0)，每帧 4 像素，90 帧），滑完回地图
     this.onSound('bgmFade');
+    const id = this.battleId;
     void this.outProduce().then(() => {
+      if (id !== this.battleId) return;
       this.active = false;
       if (this.animRaf !== null) cancelAnimationFrame(this.animRaf);
       this.animRaf = null;
@@ -2023,8 +2110,10 @@ export class BattleUI {
     });
     root.style.visibility = 'hidden';
     const skip = () => pieces.forEach(a => a.finish());
+    const guard = setTimeout(skip, Math.max(1500, Math.ceil(battleSpeed.ms(120) + 500)));
     document.addEventListener('visibilitychange', skip);
     return Promise.all(pieces.map((a) => a.finished.catch(() => {}))).then(() => {
+      clearTimeout(guard);
       document.removeEventListener('visibilitychange', skip);
       pieces.forEach((a) => (a.effect as KeyframeEffect).target?.remove());
       back.remove();
@@ -2250,6 +2339,7 @@ export class BattleUI {
       }
     }
     if (this.hoverNo >= 0) { const hu = this.units.get(this.hoverNo); showBottomLine(hu ? this.unitInfo(hu) : ''); }
+    this.drawFieldAttr();
     this.requestFrame();
 
     // 指令石板：人的回合出 PLAYER 石板，宠物的回合出 PET 石板，指令下完滑出画面
