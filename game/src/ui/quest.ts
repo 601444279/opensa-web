@@ -1074,14 +1074,32 @@ export class QuestPanel {
     list.append(el('div', 'note', '主角背包　祝福 ' + held.count('英雄的祝福') + '　泪之石 ' + held.count('泪之石') +
       '。上转留下的现在用，本转各留5个到转后再用。交龙王前先拿齐五块勾玉。'));
     list.append(el('div', 'qsec', '全程路线 · 同转伙伴共享本轮计分'));
+    const described = new Set<string>();
     for (const [i, part] of plan.steps.entries()) {
       const line = el('div', 'qtitle');
-      const q = rows.find(r => r.q.id === part.id)!.q;
+      const task = rows.find(r => r.q.id === part.id)!;
+      const { q } = task;
       line.append(el('span', 'qkind' + (part.done ? ' doing' : ''), part.done ? '✓' : i === plan.next ? '▶' : String(i + 1)),
         el('span', 'qname', part.label || shortTitle(q.title)),
         el('span', 'qlv', scoreEvents[part.id] ? '计分' : ''));
       list.append(line);
+      if (!part.done && !described.has(q.id)) {
+        const item = el('div', 'qcard ' + task.s.kind);
+        this.appendMainStep(item, task);
+        if (item.childElementCount) list.append(item);
+        described.add(q.id);
+      }
     }
+  }
+
+  private appendMainStep(item: HTMLElement, { s, prep, collection }: Row) {
+    const step = s.step;
+    if (!step || s.kind === 'done') return;
+    item.append(el('div', 'qtext', step.text));
+    const w = step.where;
+    const place = w && placeText(this.floorName(w.floor), w.who) + '（' + w.x + ',' + w.y + '）';
+    const hints = [place, step.tip, collection, prep && '任务准备　' + prep].filter(Boolean);
+    if (hints.length) item.append(el('div', 'qtip', hints.join('\n')));
   }
 
   private renderBody(list: HTMLDivElement) {

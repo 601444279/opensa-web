@@ -114,3 +114,28 @@ test('可选奖励只在事件变化时提示，不因重复同步、登录或�
   assert.equal(hints.length,6);
   assert.equal(rebirthRoute(progress([],['尼斯特产','白萝卜'])).current.id,'tshards');
 });
+
+test('主线无需追踪就显示下一步、地点和提示，四个宝珠随进度更新', t => {
+  const panel = Object.create(QuestPanel.prototype);
+  panel.floorName = n => n === 6000 ? '奇努伊村' : '萨伊那斯野外';
+  const old = globalThis.document;
+  t.after(() => { globalThis.document = old; });
+  globalThis.document = { createElement: () => ({}) };
+  const show = (q, c) => {
+    const lines = [];
+    panel.appendMainStep({ append: el => lines.push(el.textContent) }, { q, s: q.state(c) });
+    return lines.join('\n');
+  };
+  const q = QUESTS.find(q => q.id === 'ls45');
+  assert.match(show(q, context([])), /找学者要结晶石\n奇努伊村 · 村子的学者（58,44）/);
+  assert.match(show(q, context([], { has: n => n === '结晶石' })), /打地的宝珠（还差 4 颗）\n萨伊那斯野外（633,376）\n带着结晶石/);
+  assert.match(show(q, context([], { has: () => true })), /四颗宝珠交给学者/);
+  assert.equal(show(q, context([45])), '');
+  for (const trans of [0, 5]) {
+    const c = context([], { trans, floor: 6000, equipped: () => false, seen: () => false, compHas: () => '' });
+    for (const { id } of rebirthRoute(c).steps) {
+      const task = QUESTS.find(q => q.id === id);
+      if (['todo','doing'].includes(task.state(c).kind)) assert.ok(show(task, c), id);
+    }
+  }
+});
