@@ -377,3 +377,71 @@ test('图鉴详情大图与宠物面板状况页预览单击切换朝向，列�
     if (oldImage === undefined) delete globalThis.Image; else globalThis.Image = oldImage;
   }
 });
+
+test('骑乘训练师下发 SHOWRIDEPET 空文本窗口时打开图鉴可骑筛选且不弹空白对话', async () => {
+  const { DialogUI } = await import('../src/ui/dialog.ts');
+  const { WIN, BTN } = await import('../src/net/session.ts');
+  assert.equal(WIN.SHOWRIDEPET, 30);
+
+  const oldDoc = globalThis.document;
+  const makeEl = (tag) => {
+    const classes = new Set();
+    return {
+      tagName: tag.toUpperCase(),
+      hidden: false,
+      scrollTop: 0,
+      value: '',
+      children: [],
+      classList: {
+        add: (...cs) => cs.forEach(c => classes.add(c)),
+        remove: (...cs) => cs.forEach(c => classes.delete(c)),
+        contains: c => classes.has(c),
+      },
+      appendChild(c) { this.children.push(c); return c; },
+      replaceChildren(...cs) { this.children = cs; },
+    };
+  };
+  globalThis.document = { createElement: makeEl };
+  try {
+    const host = makeEl('div');
+    const dialog = new DialogUI(host);
+    const box = makeEl('div');
+    box.hidden = true;
+    box.classList.add('reward-page', 'progress-page');
+    let rendered = 0, opened = 0;
+    const w = Object.assign(album(), {
+      box,
+      searchInput: { value: '蓝暴' },
+      query: '蓝暴',
+      tab: 'all',
+      detailEl: { scrollTop: 99 },
+      render() { rendered++; },
+      onOpenChange(open) { if (open) opened++; },
+    });
+    const showRideWin = { type: WIN.SHOWRIDEPET, buttons: BTN.OK, seqno: -1, objindex: -1, text: '' };
+
+    // 未接入 special 时也不弹出空白普通对话框
+    dialog.show(showRideWin);
+    assert.equal(dialog.isOpen, false);
+
+    // 接入后：忽略非 SHOWRIDEPET 窗口，接管 SHOWRIDEPET 并打开图鉴「可骑」筛选
+    dialog.special = (win) => w.handle(win);
+    assert.equal(w.handle({ type: WIN.MESSAGE, buttons: BTN.OK, seqno: -1, objindex: -1, text: 'hi' }), false);
+    assert.equal(w.isOpen, false);
+
+    dialog.show(showRideWin);
+    assert.equal(dialog.isOpen, false);
+    assert.equal(w.isOpen, true);
+    assert.equal(w.tab, 'ride');
+    assert.equal(w.query, '');
+    assert.equal(w.searchInput.value, '');
+    assert.equal(w.detailEl.scrollTop, 0);
+    assert.equal(box.classList.contains('reward-page'), false);
+    assert.equal(box.classList.contains('progress-page'), false);
+    assert.equal(rendered, 1);
+    assert.equal(opened, 1);
+    assert.equal(w.filtered().length, 30);
+  } finally {
+    if (oldDoc === undefined) delete globalThis.document; else globalThis.document = oldDoc;
+  }
+});

@@ -199,7 +199,7 @@ shop.onOpenChange = (open) => { markOpen('shop', open); winSe(open); world.froze
 let skillShop: PetSkillShopUI | null = null;
 let familyUI: FamilyUI | null = null;
 let profUI: ProfessionUI | null = null;
-dialog.special = (w) => shop.handle(w) || (skillShop?.handle(w) ?? false) || (familyUI?.handle(w) ?? false) || (profUI?.handle(w) ?? false);
+dialog.special = (w) => shop.handle(w) || (skillShop?.handle(w) ?? false) || (familyUI?.handle(w) ?? false) || (profUI?.handle(w) ?? false) || (pokedexWin?.handle(w) ?? false);
 const battleLog: string[] = [];
 (window as unknown as { __battleLog: string[] }).__battleLog = battleLog;
 
