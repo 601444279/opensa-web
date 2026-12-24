@@ -1,0 +1,158 @@
+--- a/server/gmsv/npc/npc_janken.c
++++ b/server/gmsv/npc/npc_janken.c
+@@ -114,14 +114,8 @@
+ 	  case 0:
+ 
+ 	  	/*-- 旦正□玄及丢永本□斥互  仃木壬巨仿□  憎 --*/
+-		if(NPC_Util_GetStrFromStrWithDelim( argstr, "MainMsg", token, sizeof( token))	== NULL)
+-		{
+-			print("Janken:MainMsg:%s", CHAR_getChar( meindex, CHAR_NAME));
+-			return ;
+-		}
+-
+-  		/*--蓟      --*/
+-	  	buttontype = WINDOW_BUTTONTYPE_YESNO;
++		strcpy(token, "\n跟我猜拳吧！\n出石头、剪刀或布都能赢。\n出拳时收一张猜拳券或猜谜票。\n\n要参加吗？");
++		buttontype = WINDOW_BUTTONTYPE_YESNO;
+ 	  	windowtype = WINDOW_MESSAGETYPE_MESSAGE;
+ 	  	windowno = CHAR_WINDOWTYPE_JANKEN_START; 
+ 	  	break;
+@@ -135,16 +129,10 @@
+ 			if(NPC_JankenEntryItemCheck(talker,buf) == FALSE)
+ 			{
+ 				NPC_Janken_selectWindow(meindex, talker, 3);
+-			}
+-
+-			//巨件玄伉迕及失奶  丞毛绰轮
+-			if(NPC_JankenEntryItemDel(talker,buf) == FALSE){
+-				print("元扎氏仃氏ERR:失奶  丞壅仄卞仄匀天中");
++				return;
+ 			}
+ 		}
+ 
+-
+-		/*--蓟      --*/
+ 		sprintf(token,"              剪刀石头布！！\n"
+ 			      "\n\n               《  石头  》"
+ 			      "\n\n               《  剪刀  》"
+@@ -230,9 +218,9 @@
+ {
+ 	int player=-1;
+ 	int jankenman;
+-	char j_char[3][8]={" 石头 "," 剪刀 ","  布  "};
++	char j_char[3][16]={" 石头 "," 剪刀 ","  布  "};
+ 	char token[1024];
+-	int shouhai = 0;
++	char argstr[NPC_UTIL_GETARGSTR_BUFSIZE], entry[32];
+ 	int fd = getfdFromCharaIndex( talker);
+ 	int fl=0,x=0,y=0;
+ 	
+@@ -241,81 +229,35 @@
+ 	if(sel == 5) player = 1; //民亦平
+ 	if(sel == 7) player = 2; //由□
+ 
+-	jankenman = rand()%3;
+-
+-	switch(jankenman){
+-		case 0:
+-			if(player == 2){
+-				shouhai = 1;
+-			}else if(player == 1){
+-				shouhai = 2;
+-			}
+-		break;
+-		
+-		case 1:
+-			if(player == 0){
+-				shouhai = 1;
+-			}else if(player == 2){
+-				shouhai = 2;
+-			}
+-		break;
+-		
+-		case 2:
+-			if(player == 1){
+-				shouhai = 1;
+-			}else if(player == 0){
+-				shouhai = 2;
+-			}
+-		break;
+-	}
+-
+-	if(shouhai == 1){
+-		//Change add 玩家猜胜了给的道具
+-		NPC_JankenItemGet( meindex, talker, "WinItem" );
+-
+-		 NPC_WarpPointGet(meindex, talker, &fl, &x, &y, 0);
+-		
+-		snprintf( token, sizeof( token ) ,
+-						"              ～　结  果　～      \n\n"
+-						"  %16s      %-16s\n"
+-						"        [%s]    VS    [%s]\n\n\n"
+-						"      %-16s 胜利",
+-						 CHAR_getChar(meindex,CHAR_NAME),CHAR_getChar(talker,CHAR_NAME),
+-						 j_char[jankenman],j_char[player],
+-						 CHAR_getChar(talker,CHAR_NAME)
+-						);
+-
+-			    CHAR_warpToSpecificPoint(talker, fl, x, y);
+-			    CHAR_sendWatchEvent( CHAR_getWorkInt( talker, CHAR_WORKOBJINDEX),	CHAR_ACTPLEASURE,NULL,0,TRUE);
+-				CHAR_setWorkInt( talker, CHAR_WORKACTION, CHAR_ACTPLEASURE);
+-
+-	}else if(shouhai == 2){
+-
+-		//Change add 玩家猜输了给的道具
+-		NPC_JankenItemGet( meindex, talker, "LoseItem" );
+-
+-		 NPC_WarpPointGet(meindex, talker, &fl, &x, &y, 1);
+-		snprintf( token, sizeof( token ) ,
+-						"              ～　结  果　～      \n\n"
+-						"  %16s      %-16s\n"
+-						"        [%s]    VS    [%s]\n\n\n"
+-						"      %-16s 输了",
+-						 CHAR_getChar(meindex,CHAR_NAME),CHAR_getChar(talker,CHAR_NAME),
+-						 j_char[jankenman],j_char[player],
+-						 CHAR_getChar(talker,CHAR_NAME)
+-						);
+-				CHAR_warpToSpecificPoint(talker, fl, x, y);
+-			    CHAR_sendWatchEvent( CHAR_getWorkInt( talker, CHAR_WORKOBJINDEX),	CHAR_ACTSAD,NULL,0,TRUE);
+-				CHAR_setWorkInt( talker, CHAR_WORKACTION, CHAR_ACTSAD);
+-
+-
+-	}else{
+-		//仇仇卞仁月午丐中仇
+-		NPC_Janken_selectWindow( meindex, talker, 2);
++	if (player < 0) return;
++	if (!NPC_Util_GetArgStr(meindex, argstr, sizeof(argstr))) return;
++	if (NPC_Util_GetStrFromStrWithDelim(argstr, "EntryItem", entry, sizeof(entry)) &&
++		(!NPC_JankenEntryItemCheck(talker, entry) || !NPC_JankenEntryItemDel(talker, entry))) {
++		NPC_Janken_selectWindow(meindex, talker, 3);
+ 		return;
+ 	}
+-	
+-	//霜耨
++
++	/* 石头、剪刀、布依次克制下一种，NPC 始终出被玩家克制的拳。 */
++	jankenman = (player + 1) % 3;
++	//Change add 玩家猜胜了给的道具
++	NPC_JankenItemGet( meindex, talker, "WinItem" );
++
++	NPC_WarpPointGet(meindex, talker, &fl, &x, &y, 0);
++
++	snprintf( token, sizeof( token ) ,
++	"              ～　结  果　～      \n\n"
++	"  %16s      %-16s\n"
++	"        [%s]    VS    [%s]\n\n\n"
++	"      %-16s 胜利",
++	CHAR_getChar(meindex,CHAR_NAME),CHAR_getChar(talker,CHAR_NAME),
++	j_char[jankenman],j_char[player],
++	CHAR_getChar(talker,CHAR_NAME)
++	);
++
++	CHAR_warpToSpecificPoint(talker, fl, x, y);
++	CHAR_sendWatchEvent( CHAR_getWorkInt( talker, CHAR_WORKOBJINDEX),	CHAR_ACTPLEASURE,NULL,0,TRUE);
++	CHAR_setWorkInt( talker, CHAR_WORKACTION, CHAR_ACTPLEASURE);
++
+ 	GmsvServer_WN_send( fd, WINDOW_MESSAGETYPE_MESSAGE, 
+ 					WINDOW_BUTTONTYPE_OK, 
+ 					CHAR_WINDOWTYPE_JANKEN_END,
