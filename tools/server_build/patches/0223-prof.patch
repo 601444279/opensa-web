@@ -1,0 +1,44 @@
+--- a/server/gmsv/battle/battle_magic.c
++++ b/server/gmsv/battle/battle_magic.c
+@@ -2995,7 +2995,7 @@
+   char *pszOption;
+   // Robin fix profession magic_type
+   // char magic[3][5]={"火","电","冰"};
+-  char magic[3][5] = {"火", "冰", "电"};
++  char magic[3][5] = {"\xBB\xF0", "\xB1\xF9", "\xB5\xE7"}; /* GBK: 火, 冰, 电 */
+   int magic_type = -1;
+ 
+   // 取得技能参数
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -8765,7 +8765,7 @@
+   img2 = PROFESSION_SKILL_getInt(skill, PROFESSION_SKILL_IMG_2);
+ 
+   // 使用回合数
+-  if ((pszP = strstr(pszOption, "回%")) != NULL)
++  if ((pszP = strstr(pszOption, "\xBB\xD8%")) != NULL) /* GBK: 回% */
+     sscanf(pszP + 3, "%d", &turn);
+   if (turn < 1)
+     turn = 1;
+@@ -8848,9 +8848,9 @@
+         ((pszP = strstr(pszOption, "冰")) != NULL) ||
+         ((pszP = strstr(pszOption, "雷")) != NULL) ||
+         ((pszP = strstr(pszOption, "罗")) != NULL) ||
+-        ((pszP = strstr(pszOption, "击")) != NULL) ||
+-        ((pszP = strstr(pszOption, "冻")) != NULL) ||
+-        ((pszP = strstr(pszOption, "炎")) != NULL)
++        ((pszP = strstr(pszOption, "\xBB\xF7")) != NULL) || /* GBK: 击 */
++        ((pszP = strstr(pszOption, "\xB6\xB3")) != NULL) || /* GBK: 冻 */
++        ((pszP = strstr(pszOption, "\xD1\xD7")) != NULL) /* GBK: 炎 */
+ #ifdef _PROFESSION_ADDSKILL
+         || ((pszP = strstr(pszOption, "抗")) != NULL)
+ #endif
+@@ -8864,7 +8864,7 @@
+     }
+ 
+     // 成功率
+-    if ((pszP = strstr(pszOption, "成%")) != NULL)
++    if ((pszP = strstr(pszOption, "\xB3\xC9%")) != NULL) /* GBK: 成% */
+       sscanf(pszP + 3, "%d", &Success);
+     Success = Success + skill_level * 5;
+     if (skill_type == BATTLE_COM_S_DRAGNET) {

@@ -11,7 +11,7 @@
 import { loadSpr, type SprData } from '../sprites.ts';
 import { toGbk } from '../net/saproto.ts';
 import { imgButton, U } from './skin.ts';
-import { paintAttr } from './bars.ts';
+import { setElementGems } from './bars.ts';
 import type { CharSlot, NewChar } from '../net/session.ts';
 
 export const CHARS = ['豆丁', '赛亚人', '辫子男孩', '酷哥', '熊皮男', '大个', '豆丁妹', '熊皮妹', '帽子妹', '短发妹', '手套女', '辣妹'];
@@ -181,8 +181,8 @@ export class CharScreen {
         this.el.append(at(div('cs-num', String(c.dp)), 180 + ox, 263, 56, 16));
         this.el.append(at(div('cs-num', String(Math.min(c.logins, 9999))), 150 + ox, 284, 40, 17));
         c.attrs.forEach((v, k) => {
-          if (v <= 0) return;   // 原版 0 就不画
-          const bar = paintAttr(at(div('cs-bar', ''), 208 + ox, 177 + k * 22, Math.round(v / 10) * 8, 8), k);
+          const bar = at(document.createElement('div'), 209 + ox, 174 + k * 22);
+          setElementGems(bar, k, v);
           this.el.append(bar);
         });
         const who = charOf(c.gfx);
@@ -322,7 +322,8 @@ export class CharScreen {
       statBtn.push([m, p]); this.el.append(v, m, p);
     });
     attrRows.forEach(([y0, y1], i) => {
-      const bar = paintAttr(at(div('cm-abar', ''), 297, [255, 279, 303, 327][i], 0, 8), i); attrBar.push(bar);   // 坐标、高 8 照 login.cpp attrLocate
+      const bar = at(document.createElement('div'), 298, 251 + i * 24);
+      attrBar.push(bar);
       const m = at(button('−', () => { st.attrs[i] -= 1; refresh(); }), 381, y0, 16, y1 - y0);
       const p = at(button('＋', () => { st.attrs[i] += 1; refresh(); }), 398, y0, 16, y1 - y0);
       m.classList.add('cm-pm'); p.classList.add('cm-pm');
@@ -342,7 +343,7 @@ export class CharScreen {
       left2El.textContent = String(l2); left2El.classList.toggle('hot', l2 > 0);
       st.stats.forEach((v, i) => { statVal[i].textContent = String(v); statBtn[i][0].disabled = v <= 0; statBtn[i][1].disabled = !(l1 > 0 && v < STAT_TOTAL); });
       st.attrs.forEach((v, i) => {
-        attrBar[i].style.width = `calc(var(--u) * ${v * 8})`; attrBar[i].hidden = v <= 0;
+        setElementGems(attrBar[i], i, v * 10);
         attrBtn[i][0].disabled = v <= 0; attrBtn[i][1].disabled = !(l2 > 0 && st.attrs[OPPOSITE[i]] === 0);
       });
       const n = st.name ? nameProblem(st.name, taken) : null;

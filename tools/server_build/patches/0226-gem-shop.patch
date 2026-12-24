@@ -1,0 +1,18 @@
+--- a/server/gmsv/npc/npc_petskillshop.c
++++ b/server/gmsv/npc/npc_petskillshop.c
+@@ -1,6 +1,7 @@
+ #include "version.h"
+ //
+ #include "pet_skill.h"
++#include "npc_freepetskillshop.h"
+ //
+ #include "char.h"
+ #include "object.h"
+@@ -143,6 +144,7 @@
+ 	    !getStringFromIndexWithDelim(msg, ",", skill, buf, sizeof(buf))) goto fail;
+ 	skillID = atoi(buf);
+ 	if (skillID < 0 || CHAR_getPetSkill(petindex, slot) == skillID) goto fail;
++	if (skillID == 572 && !NPC_CHECKFREEPETSKILL(talkerindex, petindex, skillID)) goto fail;
+ 	int quoted = cost;
+ 	if( NPC_Util_GetStrFromStrWithDelim( argstr, "skill_rate", msg, sizeof( msg)) != NULL){
+ 		rate = atof( msg);

@@ -189,12 +189,13 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
         return { kind: 'doing', step: { text: '先找库伊领蛙洞护身符', where: kui, tip: '库伊先处理找新藏的任务。领取护身符后留在自己背包里，再对话一次办理借镜或还镜。' } };
       }
       if (c.end(29)) return itemNeed(c, '心性之镜', kui, '库伊老爷爷在 54 号进行中、30 号完成且没镜子时可再给心性之镜') || { kind: 'doing', step: { text: '心性之镜还给库伊老爷爷', where: kui, tip: '带着心性之镜，还镜子给宠物摩娜西普' } };
+      // 使者只收一颗真实之眼，进房后队里可能还有备用的。
+      if (c.floor === 31911) return { kind: 'doing', step: { text: '和精灵之木说话', where: at(31911, 10, 6, '精灵之木') } };
       if (c.has('真实之眼')) {
         if (!c.now(29)) return { kind: 'doing', step: { text: '带真实之眼回精灵之石', where: stone } };
         if (c.floor === 31910) return { kind: 'doing', step: { text: '找对的那个精灵的使者', where: at(31910, 8, 9, '精灵的使者'), tip: '只有这一个送你去精灵之间，找错了会送回 5 楼、真实之眼被收走' } };
         return { kind: 'doing', step: { text: '找哈恩的使者进真知之间', where: at(31909, 11, 3, '哈恩的使者') } };
       }
-      if (c.floor === 31911) return { kind: 'doing', step: { text: '和精灵之木说话', where: at(31911, 10, 6, '精灵之木') } };
       if (c.has('心性之镜')) {
         if ((c.floor < 31904 || c.floor > 31911) && !c.has('采石场的钥匙')) return itemNeed(c, '采石场的钥匙', at(31902, 9, 7, '采石所管理人'), '找管理人补领钥匙，带着它才能通过二楼')!;
         return { kind: 'doing', step: { text: '采石场6楼打精灵的使者', where: at(31907, 30, 25, '精灵的使者出没区'), tip: '带上心性之镜，关闭不遇敌。击败62～65级的精灵的使者，拿到真实之眼。', place: '吉鲁采石场 6 楼' } };

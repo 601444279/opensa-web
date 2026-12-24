@@ -1,0 +1,229 @@
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -1104,8 +1104,64 @@
+   return (type == 16 || type == 20) && ingredient == 1;
+ }
+ 
++// Shared with audit_bag_stacks.py. Keep non-stackable quest stages, gear
++// and items with per-instance state out of automatic merging.
++static int bagStackRule(int id, int type, int ingredient, int native, int wear,
++                        const char *use) {
++  if (bagMaterial(id, type, ingredient)) return 1;
++  if (type != 16 && type != 20 && type != 21 && type != 22) return 0;
++  if (wear > 0 || id == 19001 || id == 20233 || id == 20832) return 0;
++  if (native == 1) return 2;
++  // One unit per successful use. Do not infer this from item names.
++  static const char *const single[] = {
++    "ITEM_useRecovery", "ITEM_useStatusRecovery", "ITEM_useStatusChange",
++    "ITEM_useMRecovery", "ITEM_useRessurect", "ITEM_useCaptureUp",
++    "ITEM_useFieldChange", "ITEM_Addexp", "ITEM_Constitution",
++    "ITEM_useFusionEditBase", "ITEM_useOtherEditBase", "ITEM_useSkup",
++    "ITEM_useNoenemy", "ITEM_useEncounter", "ITEM_useSkillCanned",
++    "ITEM_WaterWordStatus", "ITEM_AddPRSkillPercent", "ITEM_Refresh",
++    "ITEM_firecracker", "ITEM_useLearnRideCode", "ITEM_MysteriousGift",
++    "ITEM_ChikulaStone", "ITEM_CharaMetamo", "ITEM_ColorMetamo", "ITEM_metamo",
++    "ITEM_Luck", "ITEM_randEnemyEquipOne", "ITEM_SexMetamo",
++    "ITEM_changePetOwner", NULL
++  };
++  if (*use) {
++    if (id == 20179) return 0; // Karo quest warp
++    if (!strcmp(use, "ITEM_useWarp")) return 3;
++    for (int i = 0; single[i]; i++)
++      if (!strcmp(use, single[i])) return 3;
++    return 0;
++  }
++  // Repeated drops, crafting and exchange inputs with fixed identities.
++  if ((id >= 1781 && id <= 1784) || (id >= 1963 && id <= 1972) ||
++      (id >= 2080 && id <= 2089) || (id >= 2589 && id <= 2591) ||
++      (id >= 2890 && id <= 2893) || (id >= 19625 && id <= 19628) ||
++      (id >= 21167 && id <= 21171)) return 4;
++  switch (id) {
++  case 1498: case 1586: case 1589: case 1590: case 1622: case 1638:
++  case 1779: case 1795: case 1808: case 1809: case 1835: case 1843:
++  case 1852: case 1856: case 1857: case 1871: case 1873: case 1983: case 1984:
++  case 2021: case 2022: case 2023: case 2075: case 2077: case 2079:
++  case 2207: case 2208: case 2211: case 2224: case 2225: case 2391:
++  case 2417: case 2446: case 2449: case 2457: case 2458: case 2459:
++  case 2503: case 2504: case 2887: case 19293: case 19538: case 19539:
++  case 20610: case 20611: case 20843: case 20844: case 21127:
++    return 4;
++  }
++  // Redeemable tickets only. Stage passes and quiz exit props stay separate.
++  if (id == 2610 || id == 2611 || (id >= 2729 && id <= 2734) || (id >= 2755 && id <= 2757) ||
++      (id >= 2790 && id <= 2804) || (id >= 13032 && id <= 13039) ||
++      id == 13101 || id == 13102 || id == 20121 || id == 20707 ||
++      id == 20708 || id == 20710 || id == 20711 ||
++      (id >= 29110 && id <= 29113)) return 5;
++  return 0;
++}
++
+ int ITEM_isBagMaterial(int id) {
+-  return bagMaterial(id, ITEMTBL_getInt(id, ITEM_TYPE), ITEMTBL_getInt(id, ITEM_CANMERGEFROM));
++  int type = ITEMTBL_getInt(id, ITEM_TYPE);
++  return (type == 16 || type == 20 || type == 21 || type == 22) &&
++         id != 19001 && id != 20233 && id != 20832 &&
++         ITEMTBL_getInt(id, ITEM_CANBEPILE) == 1;
+ }
+ 
+ int max_item_id = 0;
+@@ -1208,7 +1264,9 @@
+       item.data[ITEM_ATTACKNUM_MIN] = min(attacknum_min, attacknum_max);
+       item.data[ITEM_ATTACKNUM_MAX] = max(attacknum_min, attacknum_max);
+ 
+-      if (bagMaterial(item_id, item.data[ITEM_TYPE], item.data[ITEM_CANMERGEFROM]))
++      if (bagStackRule(item_id, item.data[ITEM_TYPE], item.data[ITEM_CANMERGEFROM],
++                       item.data[ITEM_CANBEPILE], item.data[ITEM_MAXDAMAGECRUSHE],
++                       item.string[ITEM_USEFUNC].string))
+         item.data[ITEM_CANBEPILE] = 1;
+       memcpy(&ITEM_gTable[*line_num].item, &item, sizeof(ITEM_Item));
+       ITEM_gIndex[item_id].use = TRUE;
+--- a/server/gmsv/char/char_item.c
++++ b/server/gmsv/char/char_item.c
+@@ -619,6 +619,11 @@
+ 
+ static int sameMaterialQuality(int a, int b) {
+   return ITEM_getInt(a, ITEM_LEVEL) == ITEM_getInt(b, ITEM_LEVEL) &&
++         ITEM_getInt(a, ITEM_DAMAGEBREAK) == ITEM_getInt(b, ITEM_DAMAGEBREAK) &&
++         ITEM_getInt(a, ITEM_DAMAGECRUSHE) == ITEM_getInt(b, ITEM_DAMAGECRUSHE) &&
++         !strcmp(ITEM_getChar(a, ITEM_NAME), ITEM_getChar(b, ITEM_NAME)) &&
++         !strcmp(ITEM_getChar(a, ITEM_EFFECTSTRING), ITEM_getChar(b, ITEM_EFFECTSTRING)) &&
++         !strcmp(ITEM_getChar(a, ITEM_USEFUNC), ITEM_getChar(b, ITEM_USEFUNC)) &&
+          !strcmp(ITEM_getChar(a, ITEM_ARGUMENT), ITEM_getChar(b, ITEM_ARGUMENT));
+ }
+ 
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -1374,9 +1374,7 @@
+   }
+ 
+   CHAR_talkToCli(char_index, -1, buf1, CHAR_COLORYELLOW);
+-  CHAR_setItemIndex(char_index, itemNo, -1);
+-  CHAR_sendItemDataOne(char_index, itemNo);
+-  ITEM_endExistItemsOne(item_index);
++  CHAR_DelItem(char_index, itemNo);
+ }
+ 
+ #endif
+@@ -2332,9 +2330,7 @@
+       return;
+     }
+     CHAR_setWorkInt(char_index, CHAR_WORKSTATUSWATER, nums + atoi(itemarg));
+-    CHAR_setItemIndex(char_index, haveitem_index, -1);
+-    CHAR_sendItemDataOne(char_index, haveitem_index);
+-    ITEM_endExistItemsOne(item_index);
++    CHAR_DelItem(char_index, haveitem_index);
+ 
+     sprintf(token, "水中呼吸时间增加%d分，总计%d分。", atoi(itemarg),
+             CHAR_getWorkInt(char_index, CHAR_WORKSTATUSWATER));
+@@ -2373,9 +2369,7 @@
+   }
+ 
+   CHAR_talkToCli(char_index, -1, "接受奇克拉的祝福。", CHAR_COLORWHITE);
+-  CHAR_setItemIndex(char_index, haveitem_index, -1);
+-  CHAR_sendItemDataOne(char_index, haveitem_index);
+-  ITEM_endExistItemsOne(item_index);
++  CHAR_DelItem(char_index, haveitem_index);
+ }
+ #endif
+ 
+@@ -3030,9 +3024,7 @@
+     CHAR_setIntPSkill(char_index, i, SKILL_LEVEL, MySKPercent);
+   }
+ 
+-  CHAR_setItemIndex(char_index, haveitem_index, -1);
+-  CHAR_sendItemDataOne(char_index, haveitem_index);
+-  ITEM_endExistItemsOne(item_index);
++  CHAR_DelItem(char_index, haveitem_index);
+   CHAR_sendStatusString(char_index, "S");
+   CHAR_sendCToArroundCharacter(CHAR_getWorkInt(char_index, CHAR_WORKOBJINDEX));
+   sprintf(token, "所有职业技能熟练度上升%d％。", level);
+--- a/server/gmsv/battle/battle_item.c
++++ b/server/gmsv/battle/battle_item.c
+@@ -674,8 +674,6 @@
+   // print("\nvincent-->char_index:%d,attackNo:%d,index2:%d,defNo:%d,",char_index,attackNo,index2,defNo);
+ 
+   /* 平乓仿弁正□及赭    伉旦玄井日壅蛔 */
+-  CHAR_setItemIndex(char_index, haveitem_index, -1);
+-  CHAR_sendItemDataOne(char_index, haveitem_index); /* 失奶  丞凳蕙 */
+   //	if( CHAR_getWorkInt( char_index, StatusTbl[status] ) > 0 ){
+   //		ReceveEffect = SPR_tyusya;
+   //	}else{
+@@ -685,7 +683,7 @@
+   BATTLE_MultiStatusRecovery(battleindex, attackNo, toindex, status,
+                              MAGIC_EFFECT_USER, ReceveEffect);
+   /* 壅允 */
+-  ITEM_endExistItemsOne(item_index);
++  CHAR_DelItem(char_index, haveitem_index);
+   //////////////////////////
+   //	BATTLE_MultiList( battleindex, defNo, ToList );
+   //		 for( i = 0; ToList[i] != -1; i ++ ){
+--- a/server/gmsv/battle/pet_skill.c
++++ b/server/gmsv/battle/pet_skill.c
+@@ -1748,24 +1748,20 @@
+     item_index = CHAR_getItemIndex(char_index, itemno);
+     if (!ITEM_CHECKINDEX(item_index))
+       return FALSE;
+-    if (ITEM_getInt(item_index, ITEM_CANBEPILE) == 1 &&
+-        ITEM_getInt(item_index, ITEM_USEPILENUMS) > 1) {
+-      CHAR_talkToCli(char_index, -1, "叠加物品无法进行精工。",
+-                     CHAR_COLORYELLOW);
++    int quantity = ITEM_getInt(item_index, ITEM_USEPILENUMS);
++    if (quantity > 1 && ITEM_getInt(item_index, ITEM_TYPE) != ITEM_JEWEL)
+       return FALSE;
+-    }
+ 
+     if (count >= MAXINSLAY) {
+       CHAR_talkToCli(char_index, -1, "精工每次只能选择四个物品。",
+                      CHAR_COLORYELLOW);
+       return FALSE;
+     }
+-    for (j = 0; j < count; j++) {
+-      if (item_indexs[j] == item_index) {
+-        print("精工物品index相同 ERROR !!\n");
+-        return FALSE;
+-      }
+-    }
++    int requested = 1;
++    for (j = 0; j < count; j++)
++      if (item_indexs[j] == item_index) requested++;
++    if (requested > 1 && (ITEM_getInt(item_index, ITEM_TYPE) != ITEM_JEWEL ||
++                          requested > quantity)) return FALSE;
+     buf1 = ITEM_getChar(item_index, ITEM_TYPECODE);
+     if (buf1 == NULL || buf1[0] == '\0' || !strcmp(buf1, "NULL")) {
+       CHAR_talkToCli(char_index, -1, "这样物品不适合精工。", CHAR_COLORYELLOW);
+@@ -1944,7 +1940,10 @@
+     if (itemno < CHAR_STARTITEMARRAY || !CHAR_CHECKITEMINDEX(char_index, itemno))
+       return FALSE;
+     item_index = CHAR_getItemIndex(char_index, itemno);
+-    if (!ITEM_CHECKINDEX(item_index) || ITEM_getInt(item_index, ITEM_USEPILENUMS) > 1)
++    if (!ITEM_CHECKINDEX(item_index)) return FALSE;
++    if (ITEM_getInt(item_index, ITEM_USEPILENUMS) > 1 &&
++        ITEM_getInt(item_index, ITEM_TYPE) != ITEM_OTHER &&
++        ITEM_getInt(item_index, ITEM_TYPE) != ITEM_METAL)
+       return FALSE;
+ 
+     if (i >= MAXFIXITEM) {
+@@ -2009,9 +2008,7 @@
+         break;
+       if (fixindex == item_indexs[i])
+         continue;
+-      CHAR_setItemIndex(char_index, itemnos[i], -1);
+-      CHAR_sendItemDataOne(char_index, itemnos[i]);
+-      ITEM_endExistItemsOne(item_indexs[i]);
++      CHAR_DelItem(char_index, itemnos[i]);
+     }
+   }
+ 
+--- a/server/gmsv/npc/npc_transmigration.c
++++ b/server/gmsv/npc/npc_transmigration.c
+@@ -167,8 +167,8 @@
+         int it = CHAR_getItemIndex(toindex, j);
+         if (!ITEM_CHECKINDEX(it)) continue;
+         int id = ITEM_getInt(it, ITEM_ID);
+-        hero += id == 18543;
+-        tear += id == 1680;
++        if (id == 18543) hero += max(1, ITEM_getInt(it, ITEM_USEPILENUMS));
++        if (id == 1680) tear += max(1, ITEM_getInt(it, ITEM_USEPILENUMS));
+       }
+       int lv = CHAR_getInt(toindex, CHAR_LV), score = NPC_TransmigrationQuestCheck(toindex);
+       snprintf(token, sizeof(token),

@@ -8,9 +8,10 @@
  *    每项 += max(0, (int)((成长点 + P)·f))。档 0~5：4.50~5.00、4.70~5.20 … 5.50~6.00（基础合计越高档越低）。
  *  - 显示值（char.c CHAR_complianceParameter）：血 = (4体+腕+耐+速)/100，攻 = 腕/100 + (耐+体)/1000 + 速/2000，
  *    防 = 耐/100 + (腕+体)/1000 + 速/2000，敏 = 速/100。
- * 所以同种宠物的好坏主要看那四个 ±2：本模块按这个模型模拟同种宠物，按本只的理论成长排位打分。
+ * 所以同种宠物的好坏主要看那四个 ±2：本模块按这个模型模拟同种宠物，1 级按先天预估、2 级起按实际成长排位打分。
  */
 import type { Pet } from '../net/status';
+import catalog from '../data/encounter.json' with { type: 'json' };
 
 export interface PetBase { no: number; name: string; gfx: number; init: number; lvup: number; base: number[]; rank: number }
 const RANK: [number, number][] = [[450, 500], [470, 520], [490, 540], [510, 560], [530, 580], [550, 600]];
@@ -65,15 +66,15 @@ export function growthTier(score: number, scores: number[]) {
 // 零转穷举四项各 ±2 的组合，转宠按转数共用固定样本。用每级期望值消除样本当前等级的影响。
 function rng(seed: number) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
 
-const samples = new Map<string, { scores: number[]; ref: ReturnType<typeof refGrowth>; start: number[] }>();
-function benchmark(b: PetBase, turns: number) {
+const samples = new Map<string, { scores: number[]; ref: ReturnType<typeof refGrowth> }>();
+const steps = new Map<number, number>();
+function benchmark(b: PetBase, turns: number, cache = true) {
   const key = `${b.no}/${turns}`;
   const hit = samples.get(key); if (hit) return hit;
   const random = rng(b.no * 7919);
   const roll = () => Math.floor(random() * 5) - 2;
   const scores: number[] = [], min = Array(4).fill(Infinity), max = Array(4).fill(-Infinity);
-  const avg = [0, 0, 0, 0], start = [0, 0, 0, 0];
-  const steps = new Map<number, number>();
+  const avg = [0, 0, 0, 0];
   const count = turns ? 2000 : 5 ** 4;
   for (let n = 0; n < count; n++) {
     let points = b.base.map((x, i) => x + (turns ? roll() : Math.floor(n / 5 ** i) % 5 - 2)), rank = b.rank;
@@ -98,17 +99,43 @@ function benchmark(b: PetBase, turns: number) {
     for (let i = 0; i < 4; i++) {
       min[i] = Math.min(min[i], g[i]); max[i] = Math.max(max[i], g[i]);
       avg[i] += g[i] / count;
-      start[i] += (points[i] + 2.5) * b.init / count;
     }
   }
   scores.sort((a, b) => a - b);
-  const result = { scores, ref: turns ? { min, avg, max } : refGrowth(b),
-    start: turns ? start : b.base.map(x => b.init * (x + 2.5)) };
-  samples.set(key, result);
+  const result = { scores, ref: turns ? { min, avg, max } : refGrowth(b) };
+  if (cache) samples.set(key, result);
   return result;
 }
 
-const PERFECT = { name: '完美', color: '#ffdf58', memo: '零转体、腕、耐、速全部 +2' };
+// 只汇总图鉴可获得的种类，每种等量采样。逐批让出主线程，不常驻保存全图鉴的个体数据。
+async function compareAll(turns: number) {
+  const max = [0, 0, 0, 0];
+  let species = 0, start = performance.now();
+  for (const { no } of catalog.pets) {
+    const base = petBase(no);
+    if (!base) continue;
+    const ref = turns ? benchmark(base, turns, false).ref : refGrowth(base);
+    species++;
+    for (let i = 0; i < 4; i++) {
+      max[i] = Math.max(max[i], ref.max[i]);
+    }
+    if (performance.now() - start > 8) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      start = performance.now();
+    }
+  }
+  if (!species) return;
+  return { species, max };
+}
+
+const comparisons = new Map<number, ReturnType<typeof compareAll>>();
+export function gameGrowth(turns: number) {
+  if (!table) return Promise.resolve(undefined);
+  if (!comparisons.has(turns)) comparisons.set(turns, compareAll(turns));
+  return comparisons.get(turns)!;
+}
+
+const PERFECT = { name: '完美', color: '#ffdf58', memo: '零转 1 级四项全满，升级后实测达到同种理论上限' };
 export const GRADES = [
   { name: '极品', color: '#ff9a2e', from: 0.99, memo: '同种里前 1%' },
   { name: '卓越', color: '#ff789a', from: 0.9, memo: '同种里前 1%~10%' },
@@ -122,11 +149,10 @@ export interface GrowthResult {
   turns: number;
   theory?: number[];
   theoryScore?: number;
+  speciesMax?: number;
   score?: number;
   /** 每升一级 血/攻/防/敏；等级不够算不出来时没有 */
   growth?: number[];
-  /** 怎么算的：'capture' 抓到时的值起算（原版宠算），'estimate' 老宠物用模板估的 1 级值起算 */
-  from?: 'capture' | 'estimate';
   fromLv?: number;
   ref?: { min: number[]; avg: number[]; max: number[] };
   /** 同种模拟里排位（0~1，越大越好）和档次 */
@@ -140,52 +166,53 @@ export function petGrowth(pet: Pet): GrowthResult {
   const turns = Math.min(2, Math.max(0, pet.transmigration ?? 0));
   const sample = b && benchmark(b, turns);
   const res: GrowthResult = { base: b, turns, ref: sample?.ref };
-  // 和 CHAR_PetLevelUp 一样按体、腕、耐、速拆包。缺数据时不拿实测值代替资质。
-  if (pet.allocPoint && pet.petRank != null) {
+  // 转宠各轴最高值未必出自同一个体，合计取实际样本最高分。
+  if (sample) res.speciesMax = sample.scores[sample.scores.length - 1] / 100;
+  let score: number;
+  let perfect: boolean;
+  if (pet.level === 1) {
+    if (!pet.allocPoint || pet.petRank == null) return res;
     const points = [24, 16, 8, 0].map(shift => (pet.allocPoint! >>> shift) & 255);
     const [v, s, t, d] = expectedStep(points, pet.petRank);
     res.theory = show(v, s, t, d);
-    const score = Math.round(totalGrowth(res.theory) * 100);
+    score = Math.round(totalGrowth(res.theory) * 100);
     res.theoryScore = score / 100;
-    if (sample) {
-      let i = 0;
-      while (i < sample.scores.length && sample.scores[i] <= score) i++;
-      res.pct = i / sample.scores.length;
-      // 两位小数同分也可能少一点体力，完美只看原始四项。
-      const perfect = !turns && points.every((x, j) => x === b.base[j] + 2);
-      res.grade = perfect ? PERFECT : GRADES.find(g => res.pct! >= g.from);
-    }
-  }
-  const now = [pet.maxHp, pet.atk, pet.def, pet.quick];
-  let start: number[];
-  if (pet.ylv && pet.ylv > 0) {
-    if (pet.level <= pet.ylv) { res.note = `升到 ${pet.ylv + 1} 级后显示实际成长`; return res; }
-    start = [pet.yhp ?? 0, pet.yatk ?? 0, pet.ydef ?? 0, pet.yquick ?? 0];
-    res.from = 'capture'; res.fromLv = pet.ylv;
+    perfect = !!b && points.every((x, i) => x === b.base[i] + 2);
   } else {
-    if (!sample) { res.note = '读不到这种宠物的模板，算不了'; return res; }
-    if (pet.level <= 1) { res.note = '升到 2 级后估算实际成长'; return res; }
-    start = show(sample.start[0], sample.start[1], sample.start[2], sample.start[3]);
-    res.from = 'estimate'; res.fromLv = 1;
+    if (!pet.ylv || pet.yatk == null || pet.ydef == null || pet.yquick == null || pet.yhp == null) {
+      res.note = '缺少起始属性，无法计算实际成长';
+      return res;
+    }
+    const levels = pet.level - pet.ylv;
+    if (levels <= 0) { res.note = `升到 ${pet.ylv + 1} 级后显示实际成长`; return res; }
+    res.fromLv = pet.ylv;
+    const now = [pet.maxHp - (pet.gearHp ?? 0), pet.atk - (pet.gearAtk ?? 0), pet.def - (pet.gearDef ?? 0), pet.quick - (pet.gearQuick ?? 0)];
+    const start = [pet.yhp, pet.yatk, pet.ydef, pet.yquick];
+    res.growth = now.map((x, k) => (x - start[k]) / levels);
+    // 先合计三围增量再除等级差，按界面显示的两位小数比较。
+    score = Math.round((totalGrowth(now) - totalGrowth(start)) * 100 / levels + 1e-9);
+    res.score = score / 100;
+    perfect = res.speciesMax != null && res.score >= res.speciesMax;
   }
-  const levels = pet.level - res.fromLv!;
-  res.growth = now.map((x, k) => (x - start[k]) / levels);
-  // 先合计三围增量再除等级差，按界面显示的两位小数比较，避免同分拆档。
-  const delta = totalGrowth(now) - totalGrowth(start);
-  const score = Math.round(delta * 100 / levels + 1e-9);
-  res.score = score / 100;
+  if (sample) {
+    let i = 0;
+    while (i < sample.scores.length && sample.scores[i] <= score) i++;
+    res.pct = i / sample.scores.length;
+    res.grade = !turns && perfect ? PERFECT : GRADES.find(g => res.pct! >= g.from);
+  }
   return res;
 }
 
 /** 鼠标指着打分时的说明 */
 export function gradeTip(r: GrowthResult): string {
   if (!r.grade || r.pct === undefined) return r.note ?? '';
+  const predicted = r.theoryScore != null;
   const lines = [
     `${gradeLabel(r)} · ${r.turns}转同种均值 ${totalGrowth(r.ref!.avg).toFixed(2)} · 排位 ${(r.pct * 100).toFixed(1)}%`,
-    '先天资质按理论总成长（每级攻 + 防 + 敏，血量单列）评级。总成长保留两位小数，排位为成长不高于这只的比例。',
-    r.from === 'capture' ? `实际成长 = (现在 − 起始值) ÷ (现在等级 − ${r.fromLv} 级)` : '老宠物缺少起始记录，用模板估算 1 级值，仅供参考',
+    '总成长为每级攻 + 防 + 敏，血量单列。总成长保留两位小数，排位为成长不高于这只的比例。',
+    predicted ? '1 级按先天资质预估，2 级起只按实际成长评级。' : `实际成长 = (当前裸属性 − 起始值) ÷ (现在等级 − ${r.fromLv} 级)`,
     '极品前 1%，卓越前 1%～10%，稀有前 10%～30%，优秀前 30%～60%，其余普通。分界处同分取较高档。',
-    r.turns ? '转宠按同转数 2000 只模拟样本排名，最高为极品。' : '零转按同种全部 625 种组合排名。体、腕、耐、速全部 +2 单独评为完美。',
+    r.turns ? '转宠按同转数 2000 只模拟样本排名，最高为极品。' : '零转按同种全部 625 种组合排名。1 级四项全满评为完美，升级后以实际成长达到同种理论上限为准。',
   ];
   if (r.turns) lines.push('转宠样本统一按每次 140 级转生估算，最低和最高为样本范围。');
   if (r.note) lines.push(r.note);

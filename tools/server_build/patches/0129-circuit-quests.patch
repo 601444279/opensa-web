@@ -39,7 +39,7 @@
 +/* Stable template bits. Never reorder existing entries. */
 +int circuitBit(int pet) {
 +  static const int ids[] = {4,1232,1235,1233,1234,910,965,1133,800,1075,725,1076,
-+    1253,1254,1278,1277,4008,4009,4010,4011,135,136,55,56,1049,1182,1177,150};
++    1253,1254,1278,1277,4008,4009,4010,4011,135,136,55,56,1049,1182,1177,150,324,784,813};
 +  for (int i = 0; i < sizeof(ids)/sizeof(ids[0]); i++)
 +    if (ids[i] == pet) return 1 << i;
 +  return 0;

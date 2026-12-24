@@ -2,22 +2,22 @@
 setlocal
 chcp 65001 >nul
 cd /d "%~dp0.."
-if not exist "Update834\linux\gmsv" goto wrong
+if not exist "Update835\linux\gmsv" goto wrong
 if not exist "opensa-linux.tar.gz" goto wrong
 if not exist "base.tar.xz" goto wrong
 call Stop-Windows.cmd
 if errorlevel 1 exit /b 1
 set "oldUpdate="
-for %%V in (804 805 806 807 808 809 810 811 812 813 814 815 816 817 818 819 820 821 822 823 824 825 826 827 828 829 830 831 832 833) do if exist "Update%%V\单机数值.cf" set "oldUpdate=Update%%V"
+for %%V in (804 805 806 807 808 809 810 811 812 813 814 815 816 817 818 819 820 821 822 823 824 825 826 827 828 829 830 831 832 833 834) do if exist "Update%%V\单机数值.cf" set "oldUpdate=Update%%V"
 if defined oldUpdate (
-  powershell -NoProfile -NonInteractive -Command "$p='Update834\单机数值.cf'; $old=[IO.File]::ReadAllText('%oldUpdate%\单机数值.cf'); $new=[IO.File]::ReadAllText($p); foreach($m in [regex]::Matches($old,'(?m)^SP_[A-Z0-9]+=-?[0-9]+')) { $key=$m.Value.Split('=')[0]; if($m.Value -eq 'SP_EXPRATE=2000'){ continue }; if($key -ne 'SP_BATTLEGOLD' -or '%oldUpdate%' -in @('Update816','Update817','Update818','Update819','Update820','Update821','Update822','Update823','Update824','Update825','Update826','Update827','Update828','Update829','Update830','Update831','Update832','Update833')){ $new=$new -replace ('(?m)^'+$key+'=-?[0-9]+'),$m.Value } }; [IO.File]::WriteAllText($p,$new)"
+  powershell -NoProfile -NonInteractive -Command "$p='Update835\单机数值.cf'; $old=[IO.File]::ReadAllText('%oldUpdate%\单机数值.cf'); $new=[IO.File]::ReadAllText($p); foreach($m in [regex]::Matches($old,'(?m)^SP_[A-Z0-9]+=-?[0-9]+')) { $key=$m.Value.Split('=')[0]; if($m.Value -eq 'SP_EXPRATE=2000'){ continue }; if($key -ne 'SP_BATTLEGOLD' -or '%oldUpdate%' -in @('Update816','Update817','Update818','Update819','Update820','Update821','Update822','Update823','Update824','Update825','Update826','Update827','Update828','Update829','Update830','Update831','Update832','Update833','Update834')){ $new=$new -replace ('(?m)^'+$key+'=-?[0-9]+'),$m.Value } }; [IO.File]::WriteAllText($p,$new)"
   if errorlevel 1 goto wrong
 )
-copy /y "Update834\Start-Windows.cmd" "Start-Windows.cmd" >nul
+copy /y "Update835\Start-Windows.cmd" "Start-Windows.cmd" >nul
 if errorlevel 1 goto wrong
 call Start-Windows.cmd
 exit /b %errorlevel%
 :wrong
-echo 请把整个 Update834 文件夹放在原版游戏的 Start-Windows.cmd 旁边，保留文件夹名称，然后重试。
+echo 请把整个 Update835 文件夹放在原版游戏的 Start-Windows.cmd 旁边，保留文件夹名称，然后重试。
 pause
 exit /b 1

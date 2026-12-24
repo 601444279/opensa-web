@@ -145,6 +145,7 @@ export const MSG = {
   PI: 18,              // 拾取面前或脚下的物品、宠物
   DP: 21,              // 丢宠物（原版 lssproto_DP_send(x, y, 宠物格)，server gmsv_server_recv.c GmsvServer_DP_recv）
   I_R: 22,             // 道具栏变化
+  PETITEM: 127,         // 宠物与主人背包间穿脱
   MI: 23,              // 挪道具（装备、卸下、换格子）
   SI_R: 24,            // 服务端让客户端把两格道具对调（挪道具成功后发）
   L: 34,               // 朝某方向"看"（点 NPC 就是发这个）

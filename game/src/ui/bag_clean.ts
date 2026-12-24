@@ -11,33 +11,49 @@ export interface BagHolder { name: string; items: (Item | null)[]; drop: (slot: 
 export interface CleanLine { name: string; total: number; keep: number; drop: number }
 
 const ore = '阿斯玛鲁矿石';
-type Drop = { h: BagHolder; slot: number; item: Item; count: number };
-export function planClean(holders: BagHolder[], mineComplete = false) {
+const fishing = new Set(['曼模竿', '特沙金竿', '卡库尔竿', '超级姆依', '超级海主人', '超级加克拉']);
+const tickets = '猜拳券和猜谜票';
+const isTicket = (name: string) => name === '猜拳的参加券' || name === '猜谜的参加票';
+
+export function vanishesOnDrop(name: string) {
+  return name === ore || fishing.has(name) || isTicket(name);
+}
+
+type Drop = { group: string; h: BagHolder; slot: number; item: Item; count: number };
+export function planClean(holders: BagHolder[], mineComplete = false, quizComplete?: boolean) {
   const keepLeft = new Map<string, number>();
   const lines = new Map<string, CleanLine>();
   const drops: Drop[] = [];
   for (const h of holders) {
     h.items.forEach((it, slot) => {
-      if (!it || slot < EQUIP_SLOTS || !(it.name in KEEP)) return;
+      if (!it || slot < EQUIP_SLOTS) return;
+      // 自动腾格不传任务状态，只有手动清理才列出鱼具和参加券。
+      const ticket = isTicket(it.name);
+      const gear = fishing.has(it.name);
+      if (ticket || gear) {
+        if (quizComplete === undefined) return;
+      } else if (!(it.name in KEEP)) return;
       // 同名片段有不同编号。没有明确完成记录时不清矿石。
       if (it.name === '醒龙奥义的片段' || (it.name === ore && !mineComplete)) return;
       const n = Math.max(1, it.pile || 1);
-      const ln = lines.get(it.name) ?? { name: it.name, total: 0, keep: it.name === ore ? 0 : KEEP[it.name], drop: 0 };
-      lines.set(it.name, ln);
+      const group = ticket ? tickets : it.name;
+      const keep = ticket ? (quizComplete ? 0 : 10) : gear ? 1 : it.name === ore ? 0 : KEEP[it.name];
+      const ln = lines.get(group) ?? { name: group, total: 0, keep, drop: 0 };
+      lines.set(group, ln);
       ln.total += n;
-      const left = keepLeft.get(it.name) ?? ln.keep;
-      keepLeft.set(it.name, Math.max(0, left - n));
+      const left = keepLeft.get(group) ?? ln.keep;
+      keepLeft.set(group, Math.max(0, left - n));
       if (n <= left) return;
       ln.drop += n - left;
-      drops.push({ h, slot, item: it, count: n - left });
+      drops.push({ group, h, slot, item: it, count: n - left });
     });
   }
   return { lines: [...lines.values()].filter((l) => l.drop > 0), drops };
 }
 
 /** 弹一个确认小窗：列出每样丢几个、留几个；点「丢掉」才动手 */
-export function confirmClean(holders: BagHolder[], say: (t: string) => void, mineComplete: boolean) {
-  const { lines, drops } = planClean(holders, mineComplete);
+export function confirmClean(holders: BagHolder[], say: (t: string) => void, mineComplete: boolean, quizComplete: boolean) {
+  const { lines, drops } = planClean(holders, mineComplete, quizComplete);
   document.querySelector('.sk-cleanpop')?.remove();
   const extraMeat = holders.reduce((a, h) => a + meatToSell(h.items.flatMap((it, i) => it && i >= EQUIP_SLOTS ? [{ key: i, name: it.name, memo: it.memo, price: 0, count: it.pile || 1 }] : [])).reduce((x, m) => x + m.n, 0), 0);
   const meatNote = extraMeat ? `身上的肉 ${extraMeat} 块：整理时保留，可做料理或到店手动出售` : '';
@@ -55,12 +71,15 @@ export function confirmClean(holders: BagHolder[], say: (t: string) => void, min
       if (check.checked) selected.add(l.name); else selected.delete(l.name);
       ok.disabled = !selected.size;
     };
-    const reason = l.name === ore ? '（任务已完成，丢弃即消失）' : l.keep ? `，留 ${l.keep} 个给任务` : '';
+    const reason = l.name === tickets
+      ? (l.keep ? '（十关共留 10 张）' : '（44 号已完成，全部丢弃）')
+      : fishing.has(l.name) ? '（钓鱼用，留 1 件）'
+      : l.name === ore ? '（任务已完成，丢弃即消失）' : l.keep ? `，留 ${l.keep} 个给任务` : '';
     d.append(check, ` ${l.name}　丢 ${l.drop}${reason}`);
     pop.append(d);
   }
   const note = document.createElement('div'); note.className = 'line note';
-  note.textContent = '只丢勾选的道具。部分道具丢弃后会消失。';
+  note.textContent = '只丢勾选的道具。鱼具、参加券和矿石丢弃后会消失。';
   pop.append(note);
   if (meatNote) { const mn = document.createElement('div'); mn.className = 'line note'; mn.textContent = meatNote; pop.append(mn); }
   const bar = document.createElement('div'); bar.className = 'buttons';
@@ -72,7 +91,7 @@ export function confirmClean(holders: BagHolder[], say: (t: string) => void, min
   ok.onclick = async () => {
     pop.remove();
     for (const d of drops) {
-      if (selected.has(d.item.name) && !await dropConfirmed(d)) {
+      if (selected.has(d.group) && !await dropConfirmed(d)) {
         say('背包有变化或未确认丢弃，已停止清理');
         return;
       }

@@ -1,0 +1,72 @@
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -4455,7 +4455,8 @@
+ #ifdef _ITEM_METAMO
+ void ITEM_ColorMetamo(int char_index, int toindex, int haveitem_index) {
+-  if (CHAR_getInt(char_index, CHAR_RIDEPET) != 1) {
++  if (CHAR_getInt(char_index, CHAR_RIDEPET) >= 0) {
+     CHAR_talkToCli(char_index, -1, "骑乘中无法使用该道具~",
+                    CHAR_COLORYELLOW);
++    return;
+   }
+   int MetamoList[13][7] = {
+@@ -4471,5 +4472,5 @@
+       {100160, 100165, 100170, 100160, 100175, 100780, 100785}, // 帽子妹
+       {100180, 100190, 100195, 100185, 100180, 100790, 100795}, // 短发夹妹
+-      {100200, 100200, 100210, 100210, 100205, 100800, 100805}, // 手套女
++      {100200, 100200, 100210, 100215, 100205, 100800, 100805}, // 手套女
+       {100220, 100230, 100225, 100220, 100235, 100810, 100815}, // 辣妹
+       {100240, 0, 0, 0, 0, 100820, 0},                          //
+@@ -4477,8 +4478,10 @@
+   int item_index = CHAR_getItemIndex(char_index, haveitem_index);
+   char *itemarg = "\0";
+-  int OldMetamoId, NewMetamoId, i;
+-  itemarg = ITEM_getChar(item_index, ITEM_ARGUMENT);
+-  if (itemarg == "\0")
+-    return;
++  int OldMetamoId, NewMetamoId = 0, i;
++  // The bundled item table may still supply GBK arguments.
++  static char *const ringArgs[] = { "红", "绿", "黄", "灰", "白", "黑", "随" };
++  int id = ITEM_getInt(item_index, ITEM_ID);
++  itemarg = id >= 20773 && id <= 20779 ? ringArgs[id - 20773] : ITEM_getChar(item_index, ITEM_ARGUMENT);
++  if (!itemarg || !*itemarg) return;
+   OldMetamoId = CHAR_getInt(char_index, CHAR_BASEBASEIMAGENUMBER);
+   for (i = 0; i < 12; i++)
+@@ -4587,7 +4590,8 @@
+ 
+ void ITEM_CharaMetamo(int char_index, int toindex, int haveitem_index) {
+-  if (CHAR_getInt(char_index, CHAR_RIDEPET) != 1) {
++  if (CHAR_getInt(char_index, CHAR_RIDEPET) >= 0) {
+     CHAR_talkToCli(char_index, -1, "骑乘中无法使用该道具~",
+                    CHAR_COLORYELLOW);
++    return;
+   }
+ 
+@@ -4611,7 +4615,9 @@
+   char *itemarg = "\0";
+   srand(time(0));
+-  itemarg = ITEM_getChar(item_index, ITEM_ARGUMENT);
+-  if (itemarg == "\0")
+-    return;
++  // The bundled item table may still supply GBK arguments.
++  static char *const ringArgs[] = { "豆丁囝", "赛亚人", "辫子男孩", "酷哥", "熊皮男", "大只佬", "豆丁囡", "熊皮妹", "帽子妹", "短发夹妹", "手套女", "辣妹", "随机" };
++  int id = ITEM_getInt(item_index, ITEM_ID);
++  itemarg = id >= 20780 && id <= 20792 ? ringArgs[id - 20780] : ITEM_getChar(item_index, ITEM_ARGUMENT);
++  if (!itemarg || !*itemarg) return;
+   OldMetamoId = CHAR_getInt(char_index, CHAR_BASEBASEIMAGENUMBER);
+   if ((OldMetamoId >= 100000 && OldMetamoId < 100240) ||
+@@ -4749,6 +4755,5 @@
+       else if ((OldMetamoId - 100700) % 10 == 5)
+         NewMetamoId = MetamoList[11][6];
+-    } else if (strstr(itemarg, "随机") && OldMetamoId >= 100120 &&
+-               OldMetamoId < 100240) {
++    } else if (strstr(itemarg, "随机")) {
+       do
+         if (OldMetamoId >= 100000 && OldMetamoId < 100120) {
+@@ -4775,5 +4780,5 @@
+   }
+   if (NewMetamoId == 0) {
+-    CHAR_talkToCli(char_index, -1, "你的性别不同，无没更改此造型!", CHAR_COLORYELLOW);
++    CHAR_talkToCli(char_index, -1, "该造型与角色性别不符，无法更改。", CHAR_COLORYELLOW);
+     return;
+   }

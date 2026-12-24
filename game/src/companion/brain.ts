@@ -8,7 +8,6 @@
 import { recoverMp } from '../ui/profession_training.ts';
 import { aiSetting } from '../ui/ai_setting.ts';
 import { tacticCommand } from '../ui/tactics.ts';
-import { trainingFor } from '../ui/training_store.ts';
 import type { Session } from '../net/session.ts';
 import { petCommand } from '../ui/pet_ai.ts';
 import { aiMode } from '../ui/ai_mode.ts';
@@ -209,7 +208,7 @@ export class CompanionBrain {
         cmd = `T|${X(plan.target.no)}|FIX`;
       }
       if (!cmd && lock && (me.hp <= me.maxHp * 0.4 || [4, 17, 18, 19].includes(this.session.status.items[2]?.type ?? -1))) cmd = 'G';
-      if (!cmd && !lock) cmd = attackMagic({ training: trainingFor(this.session.status), proSkills: this.session.status.proSkills, atk: this.session.status.player.atk, myNo: this.myNo, units: this.units.values(), mp: this.mp, magics: this.session.status.magics, pickEnemy: () => this.pickLowestEnemy() });
+      if (!cmd && !lock) cmd = attackMagic({ proSkills: this.session.status.proSkills, atk: this.session.status.player.atk, myNo: this.myNo, units: this.units.values(), mp: this.mp, magics: this.session.status.magics, pickEnemy: () => this.pickLowestEnemy() });
       if (!cmd) {
         const preferred = enemyFor(this.myNo);
         const enemy = lock ? preferred : sweepTarget(this.myNo, this.units.values(), this.session.status.player.atk ?? 0, preferred) ?? preferred;

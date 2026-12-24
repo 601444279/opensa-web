@@ -160,7 +160,7 @@ def add_items(data: Path, rid):
             wr(p, lines)
         return n
     split = [l.split(',') for l in lines]
-    gift = next(c for c in split if len(c) > 17 and c[0] == '神秘礼物')
+    card_icon = '24309'  # 来吉卡沿用原图标，不依赖已过滤的私服礼盒。
     plain = next(c for c in split if len(c) > 17 and c[0] == '通行证')
     sign = next(c for c in split if len(c) > 17 and c[16] == '2615')     # 官服神签，借它的图
 
@@ -176,7 +176,7 @@ def add_items(data: Path, rid):
 
     new = []
     for s, ts in CARDS:
-        new.append(item(plain, CARD[s], f'来吉卡（{s}）', '萨姆吉尔村神社抽宠或装备。宠物连重四次保底。', gfx=gift[17]))
+        new.append(item(plain, CARD[s], f'来吉卡（{s}）', '萨姆吉尔村神社抽宠或装备。宠物连重四次保底。', gfx=card_icon))
     for iid, name, _, ps in LOTS:
         new.append(item(plain, iid, name, '拿到萨姆吉尔村神社交换所换一只宠', gfx=sign[17]))
     new.append(item(plain, LOT0, '长毛象签·没中', '没中，这张没用，直接丢掉就行。下次运气会更好', gfx=sign[17]))
@@ -317,6 +317,10 @@ def trim_forest(data, info):
     wr(data / 'encount.txt', areas)
 
 
+# 环岛终点撤掉后没有其他来源的三只，沿用原本的 1 级怪号，不改旧签。
+POINT_ONLY = {324: 361, 784: 1617, 813: 1646}
+
+
 def point_pool(data: Path, info):
     # Retire route NPCs and their question boards, keeping unrelated events.
     for path in ('sainasu/event/oev2.create','jaruga/event/oev.create','sa50/eot/oev2.create',
@@ -325,6 +329,7 @@ def point_pool(data: Path, info):
     # 复用积分表的四列。类型 11/12/13 为宠物、装备、道具。第三列为转数或装备存档位。
     ids = reward_ids()
     rows = [(info[t][0], ids[t], unlock(t), 11) for *_, pool in ticket_pools() for t, _ in pool]
+    rows.extend((info[t][0], enemy, 0, 11) for t, enemy in POINT_ONLY.items())
     names = {int(c[16]): c[0] for c in (l.split(',') for l in rd(data/'itemset6.txt'))
              if len(c)>16 and c[16].isdigit()}
     rows.extend((names[i], i, k, 12) for k, i in enumerate(POINT_GEAR))
@@ -571,7 +576,7 @@ def names_json(data: Path) -> str:
     """给图鉴生成（tools/encounter_table.mjs）用：每个模板号怎么拿。"""
     import json
     rid = reward_ids()
-    out = {}
+    out = {t: [{'kind': 'lot', 'trans': 0}] for t in POINT_ONLY}
     for s, ts in CARDS:
         for t in ts:
             out.setdefault(t, []).append({'kind': 'card', 'series': s, 'trans': unlock(t)})

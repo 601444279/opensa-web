@@ -1,0 +1,66 @@
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -3077,6 +3077,7 @@
+     return; //失败
+   if (CHAR_CHECKINDEX(toindex) == FALSE)
+     return; //失败
++#ifdef _PET_ADD_EXP
+   int i;
+   for (i = 0; i < CHAR_MAXPETHAVE; i++) {
+     if (CHAR_getCharPet(char_index, i) == toindex) {
+@@ -3089,6 +3090,12 @@
+       return;
+     }
+   }
++#else
++  if (char_index != toindex) {
++    CHAR_talkToCli(char_index, -1, "智慧之果只需对自己使用，效果同时作用于自己的宠物。", CHAR_COLORYELLOW);
++    return;
++  }
++#endif
+ #if 1
+   ITEM_useAddexp_Effect(char_index, toindex, haveitem_index);
+ #else
+--- a/server/gmsv/battle/battle_item.c
++++ b/server/gmsv/battle/battle_item.c
+@@ -698,7 +698,7 @@
+ #endif
+ #ifdef _ITEM_ADDEXP // vincent 经验提升
+ void ITEM_useAddexp_Effect(int char_index, int toindex, int haveitem_index) {
+-  int item_index, power, vtime;
++  int item_index, power = 0, vtime = 0;
+   //,pindex
+   char *p = NULL, *arg;
+   char szBuffer[1024] = "";
+@@ -710,13 +710,14 @@
+     return;
+   arg = ITEM_getChar(item_index, ITEM_ARGUMENT);
+ 
+-  if ((p = strstr(arg, "增")) != NULL) {
++  /* 补丁 0225：itemset6.txt 参数为 GBK（增=\xD4\xF6，分=\xB7\xD6） */
++  if ((p = strstr(arg, "\xD4\xF6")) != NULL) {
+     sscanf(p + 2, "%d", &power);
+   }
+-  if ((p = strstr(arg, "分")) != NULL) {
++  if ((p = strstr(arg, "\xB7\xD6")) != NULL) {
+     sscanf(p + 2, "%d", &vtime);
+   }
+-  if (p == NULL)
++  if (power <= 0 || vtime <= 0)
+     return;
+ #ifdef _FIX_ADD_EXP
+   if (power == CHAR_getWorkInt(toindex, CHAR_WORKITEM_ADDEXP)) {
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -3705,6 +3705,11 @@
+     baseExp = (int)((5LL * baseExp - 2LL * mounted) * CHAR_adventureRate(char_index) / 500);
+   }
+   totalAddExp += baseExp; /* 基础经验作为加成基数 */
++  if (baseExp > 0 && extraExp > 0) {
++    long long bonus = (long long)baseExp * extraExp / 100;
++    long long capped = (long long)totalAddExp + bonus;
++    totalAddExp = capped > 2147483647LL ? 2147483647 : (int)capped;
++  }
+ #ifdef _ITEM_ADDEQUIPEXP
+   if (CHAR_CHECKINDEX(midx)) {
+     for (i = 0; i < CHAR_EQUIPPLACENUM; i++) {

@@ -1,0 +1,52 @@
+--- a/server/gmsv/include/enemy.h
++++ b/server/gmsv/include/enemy.h
+@@ -190,6 +190,7 @@
+ BOOL ENEMY_initEnemy(const char* filename);
+ BOOL ENEMY_reinitEnemy(void);
+ int ENEMY_createEnemy(int array, int baselevel);
++int ENEMY_createEnemyOnFloor(int array, int baselevel, int floorId);
+ int ENEMY_rememberPetQuests(int player, int flags);
+ int *ENEMY_getEnemy(int char_index, int x, int y);
+ int ENEMY_preparePet(int owner, int array);
+--- a/server/gmsv/char/enemy.c
++++ b/server/gmsv/char/enemy.c
+@@ -830,6 +830,10 @@
+ }
+ 
+ int ENEMY_createEnemy(int array, int base_level) {
++  return ENEMY_createEnemyOnFloor(array, base_level, -1);
++}
++
++int ENEMY_createEnemyOnFloor(int array, int base_level, int floorId) {
+   Char new_char;
+   int new_index;
+   int *p;
+@@ -843,6 +847,16 @@
+     return -1;
+ 
+   p = ENEMY_enemy[array].intdata;
++  /* Dragon Nest shares encounter rows across floors. Only modify this spawn.
++     Water dragon hide 1 uses the same base probability as hide 5 (1197/1200). */
++  int local[ENEMY_DATAINTNUM];
++  if (floorId == 20801 && p[ENEMY_ID] >= 540 && p[ENEMY_ID] <= 545 &&
++      p[ENEMY_TEMPNO] >= 331 && p[ENEMY_TEMPNO] <= 333 && !p[ENEMY_ITEMPROB4]) {
++    memcpy(local, p, sizeof local);
++    local[ENEMY_ITEM4] = 3190;
++    local[ENEMY_ITEMPROB4] = 70;
++    p = local;
++  }
+   tarray = ENEMYTEMP_getEnemyTempArray(array);
+ 
+   if (!ENEMYTEMP_CHECKINDEX(tarray))
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -2775,7 +2775,8 @@
+     int level = baselevel;
+     if (mode == 0 || mode == 1)
+       level = adventureLevel(BattleArray[battle_index].BattleFloor, mode, EnemyList[i]);
+-    enemy_index = ENEMY_createEnemy(EnemyList[i], level);
++    enemy_index = ENEMY_createEnemyOnFloor(EnemyList[i], level,
++        mode == 0 ? BattleArray[battle_index].BattleFloor : -1);
+ 
+     if (enemy_index < 0) {
+       iRet = BATTLE_ERR_NOENEMY;

@@ -16,6 +16,7 @@ run.sh 不让改，所以挂在这里；说明在 manor_data.py 开头。
 再跑 official_gifts.py（12-17：官服当年活动、礼包、抽奖、任务送的宠，改成单机能拿）和 special_pets.py（老板个人设置 12-17：38 只特殊宠的获取方式，不是官服内容；SA_NO_PERSONAL=1 不加）。
 """
 from pathlib import Path
+import csv
 import json
 import os
 import re
@@ -139,6 +140,8 @@ FIXES = [
 # （闇、虫、艳、炼、鉴、参、蒟、链、洒、喂、你），流出的 8.0 里同编号的字是全的。
 # (道具编号, 掉字处的片段, 补全后的片段)：只在这一行的名字、显示名、说明三栏里把片段换掉，别的字不动；已经补过的找不到就跳过。
 ITEM_GAPS = [
+    (2871, '苍贝之甲', '苍贝炼甲'),  # 恢复 8.0 同编号原名
+    (21174, '爱雪石器宠物DIY专用饲料', '宠物成长用的饲料'),  # ptalk02～04 仍检查此编号
     (1324, '  玉', '闇玉'),  # 闇玉之骨的戒指
     (1841, '菜  的', '菜虫的'),  # 菜虫的皮
     (1842, '菜  的', '菜虫的'),  # 菜虫的牙
@@ -192,6 +195,126 @@ def fix_whole_files(data_dir: str) -> int:
             open(path, 'wb').write(new.encode('gbk'))
             n += 1
     return n
+
+
+def restore_axe7(data_dir):
+    """2.5 原表 3180～3185。石7+骨7 按 We Love SA，耐久沿用相邻等级。"""
+    path = Path(data_dir) / 'itemset6.txt'
+    if not path.exists():
+        return 0
+    raw = path.read_bytes()
+    ids = {line.split(b',')[16] for line in raw.splitlines() if line.count(b',') >= 16}
+    rows = (Path(__file__).with_name('axe7.csv')).read_text(encoding='utf8').splitlines()
+    missing = [row.encode('gbk') for row in rows if row.split(',')[16].encode() not in ids]
+    if missing:
+        with path.open('ab') as out:
+            if raw and not raw.endswith(b'\n'):
+                out.write(b'\n')
+            out.write(b'\n'.join(missing) + b'\n')
+    return len(missing)
+
+
+def pet_recipes():
+    # 普通素材 1～13，宠物专属素材 1～6 对应普通素材 7～12。
+    scores = (10, 30, 65, 125, 205, 305, 425, 565, 725, 905, 1125, 1354, 1594)
+    recipes = {}
+    with Path(__file__).with_name('pet_equipment.csv').open(encoding='utf8') as f:
+        reader = csv.reader(f)
+        next(reader)
+        for row in reader:
+            iid, template, name, level, hp, atk, defense, quick = row[:8]
+            materials = []
+            for part in row[8:13]:
+                if part:
+                    atom, grade = re.fullmatch(r'(.+?)([0-9]+)', part).groups()
+                    offset = 6 if '的' in atom else 0
+                    materials.extend([atom, str(scores[int(grade) - 1 + offset])])
+                else:
+                    materials.extend(['', '0'])
+            recipes[int(iid)] = (int(template), name, int(level), int(hp), int(atk),
+                                 int(defense), int(quick), materials)
+    return recipes
+
+
+def pet_material_shops(data_dir):
+    # 萨村便利商店。补齐现有四个素材柜台和野怪掉落缺少的材料，沿用素材原价。
+    root = Path(data_dir) / 'npc/genout'
+    create = root / 'shop_m.create'
+    if not create.is_file():
+        return 0
+    raw = create.read_bytes()
+    template = (root / 'ss_1009_27_24').read_bytes().decode('gbk')
+    shops = [
+        (26, '精炼与水晶', '3006-3007,3015-3016,3024-3025,3039-3040,3048-3049,3081,3096-3097,3114-3115,3147-3148,12005-12007'),
+        (22, '皮与尖刺', '3191-3193,3195,3200,3202-3205,3220,3222-3225,3260-3261,3264-3265,3639-3644'),
+        (30, '骨头', '3230-3233,3250,3252-3255,3610-3615,3620-3625'),
+    ]
+    changed = 0
+    for y, name, items in shops:
+        key = f'pet_material_{y}'
+        body = re.sub(r'(?m)^ItemList:[^\r\n]*', 'ItemList:' + items, template)
+        body = re.sub(r'(?m)^buy_main:[^\r\n]*', f'buy_main:这里出售宠装素材（{name}）。', body)
+        body = body.replace('LimitItemNo:11800-12100', 'LimitItemNo:' + items)
+        path = root / key
+        if not path.exists() or path.read_bytes() != body.encode('gbk'):
+            path.write_bytes(body.encode('gbk'))
+            changed += 1
+        if f'file:genout/{key}'.encode() not in raw:
+            raw += (f'\n{{\nfloorid=1009\nborncorner=27,{y},27,{y}\ntime=0\ncreatenum=1\n'
+                    f'dir=6\nignoreinvincible=1\ngraphicname=16033\nname=宠装素材({name})\n'
+                    f'enemy=npcgen_shop|file:genout/{key}\n}}\n').encode('gbk')
+    if raw != create.read_bytes():
+        create.write_bytes(raw)
+        changed += 1
+    return changed
+
+
+def configure_pet_recipes(data_dir):
+    """独立编号保留已穿戴的四件，旧宠装不参与加工。"""
+    path = Path(data_dir) / 'itemset6.txt'
+    if not path.is_file():
+        return 0
+    recipes = pet_recipes()
+    lines = path.read_bytes().split(b'\n')
+    positions = {}
+    changed = 0
+    for i, line in enumerate(lines):
+        if line.startswith(b'#'):
+            continue
+        row = line.split(b',')
+        if len(row) != 94 or not row[16].isdigit():
+            continue
+        iid = int(row[16])
+        positions[iid] = i
+        if iid not in recipes and row[19] in (b'31', b'32', b'33', b'34', b'35', b'36', b'37') and row[83] == b'1':
+            row[83] = b'0'
+            lines[i] = b','.join(row)
+            changed += 1
+    for iid, (template, name, level, hp, atk, defense, quick, materials) in recipes.items():
+        if template not in positions:
+            continue
+        row = lines[positions[template]].rstrip(b'\r').decode('gbk').split(',')
+        row[0] = row[1] = f'合成{name}{level}'
+        row[2] = f'宠物{name}{level}'
+        row[16], row[18], row[22] = str(iid), '0', str(level)
+        # 表内只存基础值。0221 仅在生成实例时独立浮动，重登不再抽取。
+        row[37:45] = [str(v) for v in (atk, defense, quick, hp) for _ in range(2)]
+        row[82:84] = ['0', '1']
+        row[84:] = materials
+        line = ','.join(row).encode('gbk')
+        if iid in positions:
+            idx = positions[iid]
+            if lines[idx].rstrip(b'\r') == line:
+                continue
+            if not lines[idx].startswith(row[0].encode('gbk') + b','):
+                raise ValueError(f'宠装编号已占用 {iid}')
+            lines[idx] = line
+        else:
+            lines.insert(len(lines) - (lines[-1] == b''), line)
+        changed += 1
+    if changed:
+        path.write_bytes(b'\n'.join(lines))
+    return changed
 
 
 def fix_item_gaps(data_dir: str) -> int:
@@ -456,6 +579,15 @@ def fix_guild_trials(data_dir):
 
 
 def main(data_dir: str) -> None:
+    # 萨村饲育员。只追加镶宝石，服务端按技能表 Da 资格和原价校验。
+    trainer = os.path.join(data_dir, 'npc/genout/psks_1003_18_13')
+    if os.path.isfile(trainer):
+        with open(trainer, 'rb') as f:
+            raw = f.read()
+        updated = re.sub(rb'(?m)^pet_skill:[0-9,]+', lambda m: m[0] if b'572' in m[0][10:].split(b',') else m[0] + b',572', raw)
+        if raw != updated:
+            with open(trainer, 'wb') as f:
+                f.write(updated)
     fix_guild_trials(data_dir)
     changed = 0
     by_file: dict[str, list] = {}
@@ -496,6 +628,9 @@ def main(data_dir: str) -> None:
             open(event, 'wb').write(dialog)
             changed += 1
     changed += fix_item_gaps(data_dir)
+    changed += restore_axe7(data_dir)
+    changed += configure_pet_recipes(data_dir)
+    changed += pet_material_shops(data_dir)
     changed += fix_whole_files(data_dir)
     changed += fix_rion(data_dir)
     changed += fix_errands(data_dir)

@@ -1,0 +1,50 @@
+--- a/server/gmsv/battle/battle_command.c
++++ b/server/gmsv/battle/battle_command.c
+@@ -312,6 +312,12 @@
+ #endif
+         if (petskillindex >= 0 &&
+             PETSKILL_Use(petindex, iNum, ToNo, NULL) == TRUE) {
++          int no = BATTLE_Index2No(battleindex, petindex);
++          if (no >= 0 && no < 2 * SIDE_OFFSET) {
++            BATTLE_ENTRY *pet = &BattleArray[battleindex].Side[no / SIDE_OFFSET].Entry[no % SIDE_OFFSET];
++            pet->tacticSkill = PETSKILL_getInt(petskillindex, PETSKILL_ID);
++            pet->tacticCommand = CHAR_getWorkInt(petindex, CHAR_WORKBATTLECOM1);
++          }
+           EscapeFree = 0;
+         } else {
+           CHAR_setWorkInt(petindex, CHAR_WORKBATTLEMODE, BATTLE_CHARMODE_C_OK);
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -5045,6 +5045,9 @@
+   BATTLE_ai_all(battle_index, 0, 0);
+   BATTLE_ai_all(battle_index, 1, 0);
+   BATTLE_Battling(battle_index);
++  for (int side = 0; side < 2; ++side)
++    for (int slot = 0; slot < BATTLE_ENTRY_MAX; ++slot)
++      pBattle->Side[side].Entry[slot].tacticSkill = 0;
+   pBattle->fixedTargets = 0; // 处理战斗
+   pBattle->Side[0].flg &= ~BSIDE_FLG_SURPRISE;
+   pBattle->Side[1].flg &= ~BSIDE_FLG_SURPRISE;
+@@ -10208,11 +10211,17 @@
+       BATTLESTR_ADD(szWork);
+       break;
+     }
+-    if (myside == 1 && attackNo >= SIDE_OFFSET && attackNo < SIDE_OFFSET + BATTLE_ENTRY_MAX) {
+-      BATTLE_ENTRY *actor = &pBattle->Side[1].Entry[attackNo - SIDE_OFFSET];
+-      if (actor->tacticSkill && actor->tacticCommand == COM && pszBattleTop > tacticStart &&
+-          (COM == BATTLE_COM_S_BAT_FLY || COM == BATTLE_COM_S_DIVIDE_ATTACK || !strncmp(tacticStart, "BH|", 3) || !strncmp(tacticStart, "Bh|", 3) ||
+-           !strncmp(tacticStart, "Bp|", 3) || !strncmp(tacticStart, "BF|", 3))) {
++    if (attackNo >= 0 && attackNo < 2 * SIDE_OFFSET) {
++      BATTLE_ENTRY *actor = &pBattle->Side[attackNo / SIDE_OFFSET].Entry[attackNo % SIDE_OFFSET];
++      int petCast = actor->char_index == char_index && CHAR_CHECKINDEX(char_index) &&
++          CHAR_getInt(char_index, CHAR_WHICHTYPE) == CHAR_TYPEPET &&
++          COM != BATTLE_COM_ATTACK && COM != BATTLE_COM_GUARD &&
++          COM != BATTLE_COM_WAIT && COM != BATTLE_COM_NONE &&
++          strncmp(tacticStart, "bn|", 3) && strncmp(tacticStart, "Bz|", 3);
++      if (actor->tacticSkill > 0 && actor->tacticCommand == COM && pszBattleTop > tacticStart &&
++          (petCast || (myside == 1 && (COM == BATTLE_COM_S_BAT_FLY || COM == BATTLE_COM_S_DIVIDE_ATTACK ||
++           !strncmp(tacticStart, "BH|", 3) || !strncmp(tacticStart, "Bh|", 3) ||
++           !strncmp(tacticStart, "Bp|", 3) || !strncmp(tacticStart, "BF|", 3))))) {
+         int index = PETSKILL_getPetskillArray(actor->tacticSkill);
+         const char *name = index < 0 ? NULL : PETSKILL_getChar(index, PETSKILL_NAME);
+         if (name) BATTLE_CastName(tacticStart, attackNo, 's', name[0] == 'T' ? name+1 : name);

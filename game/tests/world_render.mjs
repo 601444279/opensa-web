@@ -9,7 +9,7 @@ const { World } = await import('../src/world/world.ts');
 function scene(bmp, size) {
   const w = new World();
   w.app = { screen: { width: 1280, height: 720 } };
-  w.map = { w: size, h: size, tiles: Array(size * size).fill(100), objs: [],
+  w.map = { w: size, h: size, tiles: Array(size * size).fill(100), block: [], objs: [],
     gfx: { 100: { bmp, w: 96, h: 80, ox: -48, oy: -60 } } };
   return w;
 }
@@ -283,7 +283,7 @@ test('换造型和离场后丢弃迟到的动作，队友按方向预取，主�
   assert.equal(other.shownBmp, 71532);
 });
 
-test('五人同格、斜行和纵向跟随时错开显示，退队恢复真实位置',()=>{
+test('五人同格和八方向跟随保持单列一步半间距，退队恢复真实位置',()=>{
   for(const [dx,dy] of [[0,0],[1,0],[-1,0],[1,-1],[1,1],[0,1],[0,-1],[-1,1],[-1,-1]]){
     const w=scene(501,120);
     w.app.screen={width:740,height:500};
@@ -298,32 +298,38 @@ test('五人同格、斜行和纵向跟随时错开显示，退队恢复真实�
     for(const [i,a] of actors.entries()){
       assert.equal(a.gx,20+i*dx);
       assert.equal(a.gy,20+i*dy);
-      assert.ok(Math.abs(a.root.x-1280)<=202 && a.root.y>=-56 && a.root.y<=134);
-      for(const b of actors.slice(0,i)) assert.ok(Math.hypot(a.root.x-b.root.x,a.root.y-b.root.y)>=80);
+      const [x,y] = dx || dy ? [dx,dy] : [-1,1];
+      assert.deepEqual([a.root.x,a.root.y],[1280+48*i*(x+y),0+36*i*(y-x)]);
+      for(const b of actors.slice(0,i)) assert.ok(Math.hypot(a.root.x-b.root.x,a.root.y-b.root.y)>=60);
     }
     w.setParty([]);
     for(const a of actors) assert.deepEqual([a.root.x,a.root.y],[(a.gx+a.gy)*32,(a.gy-a.gx)*24]);
   }
 });
 
-test('五人连续转向保持路线，步间不散开，停稳后错开',()=>{
+test('队长拐弯后按走过的格子拉开间距，真实坐标仍跟前一人',()=>{
   const w=scene(501,120), ids=['a','b','c','d','e'];
-  w.app.screen={width:740,height:500};
   w.selfName='a';
-  w.setObjects(ids.map((id,i)=>({id,name:id,kind:1,x:20-i,y:20,dir:1,gfx:0})));
+  w.setObjects(ids.map((id,i)=>({id,name:id,kind:1,x:20-i,y:20,dir:2,gfx:0})));
   w.setParty(ids);
-  const actors=ids.map(id=>w.actors.get(id));
-  for(const a of actors) a.root.visible=true;
-  for(const [x,y] of [[20,21],[19,21],[19,20],[20,20]]){
-    const next=[[x,y], ...actors.map(a=>[a.gx,a.gy])];
-    actors.forEach((a,i)=>a.stepTo(...next[i],1));
-    for(const a of actors) a.update(500);
-    w.spreadParty(16);
-    for(const a of actors) assert.deepEqual([a.root.x,a.root.y],[(a.gx+a.gy)*32,(a.gy-a.gx)*24]);
+  for(let i=0;i<5;i++){
+    w.self.stepTo(20,21+i,4);
+    w.followChain(20,20+i);
+    if(i===2){
+      for(const a of w.actors.values()) a.update(1000);
+      for(let frame=0;frame<60;frame++) w.spreadParty(16);
+      // 队首已转弯，队尾仍在上一段路，停稳也不换位。
+      const positions=[...w.actors.values()].map(a=>[a.root.x,a.root.y]);
+      assert.deepEqual(positions,[[20,23],[20,21.5],[20,20],[18.5,20],[17,20]].map(([x,y])=>[(x+y)*32,(y-x)*24]));
+    }
+    for(const a of w.actors.values()) a.update(1000);
+    w.spreadParty(Infinity);
   }
-  for(const a of actors) a.update(121);
-  w.spreadParty(Infinity);
-  assert.ok(actors.some(a=>a.offsetX || a.offsetY));
+  for(const [i,a] of [...w.actors.values()].entries()){
+    assert.deepEqual([a.gx,a.gy],[20,25-i]);
+    const x=Math.min(20,25-1.5*i), y=Math.max(20,25-1.5*i);
+    assert.deepEqual([a.root.x,a.root.y],[(x+y)*32,(y-x)*24]);
+  }
 });
 
 test('队长碰墙被拉回时，队友退回预测前的位置',()=>{

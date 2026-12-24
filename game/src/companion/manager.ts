@@ -10,6 +10,7 @@ import { summonCompanion } from '../profile_sync.ts';
 import { legacyAccount, roleAccount } from './account.ts';
 import { BTN, FS_FLAG, LoginError, pageGroup, Session, type BattleResult } from '../net/session.ts';
 import { EQUIP_SLOTS, type Item, type Pet } from '../net/status.ts';
+import { skillProgressText, trainingFor } from '../ui/training_store.ts';
 import { equipSlotOf } from '../ui/panels.ts';
 import builds from './builds.json' with { type: 'json' };
 import type { CompanionSave } from './types.ts';
@@ -441,6 +442,10 @@ export class CompanionManager {
         this.host.onChange();
       },
       onLearningPoints: gain => this.host.onLearningPoints?.(this.save.displayName, gain),
+      onSkillProgress: (name, level) => {
+        if (level === 100) trainingFor(s.status);
+        this.host.onChat(skillProgressText(this.save.displayName, name, level));
+      },
       onChat: (c) => {
         if (!c.speaker && c.text) {
           this.lastCompSysMsg = { text: c.text, at: Date.now() };

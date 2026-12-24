@@ -10,7 +10,7 @@ test('迷宫窄道掉头去出口时，队友不挡路，守卫仍会拦路', ()
   w.map = { floor: 122, w: 5, h: 1, block: [0, 0, 0, 0, 0] };
   w.floors = { names: { 118: '迷宫' }, warps: [[122, 4, 0, 118, 1, 1]] };
   w.eventAt.set(4, 3);
-  const actor = (gx, kind) => ({ gx, gy: 0, root: { visible: true }, data: { kind, name: '守卫' } });
+  const actor = (gx, kind) => ({ gx, gy: 0, spread() {}, root: { visible: true }, data: { kind, name: '守卫' } });
   w.self = actor(0, 1);
   w.actors.set('me', w.self);
   w.actors.set('mate', actor(1, 1));
@@ -49,7 +49,7 @@ test('点地上的宠物走到相邻格拾取，脚下用 -1，消失后不误�
   const w = new World();
   w.map = { floor: 31806, w: 4, h: 1, block: [0, 0, 0, 0] };
   w.self = { gx: 0, gy: 0, face() {} };
-  const pet = { gx: 2, gy: 0, root: { visible: true }, data: { id: 'pet', kind: 3, name: '奥卡洛斯' } };
+  const pet = { gx: 2, gy: 0, spread() {}, root: { visible: true }, data: { id: 'pet', kind: 3, name: '奥卡洛斯' } };
   w.actors.set('pet', pet);
   const calls = [];
   w.onLook = () => assert.fail('不应对宠物说 hi');
@@ -362,3 +362,135 @@ test('漆黑十六楼和精灵王房间都能通过同图守门人', async t => 
   assert.deepEqual(w.routeStep(32021, new Set(['31,51']), true, true), [32021,31,51,32021,32,47,3,1]);
 });
 
+test('火转取羽毛在拉多拉回廊找守门人过关，不折返回加鲁卡，过关后继续进拉多拉洞窟', async t => {
+  const w = new World();
+  t.mock.method(globalThis, 'fetch', async () => ({ json: async () => ({
+    names: { 200: '加鲁卡', 20301: '拉多拉的回廊', 20302: '拉多拉洞窟１楼', 20309: '拉多拉山山顶' },
+    warps: [
+      [200, 421, 577, 20301, 18, 6], [20301, 18, 6, 200, 421, 577],
+      [200, 501, 647, 20301, 281, 125], [20301, 281, 125, 200, 501, 647],
+      [20301, 200, 40, 20301, 200, 37],
+      [20301, 228, 27, 20302, 65, 6], [20302, 65, 6, 20301, 228, 27],
+      [20302, 38, 87, 20306, 65, 5], [20306, 34, 59, 20307, 44, 75], [20307, 8, 31, 20309, 43, 70],
+    ],
+  }) }));
+  await w.loadFloors();
+  assert.ok(w.warpsFrom(20301).some(e => e[1] === 200 && e[2] === 39 && e[3] === 20301 && e[4] === 200 && e[5] === 41 && e[6] === 3 && e[7] === 1));
+  const W = 290, H = 130;
+  const block = Array(W * H).fill(0);
+  // 还原真实 20301 隔墙：门外(18,6)/(281,125)与门内(200,41)/(228,27)只隔着 (200,39) 守门人和 (200,40) 回程格
+  for (let x = 0; x <= 210; x++) if (x !== 200) block[39 * W + x] = 1;
+  for (let y = 0; y <= 39; y++) block[y * W + 210] = 1;
+  // 门外 (281,125) 放到门外一侧（y<39, x<210），让它与 (18,6) 同区，验证不会经加鲁卡折返
+  w.floors.warps[2] = [200, 501, 647, 20301, 50, 30];
+  w.floors.warps[3] = [20301, 50, 30, 200, 501, 647];
+  w.byFloor.clear();
+  w.map = { floor: 20301, w: W, h: H, block };
+  w.eventAt.set(40 * W + 200, 3);
+  w.self = { gx: 18, gy: 6, face() {} };
+  w.nav = w.goal = { floor: 20309, x: 46, y: 45, label: '不死鸟（拉多拉山山顶）' };
+  const msgs = [];
+  w.onNav = text => msgs.push(text);
+  // 门外远处：走向守门人，不折返回 200
+  w.navAt = -1000;
+  w.navStep();
+  assert.ok(w.nav && w.path.length > 0);
+  assert.deepEqual(w.goalDoors(), { next: 20301, tiles: [[200, 39]] });
+  const end = w.path.reduce(([x, y], d) => [x + DIRS[d][0], y + DIRS[d][1]], [18, 6]);
+  assert.ok(Math.abs(end[0] - 200) <= 2 && Math.abs(end[1] - 39) <= 2);
+  // 走到守门人跟前：触发对话、提示过关并保留带路状态
+  w.self.gx = 200; w.self.gy = 38; w.path = [];
+  const guard = { gx: 200, gy: 39, root: { visible: true }, data: { id: 'g', kind: 2, name: '拉特拉的守门人' } };
+  w.actors.set('g', guard);
+  let talked = false;
+  w.talkTo = a => { talked = a === guard; return true; };
+  w.navAt = -1000;
+  w.navStep();
+  assert.equal(talked, true);
+  assert.ok(w.nav);
+  assert.match(msgs.at(-1), /拉特拉的守门人.*对话或战斗/);
+  // 过关传到门内 (200,41) 后：自动继续走向拉多拉洞窟 1 楼入口 (228,27)
+  w.self.gx = 200; w.self.gy = 41; w.path = [];
+  w.navAt = -1000;
+  w.navStep();
+  assert.ok(w.nav && w.path.length > 0);
+  const toCave = w.path.reduce(([x, y], d) => [x + DIRS[d][0], y + DIRS[d][1]], [200, 41]);
+  assert.deepEqual(toCave, [228, 27]);
+});
+
+test('火转取羽毛保留前往目标，不展开过关路线', async () => {
+  const { LATE_TRANS_QUESTS } = await import('../src/ui/quest_late_trans.ts');
+  const q = LATE_TRANS_QUESTS.find(q => q.id === 'tfire');
+  const st = q.state({ floor: 20301, end: n => n === 4, now: n => n === 40, has: () => false });
+  assert.equal(st.step.where.floor, 20309);
+  assert.equal(st.step.tip, undefined);
+});
+
+test('琉璃三楼先找大地的审判，过墙后路标和脚步都改去四楼', async t => {
+  const w = new World();
+  t.mock.method(globalThis, 'fetch', async () => ({ json: async () => ({
+    names: { 21003: '琉璃三楼', 21004: '琉璃四楼', 21014: '琉璃十四楼' },
+    warps: [[21003,34,28,21002,40,25], [21003,34,6,21004,28,4], [21004,61,64,21014,22,23]],
+  }) }));
+  await w.loadFloors();
+  const block = Array(70 * 70).fill(0);
+  block.fill(1, 70 * 8, 70 * 10);
+  w.map = { floor: 21003, w: 70, h: 70, block };
+  w.self = { gx: 34, gy: 28, face() {} };
+  w.nav = w.goal = { floor: 21014, x: 14, y: 14, label: '大地的守护兽' };
+  w.navAt = -1000;
+  w.navStep();
+  assert.deepEqual(w.goalDoors(), { next: 21003, tiles: [[34, 10]] });
+  assert.ok(w.path.length > 0);
+  w.path = [];
+  w.self.gy = 7;
+  w.navAt = -1000;
+  w.navStep();
+  assert.deepEqual(w.path, [0]);
+  assert.deepEqual(w.goalDoors(), { next: 21004, tiles: [[34, 6]] });
+});
+
+test('不死鸟在山顶不同区域，三楼 65,7 的路标和脚步都按目标入口选路', () => {
+  const w = new World();
+  w.floors = { names: {}, warps: [
+    [20304,65,5,20309,20,25], [20304,44,75,20303,8,43],
+    [20303,65,5,20302,64,87], [20302,38,87,20306,65,5],
+    [20306,34,59,20307,44,75], [20307,8,31,20309,43,70],
+  ] };
+  w.floorsLoading = Promise.resolve();
+  w.map = {floor:20304, w:80, h:90, block:[]};
+  w.self = {gx:65, gy:7};
+  for (const [x,y,next,tx,ty] of [[46,45,20303,44,75],[18,13,20309,65,5]]) {
+    w.setGoal({floor:20309,x,y,label:'不死鸟'});
+    w.nav = w.goal;
+    w.navAt = -1000;
+    assert.equal(w.goalDoors().next, next);
+    w.navStep();
+    assert.deepEqual(w.path.reduce(([a,b],d)=>[a+DIRS[d][0],b+DIRS[d][1]],[65,7]),[tx,ty]);
+  }
+});
+
+test('三楼点前往直上山顶，隔山看见不死鸟也不自动踩回洞口', async () => {
+  const { LATE_TRANS_QUESTS } = await import('../src/ui/quest_late_trans.ts');
+  const quest = LATE_TRANS_QUESTS.find(q => q.id === 'tfire');
+  const target = quest.state({floor:20304,end:n=>n===4,now:n=>n===40,has:()=>false}).step.where;
+  const w = new World();
+  w.floors = {names:{},warps:[[20304,65,5,20309,20,25],[20309,20,25,20304,65,5]]};
+  w.map = {floor:20304,w:80,h:90,block:[]};
+  w.self = {gx:65,gy:7};
+  w.nav = w.goal = {...target,label:'不死鸟'};
+  w.navAt = -1000;
+  w.navStep();
+  assert.deepEqual(w.path,[0,0]);
+  w.map.floor = 20309;
+  w.self = {gx:20,gy:25};
+  w.actors.set('bird',{gx:46,gy:45,data:{name:'不死鸟',kind:2}});
+  w.path = [];
+  w.navAt = -1000;
+  let msg;
+  w.onNav = t => { msg = t; };
+  w.navStep();
+  assert.equal(w.nav,null);
+  assert.deepEqual(w.path,[]);
+  assert.match(msg,/再点前往/);
+});

@@ -1,0 +1,336 @@
+--- a/server/gmsv/battle/battle_magic.c
++++ b/server/gmsv/battle/battle_magic.c
+@@ -1031,6 +1031,13 @@
+       }
+ #endif
+     }
++#if defined(_VARY_WOLF) && defined(_FIX_MAGICDAMAGE)
++    // 暗月变身减半的是本次受击的魔抗，不修改宠物永久抗性。
++    if (CHAR_getInt(charaidx, CHAR_WHICHTYPE) == CHAR_TYPEPET &&
++        CHAR_getInt(charaidx, CHAR_BASEIMAGENUMBER) == 101428 &&
++        CHAR_getInt(charaidx, CHAR_BASEBASEIMAGENUMBER) != 101428)
++      for (j = 0; j < DEF_MAGIC_NUM; j++) def_magic_resist[j] /= 2;
++#endif
+     pet_def_lv = CHAR_getInt(charaidx, CHAR_LV);
+     if (BATTLE_MagicDodge(charaidx, DefIsPlayer, FieldAttr)) { // 计算闪避率
+       attvalue = pethp = 0;
+@@ -1680,24 +1687,24 @@
+   const int char_index = BATTLE_No2Index(battleindex, attackNo);
+   for (i = 0; ToList[i] != -1; i++) {
+     toindex = BATTLE_No2Index(battleindex, ToList[i]);
+-    tostatus = 0;
++    if (!CHAR_CHECKINDEX(toindex)) continue;
++    int cleared = FALSE;
+     for (j = 1; j < BATTLE_ST_END; j++) {
+-      if (CHAR_getWorkInt(toindex, StatusTbl[j]) > 0) {
+-        tostatus = j;
+-      }
+-    }
+-    if (tostatus == 0) {
+-      // 无事发生.
+-    } else if ((status == 0 && tostatus != 0 &&
+-                tostatus <= CHAR_WORKCONFUSION) ||
+-               (status == tostatus)) {
+-      CHAR_setWorkInt(toindex, StatusTbl[tostatus], 0);
++      // 全只处理异常，不清除职业抗性、结界等增益。
++      if (status ? j != status : j > BATTLE_ST_NOCAST) continue;
++      if (CHAR_getWorkInt(toindex, StatusTbl[j]) <= 0) continue;
++      CHAR_setWorkInt(toindex, StatusTbl[j], 0);
++      cleared = TRUE;
+ #ifdef _MAGIC_NOCAST
+-      if (StatusTbl[tostatus] == CHAR_WORKNOCAST) {
++      if (StatusTbl[j] == CHAR_WORKNOCAST)
+         GmsvServer_NC_send(getfdFromchar_index(toindex), 0);
+-      }
+-#endif
+-      BATTLE_BadStatusString(ToList[i], 0);
++#endif
++    }
++    if (cleared) {
++      tostatus = 0;
++      for (j = 1; j <= BATTLE_ST_NOCAST; j++)
++        if (CHAR_getWorkInt(toindex, StatusTbl[j]) > 0) tostatus = j;
++      BATTLE_BadStatusString(ToList[i], tostatus);
+     }
+   }
+   return;
+@@ -2202,9 +2209,8 @@
+   int ReceveEffect;
+   char *pszP;
+   magicarg = MAGIC_getChar(magic_index, MAGIC_OPTION);
+-  /* The enemy's all-status spirit uses the same GBK option as pet skill 592. */
+-  if (CHAR_getInt(char_index, CHAR_WHICHTYPE) == CHAR_TYPEENEMY &&
+-      magicarg && !strncmp(magicarg, "\xC8\xAB", 2)) status = 0;
++  if (!magicarg || !*magicarg) return FALSE;
++  if (!strncmp(magicarg, "\xC8\xAB", 2)) status = 0; // 全
+   pszP = magicarg;
+   for (; status == -1 && pszP[0] != 0; pszP++) {
+     for (i = 0; i < BATTLE_ST_END; i++) {
+@@ -2623,6 +2629,7 @@
+     if (BATTLE_StatusAttackCheck(char_index, toindex, status, Success, 30, 1.0,
+                                  &perStatus) == TRUE) {
+       CHAR_setWorkInt(toindex, CHAR_WORKWEAKEN, turn + 1);
++      BATTLE_BadStatusString(ToList[i], BATTLE_ST_WEAKEN);
+     }
+   }
+   return;
+@@ -4572,6 +4579,13 @@
+       }
+ #endif
+     }
++#if defined(_VARY_WOLF) && defined(_FIX_MAGICDAMAGE)
++    // 暗月变身减半的是本次受击的魔抗，不修改宠物永久抗性。
++    if (CHAR_getInt(charaidx, CHAR_WHICHTYPE) == CHAR_TYPEPET &&
++        CHAR_getInt(charaidx, CHAR_BASEIMAGENUMBER) == 101428 &&
++        CHAR_getInt(charaidx, CHAR_BASEBASEIMAGENUMBER) != 101428)
++      for (j = 0; j < DEF_MAGIC_NUM; j++) def_magic_resist[j] /= 2;
++#endif
+     pet_def_lv = CHAR_getInt(charaidx, CHAR_LV);
+     if (BATTLE_MagicDodge(charaidx, DefIsPlayer, FieldAttr)) { // 计算闪避率
+       attvalue = pethp = 0;
+--- a/server/gmsv/magic/magic_base.c
++++ b/server/gmsv/magic/magic_base.c
+@@ -342,13 +342,15 @@
+ 
+ int MAGIC_isTargetValid(int magic_id, int to_index) {
+   int magic_array = MAGIC_getMagicArray(magic_id);
++  if (magic_array < 0) return -1;
+ #ifdef _ATTACK_MAGIC
+ 
+   if (to_index >= 0 && to_index <= 19)
+     return 0;
+   // One side of players
+   if (20 == to_index || 21 == to_index) {
+-    if (MAGIC_TARGET_WHOLEOTHERSIDE ==
++    if (MAGIC_TARGET_ALLOTHERSIDE == MAGIC_magic[magic_array].data[MAGIC_TARGET] ||
++        MAGIC_TARGET_WHOLEOTHERSIDE ==
+             MAGIC_magic[magic_array].data[MAGIC_TARGET] ||
+         MAGIC_TARGET_ALL_ROWS == MAGIC_magic[magic_array].data[MAGIC_TARGET])
+       return 0;
+--- a/server/gmsv/battle/battle_command.c
++++ b/server/gmsv/battle/battle_command.c
+@@ -62,7 +62,12 @@
+     EscapeFree = 0;
+   }
+ 
+-  if (strncmp(command, "U", 1) == 0) {
++  // 装备突击蓄力时客户端发 N。保留原指令、目标和剩余回合，宠物仍可出手。
++  if (CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM1) == BATTLE_COM_S_CHARGE &&
++      strncmp(command, "W|", 2) != 0 && strncmp(command, "U", 1) != 0) {
++    CHAR_setWorkInt(char_index, CHAR_WORKBATTLEMODE, BATTLE_CHARMODE_C_OK);
++    endFlg = 1;
++  } else if (strncmp(command, "U", 1) == 0) {
+     // shan 2001/12/25 begin
+     EscapeFree = 0;
+     if (CHAR_getWorkInt(char_index, CHAR_WORKBATTLEWATCH) != TRUE) {
+@@ -338,6 +343,10 @@
+       magicindex = MAGIC_GetArrayNo(char_index, iNum);
+       item_index = CHAR_getItemIndex(char_index, iNum);
+       valid = MAGIC_isTargetValid(magicindex, ToNo);
++      int array = MAGIC_getMagicArray(magicindex);
++      if (array >= 0 && MAGIC_getInt(array, MAGIC_TARGET) == MAGIC_TARGET_ALLOTHERSIDE &&
++          ToNo != 20 + (1 - CHAR_getWorkInt(char_index, CHAR_WORKBATTLESIDE)))
++        valid = -1;
+ 
+       if ((valid < 0) || (magicindex < 0) || (item_index < 0)) {
+         CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM1, BATTLE_COM_WAIT);
+@@ -925,7 +934,8 @@
+         flg |= BP_FLG_PET_MENU_OFF;
+       }
+ 
+-      if (BATTLE_CanMoveCheck(char_index) == FALSE ||
++      if (CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM1) == BATTLE_COM_S_CHARGE ||
++          BATTLE_CanMoveCheck(char_index) == FALSE ||
+           CHAR_getFlg(char_index, CHAR_ISDIE) == TRUE) {
+         flg |= BP_FLG_PLAYER_MENU_OFF;
+       }
+@@ -1103,7 +1113,8 @@
+         flg |= BP_FLG_PET_MENU_OFF;
+       }
+ 
+-      if (BATTLE_CanMoveCheck(char_index) == FALSE ||
++      if (CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM1) == BATTLE_COM_S_CHARGE ||
++          BATTLE_CanMoveCheck(char_index) == FALSE ||
+           CHAR_getFlg(char_index, CHAR_ISDIE) == TRUE) {
+         flg |= BP_FLG_PLAYER_MENU_OFF;
+       }
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -4752,13 +4752,15 @@
+     DefSide = 1;
+   }
+ 
+-  // 修正HP
+-  CHAR_setInt(attackindex, CHAR_HP, (CHAR_getInt(attackindex, CHAR_HP) * 0.5));
+-  CHAR_setInt(
+-      defindex, CHAR_HP,
+-      min(CHAR_getInt(attackindex, CHAR_HP) + CHAR_getInt(defindex, CHAR_HP),
+-          CHAR_getWorkInt(defindex, CHAR_WORKMAXHP)));
+-  Damage = CHAR_getInt(attackindex, CHAR_HP);
++  if (!CHAR_CHECKINDEX(attackindex) || !CHAR_CHECKINDEX(defindex) ||
++      attackindex == defindex || CHAR_getInt(defindex, CHAR_HP) <= 0)
++    return FALSE;
++  int before = CHAR_getInt(attackindex, CHAR_HP);
++  int targetHP = CHAR_getInt(defindex, CHAR_HP);
++  int give = before / 2;
++  CHAR_setInt(attackindex, CHAR_HP, give);
++  CHAR_setInt(defindex, CHAR_HP, min(give + targetHP, CHAR_getWorkInt(defindex, CHAR_WORKMAXHP)));
++  Damage = CHAR_getInt(defindex, CHAR_HP) - targetHP;
+ 
+   // 魔法动画
+   BATTLE_MultiList(battleindex, defNo, ToList);
+@@ -4766,7 +4768,7 @@
+   BATTLE_MagicEffect(battleindex, attackNo, ToList, MAGIC_EFFECT_USER,
+                      SPR_heal2);
+   snprintf(szCommand, sizeof(szCommand), "BD|r%X|%X|%X|d%X|p%X|", attackNo,
+-           BD_KIND_HP, 0, Damage, 0);
++           BD_KIND_HP, 0, before - give, 0);
+   BATTLESTR_ADD(szCommand);
+   snprintf(szCommand, sizeof(szCommand), "BD|r%X|%X|%X|d%X|p%X|", ToList[0],
+            BD_KIND_HP, 1, Damage, 0);
+@@ -4779,8 +4781,7 @@
+ int BATTLE_S_Refresh(int battleindex, int attackNo, int defNo, int marray) {
+   BOOL iRet = FALSE;
+   char *magicarg;
+-  int status = -1, i, char_index;
+-  int ReceveEffect = 0;
++  int status = -1, i;
+   char *pszP;
+   magicarg = PETSKILL_getChar(marray, PETSKILL_OPTION);
+   if (!magicarg) return FALSE;
+@@ -4800,17 +4801,9 @@
+ 
+   if (status == -1)
+     return iRet;
+-  char_index = BATTLE_No2Index(battleindex, attackNo);
+-  if (status == 0 || CHAR_getWorkInt(char_index, StatusTbl[status]) > 0) {
+-    ReceveEffect = SPR_tyusya;
+-    iRet = TRUE;
+-  } else {
+-    ReceveEffect = SPR_hoshi;
+-  }
+-
+   BATTLE_MultiStatusRecovery(battleindex, attackNo, defNo, status,
+-                             MAGIC_EFFECT_USER, ReceveEffect);
+-  return iRet;
++                             MAGIC_EFFECT_USER, SPR_tyusya);
++  return TRUE;
+ }
+ #endif
+ 
+@@ -7922,6 +7915,8 @@
+   }
+   case BATTLE_COM_S_ENRAGE_PET: // 激怒宠物
+   {
++    if (!CHAR_CHECKINDEX(defindex) || CHAR_getInt(defindex, CHAR_WHICHTYPE) != CHAR_TYPEPET)
++      return iRet;
+ #ifdef _PREVENT_TEAMATTACK
+     // 判断是否同队
+     if (BATTLE_CheckSameSide(char_index, defNo) != 1)
+@@ -7998,7 +7993,7 @@
+     CHAR_setWorkInt(char_index, CHAR_MYSKILLHIT_NUM, hit);
+     CHAR_talkToCli(char_index, -1, "命中率上升", CHAR_COLORYELLOW);
+ 
+-    sprintf(szCommand, "BD|r%X|0|1|%X|", attackNo, (-1) * (old_hp - hp));
++    sprintf(szCommand, "BD|r%X|0|0|d%X|p0|", attackNo, old_hp - hp);
+     BATTLESTR_ADD(szCommand);
+ 
+     CHAR_setInt(char_index, CHAR_HP, hp);
+@@ -8173,7 +8168,7 @@
+     int turn = 0;
+     int pindex = -1;
+ 
+-    flg |= BCF_NO_DAMAGE;
++    if (!damage) flg |= BCF_NO_DAMAGE;
+     flg |= BCF_B_SKILLACT; // 击中後秀图
+ 
+     defNo = CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM2);
+--- a/server/gmsv/battle/pet_skill.c
++++ b/server/gmsv/battle/pet_skill.c
+@@ -980,7 +980,8 @@
+                     CHAR_getWorkInt(cindex, CHAR_WORKFIXSTR) + a_dep);
+   }
+ 
+-  if ((pszP = strstr(pszOption, "\xB7\xC0%" /* 防% */)) != NULL) {
++  if ((pszP = strstr(pszOption, "\xB7\xC0%" /* 防% */)) != NULL &&
++      !(pszP >= pszOption + 2 && !memcmp(pszP - 2, "\xC4\xA7", 2))) {
+     sscanf(pszP + 3, "%f", &fPer);
+     CHAR_setWorkInt(cindex, CHAR_SKILLTGHPOWER, fPer);
+     fPer = fPer / 100;
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -8093,6 +8093,10 @@
+   if (CHAR_getInt(char_index, CHAR_WHICHTYPE) != CHAR_TYPEPET) {
+     return 0;
+   }
++#ifdef _PETSKILL_TEMPTATION
++  // 蛊惑已选好反攻目标，不能再被低忠诚的随机指令覆盖。
++  if (CHAR_getWorkInt(char_index, CHAR_WORKTEMPTATION) > 0) return 0;
++#endif
+   if (CHAR_getFlg(char_index, CHAR_ISDIE) == TRUE)
+     return 0;
+   if (CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM1) == BATTLE_COM_WAIT) {
+@@ -9493,13 +9497,9 @@
+       //---------------------------------------------
+ #ifdef _VARY_WOLF
+     case BATTLE_COM_S_VARY: {
+-      int ToList[SIDE_OFFSET * 2 + 1];
+-      int bk_amn = 0;
+-
+-      if ((defNo = BATTLE_TargetAdjust(battle_index, char_index, myside)) < 0) {
+-        BATTLE_NoAction(battle_index, attackNo);
+-        break;
+-      }
++      // 变身只作用于出手宠。普通版同样需要播放变身前段。
++      int ToList[] = {attackNo, -1};
++      int bk_amn = CHAR_getInt(char_index, CHAR_BASEIMAGENUMBER);
+ #ifdef _EXPANSION_VARY_WOLF
+       if (CHAR_getInt(char_index, CHAR_BASEIMAGENUMBER) == 101428) {
+         bk_amn = (CHAR_getInt(char_index, CHAR_BASEBASEIMAGENUMBER) + 5) +
+@@ -9508,9 +9508,8 @@
+         bk_amn = (CHAR_getInt(char_index, CHAR_BASEIMAGENUMBER));
+       }
+ 
+-      BATTLE_MultiList(battle_index, defNo, ToList);
++#endif
+       BATTLE_MagicEffect(battle_index, attackNo, ToList, 101120, bk_amn);
+-#endif
+     } break;
+ #endif
+     case BATTLE_COM_GUARD:
+@@ -9951,8 +9950,10 @@
+                                      BATTLE_COM_S_ENEMYRELIFE);
+       if (canCountineCounter == FALSE) {
+         CHAR_setFlg(char_index, CHAR_ISATTACKED, 1);
++        sprintf(szWork, "BH|a%X|", attackNo);
++        BATTLESTR_ADD(szWork);
+         canCountineCounter = BATTLE_Attack(battle_index, attackNo, defNo);
+-        BATTLE_AddProfit(battle_index, aAttackList);
++        BATTLESTR_ADD("FF|");
+       }
+       BATTLE_AddProfit(battle_index, aAttackList);
+       break;
+@@ -9967,8 +9968,10 @@
+                                    BATTLE_COM_S_ENEMYREHP);
+       if (canCountineCounter == FALSE) {
+         CHAR_setFlg(char_index, CHAR_ISATTACKED, 1);
++        sprintf(szWork, "BH|a%X|", attackNo);
++        BATTLESTR_ADD(szWork);
+         canCountineCounter = BATTLE_Attack(battle_index, attackNo, defNo);
+-        BATTLE_AddProfit(battle_index, aAttackList);
++        BATTLESTR_ADD("FF|");
+       }
+       BATTLE_AddProfit(battle_index, aAttackList);
+       break;
+@@ -9983,8 +9986,10 @@
+                                    BATTLE_COM_S_ENEMYREHP);
+       if (canCountineCounter == FALSE) {
+         CHAR_setFlg(char_index, CHAR_ISATTACKED, 1);
++        sprintf(szWork, "BH|a%X|", attackNo);
++        BATTLESTR_ADD(szWork);
+         canCountineCounter = BATTLE_Attack(battle_index, attackNo, defNo);
+-        BATTLE_AddProfit(battle_index, aAttackList);
++        BATTLESTR_ADD("FF|");
+       }
+       BATTLE_AddProfit(battle_index, aAttackList);
+       break;

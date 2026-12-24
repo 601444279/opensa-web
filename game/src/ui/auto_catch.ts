@@ -83,6 +83,26 @@ interface EncounterFile {
 const DATA = ENCOUNTER_DATA as unknown as EncounterFile;
 const ENCOUNTERS: Record<string, EncounterEntry[]> = DATA.floors ?? (ENCOUNTER_DATA as unknown as Record<string, EncounterEntry[]>);
 export const POKEDEX_PETS: PokedexPet[] = DATA.pets ?? [];
+interface QuestHabitat {
+  entry: EncounterEntry;
+  bit: number;
+  trans: number;
+}
+const QUEST_HABITATS = new Map<number, QuestHabitat[]>();
+for (const p of POKEDEX_PETS) {
+  for (const h of p.how ?? []) {
+    if (!h.questId || h.questBit == null || !h.fl) continue;
+    const list = QUEST_HABITATS.get(h.fl) ?? [];
+    if (!list.some((q) => q.entry.name === p.name && q.entry.gfx === p.gfx)) {
+      list.push({
+        entry: { name: p.name, gfx: p.gfx, lvMin: 1, lvMax: 1 },
+        bit: h.questBit,
+        trans: Math.max(p.minTrans ?? 0, h.questTrans ?? 0),
+      });
+      QUEST_HABITATS.set(h.fl, list);
+    }
+  }
+}
 function catchTemplate(name: string, gfx: number) {
   return POKEDEX_PETS.find(p => p.name === name && p.gfx === gfx) ?? POKEDEX_PETS.find(p => p.name === name);
 }
@@ -153,6 +173,7 @@ export const targetKey = (name: string, gfx: number) => `${name}|${gfx}`;
 
 export const autoCatch = {
   getTrans: () => 0 as number,
+  getHabitats: () => 0 as number,
   get on() { return on; },
   set(v: boolean) {
     on = v;
@@ -218,10 +239,19 @@ export const autoCatch = {
     targets.clear();
     saveTargets();
   },
-  /** 某张地图会遇到的可捕捉宠物（来自 tools/encounter_table.mjs 生成的 encounter.json） */
+  /** 某张地图会遇到的可捕捉宠物（来自 tools/encounter_table.mjs 生成的 encounter.json，含已解锁且满足转生的任务补抓点） */
   encountersOf(floor: number): EncounterEntry[] {
-    const list = ENCOUNTERS[String(floor)] ?? [];
-    return floor === 300 ? [cargoPet, ...list] : list;
+    const base = ENCOUNTERS[String(floor)] ?? [];
+    const list = floor === 300 ? [cargoPet, ...base] : [...base];
+    const habitats = this.getHabitats();
+    const trans = this.getTrans();
+    for (const q of QUEST_HABITATS.get(floor) ?? []) {
+      if ((habitats & (1 << q.bit)) && trans >= q.trans &&
+          !list.some((e) => e.name === q.entry.name && e.gfx === q.entry.gfx)) {
+        list.push(q.entry);
+      }
+    }
+    return list;
   },
   onChange(f: () => void) { listeners.push(f); },
 };

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chooseAction } from '../src/ui/battle_ai.ts';
-import { attackMagic, battleKind, beginSupportTurn, supportAction } from '../src/ui/battle_support.ts';
+import { pickProfessionSkill, attackMagic, battleKind, beginSupportTurn, supportAction } from '../src/ui/battle_support.ts';
 
 import { petCommand, petGroups, petWeights } from '../src/ui/pet_ai.ts';
 const skill = (id,slot=1,target=6) => ({id,slot,target,field:1});
@@ -243,7 +243,7 @@ test('职业技能按战况选目标，保留治疗气力，略过抓宠和弱�
   assert.match(cast({...pro(1),use:0}).player,/^H/);
 });
 
-test('野战只抽一次类别，练习只从勾选中抽，回退普攻，Boss 不受练习影响', t => {
+test('系统自动野战只抽一次类别，Boss 按战况选招', t => {
   let roll=0;
   t.mock.method(Math,'random',()=>roll);
   battleKind.fromOwner(1);
@@ -256,14 +256,8 @@ test('野战只抽一次类别，练习只从勾选中抽，回退普攻，Boss 
     return n;
   };
   assert.deepEqual(counts(),{'P|4|A':30,'J|3|A':15,H:55});
-  o.training={enabled:true,ids:[6]};
-  assert.deepEqual(counts(),{'P|2|A':85,'J|3|A':5,H:10});
   roll=0;
-  o.units[2].hp=20;
-  assert.equal(attackMagic(o),'P|2|A');
-  for(const extra of [{mp:9},{noSplash:true},{proSkills:[pro(6,2,100)]},{training:{enabled:true,ids:[]}}])
-    assert.equal(attackMagic({...o,...extra}),null);
-  o.units[2].hp=600;
+  for(const extra of [{mp:9},{noSplash:true}]) assert.equal(attackMagic({...o,...extra}),null);
   battleKind.fromOwner(6);
   assert.equal(attackMagic(o),'P|4|A');
 });
@@ -272,8 +266,8 @@ test('练习校验敌我阵营、排号、控制和危险技能，低熟练度�
   battleKind.fromOwner(1);
   let roll=0;
   t.mock.method(Math,'random',()=>roll);
-  const cast=(myNo,enemy,...ids)=>attackMagic({myNo,units:[unit(myNo),unit(enemy)],mp:100,magics:[],
-    proSkills:ids.map((id,i)=>({id,use:1,slot:i,level:i?90:10,mp:10})),training:{enabled:true,ids},pickEnemy:()=>enemy});
+  const cast=(myNo,enemy,...ids)=>pickProfessionSkill(myNo,[unit(myNo),unit(enemy)],[unit(enemy)],
+    ids.map((id,i)=>({id,use:1,slot:i,level:i?90:10,mp:10})),100,ids);
   for(const [id,a,b] of [[6,'F','0'],[9,'18','19'],[7,'15','14'],[68,'14','15'],[37,'1','B']]){
     assert.equal(cast(1,15,id),'P|0|'+a);
     assert.equal(cast(11,0,id),'P|0|'+b);

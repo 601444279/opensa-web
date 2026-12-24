@@ -147,3 +147,26 @@ test('补血期间归队会排队，部分回血不报已补完，保留备用�
   await new Promise(resolve=>setTimeout(resolve,550));
   assert.deepEqual(calls,['归队']);
 });
+
+test('手动清理全队合留十张通用券，44 号完成才清空，鱼具每种留一件', async () => {
+  const holder = (...items) => ({
+    items: [...Array(9).fill(null), ...items.map(([name, pile]) => ({ name, pile }))],
+    drop(i) {
+      const x = this.items[i];
+      this.items[i] = x.pile > 1 ? { ...x, pile: x.pile - 1 } : null;
+    },
+  });
+  const me = holder(['猜拳的参加券', 6], ['超级海主人', 1], ['来吉卡（通用）', 5]);
+  const mate = holder(['猜谜的参加票', 8], ['超级海主人', 3], ['曼模竿', 2],
+    ['猜谜专家的会员证', 1], ['道具交换卷', 1], ['入场卷 A', 1]);
+  const team = [me, mate];
+  assert.deepEqual(planClean(team).drops, []);
+  const { drops } = planClean(team, false, false);
+  assert.deepEqual(drops.map(d => [d.h === mate, d.slot, d.count]), [[true, 9, 4], [true, 10, 3], [true, 11, 1]]);
+  for (const d of drops) assert.ok(await dropConfirmed(d));
+  assert.deepEqual(planClean(team, false, false).drops, []);
+  const done = planClean(team, false, true);
+  assert.equal(done.lines.length, 1);
+  assert.equal(done.lines[0].drop, 10);
+  assert.deepEqual(done.drops.map(d => d.group), [done.lines[0].name, done.lines[0].name]);
+});

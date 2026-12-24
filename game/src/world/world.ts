@@ -1,3 +1,4 @@
+import { phoenixEntrance } from './phoenix.ts';
 // 画面：按服务端给的位置画地图、角色和 NPC。图片全部按原版编号向素材服务要。
 import { blend, daylight, gameHour } from './daylight.ts';
 import { skey } from '../store.ts';
@@ -69,11 +70,49 @@ const KEY_DIRS: Record<string, [number, number]> = {
 const WASD: Record<string, string> = { KeyW: 'ArrowUp', KeyS: 'ArrowDown', KeyA: 'ArrowLeft', KeyD: 'ArrowRight' };
 const SCREEN_TO_DIR: Record<string, number> = { '0,-1': 1, '1,-1': 2, '1,0': 3, '1,1': 4, '0,1': 5, '-1,1': 6, '-1,0': 7, '-1,-1': 0 };
 
-// 相对自己的候选站位。上下排错开半格，给坐骑和名字留空间。
-const partyOffsets = [[-96,0], [96,0], [-192,0], [192,0], [-48,120], [48,120], [-144,120], [144,120],
-  [-48,-120], [48,-120], [-144,-120], [144,-120]];
-
+const PARTY_POINT_MARGIN = 0.28;
 const iso = (gx: number, gy: number) => ({ x: (gx + gy) * 32, y: (gy - gx) * 24 });
+
+/** 屏幕坐标 (x,y) 及其周围安全余量是否全部落在可走地面上（整数格中心只要求本格可走，半格边界要求相邻接触格都可走）。 */
+export function isPartyPointSafe(x: number, y: number, walkable: (gx: number, gy: number) => boolean): boolean {
+  const fgx = x / 64 - y / 48;
+  const fgy = x / 64 + y / 48;
+  const x0 = Math.round(fgx - PARTY_POINT_MARGIN), x1 = Math.round(fgx + PARTY_POINT_MARGIN);
+  const y0 = Math.round(fgy - PARTY_POINT_MARGIN), y1 = Math.round(fgy + PARTY_POINT_MARGIN);
+  for (let gy = y0; gy <= y1; gy++) {
+    for (let gx = x0; gx <= x1; gx++) {
+      if (!walkable(gx, gy)) return false;
+    }
+  }
+  return true;
+}
+
+/** 从 (x0,y0) 到 (x1,y1) 的直线是否全程不穿墙、不斜切墙角。 */
+export function isPartyPathClear(
+  x0: number, y0: number, x1: number, y1: number,
+  walkable: (gx: number, gy: number) => boolean,
+): boolean {
+  const dist = Math.hypot(x1 - x0, y1 - y0);
+  if (dist < 1e-6) return isPartyPointSafe(x1, y1, walkable);
+  const steps = Math.max(1, Math.ceil(dist / 16));
+  let prevGx = Math.round(x0 / 64 - y0 / 48);
+  let prevGy = Math.round(x0 / 64 + y0 / 48);
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const sx = x0 + (x1 - x0) * t;
+    const sy = y0 + (y1 - y0) * t;
+    if (!isPartyPointSafe(sx, sy, walkable)) return false;
+    const gx = Math.round(sx / 64 - sy / 48);
+    const gy = Math.round(sx / 64 + sy / 48);
+    if (gx !== prevGx && gy !== prevGy) {
+      if (!walkable(gx, prevGy) || !walkable(prevGx, gy)) return false;
+    }
+    prevGx = gx;
+    prevGy = gy;
+  }
+  return true;
+}
+
 const depth = (gx: number, gy: number) => (gy - gx) * 10;
 const PART_BEHIND = -1e7;   // 不盖任何人的地图物件统一排在所有人后面（它们之间再按格子深度）
 type MapImage = Sprite & { bmp: number; loading: boolean; wanted: boolean };
@@ -401,7 +440,6 @@ class Actor {
   }
 
   get walking() { return this.moving || this.linger > 0; }
-  get nameHeight() { return 18 - this.label.y; }
 
   // 只移动显示容器，名字、气泡和点击区域一起走。下一步仍从真实位置出发。
   spread(dx: number, dy: number, dt: number) {
@@ -534,7 +572,12 @@ class Actor {
   face(dir: number) { this.dir = dir & 7; this.refresh(); }
   teleport(gx: number, gy: number) {
     this.actionNo = ACT_STAND; this.clearEmotion();
-    this.gx = gx; this.gy = gy; const p = iso(gx, gy); this.toX = p.x; this.toY = p.y; this.t = 1; this.moving = false; this.place(p.x, p.y); this.refresh();
+    this.offsetX = 0; this.offsetY = 0; this.linger = 0;
+    this.gx = gx; this.gy = gy;
+    const p = iso(gx, gy);
+    this.fromX = this.toX = p.x; this.fromY = this.toY = p.y;
+    this.t = 1; this.moving = false;
+    this.place(p.x, p.y); this.refresh();
   }
 
   private sprRetry = 0;
@@ -944,6 +987,7 @@ export class World {
       this.map = data ?? { floor: pos.floor, w: pos.mapW, h: pos.mapH, tiles: [], objs: [], block: [], gfx: {} };
       this.doors = null;
       this.switching = false; this.loadingFloor = -1;
+      this.resetPartySpread();
       this.ensureSelfSoon(token);
       this.drawnAt = null;
       this.eventAt.clear();
@@ -954,6 +998,7 @@ export class World {
     } else if (this.self && (Math.abs(this.self.gx - pos.x) > 1 || Math.abs(this.self.gy - pos.y) > 1)) {
       this.predictedSteps.length = 0;
       this.path = []; this.endHoldWalk(); this.self.teleport(pos.x, pos.y);   // 服务端把我放到了别处，以服务端为准
+      this.resetPartySpread();
     }
     if (changedMap) { this.toneAt = { x: -999, y: -999 }; this.tones = null; }
     this.redrawMapIfNeeded(pos.x, pos.y);
@@ -1047,6 +1092,7 @@ export class World {
     this.path = []; this.marker.visible = false; this.pendingTalk = null; this.endHoldWalk();
     if (me.gx !== x || me.gy !== y) me.teleport(x, y);
     me.face(dir);
+    this.resetPartySpread();
   }
 
   /** 服务端把我拉回去的次数（调试用：说明本地以为能走、服务端不认） */
@@ -1079,6 +1125,7 @@ export class World {
         this.path = []; this.marker.visible = false; this.pendingTalk = null; this.endHoldWalk();
       }
       a.teleport(ev.x, ev.y); a.face(ev.dir);
+      if (a === this.self || (this.party.length > 1 && this.party[0] === ev.id)) this.resetPartySpread();
       return;
     }
     const animNo = CA_TO_ANIM[ev.action];
@@ -1089,8 +1136,13 @@ export class World {
     }
     if (ev.action === 1 || a.gx !== ev.x || a.gy !== ev.y) {
       const ox = a.gx, oy = a.gy;
-      a.stepTo(ev.x, ev.y, ev.dir);
-      if (this.party.length > 1 && this.party[0] === ev.id) this.followChain(ox, oy);
+      if (Math.max(Math.abs(ev.x - ox), Math.abs(ev.y - oy)) > 1) {
+        a.teleport(ev.x, ev.y); a.face(ev.dir);
+        if (this.party.length > 1 && this.party[0] === ev.id) this.resetPartySpread();
+      } else {
+        a.stepTo(ev.x, ev.y, ev.dir);
+        if (this.party.length > 1 && this.party[0] === ev.id) this.followChain(ox, oy);
+      }
     } else if (animNo !== undefined) {
       a.face(ev.dir);
       a.setAction(animNo);
@@ -1103,9 +1155,19 @@ export class World {
   /** 服务端的队伍名单变了（对象编号，队长在前） */
   setParty(ids: string[]) {
     for (const id of this.party) if (ids.length < 2 || !ids.includes(id)) this.actors.get(id)?.spread(0, 0, Infinity);
-    if (ids.length !== this.party.length || ids.some((id, i) => id !== this.party[i])) this.predictedSteps.length = 0;
+    if (ids.length !== this.party.length || ids.some((id, i) => id !== this.party[i])) {
+      this.partyTail = [];
+      this.predictedSteps.length = 0;
+      for (const id of ids) this.actors.get(id)?.spread(0, 0, Infinity);
+    }
     this.party = ids;
     if (this.isFollower) { this.path = []; this.marker.visible = false; this.pendingTalk = null; this.endHoldWalk(); }
+  }
+
+  private partyTail: { gx: number; gy: number }[] = [];
+  private resetPartySpread() {
+    this.partyTail = [];
+    for (const id of this.party) this.actors.get(id)?.spread(0, 0, Infinity);
   }
 
   private hasGround(x: number, y: number) {
@@ -1114,53 +1176,65 @@ export class World {
   }
 
   private partyGround(x: number, y: number) {
-    return this.hasGround(x, y) && !this.map!.block?.[y*this.map!.w+x];
+    return this.hasGround(x, y) && this.walkable(x, y);
   }
 
   private safeSpread(a: Actor, dx: number, dy: number, dt: number) {
+    const prevX = a.root.x, prevY = a.root.y;
     a.spread(dx, dy, dt);
-    // 切图、拐弯时插值也可能经过墙外，立即收回到真实落脚点。
-    if (!this.onPartyGround(a.root.x, a.root.y)) a.spread(0, 0, Infinity);
+    // 切图、拐弯时插值也可能经过墙外或擦墙角，立即收回到真实落脚点。
+    const base = iso(a.gx, a.gy);
+    const nextX = a.root.x, nextY = a.root.y;
+    if (
+      (nextX !== base.x || nextY !== base.y) &&
+      (!this.onPartyGround(nextX, nextY) || !this.partyPathClear(prevX, prevY, nextX, nextY))
+    ) {
+      a.spread(0, 0, Infinity);
+    }
   }
 
   private onPartyGround(x: number, y: number) {
-    return this.partyGround(Math.round(x/64 - y/48), Math.round(x/64 + y/48));
+    return isPartyPointSafe(x, y, (gx, gy) => this.partyGround(gx, gy));
+  }
+
+  private partyPathClear(x0: number, y0: number, x1: number, y1: number) {
+    return isPartyPathClear(x0, y0, x1, y1, (gx, gy) => this.partyGround(gx, gy));
   }
 
   private spreadParty(dt: number) {
     const me = this.self;
-    if (!me || this.party.length < 2) return;
-    // 行走和连续两步之间沿用跟随路线，停稳后再错开队员。
-    if (this.party.some(id => this.actors.get(id)?.walking)) {
-      for (const id of this.party) {
-        const a = this.actors.get(id);
-        if (a) this.safeSpread(a, 0, 0, dt);
-      }
+    if (!me || this.switching || !this.map || this.party.length < 2) return;
+    const line = this.party.map(id => this.actors.get(id)).filter(a => !!a);
+    const selfIndex = line.indexOf(me);
+    if (selfIndex < 0 || line.length < 2) return;
+    const trail = [...line, ...this.partyTail].filter((p, i, all) =>
+      !i || p.gx !== all[i-1].gx || p.gy !== all[i-1].gy);
+    // 传送或队员还没加载齐时，不把断开的两段当成连续脚印。
+    if (trail.some((p, i) => i && Math.max(Math.abs(p.gx-trail[i-1].gx), Math.abs(p.gy-trail[i-1].gy)) > 1)) {
+      this.partyTail = [];
+      for (const a of line) this.safeSpread(a, 0, 0, dt);
       return;
     }
-    const center = iso(me.gx, me.gy), taken = [center];
-    const halfW = this.app.screen.width / (2 * this.zoom), halfH = this.app.screen.height / (2 * this.zoom);
-    for (const id of this.party) {
-      const a = this.actors.get(id);
-      if (!a || a === me || !a.root.visible) continue;
-      const p = iso(a.gx, a.gy);
-      // 按落脚格挑最近的空位，行走插值期间不反复换边。
-      const free = (x: number, y: number) => !taken.some(t => ((x-t.x)/92)**2 + ((y-t.y)/136)**2 < 1);
-      const top = center.y + Math.max(110, a.nameHeight) - halfH;
-      const clip = (x: number, y: number) => Math.max(0, Math.abs(x-center.x)+44-halfW, top-y, y-center.y+32-halfH);
-      let ox = 0, oy = 0;
-      let best = free(p.x, p.y) ? 36 * clip(p.x, p.y)**2 : Infinity;
-      if (best && Math.max(Math.abs(a.gx-me.gx), Math.abs(a.gy-me.gy)) <= 4) {
-        for (const [dx, dy] of partyOffsets) {
-          const x = center.x + dx, y = Math.max(center.y + dy, top);
-          if (!free(x, y) || !this.onPartyGround(x, y)) continue;
-          const score = (x-p.x)**2 + (y-p.y)**2 + 36 * clip(x, y)**2;
-          if (score < best) { best = score; ox = x-p.x; oy = y-p.y; }
-        }
+    // 刚组队或过图时还没有足够的脚印，顺着队尾延长。同格时按队长身后排。
+    const last = trail[trail.length - 1], prev = trail[trail.length - 2];
+    const [dx, dy] = prev ? [prev.gx - last.gx, prev.gy - last.gy] : DIRS[line[0].dir & 7];
+    let spacing = 1.5;
+    while (trail.length <= Math.ceil(spacing * (line.length - 1))) {
+      const p = trail[trail.length - 1];
+      if (!this.partyGround(p.gx - dx, p.gy - dy)) {
+        spacing = (trail.length - 1) / (line.length - 1);
+        break;
       }
-      taken.push({ x: p.x + ox, y: p.y + oy });
-      this.safeSpread(a, ox, oy, dt);
+      trail.push({ gx: p.gx - dx, gy: p.gy - dy });
     }
+    const offsets = line.map((a, i) => {
+      const step = Math.min(spacing * i, trail.length - 1);
+      const from = trail[Math.floor(step)], to = trail[Math.ceil(step)];
+      const t = step % 1;
+      return iso(from.gx + (to.gx - from.gx) * t - a.gx, from.gy + (to.gy - from.gy) * t - a.gy);
+    });
+    const anchor = offsets[selfIndex];
+    line.forEach((a, i) => this.safeSpread(a, offsets[i].x - anchor.x, offsets[i].y - anchor.y, dt));
   }
   get selfId(): string { for (const [id, a] of this.actors) if (a === this.self) return id; return ''; }
   /** 组队里不是队长：自己不能走，跟着队长 */
@@ -1191,6 +1265,8 @@ export class World {
       }
       px = ox; py = oy;
     }
+    this.partyTail.unshift({ gx: px, gy: py });
+    if (this.partyTail.length >= this.party.length) this.partyTail.pop();
   }
 
   /** 进战斗时清掉身边的人和 NPC（照原版 process.cpp：遇敌时 resetCharObj）。战斗结束服务端会重发身边还在的（BattleEncountOut → CHAR_sendArroundCharaData）。
@@ -1307,6 +1383,8 @@ export class World {
       people.push({ x, y, gx: (x / 32 - y / 24) / 2, gy: (x / 32 + y / 24) / 2, z: a.root.zIndex });
     }
     for (const p of this.parts) {
+      // 琉璃洞窟的黑色边墙（15305）是地图边界，画在角色后面，避免截断靠边的坐骑。
+      if (p.s.bmp === 5831) continue;
       let z = PART_BEHIND + p.base;
       let front = -Infinity;
       for (const c of people) {
@@ -1874,6 +1952,12 @@ export class World {
       // 300/sb_hpa.arg：深红九楼打赢火的守护兽后传到同层门内。旧传送表只收跨层守卫。
       if (d.names[30016] && !d.warps.some((e: number[]) => e[0] === 30016 && e[1] === 26 && e[2] === 66))
         d.warps.push([30016, 26, 66, 30016, 26, 63, 3, 1]);
+      // genout/wpm_20301_200_39：拉特拉的守门人送过同图栅栏（200,39 → 200,41），旧传送表只收跨层守门人。
+      if (d.names[20301] && !d.warps.some((e: number[]) => e[0] === 20301 && e[1] === 200 && e[2] === 39 && e[3] === 20301))
+        d.warps.push([20301, 200, 39, 20301, 200, 41, 3, 1]);
+      // genout/wpm_21003_34_10：琉璃三楼由大地的审判送过隔墙，落点向北一步才通往四楼。
+      if (d.names[21003] && !d.warps.some((e: number[]) => e[0] === 21003 && e[1] === 34 && e[2] === 10 && e[3] === 21003))
+        d.warps.push([21003, 34, 10, 21003, 34, 7, 3, 1]);
       this.floors = d;
     }).catch(() => { this.floorsLoading = null; });
     return this.floorsLoading;
@@ -1884,7 +1968,7 @@ export class World {
   nav: { floor: number; x: number; y: number; label: string; returnBy?: number } | null = null;
   /** 任务追踪的目标（小地图、整张地图上闪的点）；不会自己走，点“前往”才走 */
   goal: { floor: number; x: number; y: number; label: string } | null = null;
-  setGoal(g: { floor: number; x: number; y: number; label: string } | null) { this.goal = g; if (g) void this.loadFloors(); }
+  setGoal(g: { floor: number; x: number; y: number; label: string } | null) { if (phoenixEntrance(this.goal) !== phoenixEntrance(g)) this.doors = null; this.goal = g; if (g) void this.loadFloors(); }
   // 同一张图上队友和小地图会反复查询任务门。传送表只加载一次，按出发地图索引，保留原顺序。
   private byFloor = new Map<number, number[][]>();
   private warpsFrom(floor: number) {
@@ -2014,7 +2098,7 @@ export class World {
   /** 要对话才传送的（[图, x, y, 去的图, x, y, 走法, 有关卡]）。12-17 老板：别的图的任务点很多导航不了——
    *  海底通路、伊尼机场飞龙航空、各处守门人都是这种。走法 2 不要条件，自动答是；走法 3 要付钱、要打或要任务，让老板自己答 */
   private navTalk(step: number[]) {
-    const m = this.map!, me = this.self!, gx = step[1], gy = step[2], key = `${step[0]},${gx},${gy}`, to = this.floorName(step[3]);
+    const m = this.map!, me = this.self!, gx = step[1], gy = step[2], key = `${step[0]},${gx},${gy}`, to = this.floorName(step[3]), sameFloor = step[0] === step[3];
     let a: Actor | null = null;
     const giiru = step[0] === 5000 && step[3] === 300 && step[6] === 3
       ? (step[4] === 166 ? '北吉鲁区' : '西吉鲁区') : null;
@@ -2031,9 +2115,9 @@ export class World {
         const near = new Set<number>();
         for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const x = gx + dx, y = gy + dy; if (this.walkable(x, y) && !this.isWarp(x, y)) near.add(y * m.w + x); }
         const p = this.farPath(near);
-        if (!p) { this.nav = null; this.onNav(`走不到去 ${to} 的人那里`, true); return; }
+        if (!p) { this.nav = null; this.onNav(sameFloor ? '走不到守门人那里' : `走不到去 ${to} 的人那里`, true); return; }
         this.path = p; this.navWaitAt = 0;
-        this.onNav(`带路：去 ${this.nav!.label}（先找人去 ${to}）`, false);
+        this.onNav(sameFloor ? `带路：去 ${this.nav!.label}（先找守门人过关）` : `带路：去 ${this.nav!.label}（先找人去 ${to}）`, false);
         return;
       }
       this.navWaitAt ||= now;
@@ -2045,14 +2129,18 @@ export class World {
     if (t.n && now - t.at < 15000) return;   // 刚说过：等服务端传送或老板答话
     if (t.n >= (step[6] === 2 ? 2 : 1)) {
       this.nav = null;
-      this.onNav(step[6] === 2 ? `${a.data.name} 没把你传去 ${to}` : `没过去 ${to}：${a.data.name} 那里要条件（任务、道具、钱或者打赢它）。办好了再点前往`, true);
+      this.onNav(step[6] === 2 ? `${a.data.name} 没把你传去 ${to}`
+        : sameFloor ? `没通过 ${a.data.name}：请先对话或战斗过关（可能需要单人、任务条件或道具），办好后再点前往`
+        : `没过去 ${to}：${a.data.name} 那里要条件（任务、道具、钱或者打赢它）。办好了再点前往`, true);
       return;
     }
     this.navTalked.set(key, { n: t.n + 1, at: now });
     if (step[6] === 2) this.navYesUntil = now + 20000;
     if (!this.talkTo(a)) { this.nav = null; this.onNav(`走不到${a.data.name}旁边`, true); return; }
     if (flight || giiru) { this.onNav(`加美航空：请选择「${giiru ?? to}」，落地后继续带路。`, false); return; }
-    this.onNav(step[6] === 2 ? `带路：找 ${a.data.name} 去 ${to}` : `带路：找 ${a.data.name} 去 ${to}（要付钱、打一架或要任务条件，你自己选；过去后接着带路）`, false);
+    this.onNav(step[6] === 2 ? `带路：找 ${a.data.name} 去 ${to}`
+      : sameFloor ? `带路：请与 ${a.data.name} 对话或战斗过关，通过后继续带路`
+      : `带路：找 ${a.data.name} 去 ${to}（要付钱、打一架或要任务条件，你自己选；过去后接着带路）`, false);
   }
   /** 带路时对守卫说话（外面接到聊天发送） */
   onSay: (text: string) => void = () => {};
@@ -2094,6 +2182,7 @@ export class World {
   private routeStep(to: number, here: Set<string>, avoidDead = true, gate = false): number[] | null {
     const m = this.map, me = this.self;
     if (!m || !me) return null;
+    const entrance = to === 20309 ? phoenixEntrance(this.nav) : undefined;
     const startKey = `${m.floor}:${me.gx},${me.gy}`;
     const first = new Map<string, number[]>();
     const seen = new Set<string>([startKey]);
@@ -2102,6 +2191,7 @@ export class World {
       const [f, x, y, key] = q[head];
       const region = key === startKey ? here : this.navRegions.get(f)?.find((c) => c.has(`${x},${y}`));
       for (const e of this.warpsFrom(f)) {
+        if (entrance && e[3] === to && f !== entrance) continue;
         if ((!gate && e[7] === 1) || (region && !region.has(`${e[1]},${e[2]}`))) continue;
         // 去漆黑洞窟只能从西吉鲁落地，北吉鲁和其他岸区走不到第一道关卡。
         if (to >= 32001 && to <= 32021 && e[3] === 300 && f !== 300 && f !== 32001 && e[4] !== 159) continue;
@@ -2126,11 +2216,15 @@ export class World {
     return this.nextFloorBy(from, to, false) ?? this.nextFloorBy(from, to, true);
   }
   private nextFloorBy(from: number, to: number, gate: boolean): number | null {
+    const entrance = to === 20309 ? phoenixEntrance(this.goal) : undefined;
     const prev = new Map<number, number>([[from, from]]), q = [from];
     for (let head = 0; head < q.length; head++) {
       const f = q[head];
       if (f === to) break;
-      for (const e of this.warpsFrom(f)) if ((gate || e[7] !== 1) && !prev.has(e[3])) { prev.set(e[3], f); q.push(e[3]); }
+      for (const e of this.warpsFrom(f)) {
+        if (entrance && e[3] === to && f !== entrance) continue;
+        if ((gate || e[7] !== 1) && !prev.has(e[3])) { prev.set(e[3], f); q.push(e[3]); }
+      }
     }
     if (!prev.has(to)) return null;
     let f = to; while (prev.get(f) !== from) f = prev.get(f)!;
@@ -2219,6 +2313,15 @@ export class World {
     const summit = n.floor === 60067 && n.label.startsWith('布兰恩') && (m.floor === 60066 || m.floor === 60067);
     const dragon = n.floor === 60072 && n.x === 44 && n.y === 48 && [60072, 60073, 60074].includes(m.floor);
     if (m.floor !== this.navFloor) {   // 换了图：记一次。同一张图进了好几次说明在两张图之间打转（12-16 花田任务在庄园门口反复进出）
+      // 刚上山时允许看见隔壁山头的 NPC，但不能自动踩回刚来的洞口。
+      if (m.floor === 20309 && this.navFloor !== -1 && phoenixEntrance(n)) {
+        const bird = [...this.actors.values()].find(a => a.data.name === '不死鸟');
+        if (phoenixEntrance(n) !== this.navFloor || (bird && (bird.gx !== n.x || bird.gy !== n.y))) {
+          this.nav = null;
+          this.onNav('已到拉多拉山顶，不死鸟在另一条山路。再点前往才会下山换路。', true);
+          return;
+        }
+      }
       this.navFloor = m.floor;
       // 魔龙阵和萨伊洛飞龙迷宫会反复换层，只有重复落在同一入口才算绕圈。
       const visit = dragon || summit || (m.floor >= 32001 && m.floor <= 32021) ? `${m.floor}:${me.gx},${me.gy}` : m.floor;
@@ -2296,8 +2399,8 @@ export class World {
       return;
     }
     const next = step[3];
-    // 去伊拉途中多次进同一张图，标出实际选中的出口，避免把步行村口也标成航班。
-    if ((summit || n.floor === 30016 || (n.floor >= 32001 && n.floor <= 32021)) && m.floor !== n.floor)
+    // 去伊拉途中多次进同一张图，或当前要过同图守门人时，标出实际选中的出口/守门人。
+    if ((summit || next === m.floor || (this.doors?.from === m.floor && this.doors.value?.next === m.floor) || n.floor === 30016 || (n.floor >= 32001 && n.floor <= 32021)) && m.floor !== n.floor)
       this.doors = { from: m.floor, to: n.floor, value: { next, tiles: [[step[1], step[2]]] } };
     if (step[6] === 1) { this.navSay(step); return; }   // 守卫：走到旁边说暗号
     if (step[6] === 2 || step[6] === 3) { this.navTalk(step); return; }   // 传送员、飞机、守门的：走过去跟他说话

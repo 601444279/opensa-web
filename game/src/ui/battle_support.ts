@@ -4,7 +4,7 @@
 //   3. 有人石化、麻痹、睡着（这回合动不了）→ 先解；再解混乱、酒醉、剧毒、中毒等（净化精灵）；
 //   平时不留气，该用就用，没气就算了；野战按比例抽招，Boss 战按战况选招，放之前留够一次补血 / 复活的气。
 // 几个人同一回合下指令时会“登记”给谁补了多少、复活了谁、解了谁，后面的人看到已经有人管了就不重复（老板：几个队友一起给我加血浪费）。
-import { practiceTarget, type Training } from './profession_training.ts';
+import { practiceTarget } from './profession_training.ts';
 import type { Item, Magic, ProSkill } from '../net/status.ts';
 import { trialMeat } from './meat_keep.ts';
 import { has, MT } from './battle_ai.ts';
@@ -247,14 +247,14 @@ function professionAction(no: number, units: SupUnit[], enemies: SupUnit[], skil
     const target = practiceTarget(k);
     return target === 'enemy' || (hard.length >= 2 && (target === 'row' || (target === 'enemies' && k.id !== 72)));
   });
-  return practice(no, units, hard, attacks, mp);
+  return pickProfessionSkill(no, units, hard, attacks, mp);
 }
 
-// 只在普通野战练习。先确定能安全出手的技能，再加权抽一次，避免多学技能改变出手比例。
-function practice(no: number, units: SupUnit[], foes: SupUnit[], skills: (ProSkill | null)[], mp: number, ids?: number[]) {
+// 由调用方按策略排好目标。这里只在可施放的技能中选招，不再判定出手概率。
+export function pickProfessionSkill(no: number, units: SupUnit[], foes: SupUnit[], skills: (ProSkill | null)[], mp: number, ids?: number[]) {
   const me = units.find(u => u.no === no);
   if (!me || me.hp <= 0 || me.flags & (F.DEAD | F.SLEEP | F.STONE | F.PARALYSIS | F.CONFUSION) || !foes.length) return null;
-  const enemy = foes.slice().sort((a,b) => b.hp - a.hp)[0].no;
+  const enemy = foes[0].no;
   const side = no < 10 ? 20 : 21;
   const options = [];
   let total = 0;
@@ -285,7 +285,7 @@ function practice(no: number, units: SupUnit[], foes: SupUnit[], skills: (ProSki
 }
 
 /** 先留复活和补血用气。Boss 优先战术，野战只抽一次出手类别。 */
-export function attackMagic(o: { myNo: number; units: Iterable<SupUnit>; mp: number; magics: (Magic | null)[]; pickEnemy: () => number; noSplash?: boolean; training?: Training; proSkills?: (ProSkill | null)[]; atk?: number }): string | null {
+export function attackMagic(o: { myNo: number; units: Iterable<SupUnit>; mp: number; magics: (Magic | null)[]; pickEnemy: () => number; noSplash?: boolean; proSkills?: (ProSkill | null)[]; atk?: number }): string | null {
   if (!boss && (!wild || o.noSplash)) return null;
   const magics = o.magics.filter((m): m is Magic => !!m && m.field !== 2);
   const cheapest = (ms: Magic[]) => (ms.length ? Math.min(...ms.map(mpCost)) : 0);
@@ -296,14 +296,9 @@ export function attackMagic(o: { myNo: number; units: Iterable<SupUnit>; mp: num
   const alive = units.filter(u => u.no >= enemyLo && u.no < enemyLo + 10 && u.hp > 0 && !(u.flags & F.DEAD));
   if (!boss) {
     if (!alive.length) return null;
-    const plan = o.training;
     const roll = Math.random();
-    if (roll < (plan?.enabled ? .85 : .30)) {
-      return plan?.enabled
-        ? practice(o.myNo, units, alive, o.proSkills ?? [], o.mp - reserve, plan.ids)
-        : professionAction(o.myNo, units, alive, o.proSkills ?? [], o.mp - reserve, o.atk ?? 0);
-    }
-    if (roll >= (plan?.enabled ? .90 : .45)) return null;
+    if (roll < .30) return professionAction(o.myNo, units, alive, o.proSkills ?? [], o.mp - reserve, o.atk ?? 0);
+    if (roll >= .45) return null;
   } else if (o.proSkills?.length && !o.noSplash) {
     const cmd = professionAction(o.myNo, units, alive, o.proSkills, o.mp - reserve, o.atk ?? 0);
     if (cmd) return cmd;

@@ -400,3 +400,77 @@ test('落马标志按有符号数读取，回放骑宠只用于显示，不覆�
     assert.equal(battleMount(s,unit(flag)).slot,-1);
   }
 });
+
+test('满场一级宠，主角或伙伴成功一次后全队停抓，下一场重置', () => {
+  for (const kind of ['train', 'quest', 'dex']) {
+    for (const actor of [0, 1]) {
+      const { units, me, team, history, plan, target } = encounter(80, kind);
+      for (let no = 10; no < 20; no++) units.set(no, { ...target, no, level: 1 });
+      team.helpers.push({ name: '甲', status: status(0) });
+      assert.ok(plan());
+      history.record('BT|a' + actor + '|rA|f0|', units, 0);
+      assert.ok(plan());
+      history.record('BT|a' + actor + '|rA|f1|', units, 0);
+      assert.equal(plan(), undefined);
+      units.delete(10);
+      assert.equal(plan(), undefined);
+      assert.ok(planCatch(units, me, team, new CatchHistory()));
+    }
+  }
+  autoCatch.clearTargets();
+});
+
+test('任务解锁补抓点宠物纳入选要抓的清单，普通号未解锁与已解锁均检查任务与转生条件', () => {
+  const oldTrans = autoCatch.getTrans;
+  const oldHabitats = autoCatch.getHabitats;
+  try {
+    autoCatch.clearTargets();
+    autoCatch.setDex(false);
+
+    // 1. 普通号未解锁（即使 6 转）：补抓点不进清单
+    autoCatch.getTrans = () => 6;
+    autoCatch.getHabitats = () => 0;
+    assert.equal(autoCatch.encountersOf(31705).some(e => e.name === '扬奇洛斯'), false);
+    assert.equal(autoCatch.encountersOf(300).some(e => e.name === '伦迪' || e.name === '固力摩'), false);
+    assert.equal(autoCatch.encountersOf(30015).some(e => e.name === '胖达利'), false);
+
+    // 2. 0 转提前解锁任务：0 转补抓点（五兄弟人龙 bit 8）纳入，1/2 转补抓点因转生不够不纳入且不可抓
+    autoCatch.getTrans = () => 0;
+    autoCatch.getHabitats = () => (1 << 8) | (1 << 1) | (1 << 5);
+    const dragons = autoCatch.encountersOf(31705);
+    for (const name of ['利则诺顿', '扬奇洛斯', '邦浦洛斯', '邦奇诺', '布鲁顿']) {
+      const entry = dragons.find(e => e.name === name);
+      assert.ok(entry, name);
+      assert.equal(entry.lvMin, 1);
+      assert.equal(entry.lvMax, 1);
+    }
+    assert.equal(autoCatch.encountersOf(300).some(e => e.name === '伦迪' || e.name === '固力摩'), false);
+    assert.equal(autoCatch.encountersOf(30015).some(e => e.name === '胖达利'), false);
+    autoCatch.addTarget('伦迪', 101761);
+    assert.equal(autoCatch.wants('伦迪', 101761, 1), false);
+
+    // 3. 1 转 + bit 1：伦迪、固力摩纳入 300 清单，未解锁的普鲁夏（bit 2）不纳入；且伦迪可抓 1 级
+    autoCatch.getTrans = () => 1;
+    autoCatch.getHabitats = () => 1 << 1;
+    const f300 = autoCatch.encountersOf(300);
+    assert.deepEqual(f300.find(e => e.name === '伦迪'), { name: '伦迪', gfx: 101761, lvMin: 1, lvMax: 1 });
+    assert.deepEqual(f300.find(e => e.name === '固力摩'), { name: '固力摩', gfx: 100894, lvMin: 1, lvMax: 1 });
+    assert.equal(f300.some(e => e.name === '普鲁夏'), false);
+    assert.equal(autoCatch.wants('伦迪', 101761, 1), true);
+    assert.equal(autoCatch.wants('伦迪', 101761, 2), false);
+
+    // 4. 2 转 + bit 5：30015 仅纳入已解锁的胖达利，不含未解锁的胖达多（bit 6）和克利多斯（bit 7）
+    autoCatch.getTrans = () => 2;
+    autoCatch.getHabitats = () => 1 << 5;
+    const f30015 = autoCatch.encountersOf(30015);
+    assert.deepEqual(f30015.find(e => e.name === '胖达利'), { name: '胖达利', gfx: 101719, lvMin: 1, lvMax: 1 });
+    assert.equal(f30015.some(e => e.name === '胖达多' || e.name === '克利多斯'), false);
+    autoCatch.addTarget('胖达利', 101719);
+    assert.equal(autoCatch.wants('胖达利', 101719, 1), true);
+  } finally {
+    autoCatch.clearTargets();
+    autoCatch.setDex(false);
+    autoCatch.getTrans = oldTrans;
+    autoCatch.getHabitats = oldHabitats;
+  }
+});

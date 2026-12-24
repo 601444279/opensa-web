@@ -173,7 +173,7 @@ def main(data: Path) -> None:
     if added:
         added_log.write_text("\n".join(added) + "\n", encoding="utf-8")
     if pets:
-        drop_pets(data, pets, keep_original)
+        drop_pets(data, pets, keep_original, items)
     if items:
         drop_items(data, items, keep_original)
     if offpets:
@@ -235,7 +235,7 @@ def _int(b: bytes):
         return None
 
 
-def drop_pets(data: Path, pets: set, keep_original) -> None:
+def drop_pets(data: Path, pets: set, keep_original, items: set) -> None:
     """私服宠物：模板 -> 用它的怪 -> 遇敌组 -> 遇敌表，一层层摘干净（服务端各表的列见 include/enemy.h、encount.h）"""
     # 宠物底表 enemybase1：第 7 列是模板编号
     n_base = _rewrite(data, "enemybase1.txt", keep_original,
@@ -244,7 +244,9 @@ def drop_pets(data: Path, pets: set, keep_original) -> None:
     dead_enemy = set()
 
     def f_enemy(c):
-        if len(c) > 4 and _int(c[4]) in pets:
+        # 偷菜谱的小偷仅用于爱雪大厨事件。保留共用的宠物模板 3042。
+        chef = 21175 in items and c[3:5] == [b"6047", b"3042"]
+        if chef or (len(c) > 4 and _int(c[4]) in pets):
             if _int(c[3]) is not None:
                 dead_enemy.add(_int(c[3]))
             return None

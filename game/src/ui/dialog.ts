@@ -73,11 +73,12 @@ export class DialogUI {
   onSkillGuide = () => {};
 
   show(w: ServerWindow, reply?: DialogUI['onReply']) {
-    if (!w.text && w.type !== WIN.LINEINPUT && w.type !== WIN.PETSELECT) return;   // 登录时服务端会发一个空的公告窗，原版也不显示
+    if (!w.text && w.type !== WIN.LINEINPUT && w.type !== WIN.PETSELECT && w.type !== WIN.SHOWRIDEPET) return;   // 登录时服务端会发一个空的公告窗，原版也不显示
     if (this.special(w)) {
       if (this.talkSpeaker !== null) this.close();
       return;
     }
+    if (!w.text && w.type === WIN.SHOWRIDEPET) return;
     this.talkSpeaker = null;
     this.talkBody = null;
     this.current = w;
@@ -177,7 +178,7 @@ export class DialogUI {
       grade.style.color = growth.grade.color;
       grade.title = gradeTip(growth);
       const mean = document.createElement('small');
-      mean.textContent = `理论成长 ${growth.theoryScore!.toFixed(2)}`;
+      mean.textContent = growth.score != null ? `实际成长 ${growth.score.toFixed(2)}` : `预估成长 ${growth.theoryScore!.toFixed(2)}`;
       card.append(grade, mean);
     };
     if (p.pet?.petId) {

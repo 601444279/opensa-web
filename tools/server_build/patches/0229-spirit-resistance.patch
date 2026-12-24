@@ -1,0 +1,86 @@
+--- a/server/gmsv/battle/battle_magic.c
++++ b/server/gmsv/battle/battle_magic.c
+@@ -2066,15 +2066,13 @@
+     status = i;
+     break;
+   }
+-  /* Legacy magic.txt labels differ from MagicStatus. Use the numeric spell
+-     identity for virtual enemy casts only. */
+-  if (status<0 && CHAR_getInt(char_index,CHAR_WHICHTYPE)==CHAR_TYPEENEMY) {
+-    int id=MAGIC_getInt(magic_index,MAGIC_ID);
+-    if (id==392 || id==393 || id==460 || id==461) status=1;
++  /* magic.txt uses GBK short names. Keep the native names above, too. */
++  if (!strcmp(buf1, "\xC4\xA7\xBF\xB9")) status = 1; /* 魔抗 */
+ #ifdef _MAGICSTAUTS_RESIST
+-    if (id>=417 && id<=422) status=5-(id-417)%3;
+-#endif
+-  }
++  if (!strcmp(buf1, "\xBB\xF0\xBF\xB9")) status = 3; /* 火抗 */
++  if (!strcmp(buf1, "\xB5\xE7\xBF\xB9")) status = 4; /* 电抗 */
++  if (!strcmp(buf1, "\xB1\xF9\xBF\xB9")) status = 5; /* 冰抗 */
++#endif
+   if (status<0 || status>=MAXSTATUSTYPE)
+     return FALSE;
+   if (getStringFromIndexWithDelim(magicarg, "|", 2, buf1, sizeof(buf1)) ==
+@@ -2089,7 +2087,7 @@
+   if (getStringFromIndexWithDelim(magicarg, "|", 4, buf1, sizeof(buf1)) ==
+       FALSE)
+     return FALSE;
+-  if (strstr(buf1, "单") != 0) {
++  if (!strcmp(buf1, "\xB5\xA5") || !strcmp(buf1, "单")) {
+     if (toNo >= 20)
+       return FALSE;
+   }
+@@ -3965,16 +3963,17 @@
+   }
+ 
+   if (magic_type == 2) {
+-    proficiency = CHAR_getWorkInt(attackindex, CHAR_WORK_T_PROFICIENCY);
+-    resist = CHAR_getWorkInt(defindex, CHAR_WORK_T_RESIST);
++    spirit = 0;
++    proficiency = CHAR_getWorkInt(attackindex, CHAR_WORK_I_PROFICIENCY);
++    resist = CHAR_getWorkInt(defindex, CHAR_WORK_I_RESIST);
+ #ifdef _EQUIT_RESIST
+     suit = CHAR_getWorkInt(defindex, CHAR_WORK_I_SUIT) +
+-           CHAR_getWorkInt(defindex, CHAR_WORKEQUITTHUNDER);
++           CHAR_getWorkInt(defindex, CHAR_WORKEQUITICE);
+ #else
+     suit = CHAR_getWorkInt(defindex, CHAR_WORK_I_SUIT);
+ #endif
+ #ifdef _MAGICSTAUTS_RESIST
+-    if (CHAR_getWorkInt(defindex, CHAR_MAGICTHUNDER) > 0)
++    if (CHAR_getWorkInt(defindex, CHAR_MAGICICE) > 0)
+       spirit = CHAR_getWorkInt(defindex, CHAR_OTHERSTATUSNUMS);
+ #endif
+   }
+@@ -3985,16 +3984,17 @@
+     magic_type = 3;
+   }
+   if (magic_type == 3) {
+-    proficiency = CHAR_getWorkInt(attackindex, CHAR_WORK_I_PROFICIENCY);
+-    resist = CHAR_getWorkInt(defindex, CHAR_WORK_I_RESIST);
++    spirit = 0;
++    proficiency = CHAR_getWorkInt(attackindex, CHAR_WORK_T_PROFICIENCY);
++    resist = CHAR_getWorkInt(defindex, CHAR_WORK_T_RESIST);
+ #ifdef _EQUIT_RESIST
+     suit = CHAR_getWorkInt(defindex, CHAR_WORK_T_SUIT) +
+-           CHAR_getWorkInt(defindex, CHAR_WORKEQUITICE);
++           CHAR_getWorkInt(defindex, CHAR_WORKEQUITTHUNDER);
+ #else
+     suit = CHAR_getWorkInt(defindex, CHAR_WORK_T_SUIT);
+ #endif
+ #ifdef _MAGICSTAUTS_RESIST
+-    if (CHAR_getWorkInt(defindex, CHAR_MAGICICE) > 0)
++    if (CHAR_getWorkInt(defindex, CHAR_MAGICTHUNDER) > 0)
+       spirit = CHAR_getWorkInt(defindex, CHAR_OTHERSTATUSNUMS);
+ #endif
+   }
+@@ -4142,7 +4142,7 @@
+   }
+   if (charType == CHAR_TYPEPLAYER) {
+     fLuck = (float)CHAR_getInt(def_index, CHAR_LUCK) * 3;
+-    if (magic_type != 0) {
++    if (magic_type > 0) {
+       fResist = (float)(CHAR_getWorkInt(def_index,
+                                         CHAR_WORK_F_RESIST + magic_type - 1)) *
+                 0.5;

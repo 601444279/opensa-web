@@ -534,7 +534,7 @@ for (const id of [91, 92, 93, 94, 95]) habitats.set(id, [0, '五兄弟中任选�
 
 const specialNames = new Set([...SP.wild, ...SP.bonus, '史卡皮克']);
 let spCount = 0;
-// 12-17 官服送的宠（tools/server_build/official_gifts.py）：来吉卡、环岛和游乐场积分兑换、圣兽。官服内容，不受开关管
+// 12-17 官服送的宠（tools/server_build/official_gifts.py）：来吉卡、签到和游乐场积分兑换、圣兽。官服内容，不受开关管
 const OG = JSON.parse(execFileSync('python3', [resolve(ROOT, 'tools/server_build/official_gifts.py'), '--names'], { encoding: 'utf-8' }));
 const ogVillage = mapNames.get(OG.exchanger[0]) ?? `地图 ${OG.exchanger[0]}`;
 const ogTrialMap = mapNames.get(OG.trialFl) ?? `地图 ${OG.trialFl}`;
@@ -551,16 +551,17 @@ const rewards = new Map([
 const earlyGifts = new Set([729, 730, 788, 805, 813, 905, 914, 981, 982, 983, 984, 1042]);
 const catchTrans = new Map();
 for (const [trans, ids] of [
-  [1, [160, 727, 728, 729, 730, 742, 750, 751, 756, 765, 766, 767,
-    779, 787, 788, 789, 790, 791, 797, 798, 801, 802, 803, 804,
-    805, 806, 815, 816, 817, 818, 819, 957, 958, 959, 960, 981,
+  [1, [122, 160, 727, 728, 729, 730, 750, 751, 756, 765, 767, 779,
+    787, 788, 789, 790, 791, 797, 798, 801, 802, 803, 804, 805,
+    806, 815, 816, 817, 818, 819, 957, 958, 959, 960, 969, 981,
     982, 983, 984, 1066, 1069, 1073, 1074, 1079, 1080, 1081, 1087, 1100,
     1111, 1112]],
-  [2, [35, 37, 38, 121, 122, 127, 128, 796, 811, 1052, 1053, 1054,
-    1055, 1068, 1088, 1089, 1090, 1097, 1098, 1109, 1114, 1118]],
-  [3, [133, 134, 768, 812, 814, 820, 1065, 1067, 1083, 1084, 1091, 1092,
-    1105, 1110, 1116, 1117, 2448, 2449, 2455, 2456]],
-  [4, [148, 149, 176, 177, 1070, 1113, 1119, 1147, 3030, 3031, 125, 126, 755, 1095, 1096]],
+  [2, [35, 37, 38, 121, 127, 128, 766, 796, 811, 1053, 1054, 1065,
+    1068, 1088, 1089, 1090, 1097, 1098, 1109, 1114, 1117, 1118]],
+  [3, [133, 768, 812, 814, 820, 1052, 1055, 1067, 1083, 1084, 1091, 1092,
+    1096, 1105, 1110, 1116, 2448, 2449, 2455, 2456]],
+  [4, [125, 126, 134, 148, 149, 176, 177, 755, 1070, 1095, 1113, 1119,
+    1147, 3030, 3031]],
   [5, [80, 89, 117, 119, 120, 129, 179, 3028]],
   [6, [118, 145, 146, 3029, 203]],
 ]) for (const no of ids) catchTrans.set(no, trans);
@@ -654,7 +655,7 @@ for (const [k, b] of petByKey) {
       if (o.kind === 'card') {
         addHow(b.no, { kind: 'npc', source: '来吉卡', trans: o.trans, axe: o.axe || undefined, text: `野外可捕捉怪不限等级，有机会掉通用来吉卡。通用卡${o.series ? "或旧" + o.series + "卡" : ""}拿到${ogVillage}「神社交换所」混抽，普通抽取七成是1级宠，三成是装备（${CN_TRANS[o.trans]}转起${o.axe ? "，需曾获得「很钝的斧」，解锁后永久有效" : ""}）`, fl: OG.exchanger[0], x: OG.exchanger[1], y: OG.exchanger[2] });
       } else if (o.kind === 'lot') {
-        addHow(b.no, { kind: 'npc', source: '神社积分抽奖', trans: o.trans, text: `萨村（110,28）签到领积分，神社（62,92）20分一抽，${CN_TRANS[o.trans]}转起可抽到这只。仍有缺项时最多5抽补一只新宠或一件新装备。旧「${o.name}」仍可用。`, fl: OG.exchanger[0], x: OG.exchanger[1], y: OG.exchanger[2] });
+        addHow(b.no, { kind: 'npc', source: '神社积分抽奖', trans: o.trans, text: `萨村（110,28）签到领积分，神社（62,92）20分一抽，${CN_TRANS[o.trans]}转起可抽到这只。仍有缺项时最多5抽补一只新宠或一件新装备。${o.name ? `旧「${o.name}」仍可用。` : ""}`, fl: OG.exchanger[0], x: OG.exchanger[1], y: OG.exchanger[2] });
       } else if (b.no === 777) {
         addHow(b.no, { kind: 'npc', source: '使者赠送', trans: 5, text: '五转及以上、人物达到135级，找精灵王的使者（35,13）领取一次。留一个宠物空位，旧版已领不重复发放', fl: OG.trialFl, x: OG.messenger[0], y: OG.messenger[1] });
       } else if (o.kind === 'beast') {

@@ -11,6 +11,14 @@ import { petElements } from './pet_elements.ts';
 //   目标除了单位编号 0~19，还有 20 = 0~9 号这一边全体、21 = 10~19 号那一边全体、22 = 场上所有人、23~26 = 某一排。
 //   一方全倒或收到 BU 就算结束，客户端发 EO 告诉服务端"我离开战斗了"（battle_proc.cpp 里的 lssproto_EO_send）。
 import { loadSpr as sprData } from '../sprites.ts';
+
+// 旧高清包有三套发色在同一朝向的七帧叠了黄发，只给这些帧取原图。
+export function battleFrameUrl(bmp: number) {
+  const offset = bmp - 17970;
+  const frame = offset % 1528;
+  const original = offset >= 0 && offset < 3 * 1528 && (frame === 0 || (frame >= 11 && frame <= 16));
+  return `/api/gfx/${bmp}.png${original ? '?orig=1' : ''}`;
+}
 import { aiMode } from './ai_mode.ts';
 import { idle } from './idle.ts';
 import { autoCatch, estimateCatch } from './auto_catch.ts';
@@ -24,7 +32,6 @@ import { imgButton, LH, LW, meta, pic, place, showBottomLine, U, uiUrl } from '.
 import type { ImgButton } from './skin.ts';
 import type { Item, PetSkill, StatusStore } from '../net/status.ts';
 import { tacticCommand } from './tactics.ts';
-import { trainingFor } from './training_store.ts';
 import type { ProfessionUI } from './profession.ts';
 import type { BattleResult } from '../net/session.ts';
 import { Actor, ANIM, RASTER_TBL, Stage } from './battle_movie.ts';
@@ -41,7 +48,7 @@ export interface BattleUnit {
 }
 
 /** 战斗文字的一条：攻击类单独记（横幅上好合并），其它整句 */
-type BannerItem = { kind: 'text'; text: string; short?: string; spell?: string } | { kind: 'hit'; atks: string[]; verb: string; tgt: string; dmgs: number[]; down: boolean };
+type BannerItem = { kind: 'text'; text: string; short?: string; spell?: string; instant?: boolean } | { kind: 'hit'; atks: string[]; verb: string; tgt: string; dmgs: number[]; down: boolean };
 const SIDE_OFFSET = 10;            // 服务端 battle.h：编号 0~9 是我方（0~4 人，5~9 宠物），10~19 是敌方
 const BC_FLG_DEAD = 1 << 1;
 const BC_NO_CAPTURE = 0x80000000;  // 0138：同名同造型的任务怪和野生宠也能区分
@@ -127,7 +134,7 @@ export class CatchHistory {
       const u = units.get(hex(target));
       if (!u) continue;
       if (ok === '0') this.failures.set(u.no, (this.failures.get(u.no) ?? 0) + 1);
-      else if (autoCatch.hasTarget(u.name, u.gfx)) this.caught = true;
+      else if (u.level === 1 || autoCatch.hasTarget(u.name, u.gfx)) this.caught = true;
     }
   }
 }
@@ -276,6 +283,13 @@ export function battlePos(no: number): [number, number] {
 /** 双方站定后到第一回合之间至少停多久（毫秒），倍速再高也不短于它 */
 const SETTLE_MIN_MS = 800;
 const GROUND_BOX = { X0: -240, Y0: -160, W: 1200, H: 800, K: 2 } as const;
+/** 场地属性图标（BV|编号|属性：1 地 2 水 3 火 4 风）：优先用 40×40 大图 25132~25135，缺图时退回宠物属性大图标 */
+const FIELD_ATTR: Record<number, { name: string; icon: number; fallback: number }> = {
+  1: { name: '地', icon: 25132, fallback: 25120 },
+  2: { name: '水', icon: 25133, fallback: 25123 },
+  3: { name: '火', icon: 25134, fallback: 25126 },
+  4: { name: '风', icon: 25135, fallback: 25129 },
+};
 interface UnitEl { root: HTMLDivElement; body: HTMLImageElement; hp: HTMLDivElement; rhp: HTMLDivElement; no: HTMLImageElement; gfx: number; bmp: number; actor: Actor; drawnLife?: number; x?: number; y?: number; z?: number; hidden?: boolean }
 
 /** 战斗里单位和特效的帧图：下好、解码好才换上去（没好之前接着画上一帧，图和位置都不动）。
@@ -295,7 +309,7 @@ function loadImg(bmp: number) {
     }, failed);
   };
   im.onerror = failed;
-  im.src = `/api/gfx/${bmp}.png`;
+  im.src = battleFrameUrl(bmp);
 }
 /** 单位一进场就把它朝着的方向上所有动作的帧都先下好 */
 function preloadUnit(d: SprJson, dir: number) {
@@ -395,6 +409,8 @@ export class BattleUI {
   private groundReady: Promise<void> = Promise.resolve();
   /** 开场切场（地图碎块掉下去、战场碎块掉下来）还在放：这时不处理服务端消息（原版 BATTLE_SUBPROC_IN_PRODUCE 放完才收 BC） */
   private introPlaying = false;
+  /** 开场进场等待每场只触发一次，避免首回合 BA 到达前重复延迟 */
+  private introHeld = false;
   /** 双方走进场、站定之前不处理后面的消息（第一条 BA，也就是第一回合下指令），到这个时间（performance.now）为止 */
   private holdUntil = 0;
   private holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -403,7 +419,12 @@ export class BattleUI {
   private unitEls = new Map<number, UnitEl>();
   private animRaf: number | null = null;
   backgroundStep() {
-    if (this.active && !this.ending) this.advanceStage(true);
+    if (!this.active || this.ending) return;
+    if (!this.introPlaying && this.holdUntil && performance.now() >= this.holdUntil) {
+      this.releaseIntroHold();
+      this.pump();
+    }
+    this.advanceStage(true);
   }
   /** 演出舞台（battle_movie.ts，照原版 oft.cpp）：单位的位置、动作都在里面一拍一拍推进（一拍 = 原版 16 毫秒 ÷ 战斗速度） */
   private stage!: Stage;
@@ -426,6 +447,8 @@ export class BattleUI {
   private lastTextTick = 0;
   private effBox!: HTMLDivElement;
   private effEls = new Map<Effect, HTMLElement>();
+  private fieldAttr!: HTMLDivElement;
+  private drawnField = -1;
 
   private bar: HTMLDivElement;
   private sub: HTMLDivElement;
@@ -522,6 +545,8 @@ export class BattleUI {
     this.ground.after(this.quakeCv);
     this.fieldBox = el('bfield', this.root);
     this.effBox = el('beff', this.root);
+    this.fieldAttr = el('bfield-attr', this.root);
+    this.fieldAttr.hidden = true;
     this.newStage();
     this.tip = el('tip', this.root);
     this.bar = el('cmds', this.root);
@@ -636,7 +661,7 @@ export class BattleUI {
       const img = (bmp: number) => {
         let p = imgs.get(bmp);
         if (!p) {
-          p = new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = `/api/gfx/${bmp}.png`; });
+          p = new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = battleFrameUrl(bmp); });
           imgs.set(bmp, p);
         }
         return p;
@@ -707,7 +732,17 @@ export class BattleUI {
     const id = this.battleId;
     return new Promise<void>((resolve) => {
       let t0 = performance.now();
-      const end = () => { document.removeEventListener('visibilitychange', end); cv.remove(); resolve(); };
+      let ended = false;
+      const end = () => {
+        if (ended) return;
+        ended = true;
+        clearTimeout(guard);
+        document.removeEventListener('visibilitychange', end);
+        cv.remove();
+        resolve();
+      };
+      // 窗口被遮挡或浏览器节流 rAF 时兜底放行，避免 introPlaying 长期阻塞首回合 BA
+      const guard = setTimeout(end, Math.max(4000, Math.ceil(battleSpeed.ms(260) + 2000)));
       document.addEventListener('visibilitychange', end);
       const stepOne = () => {
         if (started < 64) {
@@ -798,7 +833,7 @@ export class BattleUI {
     this.stage = new Stage({
       sound: (n) => this.onSeNo(n),
       // 每条指令开演时才写战斗记录，不提前剧透后面的结果
-      other: (tag, parts) => { const l = [tag, ...parts].join('|'); if (tag === 'B+' || tag === 'BH' || tag === 'BB' || tag === 'BO' || tag === 'BY' || tag === 'BI') this.logAttacks(l); else this.movie(l); },
+      other: (tag, parts) => { const l = [tag, ...parts].join('|'); if (['Bh', 'Bp', 'Bf', 'Bb', 'Bd'].includes(tag)) this.logSkillHits(tag, parts); else if (tag === 'B+' || tag === 'BH' || tag === 'BB' || tag === 'BO' || tag === 'BY' || tag === 'BI') this.logAttacks(l); else this.movie(l); },
       gfx: (no, g) => {   // BN 换装备换了造型：直接换图，不重建单位
         const u = this.units.get(no); if (u) u.gfx = g;
         const ue = this.unitEls.get(no); if (!ue) return;
@@ -821,6 +856,7 @@ export class BattleUI {
       preloadImg: loadImg,
       imgReady: bmp => imgReady.has(bmp),
       bgm: (no) => this.onBgm(no),
+      field: () => this.drawFieldAttr(),
     });
     this.queue = []; this.lastTick = 0; this.lastTextTick = 0;
     for (const el of this.effEls.values()) el.remove();
@@ -897,12 +933,47 @@ export class BattleUI {
     this.onSound('battleStart');
     this.resultBox.hidden = true;
     this.log(aiMode.on ? '自动战斗 · '+plans[battleKind.plan] : '遇到敌人了！');
-    this.holdUntil = 0; clearTimeout(this.holdTimer);
+    this.introHeld = false;
+    this.releaseIntroHold();
+    this.drawnField = -1;
+    this.drawFieldAttr();
     this.introPlaying = true;
     this.root.classList.add('entering');
     const id = this.battleId;
     void this.inProduce().then(() => { if (id !== this.battleId) return; this.introPlaying = false; this.pump(); });
     this.render();
+  }
+
+  private releaseIntroHold() {
+    clearTimeout(this.holdTimer);
+    this.holdTimer = undefined;
+    this.holdUntil = 0;
+    this.root?.classList?.remove('entering');
+  }
+
+  private drawFieldAttr() {
+    if (!this.fieldAttr) return;
+    const attr = this.stage?.field ?? 0;
+    const show = this.active && !this.ending && !!FIELD_ATTR[attr];
+    const key = show ? attr : 0;
+    if (key === this.drawnField) return;
+    this.drawnField = key;
+    if (!show) {
+      this.fieldAttr.hidden = true;
+      this.fieldAttr.replaceChildren();
+      delete this.fieldAttr.dataset.attr;
+      return;
+    }
+    const info = FIELD_ATTR[attr];
+    const iconId = meta(info.icon) ? info.icon : info.fallback;
+    const im = document.createElement('img');
+    im.src = uiUrl(iconId);
+    im.alt = `${info.name}属性`;
+    im.draggable = false;
+    this.fieldAttr.dataset.attr = String(attr);
+    this.fieldAttr.title = `场地属性：${info.name}`;
+    this.fieldAttr.replaceChildren(im);
+    this.fieldAttr.hidden = false;
   }
 
   /** 服务端发来的一行战斗消息 */
@@ -918,7 +989,18 @@ export class BattleUI {
       if (this.introPlaying) return;
       // 双方还在走进场、或刚站定：先别处理第一回合（BA 一到 AI 就下指令，没看清就开打了）
       const wait = this.holdUntil - performance.now();
-      if (wait > 0) return;   // 到点 holdTimer 会再叫 pump
+      if (wait > 0) {
+        if (!this.holdTimer) {
+          const id = this.battleId;
+          this.holdTimer = setTimeout(() => {
+            if (id !== this.battleId) return;
+            this.releaseIntroHold();
+            this.pump();
+          }, Math.ceil(wait));
+        }
+        return;   // 到点 holdTimer 会再叫 pump
+      }
+      if (this.holdUntil) this.releaseIntroHold();
       this.process(this.queue.shift()!);
     }
   }
@@ -936,9 +1018,12 @@ export class BattleUI {
       // 自己的宠物不在场上了（被打飞、跑掉、被偷走，或开战时耐久力 0 没上场）：服务端已经把出战取消了（CHAR_DEFAULTPET = -1）
       // 但不另外通知客户端。原版在宠物离场的演出里自己把 pc.battlePetNo 改成 -1（oft.cpp monster() case 11/89/96），这里照样改，
       // 不然宠物窗还写“出战中”，下一场宠物却不出来。
-      if (this.status && this.status.battlePet >= 0 && !this.units.has(this.myNo + 5)) {
-        if (!prev.size) this.log(`${this.status.pets[this.status.battlePet]?.freeName || this.status.pets[this.status.battlePet]?.name || '宠物'} 没有上场（耐久力为 0 或不能出战）`);
-        this.status.battlePet = -1;
+      // 战场位置属于主角，即使手动指令已经切换给伙伴。
+      const owner = this.status;
+      if (owner && owner.battlePet >= 0 && !this.units.has(this.myNo + 5)) {
+        const missing = owner.pets[owner.battlePet];
+        if (!prev.size) this.log(`${missing?.freeName || missing?.name || '宠物'} 没有上场（耐久力为 0 或不能出战）`);
+        owner.battlePet = -1;
       }
       for (const [no, u] of this.units) {
         const old = prev.get(no);
@@ -965,6 +1050,7 @@ export class BattleUI {
       const p = line.split('|');
       const done = hex(p[1]), turn = hex(p[2]);
       if (turn !== this.turn && !this.ending) {
+        if (this.turn < 0) this.releaseIntroHold();
         this.turn = turn;
         beginSupportTurn(turn);
         this.bLine?.querySelectorAll('.spell').forEach(row => row.remove());
@@ -986,9 +1072,11 @@ export class BattleUI {
       this.finish();
     } else if (/^[Bb][A-Za-z!#$%+]$/.test(tag)) {   // 其余 B 开头的都是演出串（以前只认 BH 等几种开头，BB、BY、BL、BK 开头的整串会被漏掉）
       (this.catches ??= new CatchHistory()).record(line, this.units, this.myNo);
+      const id = this.battleId;
       const played = this.stage.play(line);
       this.render();   // 先开演再重画：演出时血条收起
       void played.then(() => {
+        if (id !== this.battleId) return;
         // 自己逃掉了：服务端不再发别的，演完跑出画面就收场（原版 action_inf = 2）
         if (this.escapedSelf) { this.escapedSelf = false; this.finish(); return; }
         this.render(); this.pump();
@@ -1039,11 +1127,12 @@ export class BattleUI {
 
   /** 宠物不听指挥（原版 oft.cpp ATT_NIX → 动作 90）：头上冒紫色“No!”（CG_ICON_NO 26509，set_damage_num(a0, 18, -64)：
    *  先往上弹、落回，再停 60 帧消失），同时照 pet_nix_tbl 左右扭头：右转 1 格停 13 帧、转回停 5 帧、左转 1 格停 13 帧、转回停 5 帧，来回两遍共 72 帧。
-   *  没有文字提示。卡片每次重画都会重建，所以按时间算该朝哪边，render() 里接着放。 */
+   *  同步写入战报。卡片每次重画都会重建，所以按时间算该朝哪边，render() 里接着放。 */
   private nix = new Map<number, number>();
   /** 鼠标正指着的单位（底部那行跟着血量刷新） */
   private hoverNo = -1;
   private startNix(no: number) {
+    this.log(`${this.name(no)} 不听指挥`);
     this.nix.set(no, performance.now());
     this.render();
   }
@@ -1062,6 +1151,7 @@ export class BattleUI {
       this.advanceStage(false);
       this.draw();
     }
+    this.drawFieldAttr();
     this.requestFrame();
   };
 
@@ -1102,6 +1192,7 @@ export class BattleUI {
       el.style.left = `calc(50% + var(--u, 1px) * ${x - 360})`; el.style.top = `calc(50% + var(--u, 1px) * ${y - 240})`;
     };
     const st = this.stage;
+    this.drawFieldAttr();
     this.drawQuake();
     // 地震时（还有 148~150 号战场一直）单位按自己的纵坐标上下错开（原版 set_raster_pos）；跟着单位的特效一起错开
     const wave = st.quaking || this.waveMap();
@@ -1126,7 +1217,7 @@ export class BattleUI {
         const st = ue.body.style;
         st.left = `calc(var(--u, 1px) * ${fr.ox + (fr.dx ?? 0)})`; st.top = `calc(var(--u, 1px) * ${fr.oy + (fr.dy ?? 0)})`;
         st.width = `calc(var(--u, 1px) * ${fr.w})`; st.height = `calc(var(--u, 1px) * ${fr.h})`;
-        ue.body.src = `/api/gfx/${fr.bmp}.png`;
+        ue.body.src = battleFrameUrl(fr.bmp);
       }
     }
     // 飘字：伤害数字（原版字体，颜色照调色板）、Miss/Guard/Counter 字图、打中火花
@@ -1163,7 +1254,7 @@ export class BattleUI {
         if (f && im.dataset.img !== String(f.bmp) && !imgReady.has(f.bmp)) loadImg(f.bmp);
         else if (f && im.dataset.img !== String(f.bmp)) {
           im.dataset.img = String(f.bmp);
-          im.src = `/api/gfx/${f.bmp}.png`;
+          im.src = battleFrameUrl(f.bmp);
           im.style.marginLeft = `calc(var(--u, 1px) * ${f.ox + (f.dx ?? 0)})`; im.style.marginTop = `calc(var(--u, 1px) * ${f.oy + (f.dy ?? 0)})`;
           im.style.width = `calc(var(--u, 1px) * ${f.w})`; im.style.height = `calc(var(--u, 1px) * ${f.h})`;
         }
@@ -1175,7 +1266,7 @@ export class BattleUI {
         el.dataset.img = String(g);
         void sprData(g).then((d) => {
           const f = d?.still; if (!f || im.dataset.img !== String(g)) return;
-          im.src = `/api/gfx/${f.bmp}.png`;
+          im.src = battleFrameUrl(f.bmp);
           im.style.marginLeft = `calc(var(--u, 1px) * ${f.ox})`; im.style.marginTop = `calc(var(--u, 1px) * ${f.oy})`;
           im.style.width = `calc(var(--u, 1px) * ${f.w})`; im.style.height = `calc(var(--u, 1px) * ${f.h})`;
         });
@@ -1257,13 +1348,18 @@ export class BattleUI {
       // 原版走完进场（VCT_NO_APPEAR）才进指令阶段：走的这段时间不出指令石板、倒计时和血条。
       // 走完再站一会儿才开第一回合（老板 12-11：“战斗开始还没看清直接就开干了”）：至少 0.8 秒，1 倍时 60 拍（0.96 秒）；
       // 手动、AI 自动、原地挂机都一样（pump 里第一条 BA 等到这时才处理）
-      this.root.classList.add('entering');
-      if (!this.holdUntil) {
-        const wait = battleSpeed.ms(42) + Math.max(SETTLE_MIN_MS, battleSpeed.ms(60));
+      if (!this.introHeld) {
+        this.root.classList.add('entering');
+        this.introHeld = true;
+        const wait = Math.ceil(battleSpeed.ms(42) + Math.max(SETTLE_MIN_MS, battleSpeed.ms(60)));
         this.holdUntil = performance.now() + wait;
         const id = this.battleId;
         clearTimeout(this.holdTimer);
-        this.holdTimer = setTimeout(() => { if (id !== this.battleId) return; this.root.classList.remove('entering'); this.pump(); }, wait);
+        this.holdTimer = setTimeout(() => {
+          if (id !== this.battleId) return;
+          this.releaseIntroHold();
+          this.pump();
+        }, wait);
       }
       root.animate([{ transform: `translate(calc(var(--u, 1px) * ${off}), calc(var(--u, 1px) * ${off}))` }, { transform: 'none' }], { duration: battleSpeed.ms(42), easing: 'ease-out' });
     }
@@ -1288,6 +1384,21 @@ export class BattleUI {
   private movie(line: string) {
     const p = line.split('|');
     for (let i = 0; i < p.length; i++) {
+      // 这些指令不占动画时间，同一拍的动作合在一行，战报仍逐人记录。
+      if (['bg', 'bn', 'bt'].includes(p[i]) && /^[0-9a-f]+$/i.test(p[i + 1])) {
+        const action = p[i] === 'bg' ? '防御' : p[i] === 'bt' ? '蓄力' : '未行动';
+        this.addEntry({ kind: 'text', text: `${this.name(hex(p[i + 1]))} ${action}`, instant: true });
+        continue;
+      }
+      if (p[i] === 'Bc' && p[i + 1]?.startsWith('a')) {
+        this.log(`${this.name(hex(p[i + 1].slice(1)))} 骑上了宠物`);
+        continue;
+      }
+      if (p[i] === 'Ba') {
+        const state = hex(p[i + 2]);
+        this.log(state < 2 ? '结界解除了' : '结界展开了');
+        continue;
+      }
       // 捕捉：BT|a出手|r目标|f1|（f1 成功，battle_event.c 的 BATTLE_Capture）
       if (p[i] === 'BT' && p[i + 1]?.[0] === 'a') {
         const who = hex(p[i + 1].slice(1)), tgt = hex(p[i + 2]?.slice(1)), ok = p[i + 3] === 'f1';
@@ -1317,6 +1428,18 @@ export class BattleUI {
       if (p[i] === 'BL' && p[i + 1]?.[0] === 'r') { this.log(`${this.name(hex(p[i + 1].slice(1)))} 复活了`); continue; }
       // 文字：BK|一行\t一行…（“装备受到损伤”“使用××不成功”这类，画面右上也开框）
       if (p[i] === 'BK') { this.log((p[i + 1] ?? '').split('\t').filter((x) => x).join(' ')); continue; }
+      // 0238 在消耗前保存道具名，随实际演出发送，避免背包格已清空或换位。
+      if (p[i] === 'Bz' && /^a[0-9A-F]+$/.test(p[i + 1]) && p[i + 2]?.startsWith('i:')) {
+        const item = /^i:([0-9A-F]+):(.+)$/.exec(p[i + 2]);
+        if (item) {
+          const no = hex(p[i + 1].slice(1)), target = hex(item[1]), spell = item[2];
+          const to = target === no ? '自己' : target < 20 ? this.name(target) :
+            target === 22 ? '全场' : target === 20 || target === 21 ?
+              ((target === 20) === (this.myNo < SIDE_OFFSET) ? '我方全体' : '敌方全体') : '';
+          this.addEntry({ kind: 'text', text: `${this.name(no)} ${to ? '对' + to : ''}使用 ${spell}`, spell });
+          continue;
+        }
+      }
       // 0189 按实际出手发一次名字，后面的特效可能有多段，也可能由道具触发。
       if (p[i] === 'Bz' && /^a[0-9A-F]+$/.test(p[i + 1]) && /^[pms]:./.test(p[i + 2])) {
         const label = p[i + 2], spell = label.slice(2);
@@ -1367,9 +1490,16 @@ export class BattleUI {
         const stat = ['', '', '', '回避', '攻', '防', '敏'][sub];
         if (sub === 3) this.log(`${this.name(tgt)} 回避 ${v >= 0 ? '上升' : '下降'}`);
         else if (stat) this.log(`${this.name(tgt)} ${stat} ${v >= 0 ? '上升' : '下降'}${v}%`);
-        else if (kind === '耐久力' && sub === 1 && !v && p[i + 5]?.startsWith('p') && hex(p[i + 5].slice(1)) > 0)
-          this.log(`${this.name(tgt)} 的骑宠 耐久力 +${hex(p[i + 5].slice(1))}`);
-        else this.log(`${this.name(tgt)} ${kind} ${sub === 0 ? '-' : '+'}${Math.abs(v)}`);
+        else {
+          const mount = kind === '耐久力' && p[i + 5]?.startsWith('p') ? hex(p[i + 5].slice(1)) : 0;
+          const mp = sub === 2 && p[i + 6]?.startsWith('m') ? hex(p[i + 6].slice(1)) | 0 : 0;
+          const sign = sub === 0 || v < 0 ? '-' : '+';
+          const changes = [];
+          if (v || (!mount && !mp)) changes.push(`${kind} ${sign}${Math.abs(v)}`);
+          if (mount) changes.push(`骑宠耐久力 ${sign}${mount}`);
+          if (mp) changes.push(`气力 ${mp > 0 ? '+' : ''}${mp}`);
+          this.log(`${this.name(tgt)} ${changes.join('，')}`);
+        }
         continue;
       }
       // 换宠物：BS|s主人|f0 收回；BS|s主人|f1|g造型|l等级|h血|名字|m最大血 派出
@@ -1385,6 +1515,30 @@ export class BattleUI {
         continue;
       }
     }
+  }
+
+  // 将物件编号、护卫和溅射记录转成普通技能命中，复用反弹、护盾、吸收的日志。
+  private logSkillHits(tag: string, parts: string[]) {
+    if (!parts[0]?.startsWith('a')) return;
+    const hits = ['B+', parts[0]];
+    for (let i = 1; i < parts.length; i++) {
+      if (!parts[i].startsWith('r')) continue;
+      const flag = i + (tag === 'Bb' ? 2 : 1);
+      if (!parts[flag]?.startsWith('f') || !parts[flag+1]?.startsWith('d')) continue;
+      const guard = tag === 'Bb' && parts[flag+4]?.startsWith('g') ? parts[flag+4] : null;
+      const target = parts[i];
+      if (tag === 'Bd') {
+        const name = this.name(hex(target.slice(1)));
+        this.logHit([name], '剧毒发作', name, hex(parts[flag+1].slice(1)), true);
+        return;
+      }
+      hits.push(target, guard ? 'f' + (hex(parts[flag].slice(1)) | 0x200).toString(16) : parts[flag], parts[flag+1]);
+      if (guard) hits.push(guard);
+    }
+    if (hits.length > 2) this.logAttacks(hits.join('|') + '|FF|');
+    const j = parts.find(x => x.startsWith('j'));
+    if (j && tag === 'Bh') this.log(`${this.name(hex(parts[0].slice(1)))} 吸收了 ${hex(j.slice(1))} 点体力`);
+    if (j && tag === 'Bp' && hits[2]) this.log(`${this.name(hex(hits[2].slice(1)))} 损失了 ${hex(j.slice(1))} 点气力`);
   }
 
   /** 攻击写进战斗记录（演出由 battle_movie.ts 放）：BH|a攻击者|r目标|f标志|d伤害|p宠物伤害|…|FF；
@@ -1413,7 +1567,11 @@ export class BattleUI {
       let last = atk;
       for (let j = i + (tag === 'BB' ? 2 : 1); j < p.length && p[j] !== 'FF' && p[j] !== tag; j++) {
         if (p[j][0] !== 'r') { if (/^[a-z]/.test(p[j])) continue; break; }   // p、g（属性强化带的技能号）这些跳过
-        const tgt = hex(p[j].slice(1)), f = hex(p[j + 1]?.slice(1) ?? '0'), d = p[j + 2] ?? '';
+        const original = hex(p[j].slice(1)), f = hex(p[j + 1]?.slice(1) ?? '0'), d = p[j + 2] ?? '';
+        const guard = p[j + 3]?.startsWith('p') ? p[j + 4] : p[j + 3];
+        const cover = (f & 0x200) && guard?.startsWith('g') ? hex(guard.slice(1)) : 255;
+        const tgt = cover < 20 ? cover : original;
+        if (tgt !== original) this.addEntry({ kind: 'text', text: `${this.name(tgt)} 护卫 ${this.name(original)}`, instant: true });
         // r目标|f标志|d伤害|p..；反击段是 r被反击者|f..|counter伤害|p..，出手的是上一段挨打的人（battle_event.c）
         if (d.startsWith('counter')) this.logHit([this.name(last)], '反击', this.name(tgt), hex(d.slice(7)), !!(f & 1));
         else {
@@ -1449,7 +1607,7 @@ export class BattleUI {
       actorName: this.s.player.name,
       tactic: playerOff || plan?.blocked ? undefined : tacticCommand(this.s, this.actorNo, this.units.values(), this.actorMp, !!plan, plan && !plan.helper ? this.catches : undefined),
       myNo: this.actorNo, units,
-      training: trainingFor(this.s), proSkills: this.s.proSkills, playerAtk: this.player.atk, petAtk: this.s.pets[pet]?.atk,
+      proSkills: this.s.proSkills, playerAtk: this.player.atk, petAtk: this.s.pets[pet]?.atk,
       playerMenuOff: playerOff, petMenuOff: !!(this.bpFlag & BP_PET_MENU_OFF),
       mp: this.actorMp, maxMp: this.player.maxMp ?? 100,
       items: this.s.items, magics: this.s.magics,
@@ -1980,12 +2138,15 @@ export class BattleUI {
     this.partner = undefined;
     this.ending = true; this.phase = 'none'; this.pending = null;
     this.playerPickedLabel = '';
+    this.releaseIntroHold();
     this.stopCountdown();
     this.sub.replaceChildren();
     this.render();
     // 原版 BATTLE_SUBPROC_OUT_PRODUCE：音乐淡出，最后一个画面切成四块往四个角滑出去（Produce4Way(0)，每帧 4 像素，90 帧），滑完回地图
     this.onSound('bgmFade');
+    const id = this.battleId;
     void this.outProduce().then(() => {
+      if (id !== this.battleId) return;
       this.active = false;
       if (this.animRaf !== null) cancelAnimationFrame(this.animRaf);
       this.animRaf = null;
@@ -2017,8 +2178,10 @@ export class BattleUI {
     });
     root.style.visibility = 'hidden';
     const skip = () => pieces.forEach(a => a.finish());
+    const guard = setTimeout(skip, Math.max(1500, Math.ceil(battleSpeed.ms(120) + 500)));
     document.addEventListener('visibilitychange', skip);
     return Promise.all(pieces.map((a) => a.finished.catch(() => {}))).then(() => {
+      clearTimeout(guard);
       document.removeEventListener('visibilitychange', skip);
       pieces.forEach((a) => (a.effect as KeyframeEffect).target?.remove());
       back.remove();
@@ -2094,7 +2257,7 @@ export class BattleUI {
     this.paint(d, e);
     this.logBox.appendChild(d);
     if (!this.logBox.hidden) this.logBox.scrollTop = this.logBox.scrollHeight;
-    // 一个石框，精灵名保留三秒。换回合只清合并记录，不撤掉正在显示的精灵。
+    // 名称和没有独立动画的动作保留三秒，避免被同一拍的伤害挤掉。
     const now = performance.now();
     if (this.turn !== this.bTurn || now - this.bLast > 3000) {
       this.bItems = []; this.bTurn = this.turn;
@@ -2109,6 +2272,19 @@ export class BattleUI {
     line.classList.remove('out');
     clearTimeout(this.bHide);
     this.bHide = window.setTimeout(() => line.classList.add('out'), 4000);
+    if (e.kind === 'text' && e.instant) {
+      this.bItems = [];
+      let row = line.querySelector<HTMLElement>('.instant');
+      if (!row) {
+        row = document.createElement('span');
+        row.className = 'spell instant';
+        line.append(row);
+        window.setTimeout(() => row?.remove(), 3000);
+      }
+      if (row.textContent) row.append('、');
+      this.paint(row, e);
+      return;
+    }
     line.querySelector('.event')?.remove();
     if (e.kind === 'text' && e.spell) {
       this.bItems = [];
@@ -2118,7 +2294,8 @@ export class BattleUI {
       const name = document.createElement('span');
       name.className = 'good'; name.textContent = e.spell;
       row.append(name);
-      if (line.childElementCount >= 2) line.firstElementChild?.remove();
+      const casts = line.querySelectorAll('.spell:not(.instant)');
+      if (casts.length >= 2) casts[0].remove();
       line.append(row);
       window.setTimeout(() => row.remove(), 3000);
       return;
@@ -2244,6 +2421,7 @@ export class BattleUI {
       }
     }
     if (this.hoverNo >= 0) { const hu = this.units.get(this.hoverNo); showBottomLine(hu ? this.unitInfo(hu) : ''); }
+    this.drawFieldAttr();
     this.requestFrame();
 
     // 指令石板：人的回合出 PLAYER 石板，宠物的回合出 PET 石板，指令下完滑出画面

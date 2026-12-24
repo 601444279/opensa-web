@@ -1,0 +1,456 @@
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -9322,7 +9322,7 @@
+               BATTLE_RET_DODGE) //没有闪避过
+           && (Battle_Attack_ReturnData_x.Battle_Attack_ReturnData !=
+               BATTLE_RET_ALLGUARD)
+-#ifdef _EQUIT_ARRANGE
++#if defined(_EQUIT_ARRANGE) || defined(_PROFESSION_SKILL)
+           && (Battle_Attack_ReturnData_x.Battle_Attack_ReturnData !=
+               BATTLE_RET_ARRANGE)
+ #endif
+@@ -9360,7 +9360,7 @@
+               BATTLE_RET_DODGE) //没有闪避过
+           && (Battle_Attack_ReturnData_x.Battle_Attack_ReturnData !=
+               BATTLE_RET_ALLGUARD)
+-#ifdef _EQUIT_ARRANGE
++#if defined(_EQUIT_ARRANGE) || defined(_PROFESSION_SKILL)
+           && (Battle_Attack_ReturnData_x.Battle_Attack_ReturnData !=
+               BATTLE_RET_ARRANGE)
+ #endif
+@@ -10639,6 +10639,9 @@
+     return;
+ 
+   // 初始化
++  CHAR_setWorkInt(char_index, CHAR_WORK_F_PROFICIENCY, 0);
++  CHAR_setWorkInt(char_index, CHAR_WORK_I_PROFICIENCY, 0);
++  CHAR_setWorkInt(char_index, CHAR_WORK_T_PROFICIENCY, 0);
+   CHAR_setWorkInt(char_index, CHAR_WORK_WEAPON, 0);
+   CHAR_setWorkInt(char_index, CHAR_WORKMOD_WEAPON, 0);
+   CHAR_setWorkInt(char_index, CHAR_WORK_P_DUCK, 0);
+@@ -10646,7 +10649,7 @@
+ 
+   {
+     int i = 0, Pskillid = -1, skillid = -1;
+-    int value = 0, old_value = 0;
++    int value = 0;
+     char *skill_name;
+     CHAR_HaveSkill *hskill;
+ 
+@@ -10655,7 +10658,7 @@
+       // 技能ID
+       skillid = CHAR_getCharSkill(char_index, i);
+       Pskillid = PROFESSION_SKILL_getskillArray(skillid);
+-      if (Pskillid <= 0)
++      if (Pskillid <= 0 || profession_class != PROFESSION_SKILL_getInt(Pskillid, PROFESSION_SKILL_PROFESSION_CLASS))
+         continue;
+ 
+       // 技能名称
+@@ -10750,7 +10753,7 @@
+               if (skill_level <= 5)
+                 value = skill_level * 2;
+               else
+-                value = (skill_level - 5) * 3;
++                value = (skill_level - 5) * 3 + 10;
+               if (value > 25)
+                 value = 25;
+ 
+@@ -10758,29 +10761,6 @@
+               CHAR_setWorkInt(char_index, CHAR_WORKMOD_P_DUCK, value);
+ 
+             } else
+-              // 格档
+-              if ((strcmp(skill_name, "PROFESSION_DEFLECT")) == 0) {
+-                int skill_level = 0;
+-                int old_value = 0, add_value = 0;
+-
+-                if (profession_class !=
+-                    PROFESSION_SKILL_getInt(Pskillid,
+-                                            PROFESSION_SKILL_PROFESSION_CLASS))
+-                  return;
+-
+-                // 技能等级
+-                hskill = CHAR_getCharHaveSkill(char_index, i);
+-                skill_level = SKILL_getInt(&hskill->skill, SKILL_LEVEL);
+-                skill_level = PROFESSION_CHANGE_SKILL_LEVEL_A(skill_level);
+-
+-                old_value = CHAR_getWorkInt(char_index, CHAR_WORKFIXARRANGE);
+-                add_value = old_value + skill_level + 10;
+-
+-                CHAR_setWorkInt(char_index, CHAR_WORKFIXARRANGE, add_value);
+-                CHAR_complianceParameter(char_index);
+-
+-              } else
+-                // 武器专精
+                 if ((strcmp(skill_name, "PROFESSION_WEAPON_FOCUS")) == 0) {
+                   int skill_level = 0;
+ 
+@@ -10795,13 +10775,10 @@
+                   skill_level = PROFESSION_CHANGE_SKILL_LEVEL_A(skill_level);
+ 
+                   if (skillid == PROFESSION_weaponSkillId(BATTLE_GetWepon(char_index))) {
+-                    old_value =
+-                        CHAR_getWorkInt(char_index, CHAR_MYSKILLSTRPOWER);
+-
+                     if (skill_level <= 5)
+-                      value = skill_level * 2 + old_value;
++                      value = skill_level * 2;
+                     else
+-                      value = (skill_level - 5) * 3 + 10 + old_value;
++                      value = (skill_level - 5) * 3 + 10;
+ 
+                     if (value > 25)
+                       value = 25;
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -729,7 +729,7 @@
+ }
+ #endif
+ 
+-#ifdef _EQUIT_ARRANGE
++#if defined(_EQUIT_ARRANGE) || defined(_PROFESSION_SKILL)
+ static BOOL BATTLE_ArrangeCheck(int attackindex, int defindex) {
+   int DEF_ARR;
+   if (CHAR_getWorkInt(defindex, CHAR_WORKBATTLECOM1) == BATTLE_COM_GUARD) {
+@@ -747,7 +747,26 @@
+   if (CHAR_getWorkInt(defindex, CHAR_WORKBATTLEFLG) & CHAR_BATTLEFLG_ABIO) {
+     return FALSE;
+   }
+-  if ((DEF_ARR = CHAR_getWorkInt(defindex, CHAR_WORKARRANGEPOWER)) > 0) {
++  DEF_ARR = 0;
++#ifdef _EQUIT_ARRANGE
++  DEF_ARR = CHAR_getWorkInt(defindex, CHAR_WORKARRANGEPOWER);
++#endif
++#ifdef _PROFESSION_SKILL
++  // 格挡按千分率判定。不要把加成写进重算装备时会清空的字段。
++  if (CHAR_getInt(defindex, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER) {
++    int idx = PROFESSION_SKILL_getskillArray(53);
++    if (idx >= 0 && CHAR_getInt(defindex, PROFESSION_CLASS) ==
++        PROFESSION_SKILL_getInt(idx, PROFESSION_SKILL_PROFESSION_CLASS)) {
++      for (int i = 0; i < CHAR_SKILLMAXHAVE; i++) {
++        if (CHAR_getCharSkill(defindex, i) != 53) continue;
++        Skill *skill = &CHAR_getCharHaveSkill(defindex, i)->skill;
++        DEF_ARR += 10 + PROFESSION_CHANGE_SKILL_LEVEL_A(SKILL_getInt(skill, SKILL_LEVEL));
++        break;
++      }
++    }
++  }
++#endif
++  if (DEF_ARR > 0) {
+     int per = (DEF_ARR > 700) ? 700 : DEF_ARR;
+     if (RAND(1, 1000) <= per) {
+       return TRUE;
+@@ -1296,6 +1315,11 @@
+   }
+   per *= wari;
+   per += At_Luck;
++  // 不防守战法的低字节是会心百分点，高字节是反击百分点。
++  if (CHAR_getWorkInt(attackindex, CHAR_WORKBATTLECOM1) == BATTLE_COM_S_NOGUARD) {
++    int crit = (signed char)(CHAR_GETWORKINT_LOW(attackindex, CHAR_WORKBATTLECOM3) & 255);
++    per += BATTLE_EnemyScale(attackindex, crit);
++  }
+   per *= 100;
+   if (per < 0)
+     per = 1;
+@@ -1505,7 +1529,7 @@
+   }
+ #endif
+   gCriper = perCri;
+-  if (RAND(1, 10000) < perCri) {
++  if (RAND(1, 10000) <= perCri) {
+     // WON ADD
+     int gWeponType = BATTLE_GetWepon(attackindex);
+     if (gWeponType != ITEM_BOW) {
+@@ -1600,14 +1624,15 @@
+   }
+ #endif
+ 
+-#ifdef _EQUIT_ARRANGE
++#if defined(_EQUIT_ARRANGE) || defined(_PROFESSION_SKILL)
+   if (BATTLE_ArrangeCheck(attackindex, defindex) == TRUE) {
+-    *pDamage *= 0.1;
++    *pDamage /= 10;
+     iRet = BATTLE_RET_ARRANGE;
+ #ifdef _CHAR_PROFESSION // WON ADD
+     if ((CHAR_getInt(defindex, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER))
+       PROFESSION_SKILL_LVEVEL_UP(defindex, "PROFESSION_DEFLECT");
+ #endif
++    if (*pDamage == 0) return iRet;
+   }
+ #endif
+   if ((*pDamage) == 0) {
+@@ -1809,7 +1834,7 @@
+         CHAR_setWorkInt(defindex, CHAR_WORKTRAP, 0);
+         CHAR_setWorkInt(defindex, CHAR_WORKMODTRAP, 0);
+         hp = CHAR_getInt(defindex, CHAR_HP);
+-        pethp = CHAR_getInt(defpet, CHAR_HP);
++        pethp = CHAR_CHECKINDEX(defpet) ? CHAR_getInt(defpet, CHAR_HP) : 0;
+       } else
+ #endif
+       {
+@@ -2718,7 +2743,7 @@
+     flg |= BCF_KAISHIN;
+     iRet = FALSE;
+     break;
+-#ifdef _EQUIT_ARRANGE
++#if defined(_EQUIT_ARRANGE) || defined(_PROFESSION_SKILL)
+   case BATTLE_RET_ARRANGE:
+     // snprintf( szBuffer, sizeof(szBuffer),
+     //	"(%s)攻击了(%s)挡掉了(%.2f%%)",
+@@ -3149,7 +3174,7 @@
+     flg |= BCF_KAISHIN;
+     iRet = FALSE;
+     break;
+-#ifdef _EQUIT_ARRANGE
++#if defined(_EQUIT_ARRANGE) || defined(_PROFESSION_SKILL)
+   case BATTLE_RET_ARRANGE:
+     // snprintf( szBuffer, sizeof(szBuffer),
+     //	"(%s)攻击了(%s)挡掉了(%.2f%%)",
+@@ -3450,9 +3475,7 @@
+   if (CHAR_getWorkInt(attackindex, CHAR_WORKBATTLECOM1) ==
+       BATTLE_COM_S_NOGUARD) {
+     iWork = CHAR_GETWORKINT_LOW(attackindex, CHAR_WORKBATTLECOM3);
+-    iWork = iWork >> 8;
+-    if (iWork > 127)
+-      iWork *= -1;
++    iWork = (signed char)((iWork >> 8) & 255);
+     per += BATTLE_EnemyScale(attackindex, iWork);
+   }
+ 
+@@ -3628,7 +3651,7 @@
+     // andy_edit
+     flg |= BATTLE_getReactFlg(defindex, react);
+     break;
+-#ifdef _EQUIT_ARRANGE
++#if defined(_EQUIT_ARRANGE) || defined(_PROFESSION_SKILL)
+   case BATTLE_RET_ARRANGE:
+     // snprintf( szBuffer, sizeof(szBuffer),
+     //	"(%s)攻击了(%s)挡掉了(%.2f%%)",
+@@ -4656,7 +4679,7 @@
+     // andy_edit
+     flg |= BATTLE_getReactFlg(defindex, react);
+     break;
+-#ifdef _EQUIT_ARRANGE
++#if defined(_EQUIT_ARRANGE) || defined(_PROFESSION_SKILL)
+   case BATTLE_RET_ARRANGE:
+     // snprintf( szBuffer, sizeof(szBuffer),
+     //	"(%s)攻击了(%s)挡掉了(%.2f%%)",
+@@ -4971,7 +4994,7 @@
+     // andy_edit
+     flg |= BATTLE_getReactFlg(defindex, react);
+     break;
+-#ifdef _EQUIT_ARRANGE
++#if defined(_EQUIT_ARRANGE) || defined(_PROFESSION_SKILL)
+   case BATTLE_RET_ARRANGE:
+     // snprintf( szBuffer, sizeof(szBuffer),
+     //	"(%s)攻击了(%s)挡掉了(%.2f%%)",
+@@ -5907,7 +5930,7 @@
+     iRet = FALSE;
+     flg |= BATTLE_getReactFlg(defindex, react);
+     break;
+-#ifdef _EQUIT_ARRANGE
++#if defined(_EQUIT_ARRANGE) || defined(_PROFESSION_SKILL)
+   case BATTLE_RET_ARRANGE:
+     flg |= BCF_B_ARRANGE;
+     break;
+@@ -6089,7 +6112,7 @@
+     iRet = FALSE;
+     flg |= BATTLE_getReactFlg(defindex, react);
+     break;
+-#ifdef _EQUIT_ARRANGE
++#if defined(_EQUIT_ARRANGE) || defined(_PROFESSION_SKILL)
+   case BATTLE_RET_ARRANGE:
+     flg |= BCF_B_ARRANGE;
+     break;
+@@ -6428,7 +6451,7 @@
+     iRet = FALSE;
+     *flg |= BATTLE_getReactFlg(defindex, react);
+     break;
+-#ifdef _EQUIT_ARRANGE
++#if defined(_EQUIT_ARRANGE) || defined(_PROFESSION_SKILL)
+   case BATTLE_RET_ARRANGE:
+     // snprintf( szBuffer, sizeof(szBuffer),
+     //	"(%s)攻击了(%s)挡掉了(%.2f%%)",
+@@ -9688,7 +9711,7 @@
+     hp = CHAR_getInt(attackindex, CHAR_HP);
+     if (attackpet == -1) {
+       hp -= damage;
+-      playerdamage = hp;
++      playerdamage = damage;
+     } else {
+       pethp = CHAR_getInt(attackpet, CHAR_HP);
+       defquick = CHAR_getWorkInt(attackindex, CHAR_WORKDEFENCEPOWER);
+@@ -10195,7 +10218,7 @@
+     iFlg |= BATTLE_getReactFlg(iDefindex, iTemp);
+     iFlg |= BCF_KAISHIN;
+     break;
+-#ifdef _EQUIT_ARRANGE
++#if defined(_EQUIT_ARRANGE) || defined(_PROFESSION_SKILL)
+   case BATTLE_RET_ARRANGE:
+     iFlg |= BCF_B_ARRANGE;
+     break;
+--- a/server/gmsv/battle/profession_skill.c
++++ b/server/gmsv/battle/profession_skill.c
+@@ -381,6 +381,21 @@
+     hskill = CHAR_getCharHaveSkill(char_index, skill);
+     skill_level = SKILL_getInt(&hskill->skill, SKILL_LEVEL);
+ 
++#ifdef _ITEM_EQUITSPACE
++    if (skillid == 38 && BATTLE_GetEqShield(char_index) != ITEM_WSHIELD) {
++      CHAR_talkToCli(char_index, -1, "未装备盾牌，无法使用此技能", CHAR_COLORYELLOW);
++      return -1;
++    }
++#endif
++    // 激怒宠物先核对目标，拒绝时不扣气、不涨熟练度。
++    if (skillid == 57) {
++      int bi = CHAR_getWorkInt(char_index, CHAR_WORKBATTLEINDEX);
++      if (!BATTLE_CHECKINDEX(bi) || toNo < 0 || toNo >= 2 * SIDE_OFFSET) return -1;
++      int target = BATTLE_No2Index(bi, toNo);
++      if (!CHAR_CHECKINDEX(target) || CHAR_getInt(target, CHAR_WHICHTYPE) != CHAR_TYPEPET ||
++          CHAR_getWorkInt(target, CHAR_WORKBATTLESIDE) != CHAR_getWorkInt(char_index, CHAR_WORKBATTLESIDE) ||
++          CHAR_getInt(target, CHAR_HP) <= 0) return -1;
++    }
+     if (PROFESSION_SKILL_DEC_COST_MP(char_index, skill, Pskillid,
+                                      skill_level) != 1) {
+       return ret;
+@@ -392,13 +407,6 @@
+       if (rands > 5)
+         return ret;
+     }
+-
+-    if (Pskillid == 57 &&
+-        CHAR_getInt(
+-            BATTLE_No2Index(CHAR_getWorkInt(char_index, CHAR_WORKBATTLEINDEX),
+-                            toNo),
+-            CHAR_WHICHTYPE) != CHAR_TYPEPET)
+-      return ret;
+ 
+     PROFESSION_NORMAL_SKILL_LEVLE_UP(&hskill->skill, Pskillid, char_index);
+   } else {
+@@ -453,7 +461,7 @@
+     if (ITEM_CHECKINDEX(id)) {
+       if (i == CHAR_ARM)
+         arm = 1;
+-      else if (i == CHAR_EQSHIELD)
++      else if (i == CHAR_EQSHIELD && ITEM_getInt(id, ITEM_TYPE) != ITEM_WSHIELD)
+         shield = 1;
+     }
+   }
+@@ -1294,7 +1302,7 @@
+                      int skill_level) {
+   char *pszP = NULL, *pszOption = "\0", msg[20];
+   int per = 0, rate = 0, img1, ret = 1;
+-  skill_level /= 10;
++  skill_level = max(1, skill_level / 10);
+ 
+   if (CHAR_getWorkInt(char_index, CHAR_ENCOUNT_NUM) >= (int)time(NULL)) {
+     ret = -1;
+@@ -1322,7 +1330,7 @@
+                       int skill_level) {
+   char *pszP = NULL, *pszOption = "\0", msg[20];
+   int per = 0, rate = 0, img1, ret = 1;
+-  skill_level /= 10;
++  skill_level = max(1, skill_level / 10);
+ 
+   if (CHAR_getWorkInt(char_index, CHAR_ENCOUNT_NUM) >= (int)time(NULL)) {
+     ret = -1;
+--- a/server/gmsv/battle/pet_skill.c
++++ b/server/gmsv/battle/pet_skill.c
+@@ -1430,7 +1430,7 @@
+     sscanf(pszP + 3, "%d", &Critical);
+   }
+   CHAR_SETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3,
+-                      (Counter << 8) + Critical);
++                      ((Counter & 255) << 8) | (Critical & 255));
+ 
+   return TRUE;
+ }
+--- a/server/gmsv/include/battle.h
++++ b/server/gmsv/include/battle.h
+@@ -378,7 +378,7 @@
+   BATTLE_RET_MISS,
+   BATTLE_RET_DODGE,
+   BATTLE_RET_ALLGUARD,
+-#ifdef _EQUIT_ARRANGE
++#if defined(_EQUIT_ARRANGE) || defined(_PROFESSION_SKILL)
+   BATTLE_RET_ARRANGE,
+ #endif
+   BATTLE_RET_END
+--- a/server/gmsv/include/battle_event.h
++++ b/server/gmsv/include/battle_event.h
+@@ -48,7 +48,7 @@
+ #endif
+ #define BCF_B_SKILLACT (1 << 23) // 击中後秀图
+ 
+-#ifdef _EQUIT_ARRANGE
++#if defined(_EQUIT_ARRANGE) || defined(_PROFESSION_SKILL)
+ #define BCF_B_ARRANGE (1 << 24) // 格挡秀图
+ #endif
+ 
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -1282,7 +1282,8 @@
+       char *skill_name = "\0";
+       int skillid = CHAR_getCharSkill(char_index, i);
+       int Pskillid = PROFESSION_SKILL_getskillArray(skillid);
+-      if (Pskillid <= 0)
++      if (Pskillid <= 0 || CHAR_getInt(char_index, PROFESSION_CLASS) !=
++          PROFESSION_SKILL_getInt(Pskillid, PROFESSION_SKILL_PROFESSION_CLASS))
+         continue;
+       skill_name =
+           PROFESSION_SKILL_getChar(Pskillid, PROFESSION_SKILL_FUNCNAME);
+@@ -1296,14 +1297,10 @@
+           int right_hand = CHAR_getItemIndex(char_index, CHAR_ARM);
+           int left_hand = CHAR_getItemIndex(char_index, CHAR_EQSHIELD);
+ 
+-          if (right_hand < 0)
+-            return CHAR_ARM;
+-          else {
+-            if (left_hand < 0)
+-              return CHAR_EQSHIELD;
+-            else
+-              return CHAR_ARM;
+-          }
++          // 登录复查已穿戴物品时保留原手位，新装备才寻找空位。
++          if (right_hand < 0 || right_hand == itemid) return CHAR_ARM;
++          if (left_hand < 0 || left_hand == itemid) return CHAR_EQSHIELD;
++          return CHAR_ARM;
+         }
+       }
+     }
+--- a/server/gmsv/magic/magic.c
++++ b/server/gmsv/magic/magic.c
+@@ -32,7 +32,7 @@
+   item_index = CHAR_getItemIndex(from_char_index, haveitem_index);
+   if (!ITEM_CHECKINDEX(item_index))
+     return FALSE;
+-  magicid = ITEM_getInt(item_index, ITEM_MAGICID);
++  magicid = MAGIC_GetArrayNo(from_char_index, haveitem_index);
+   marray = MAGIC_getMagicArray(magicid);
+   if (marray == -1)
+     return FALSE;
+@@ -71,7 +71,12 @@
+   int magicid;
+   item_index = CHAR_getItemIndex(from_char_index, haveitem_index);
+   if (!ITEM_CHECKINDEX(item_index))
+-    return FALSE;
++    return -1;
++#if defined(_PROFESSION_SKILL) && defined(_ITEM_EQUITSPACE)
++  // 二刀流左手武器的精灵失效，盾牌仍可施法。
++  if (haveitem_index == CHAR_EQSHIELD && ITEM_getInt(item_index, ITEM_TYPE) != ITEM_WSHIELD)
++    return -1;
++#endif
+ 
+   magicid = ITEM_getInt(item_index, ITEM_MAGICID);
+ 
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -3343,7 +3343,7 @@
+       return CHAR_statusSendBuffer;
+     } else {
+       int magicindex =
+-          MAGIC_getMagicArray(ITEM_getInt(item_index, ITEM_MAGICID));
++          MAGIC_getMagicArray(MAGIC_GetArrayNo(index, num));
+       if (magicindex == -1) {
+         snprintf(CHAR_statusSendBuffer, sizeof(CHAR_statusSendBuffer), "J%d|0|",
+                  num);

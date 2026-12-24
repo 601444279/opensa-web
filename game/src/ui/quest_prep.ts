@@ -30,7 +30,12 @@ export function preparation(id: string, c: Ctx): string {
       return (c.has('火难的戒指') || c.equipped('火难的戒指') || c.compHas('火难的戒指')
         ? '首批已交　带火难的戒指再交' : '先交　' + first + '\n拿到戒指后再交　') + last;
     }
-    case 'm170': return '第一轮两只，第二轮三只。每轮看新委托书选乌力或乌力斯坦，等级不限。';
+    case 'm170': {
+      const order = c.memo('老乌力神委托书').map(s => s.replace(/\s/g, '').match(/^寻找(?:(\d)只|([\d、]+)级)(乌力斯坦|乌力)$/)).find(Boolean);
+      if (!order) return (c.now(170) ? '' : item('乌力手环') + '。') + '每轮看新委托书选乌力或乌力斯坦，等级不限。';
+      const n = order[1] ? Number(order[1]) : order[2].split('、').length;
+      return n === 4 ? '' : order[3] + ' ' + Math.min(n, c.pets.filter(p => p.name === order[3]).length) + '/' + n;
+    }
     case 'gmaren': return '先领加特利奴喜爱的食物，再去花田抓' + pet('卡特利奴', 524);
     case 'lsgai': return '先领富商的货物，再抓' + pet('巨大玛恩摩', 8);
     case 'lcrisis': return '带上　' + pet('邦洛洛克斯', 331);
@@ -38,11 +43,11 @@ export function preparation(id: string, c: Ctx): string {
     case 'g20': return '凯伊给花，吉德的儿子给母亲的发饰。交发饰后找沙拉拿给双亲的信。';
     case 'lj27': return '先领巴巴洛的许可证，再打阿斯玛鲁矿石换参加许可证。胜出后带回采掘权利书。';
     case 'lj28': return c.end(28) ? '' : '前五层各取一张答案，交给奇洛斯换智慧的结晶。留好结晶，领奖要用。';
-    case 'lj165': return '蛇王给三颗蛇牙，换' + item('协议书', 3) + '。想拿火封印石另带女神之泪。';
+    case 'lj165': return '蛇王给三颗蛇牙，换' + item('协议书', 3) + '。想拿火封印石另带' + item('女神之泪') + '。';
     case 'ls32': return '三轮都要先见之光，按顺序向村中老人领取，每轮交一份。';
     case 'tearth': return '进洞前带齐　' + items('拉鲁的项链', '雅哈奴的日记');
-    case 'tfire': return '先接仪式，再向山顶的不死鸟领取不死鸟的羽毛。';
-    case 'twind': return '先接威尔和姆哈萨的委托，再到盗贼基地找梦德领风的竖琴。';
+    case 'tfire': return c.now(40) ? item('不死鸟的羽毛[火]') : '先接仪式，再向山顶的不死鸟领取不死鸟的羽毛。';
+    case 'twind': return c.now(42) ? item('风的竖琴 [风]') : '先接威尔和姆哈萨的委托，再到盗贼基地找梦德领风的竖琴。';
     case 'lb63': return '带上' + item(shell) + '。想领齐五份祝福，见龙王前先拿齐五种萨姆吉尔的勾玉。';
     case 'l136': return '提前带' + item(shell) + '。途中领女戒、首饰和洛林的信，最后带信和男戒见夕姬。';
     case 'm53': return '带齐四件信物　' + items('大地的羁绊[地]', '火的羽毛饰品[火]', c.has('风的锁[风]') ? '风的锁[风]' : '风的锁 [风]', '水的戒指[水]');
