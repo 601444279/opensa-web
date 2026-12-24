@@ -1054,6 +1054,7 @@ export class BattleUI {
       const p = line.split('|');
       const done = hex(p[1]), turn = hex(p[2]);
       if (turn !== this.turn && !this.ending) {
+        if (this.turn < 0) this.releaseIntroHold();
         this.turn = turn;
         beginSupportTurn(turn);
         this.bLine?.querySelectorAll('.spell').forEach(row => row.remove());
@@ -1350,8 +1351,8 @@ export class BattleUI {
       // 原版走完进场（VCT_NO_APPEAR）才进指令阶段：走的这段时间不出指令石板、倒计时和血条。
       // 走完再站一会儿才开第一回合（老板 12-11：“战斗开始还没看清直接就开干了”）：至少 0.8 秒，1 倍时 60 拍（0.96 秒）；
       // 手动、AI 自动、原地挂机都一样（pump 里第一条 BA 等到这时才处理）
-      this.root.classList.add('entering');
       if (!this.introHeld) {
+        this.root.classList.add('entering');
         this.introHeld = true;
         const wait = Math.ceil(battleSpeed.ms(42) + Math.max(SETTLE_MIN_MS, battleSpeed.ms(60)));
         this.holdUntil = performance.now() + wait;

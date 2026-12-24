@@ -425,5 +425,3 @@ test('火转取羽毛任务提示拉特拉守门人单人过关', async () => {
   assert.equal(st.step.where.floor, 20309);
   assert.match(st.step.tip, /拉特拉的守门人.*单人/);
 });
-
-

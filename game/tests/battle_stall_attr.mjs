@@ -176,6 +176,10 @@ test('开场等待期间切手动，到点立刻显示人物行动阶段，且�
   assert.equal(ui.holdUntil, 0);
   ui.handle(BC_LINE.replace('186A0', '186A5'));
   assert.equal(ui.holdUntil, 0);
+  assert.equal(ui.root.classList.contains('entering'), false);
+  ui.handle('BA|0|0');
+  assert.equal(ui.phase, 'player');
+  assert.equal(ui.root.classList.contains('entering'), false);
 });
 
 test('后台 backgroundStep 在 holdUntil 到点后能推进排队 BA，不阻塞自动战斗', async (t) => {
