@@ -2022,6 +2022,9 @@ export class World {
       // 300/sb_hpa.arg：深红九楼打赢火的守护兽后传到同层门内。旧传送表只收跨层守卫。
       if (d.names[30016] && !d.warps.some((e: number[]) => e[0] === 30016 && e[1] === 26 && e[2] === 66))
         d.warps.push([30016, 26, 66, 30016, 26, 63, 3, 1]);
+      // genout/wpm_20301_200_39：拉特拉的守门人送过同图栅栏（200,39 → 200,41），旧传送表只收跨层守门人。
+      if (d.names[20301] && !d.warps.some((e: number[]) => e[0] === 20301 && e[1] === 200 && e[2] === 39 && e[3] === 20301))
+        d.warps.push([20301, 200, 39, 20301, 200, 41, 3, 1]);
       this.floors = d;
     }).catch(() => { this.floorsLoading = null; });
     return this.floorsLoading;
@@ -2162,7 +2165,7 @@ export class World {
   /** 要对话才传送的（[图, x, y, 去的图, x, y, 走法, 有关卡]）。12-17 老板：别的图的任务点很多导航不了——
    *  海底通路、伊尼机场飞龙航空、各处守门人都是这种。走法 2 不要条件，自动答是；走法 3 要付钱、要打或要任务，让老板自己答 */
   private navTalk(step: number[]) {
-    const m = this.map!, me = this.self!, gx = step[1], gy = step[2], key = `${step[0]},${gx},${gy}`, to = this.floorName(step[3]);
+    const m = this.map!, me = this.self!, gx = step[1], gy = step[2], key = `${step[0]},${gx},${gy}`, to = this.floorName(step[3]), sameFloor = step[0] === step[3];
     let a: Actor | null = null;
     const giiru = step[0] === 5000 && step[3] === 300 && step[6] === 3
       ? (step[4] === 166 ? '北吉鲁区' : '西吉鲁区') : null;
@@ -2179,9 +2182,9 @@ export class World {
         const near = new Set<number>();
         for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const x = gx + dx, y = gy + dy; if (this.walkable(x, y) && !this.isWarp(x, y)) near.add(y * m.w + x); }
         const p = this.farPath(near);
-        if (!p) { this.nav = null; this.onNav(`走不到去 ${to} 的人那里`, true); return; }
+        if (!p) { this.nav = null; this.onNav(sameFloor ? '走不到守门人那里' : `走不到去 ${to} 的人那里`, true); return; }
         this.path = p; this.navWaitAt = 0;
-        this.onNav(`带路：去 ${this.nav!.label}（先找人去 ${to}）`, false);
+        this.onNav(sameFloor ? `带路：去 ${this.nav!.label}（先找守门人过关）` : `带路：去 ${this.nav!.label}（先找人去 ${to}）`, false);
         return;
       }
       this.navWaitAt ||= now;
@@ -2193,14 +2196,18 @@ export class World {
     if (t.n && now - t.at < 15000) return;   // 刚说过：等服务端传送或老板答话
     if (t.n >= (step[6] === 2 ? 2 : 1)) {
       this.nav = null;
-      this.onNav(step[6] === 2 ? `${a.data.name} 没把你传去 ${to}` : `没过去 ${to}：${a.data.name} 那里要条件（任务、道具、钱或者打赢它）。办好了再点前往`, true);
+      this.onNav(step[6] === 2 ? `${a.data.name} 没把你传去 ${to}`
+        : sameFloor ? `没通过 ${a.data.name}：请先对话或战斗过关（可能需要单人、任务条件或道具），办好后再点前往`
+        : `没过去 ${to}：${a.data.name} 那里要条件（任务、道具、钱或者打赢它）。办好了再点前往`, true);
       return;
     }
     this.navTalked.set(key, { n: t.n + 1, at: now });
     if (step[6] === 2) this.navYesUntil = now + 20000;
     if (!this.talkTo(a)) { this.nav = null; this.onNav(`走不到${a.data.name}旁边`, true); return; }
     if (flight || giiru) { this.onNav(`加美航空：请选择「${giiru ?? to}」，落地后继续带路。`, false); return; }
-    this.onNav(step[6] === 2 ? `带路：找 ${a.data.name} 去 ${to}` : `带路：找 ${a.data.name} 去 ${to}（要付钱、打一架或要任务条件，你自己选；过去后接着带路）`, false);
+    this.onNav(step[6] === 2 ? `带路：找 ${a.data.name} 去 ${to}`
+      : sameFloor ? `带路：请与 ${a.data.name} 对话或战斗过关，通过后继续带路`
+      : `带路：找 ${a.data.name} 去 ${to}（要付钱、打一架或要任务条件，你自己选；过去后接着带路）`, false);
   }
   /** 带路时对守卫说话（外面接到聊天发送） */
   onSay: (text: string) => void = () => {};
@@ -2444,8 +2451,8 @@ export class World {
       return;
     }
     const next = step[3];
-    // 去伊拉途中多次进同一张图，标出实际选中的出口，避免把步行村口也标成航班。
-    if ((summit || n.floor === 30016 || (n.floor >= 32001 && n.floor <= 32021)) && m.floor !== n.floor)
+    // 去伊拉途中多次进同一张图，或当前要过同图守门人时，标出实际选中的出口/守门人。
+    if ((summit || next === m.floor || n.floor === 30016 || (n.floor >= 32001 && n.floor <= 32021)) && m.floor !== n.floor)
       this.doors = { from: m.floor, to: n.floor, value: { next, tiles: [[step[1], step[2]]] } };
     if (step[6] === 1) { this.navSay(step); return; }   // 守卫：走到旁边说暗号
     if (step[6] === 2 || step[6] === 3) { this.navTalk(step); return; }   // 传送员、飞机、守门的：走过去跟他说话

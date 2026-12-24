@@ -414,7 +414,7 @@ function guides(c: Ctx): Step[] {
   else if (lv < 23) out.push({ text: '去海底通路地下 2 楼练', place: '海底通路 2 楼', where: at(10202, 9, 7, '海底通路地下 2 楼入口'), tip: '没带宠物打不过' });
   else if (lv < 25) out.push({ text: '去往柯尔克的道路 2 楼练', place: '往柯尔克的道路 2 楼', where: at(10102, 46, 44, '往柯尔克的道路 2 楼入口') });
   else if (lv < 27) out.push({ text: '去往柯尔克的道路 3 楼练', place: '往柯尔克的道路 3 楼', where: at(10103, 13, 8, '往柯尔克的道路 3 楼入口') });
-  else if (lv < 30) out.push({ text: '去阿布的洞窟地下 5 楼练', place: '阿布的洞窟 5 楼', where: at(10005, 47, 23, '阿布的洞窟地下 5 楼入口') });
+  else if (lv < 30) out.push({ text: '去阿布的洞窟地下 5 楼练', place: '阿布的洞窟 5 楼', where: at(10005, 47, 23, '阿布的洞窟地下 5 楼入口'), tip: '入口在萨伊那斯 (191,365)；(153,360) 是盗贼的洞窟地下 5 楼单向出口，无法进入' });
   // 30~50 级在第二个岛（第二个岛事件攻略.md 第 13 节，M8 实测：同级宠物 + 仪之兜、重的铠、杉的手环）
   else if (lv < 38) out.push({ text: '去龙的巢穴 2 楼练', place: '龙的巢穴 2 楼', where: at(20802, 10, 3, '龙的巢穴 2 楼入口') });
   else if (lv < 45) out.push({ text: '去龙的巢穴 3 楼练', place: '龙的巢穴 3 楼', where: at(20803, 21, 7, '龙的巢穴 3 楼入口') });
