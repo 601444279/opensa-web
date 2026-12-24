@@ -187,6 +187,7 @@ const eachCm = (fn: (m: CompanionManager) => void) => { for (const m of companio
 let questMoveTimer = 0;
 /** 最近一次收到的任务标记。服务端进游戏时就发，比伙伴管理器建好早，建好后要补一次（12-11 老板上线没出现去广场的指引） */
 let lastQuestFlags: [number[], number[]] | null = null;
+let questHabitats = 0;
 let companionUI: CompanionUI | null = null;
 const battle = new BattleUI(document.body);
 battle.mapShot = () => world.mapShot();
@@ -268,6 +269,8 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       }
     },
     onQuestFlags: (end, now, habitats, circuit) => {
+      questHabitats = habitats ?? 0;
+      if (autoCatchWin?.isOpen) autoCatchWin.render();
       pokedexWin?.syncCollection(habitats, circuit);
       lastQuestFlags = [end, now]; questUI?.setFlags(end, now, habitats, circuit?.daily, circuit?.gear, circuit?.angel, circuit?.circuitGear, circuit?.guildGear, circuit?.points, circuit?.rebirth); eachCm((m) => m.onQuestFlags(end, now)); },
     onStatus: (k) => {
@@ -675,6 +678,8 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   pxWin.getItems = () => session.status.items.concat(partyBags().flatMap(b => b.items));
   pxWin.requestCollection = () => session.requestQuestFlags();
   autoCatch.getTrans = pxWin.getTrans;
+  questHabitats = 0;
+  autoCatch.getHabitats = () => questHabitats;
   pxWin.onClaim = (enemy) => {
     if (session.status.pets.filter(Boolean).length >= 5) { showBottomLine('宠物栏满了，空出一格再来领'); return false; }
     session.talk(`@dex ${enemy}`);
