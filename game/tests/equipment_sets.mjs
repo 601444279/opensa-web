@@ -46,3 +46,18 @@ test('莫奇三件已拥有但未穿齐时效果灰显，穿齐后才亮起', ()
   items[1] = items.pop();
   assert.ok(view().bonuses.every(b => b.active));
 });
+
+test('尖牙与巨石不能混穿凑数，战士盾和战士靴不属于巨石', () => {
+  for (const [name, count, defense] of [['尖牙', 6, 30], ['巨石', 8, 10]]) {
+    const armor = name + '之铠', boots = name + '之靴', belt = name + '腰带';
+    const info = setInfo(boots, gear(armor, boots, belt));
+    assert.equal(info.title, name + '套装');
+    assert.equal(info.parts.length, count);
+    assert.ok(info.parts.every(p => p.part.startsWith(name)));
+    assert.deepEqual(info.bonuses, [{text: '防御+' + defense, active: true}]);
+    for (const mixed of [[armor, boots, name === '巨石' ? '尖牙腰带' : '巨石腰带'], [armor, '战士盾', '战士靴']])
+      assert.ok(!setInfo(armor, gear(...mixed)).bonuses.some(b => b.active));
+  }
+  assert.ok(!setInfo('朱雀兜', []).parts.some(p => p.part === '龙头霸主斧'));
+  assert.ok(sets.find(s => s.name === '青龙').parts.some(p => p.name === '龙头霸主斧'));
+});

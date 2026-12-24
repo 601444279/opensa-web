@@ -7,6 +7,10 @@ const byPart = new Map<string, Suit>();
 for (const suit of sets) {
   for (const part of suit.parts) byPart.set(part.name, suit);
 }
+export function setName(name: string) {
+  const suit = byPart.get(name);
+  return suit ? suit.name + '套装' : '';
+}
 export function hasSet(name: string) {
   const suit = byPart.get(name);
   return !!suit?.parts.some(p => p.code);
@@ -43,5 +47,5 @@ export function setInfo(name: string, items: readonly ({ name: string } | null)[
   const bonuses = [...new Set(suit.parts.map(p => p.code).filter(Boolean))].map(code => ({
     text: effect(code), active: active.get(code.split(':')[0]) === code,
   }));
-  return { title: suit.name + '套装', parts, bonuses };
+  return { title: setName(name), parts, bonuses };
 }

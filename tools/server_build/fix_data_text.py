@@ -197,6 +197,31 @@ def fix_whole_files(data_dir: str) -> int:
     return n
 
 
+def fix_suit_codes(data_dir):
+    """按道具编号修复旧表的串套，保留装备属性和存档编号。"""
+    path = Path(data_dir) / 'itemset6.txt'
+    if not path.exists():
+        return 0
+    fixes = {i: (b'24', b'58') for i in range(2349, 2355)}  # 尖牙独立于巨石
+    fixes[2129] = (b'20', b'21')  # 青龙组的敏捷斧
+    for i in (19567, 19569):  # 战士盾、战士靴无套装
+        fixes[i] = (b'24', b'0')
+    lines = path.read_bytes().splitlines(keepends=True)
+    changed = 0
+    for i, line in enumerate(lines):
+        fields = line.split(b',')
+        if line.startswith(b'#') or len(fields) <= 35 or not fields[16].isdigit():
+            continue
+        fix = fixes.get(int(fields[16]))
+        if fix and fields[34] == fix[0]:
+            fields[34] = fix[1]
+            lines[i] = b','.join(fields)
+            changed += 1
+    if changed:
+        path.write_bytes(b''.join(lines))
+    return changed
+
+
 def restore_axe7(data_dir):
     """2.5 原表 3180～3185。石7+骨7 按 We Love SA，耐久沿用相邻等级。"""
     path = Path(data_dir) / 'itemset6.txt'
@@ -324,7 +349,7 @@ def fix_item_gaps(data_dir: str) -> int:
     want: dict[int, list] = {}
     for iid, bad, good in ITEM_GAPS:
         want.setdefault(iid, []).append((bad.encode('gbk'), good.encode('gbk')))
-    lines = open(path, 'rb').read().split(b'\n')
+    lines = Path(path).read_bytes().split(b'\n')
     n = 0
     for i, ln in enumerate(lines):
         if ln.startswith(b'#'):
@@ -342,7 +367,7 @@ def fix_item_gaps(data_dir: str) -> int:
             lines[i] = b','.join(c)
             n += 1
     if n:
-        open(path, 'wb').write(b'\n'.join(lines))
+        Path(path).write_bytes(b'\n'.join(lines))
     return n
 
 
@@ -628,6 +653,7 @@ def main(data_dir: str) -> None:
             open(event, 'wb').write(dialog)
             changed += 1
     changed += fix_item_gaps(data_dir)
+    changed += fix_suit_codes(data_dir)
     changed += restore_axe7(data_dir)
     changed += configure_pet_recipes(data_dir)
     changed += pet_material_shops(data_dir)
