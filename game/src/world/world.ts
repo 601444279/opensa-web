@@ -2025,6 +2025,9 @@ export class World {
       // genout/wpm_20301_200_39：拉特拉的守门人送过同图栅栏（200,39 → 200,41），旧传送表只收跨层守门人。
       if (d.names[20301] && !d.warps.some((e: number[]) => e[0] === 20301 && e[1] === 200 && e[2] === 39 && e[3] === 20301))
         d.warps.push([20301, 200, 39, 20301, 200, 41, 3, 1]);
+      // genout/wpm_21003_34_10：琉璃三楼由大地的审判送过隔墙，落点向北一步才通往四楼。
+      if (d.names[21003] && !d.warps.some((e: number[]) => e[0] === 21003 && e[1] === 34 && e[2] === 10 && e[3] === 21003))
+        d.warps.push([21003, 34, 10, 21003, 34, 7, 3, 1]);
       this.floors = d;
     }).catch(() => { this.floorsLoading = null; });
     return this.floorsLoading;
@@ -2452,7 +2455,7 @@ export class World {
     }
     const next = step[3];
     // 去伊拉途中多次进同一张图，或当前要过同图守门人时，标出实际选中的出口/守门人。
-    if ((summit || next === m.floor || n.floor === 30016 || (n.floor >= 32001 && n.floor <= 32021)) && m.floor !== n.floor)
+    if ((summit || next === m.floor || (this.doors?.from === m.floor && this.doors.value?.next === m.floor) || n.floor === 30016 || (n.floor >= 32001 && n.floor <= 32021)) && m.floor !== n.floor)
       this.doors = { from: m.floor, to: n.floor, value: { next, tiles: [[step[1], step[2]]] } };
     if (step[6] === 1) { this.navSay(step); return; }   // 守卫：走到旁边说暗号
     if (step[6] === 2 || step[6] === 3) { this.navTalk(step); return; }   // 传送员、飞机、守门的：走过去跟他说话

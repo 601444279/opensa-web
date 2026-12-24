@@ -425,3 +425,27 @@ test('火转取羽毛任务提示拉特拉守门人单人过关', async () => {
   assert.equal(st.step.where.floor, 20309);
   assert.match(st.step.tip, /拉特拉的守门人.*单人/);
 });
+
+test('琉璃三楼先找大地的审判，过墙后路标和脚步都改去四楼', async t => {
+  const w = new World();
+  t.mock.method(globalThis, 'fetch', async () => ({ json: async () => ({
+    names: { 21003: '琉璃三楼', 21004: '琉璃四楼', 21014: '琉璃十四楼' },
+    warps: [[21003,34,28,21002,40,25], [21003,34,6,21004,28,4], [21004,61,64,21014,22,23]],
+  }) }));
+  await w.loadFloors();
+  const block = Array(70 * 70).fill(0);
+  block.fill(1, 70 * 8, 70 * 10);
+  w.map = { floor: 21003, w: 70, h: 70, block };
+  w.self = { gx: 34, gy: 28, face() {} };
+  w.nav = w.goal = { floor: 21014, x: 14, y: 14, label: '大地的守护兽' };
+  w.navAt = -1000;
+  w.navStep();
+  assert.deepEqual(w.goalDoors(), { next: 21003, tiles: [[34, 10]] });
+  assert.ok(w.path.length > 0);
+  w.path = [];
+  w.self.gy = 7;
+  w.navAt = -1000;
+  w.navStep();
+  assert.deepEqual(w.path, [0]);
+  assert.deepEqual(w.goalDoors(), { next: 21004, tiles: [[34, 6]] });
+});
