@@ -9,7 +9,7 @@
 //   - 正式服图鉴按账号和角色同步，本机保留副本。
 import { skey, dexKey } from '../store.ts';
 import { collection, circuitIds } from './collection.ts';
-import type { Circuit } from '../net/session.ts';
+import { WIN, type Circuit, type ServerWindow } from '../net/session.ts';
 import type { Item, Pet } from '../net/status.ts';
 import { claimSlot, showBottomLine } from './skin.ts';
 import { attrBars, ATTR_COLORS } from './bars.ts';
@@ -327,6 +327,17 @@ export class PokedexWindow {
     this.open();
     if (source === '图鉴奖励') this.showRewards(true);
     else if (source !== '野外') this.showProgress(source);
+  }
+  openRide() {
+    this.query = this.searchInput.value = '';
+    this.tab = 'ride';
+    this.detailEl.scrollTop = 0;
+    this.open();
+  }
+  handle(w: ServerWindow): boolean {
+    if (w.type !== WIN.SHOWRIDEPET) return false;
+    this.openRide();
+    return true;
   }
   open() {
     claimSlot('left', this.box, () => this.close());

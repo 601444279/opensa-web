@@ -25,7 +25,7 @@ export interface ActionEvent { id: string; x: number; y: number; action: number;
 /** 服务端弹出的窗口（NPC 对话、选项、商店等）。text 已去掉转义并转成正常文字 */
 export interface ServerWindow { type: number; buttons: number; seqno: number; objindex: number; text: string }
 // 窗口种类（client/stoneage/systeminc/login.h）和按钮（server/gmsv/include/char.h）
-export const WIN = { MESSAGE: 0, LINEINPUT: 1, SELECT: 2, PETSELECT: 3, SHOPMENU: 6, SHOPMAIN: 7, LIMITSHOPMAIN: 8, WIDEMESSAGE: 10, WIDELINEINPUT: 11, POOLMAIN: 13, PETFUSION: 40 } as const;
+export const WIN = { MESSAGE: 0, LINEINPUT: 1, SELECT: 2, PETSELECT: 3, SHOPMENU: 6, SHOPMAIN: 7, LIMITSHOPMAIN: 8, WIDEMESSAGE: 10, WIDELINEINPUT: 11, POOLMAIN: 13, SHOWRIDEPET: 30, PETFUSION: 40 } as const;
 /** 一块矩形区域的事件层：events 按行排列，宽 x2-x1（服务端 map/readmap.c MAP_getdataFromRECT） */
 export interface MapEvents { fixedPalette?: boolean; floor: number; x1: number; y1: number; x2: number; y2: number; events: number[] }
 /** 聊天栏的一行。speaker 是说话的对象编号（62 进制文本），系统提示为空 */
