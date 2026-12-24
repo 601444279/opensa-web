@@ -1,0 +1,48 @@
+/* 图鉴收藏交互样式（独立于 skin.css） */
+#pokedexWin .px-fav-btn {
+  margin: 0;
+  padding: 0 calc(var(--u) * 2);
+  border: 0;
+  background: none;
+  color: #a89878;
+  font: 700 calc(var(--u) * 12)/1 var(--plate-font);
+  cursor: pointer;
+  text-shadow: 1px 1px 0 #000;
+  flex-shrink: 0;
+  line-height: 1;
+}
+#pokedexWin .px-fav-btn:hover {
+  color: #ffe8a6;
+  filter: brightness(1.15);
+}
+#pokedexWin .px-fav-btn.on {
+  color: #ffd45c;
+  text-shadow: 0 0 calc(var(--u) * 4) rgba(255, 212, 92, .45), 1px 1px 0 #000;
+}
+#pokedexWin .px-dname .px-fav-detail {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 2);
+  padding: calc(var(--u) * 2) calc(var(--u) * 6);
+  border: 1px solid rgba(214, 184, 130, .45);
+  background: rgba(45, 31, 18, .65);
+  font-size: calc(var(--u) * 10);
+  color: #d6bf98;
+}
+#pokedexWin .px-dname .px-fav-detail.on {
+  border-color: #e6b84c;
+  background: rgba(116, 83, 51, .85);
+  color: #ffe08a;
+}
+@media (max-width: 535px) {
+  #pokedexWin .px-fav-btn {
+    min-width: 24px;
+    min-height: 24px;
+    font-size: 14px;
+  }
+  #pokedexWin .px-dname .px-fav-detail {
+    min-height: 28px;
+    font-size: 12px;
+  }
+}

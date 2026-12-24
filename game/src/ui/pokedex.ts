@@ -19,7 +19,12 @@ import { iconUrl, bindPreviewTurn } from './panels.ts';
 import { growthTier, refGrowth, totalGrowth, type PetBase } from './petgrowth.ts';
 import { autoCatch, targetKey, POKEDEX_PETS, specialKind, SPECIAL_KIND_NAMES, type PokedexPet, type PokedexZone, type PokedexHow } from './auto_catch.ts';
 
-type TabKey = 'all' | 'earth' | 'water' | 'fire' | 'wind' | 'ride' | 'wild' | 'special' | 'caught';
+if (typeof document !== 'undefined' && !(globalThis as { process?: { versions?: { node?: string } } }).process?.versions?.node) {
+  // @ts-expect-error -- 独立 CSS 由 Vite 打包加载，Node 单测环境跳过
+  void import('./pokedex.css');
+}
+
+type TabKey = 'all' | 'earth' | 'water' | 'fire' | 'wind' | 'ride' | 'wild' | 'special' | 'caught' | 'fav';
 
 function hasSpecialPets() { return POKEDEX_PETS.some((p) => specialKind(p)); }
 
@@ -34,12 +39,49 @@ const TABS: { key: TabKey; label: string }[] = [
   // 12-17 老板：特殊宠单独一类，跟自动捉宠同一套判定（auto_catch.ts specialKind）：老板设的 38 只 + 只在特殊地图出现的 + 野外遇不到的
   ...(hasSpecialPets() ? [{ key: 'special' as TabKey, label: '特殊宠' }] : []),
   { key: 'caught', label: '已亮' },
+  { key: 'fav', label: '收藏' },
 ];
 
 const PET_BY_KEY = new Map(POKEDEX_PETS.map(p => [targetKey(p.name, p.gfx), p]));
 const KEY_CAUGHT = 'sa.pokedexCaught';
 /** 战斗见过只解锁资料，领奖和自动捕捉都看获得记录。 */
 const KEY_SEEN = 'sa.pokedexSeen';
+/** 图鉴收藏（按角色隔离持久化）。 */
+const KEY_FAV = 'sa.pokedexFav';
+
+/**
+ * 大象（玛恩摩洛斯/玛摩那斯/玛恩摩/恩摩摩）与金雷龙（斯天多斯及同区雷龙）部分遇敌区矩形中心
+ * 落在山体、礁石或障碍物上，超过寻路落点容差导致不可达。
+ * 映射表基于服务端真实地图与 encount.txt 校验，替换为同遇敌区且可走可遇敌的连通点。
+ */
+const SAFE_ZONE_TARGETS = new Map<string, readonly [number, number]>([
+  // 大象系：吉鲁岛（fl=300）
+  ['300:137,56', [143, 58]],   // enc=378 (112,37)-(162,74), 原 tile=69 礁石 -> tile=4506 开阔陆地
+  ['300:123,232', [100, 232]], // enc=607 (55,197)-(190,267), 原 tile=60 山体正中 -> tile=4591 开阔陆地
+  // 大象系：吉鲁采石场（fl=31901/31903/31904/31906/31907）
+  ['31901:40,40', [37, 40]],   // enc=367, 原 obj=2 -> tile=4012
+  ['31903:40,40', [45, 38]],   // enc=369, 原 tile=63 -> tile=4002
+  ['31904:30,35', [34, 34]],   // enc=370, 原 tile=63 obj=15003 -> tile=4007
+  ['31906:30,30', [30, 34]],   // enc=372, 原 obj=2 -> tile=4004
+  ['31907:30,25', [26, 25]],   // enc=373, 原 obj=11109 -> tile=4006
+  // 金雷龙及同区雷龙：五十年前波拉岛（fl=500）与波拉山谷/洞窟（fl=5501/5507/5510）
+  ['500:548,515', [536, 499]], // enc=652 (481,409)-(614,621), 原 tile=64 山体正中 -> tile=158 开阔陆地
+  ['5507:51,51', [51, 46]],    // enc=648 (1,1)-(100,100), 原 tile=64 山壁 -> tile=404 开阔陆地
+  ['5507:44,24', [44, 20]],    // enc=658 (41,20)-(47,27), 原 obj=13016 障碍物 -> tile=2019 通道可走
+  ['5501:31,31', [31, 29]],    // enc=640, 原 obj=32 -> tile=4000
+  ['5510:30,30', [28, 28]],    // enc=651, 原 obj=2 -> tile=4202
+]);
+
+export function resolveZoneTarget(z: PokedexZone): PokedexZone {
+  const fixed = SAFE_ZONE_TARGETS.get(`${z.fl}:${z.x},${z.y}`);
+  return fixed ? { ...z, x: fixed[0], y: fixed[1] } : z;
+}
+
+export function favoriteStorageKey(character: string): string {
+  const byRole = dexKey(KEY_FAV);
+  if (byRole !== skey(KEY_FAV)) return byRole;
+  return character ? skey(`${KEY_FAV}.${character}`) : '';
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -128,9 +170,11 @@ export class PokedexWindow {
   private autoIdle = false;
   private caught = new Set<string>();
   private seen = new Set<string>();
+  private favorites = new Set<string>();
+  private character = '';
   private io: IntersectionObserver | null = null;
   private previews = new Map<HTMLElement, SpritePreview>();
-  private rowByKey = new Map<string, { row: HTMLElement; img: HTMLElement; got: boolean; known: boolean }>();
+  private rowByKey = new Map<string, { row: HTMLElement; img: HTMLElement; got: boolean; known: boolean; fav: boolean }>();
 
   onOpenChange: (open: boolean) => void = () => {};
   /** 一键去抓回调：走到区域中心，autoIdle 为 true 时到了自动开原地遇敌 */
@@ -159,8 +203,10 @@ export class PokedexWindow {
   bindCharacter(character: string) {
     this.claiming = undefined;
     this.circuit = undefined;
+    this.character = character;
     this.caught.clear();
     this.seen.clear();
+    this.favorites.clear();
     this.earned.clear();
     this.rewardKey = skey(KEY_REWARD + '.' + character);
     try {
@@ -175,6 +221,8 @@ export class PokedexWindow {
       for (const [name, oldName] of [...oldReward, ...replacement]) if (this.earned.delete(oldName)) this.earned.add(name);
     } catch { /* 无痕模式 */ }
     this.loadCaught();
+    this.loadFavorites();
+    if (this.box && this.isOpen) this.render();
   }
 
   constructor(host: HTMLElement, character: string) {
@@ -262,6 +310,41 @@ export class PokedexWindow {
     try {
       localStorage.setItem(dexKey(KEY_CAUGHT), JSON.stringify([...this.caught]));
     } catch { /* 无痕模式 */ }
+  }
+
+  private loadFavorites() {
+    const key = favoriteStorageKey(this.character);
+    if (!key) return;
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return;
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        for (const k of arr) if (typeof k === 'string') this.favorites.add(k);
+      }
+    } catch { /* 无痕模式或旧数据 */ }
+  }
+
+  private saveFavorites() {
+    const key = favoriteStorageKey(this.character);
+    if (!key) return;
+    try {
+      localStorage.setItem(key, JSON.stringify([...this.favorites]));
+    } catch { /* 无痕模式 */ }
+  }
+
+  isFavorite(p: PokedexPet): boolean {
+    return this.favorites.has(targetKey(p.name, p.gfx));
+  }
+
+  toggleFavorite(p: PokedexPet): boolean {
+    const k = targetKey(p.name, p.gfx);
+    const next = !this.favorites.has(k);
+    if (next) this.favorites.add(k);
+    else this.favorites.delete(k);
+    this.saveFavorites();
+    if (this.box && this.isOpen) this.renderList();
+    return next;
   }
 
   /** 把当前身上的宠物记为“已获取过”（按 name|gfx 和 petId 双保险） */
@@ -373,6 +456,7 @@ export class PokedexWindow {
         case 'wild': return p.zones.length > 0;
         case 'special': return specialKind(p) > 0;
         case 'caught': return this.isLit(p);
+        case 'fav': return this.isFavorite(p);
         default: return true;
       }
     });
@@ -646,8 +730,9 @@ export class PokedexWindow {
 
     if (!list.length) {
       this.releaseIcons(this.detailEl);
-      this.listEl.replaceChildren(el('div', 'px-empty', '没有符合条件的宠物'));
-      this.detailEl.replaceChildren(el('div', 'px-empty', '请调整分类或搜索词'));
+      const isFavEmpty = this.tab === 'fav' && !this.query;
+      this.listEl.replaceChildren(el('div', 'px-empty', isFavEmpty ? '还没有收藏宠物' : '没有符合条件的宠物'));
+      this.detailEl.replaceChildren(el('div', 'px-empty', isFavEmpty ? '点击宠物旁的 ☆ 即可加入收藏' : '请调整分类或搜索词'));
       return;
     }
 
@@ -657,12 +742,12 @@ export class PokedexWindow {
       this.selectedKey = targetKey(selected.name, selected.gfx);
     }
 
-    // 图鉴条目固定。搜索或重新打开时复用行与已加载的缩略图，见过和获得分别判断。
+    // 图鉴条目固定。搜索或重新打开时复用行与已加载的缩略图，见过、获得与收藏分别判断。
     const rows = list.map(p => {
       const k = targetKey(p.name, p.gfx);
-      const got = this.isLit(p), known = this.known(p);
+      const got = this.isLit(p), known = this.known(p), fav = this.isFavorite(p);
       const prior = this.rowByKey.get(k);
-      if (prior && prior.got === got && prior.known === known) {
+      if (prior && prior.got === got && prior.known === known && prior.fav === fav) {
         prior.row.classList.toggle('on', k === this.selectedKey);
         this.io?.observe(prior.img);
         return prior.row;
@@ -684,6 +769,16 @@ export class PokedexWindow {
       }
       if (p.ride) badges.appendChild(el('span', 'px-ride', '骑'));
       if (got) badges.appendChild(el('span', 'px-gotmark', '✓'));
+      const favBtn = el('button', 'px-fav-btn noskin' + (fav ? ' on' : ''), fav ? '★' : '☆');
+      favBtn.type = 'button';
+      favBtn.title = fav ? '取消收藏' : '收藏';
+      favBtn.setAttribute('aria-pressed', String(fav));
+      favBtn.setAttribute('aria-label', (fav ? '取消收藏 ' : '收藏 ') + p.name);
+      favBtn.onclick = (e) => {
+        e.stopPropagation();
+        this.toggleFavorite(p);
+      };
+      badges.appendChild(favBtn);
 
       row.append(thumbWrap, nm, badges);
       row.onclick = () => {
@@ -694,7 +789,7 @@ export class PokedexWindow {
         this.renderDetail(p);
         this.detailEl.scrollTop = 0;
       };
-      this.rowByKey.set(k, { row, img, got, known });
+      this.rowByKey.set(k, { row, img, got, known, fav });
       return row;
     });
     const current = this.listEl.children;
@@ -790,7 +885,12 @@ export class PokedexWindow {
 
     const info = el('div', 'px-info');
     const nameRow = el('div', 'px-dname');
-    nameRow.append(el('b', '', p.name), el('span', 'px-no', `#${p.no}`));
+    const fav = this.isFavorite(p);
+    const favDetail = el('button', 'px-fav-btn px-fav-detail noskin' + (fav ? ' on' : ''), fav ? '★ 已收藏' : '☆ 收藏');
+    favDetail.type = 'button';
+    favDetail.setAttribute('aria-pressed', String(fav));
+    favDetail.onclick = () => this.toggleFavorite(p);
+    nameRow.append(el('b', '', p.name), el('span', 'px-no', `#${p.no}`), favDetail);
 
     if (!known) {
       info.append(nameRow);
@@ -865,25 +965,26 @@ export class PokedexWindow {
       zList.append(el('div', 'px-muted', '暂无获取记录'));
     } else {
       for (const z of p.zones) {
+        const target = resolveZoneTarget(z);
         const zRow = el('div', 'px-zrow');
-        const label = z.fl === 31806 && z.lvMin === 1 ? `矿山6楼 · 1级出没（${z.x},${z.y}）` : z.label;
+        const label = target.fl === 31806 && target.lvMin === 1 ? `矿山6楼 · 1级出没（${target.x},${target.y}）` : target.label;
         const zPlace = el('span', 'px-zlabel', label);
-        zPlace.title = `${z.label}（地图 ${z.fl}，中心 ${z.x},${z.y}）`;
-        const lvTxt = z.lvMin === z.lvMax ? `Lv${z.lvMin}` : `Lv${z.lvMin}~${z.lvMax}`;
-        const zMeta = el('span', 'px-zmeta', `${lvTxt} · ${z.prob}%`);
+        zPlace.title = `${target.label}（地图 ${target.fl}，中心 ${target.x},${target.y}）`;
+        const lvTxt = target.lvMin === target.lvMax ? `Lv${target.lvMin}` : `Lv${target.lvMin}~${target.lvMax}`;
+        const zMeta = el('span', 'px-zmeta', `${lvTxt} · ${target.prob}%`);
         const go = el('button', 'px-go noskin', '带路');
         go.type = 'button';
         go.onclick = () => {
           autoCatch.addTarget(p.name, p.gfx);
           autoCatch.set(true);
           this.close();
-          this.onGoCatch(p, z, this.autoIdle);
+          this.onGoCatch(p, target, this.autoIdle);
           const tip = this.autoIdle
             ? `已把「${p.name}」加入定向抓，到了会自动开原地遇敌抓 ${p.name}`
             : `已把「${p.name}」加入定向抓。到了开原地遇敌（Shift+F）+ 自动战斗就会自动抓 ${p.name}`;
           showBottomLine(tip);
         };
-        go.onpointerenter = () => showBottomLine(`自动走到 ${z.label} (${z.x},${z.y})，并把「${p.name}」加入定向抓名单。`);
+        go.onpointerenter = () => showBottomLine(`自动走到 ${target.label} (${target.x},${target.y})，并把「${p.name}」加入定向抓名单。`);
         go.onpointerleave = () => showBottomLine('');
         zRow.append(zPlace, zMeta, go);
         zList.appendChild(zRow);
