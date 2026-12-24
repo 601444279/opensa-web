@@ -176,7 +176,7 @@ export class CompanionBrain {
     const lock = plan?.target;
     const wanted = plan?.wanted ?? [];
     const press = plan?.press ?? new Set<number>();
-    const reserve = new Set(wanted.filter(u => !aiMode.on || autoCatch.isTrain(u.name, u.gfx) || u.level === 1 || u === lock || u.name !== lock?.name || u.gfx !== lock?.gfx).map(u => u.no));
+    const reserve = new Set(wanted.filter(u => !aiMode.on || autoCatch.isTrain(u.name, u.gfx) || u === lock || u.name !== lock?.name || u.gfx !== lock?.gfx).map(u => u.no));
     // 清场时每个敌人只分给一个人或一只宠，先处理残血的。只用单体普攻。
     const clear = lock ? [...this.units.values()].filter(u => (u.no < 10) !== (this.myNo < 10)
       && u.hp > 0 && !(u.flags & BC_FLG_DEAD) && !reserve.has(u.no)).sort((a,b) => a.hp - b.hp || a.no - b.no) : [];

@@ -401,75 +401,22 @@ test('落马标志按有符号数读取，回放骑宠只用于显示，不覆�
   }
 });
 
-test('同场抓完后继续抓其它符合条件的 1 级宠，不误杀、不重复抓已抓、查空位并保留失败与单次任务限制', () => {
-  aiMode.set(true);
-  autoCatch.set(true);
-  autoCatch.setDex(false);
-  autoCatch.clearTargets();
-  // 勾乌力（任务·不限级），场上有两只 1 级乌力、一只 4 级乌力、一只普通杂怪
-  autoCatch.addTarget('乌力', 100250);
-  const owner = status(4);
-  const helper = status(4);
-  const catchTeam = () => ({ owner, helpers: [{ name: '甲', status: helper }] });
-  const units = new Map([
-    unit(0, '主角'), unit(1, '甲'),
-    unit(10, '乌力', 1), unit(11, '乌力', 1), unit(12, '乌力', 4), { ...unit(13, '威威', 5), gfx: 100251 },
-  ].map(u => [u.no, u]));
-  const cmds = [];
-  const ui = Object.assign(Object.create(BattleUI.prototype), {
-    status: owner, units, myNo: 0, bpFlag: 0, needPet: true, catchTeam,
-    onCommand: c => cmds.push(c), onCatchBlocked: msg => cmds.push(msg),
-    stage: { play: async () => {} }, render() {}, pump() {},
-    sub: { replaceChildren() {} }, stopCountdown() {}, log() {},
-  });
-  const brain = new CompanionBrain({ status: helper, battleCommand: c => cmds.push(c) }, () => '主角');
-  Object.assign(brain, { myNo: 1, units, catchTeam });
-
-  // 第一回合：主角抓 10 号 1 级，伙伴只清 4 级/杂怪，不误杀 11 号 1 级
-  ui.runAi(false);
-  assert.equal(cmds[0], 'T|A|FIX');
-  cmds.length = 0;
-  brain.actTurn(0);
-  assert.notEqual(cmds[0], 'H|B|FIX');
-  assert.notEqual(cmds[0], 'H|A|FIX');
-
-  // 10 号捕捉成功，但 units 尚未移除 10 号：不能重复抓 10 号，改为继续抓 11 号 1 级
-  ui.process('BT|a0|rA|f1|');
-  brain.onBattleLine('BT|a0|rA|f1|');
-  // 主角满栏后由有空位的伙伴甲代抓 11 号
-  owner.pets[4] = {};
-  cmds.length = 0;
-  ui.runAi(false);
-  assert.deepEqual(cmds, ['G', 'W|FF|FF']);
-  cmds.length = 0;
-  brain.actTurn(0);
-  assert.equal(cmds[0], 'T|B|FIX');
-
-  // 若伙伴甲也满栏：无空位时切手动保护 11 号，不误杀
-  helper.pets[4] = {};
-  cmds.length = 0;
-  ui.runAi(false);
-  assert.match(cmds[0], /宠物栏已满/);
-  assert.equal(aiMode.on, false);
-
-  // 恢复空位与 AI，验证 11 号的失败次数限制（30 次）仍然生效；放弃后 12 号（4 级）因单次任务条件不再抓
-  aiMode.set(true);
-  helper.pets[4] = null;
-  units.delete(10);
-  for (let i = 0; i < 30; i++) ui.process('BT|a1|rB|f0|');
-  cmds.length = 0;
-  ui.runAi(false);
-  assert.ok(!cmds[0].startsWith('T|'));
-
-  // 新开一场：先抓 3 级任务乌力成功，再验证同场另一只 4 级不抓、1 级继续抓
-  const h2 = new CatchHistory();
-  const u2 = new Map([unit(0, '主角'), unit(10, '乌力', 3), unit(11, '乌力', 4), unit(12, '乌力', 1)].map(u => [u.no, u]));
-  const team2 = { owner: status(3), helpers: [] };
-  h2.record('BT|a0|rA|f1|', u2, 0);
-  assert.equal(planCatch(u2, u2.get(0), team2, h2)?.target.no, 12);
-  h2.record('BT|a0|rC|f1|', u2, 0);
-  assert.equal(planCatch(u2, u2.get(0), team2, h2), undefined);
-
+test('满场一级宠，主角或伙伴成功一次后全队停抓，下一场重置', () => {
+  for (const kind of ['train', 'quest', 'dex']) {
+    for (const actor of [0, 1]) {
+      const { units, me, team, history, plan, target } = encounter(80, kind);
+      for (let no = 10; no < 20; no++) units.set(no, { ...target, no, level: 1 });
+      team.helpers.push({ name: '甲', status: status(0) });
+      assert.ok(plan());
+      history.record('BT|a' + actor + '|rA|f0|', units, 0);
+      assert.ok(plan());
+      history.record('BT|a' + actor + '|rA|f1|', units, 0);
+      assert.equal(plan(), undefined);
+      units.delete(10);
+      assert.equal(plan(), undefined);
+      assert.ok(planCatch(units, me, team, new CatchHistory()));
+    }
+  }
   autoCatch.clearTargets();
 });
 

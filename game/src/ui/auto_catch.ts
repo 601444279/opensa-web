@@ -299,7 +299,7 @@ export class AutoCatchWindow {
 
     const hint = document.createElement('div');
     hint.className = 'ac-hint';
-    hint.textContent = floor === 7000 ? '波波顿需肉食性饲料二号（165,173），雷尔胖需专用饲料（83,177）。园长不限等级，请选「任务」。' : '勾选的抓到留着，同场会继续抓其它符合条件的 1 级宠（非 1 级每场只抓一只）。培养只抓 1 级，任务不限级（最多高你 5 级）。没勾的看「点亮图鉴」';
+    hint.textContent = floor === 7000 ? '波波顿需肉食性饲料二号（165,173），雷尔胖需专用饲料（83,177）。园长不限等级，请选「任务」。' : '勾选的全队每场只抓一只，抓到留着。培养只抓 1 级，任务不限级（最多高你 5 级）。没勾的看「点亮图鉴」';
 
     const listEl = document.createElement('div');
     listEl.className = 'ac-list';
