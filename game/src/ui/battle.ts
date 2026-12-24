@@ -118,6 +118,7 @@ export class CatchHistory {
   setup = new Map<number, number>();
   sleeps = new Map<number, number>();
   skipped = new Set<number>();
+  caughtNos = new Set<number>();
   caught = false;
   locked?: number;
 
@@ -127,7 +128,11 @@ export class CatchHistory {
       const u = units.get(hex(target));
       if (!u) continue;
       if (ok === '0') this.failures.set(u.no, (this.failures.get(u.no) ?? 0) + 1);
-      else if (autoCatch.hasTarget(u.name, u.gfx)) this.caught = true;
+      else {
+        this.caughtNos.add(u.no);
+        if (this.locked === u.no) this.locked = undefined;
+        if (autoCatch.hasTarget(u.name, u.gfx)) this.caught = true;
+      }
     }
   }
 }
@@ -202,8 +207,9 @@ export function catchPress(units: Map<number, BattleUnit>, owner: BattleUnit, te
 // 主角和伙伴共用同一个决策函数，各自从 BT 计失败次数，不按发出的指令计数。
 export function planCatch(units: Map<number, BattleUnit>, owner: BattleUnit, team: CatchTeam, history: CatchHistory,
   report?: (message: string) => void) {
-  if (history.caught || !autoCatch.on || owner.hp <= 0 || owner.flags & BC_FLG_DEAD) return;
-  const wanted = catchOrder(units, owner, history.locked).filter(u => !history.skipped.has(u.no));
+  if (!autoCatch.on || owner.hp <= 0 || owner.flags & BC_FLG_DEAD) return;
+  const wanted = catchOrder(units, owner, history.locked).filter(u =>
+    !history.skipped.has(u.no) && !history.caughtNos.has(u.no) && (!history.caught || u.level === 1));
   for (const target of wanted) {
     const no = target.no;
     const selected = autoCatch.hasTarget(target.name, target.gfx);
