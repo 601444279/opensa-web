@@ -264,3 +264,37 @@ test('不影响实际服务器坐标：视觉散开与跟随只改 offset，不�
   assert.deepEqual([mate2.gx, mate2.gy], [9, 10]);
   assert.deepEqual(reported, [[10, 10]]);
 });
+
+test('琉璃八楼五骑贴近黑边，沿斜向通道散开并留出坐骑、名字的位置', () => {
+  // 21008 下边界 y=57，西侧凹入处在 y=50..52 另有空地。
+  const ground = (x,y) => (y >= 53 && y <= 56) ||
+    (y >= 50 && y <= 52 && x >= 69-y && x <= 25-(52-y)*2);
+  for (const [x,y] of [[22,53],[28,55],[28,56]]) {
+    const members = [122,142,124,178].map((nameHeight,id) => {
+      const gx = y === 53 ? x : x-id-1;
+      const p = iso(gx,y);
+      return {id,gx,gy:y,curX:p.x,curY:p.y,nameHeight};
+    });
+    const center = iso(x,y);
+    const plan = planPartySpread({gx:x,gy:y},members,{halfW:340,halfH:224},ground);
+    const taken = [center];
+    for (const m of members) {
+      const {ox,oy} = plan.get(m.id);
+      const tx = m.curX+ox, ty = m.curY+oy;
+      assert.ok(isPartyPathClear(m.curX,m.curY,tx,ty,ground));
+      assert.ok(ty-m.nameHeight >= center.y-224);
+      assert.ok(Math.abs(tx-center.x) <= 296 && ty <= center.y+172);
+      for (const t of taken) assert.ok(Math.hypot(tx-t.x,ty-t.y) >= 95);
+      taken.push({x:tx,y:ty});
+    }
+  }
+});
+
+test('黑色边墙保持在坐骑背后，普通前景物件仍正常遮挡', () => {
+  const w = new World();
+  w.actors.set('a', {root:{visible:true,x:0,y:0,zIndex:0}});
+  w.parts = [5831, 123].map(bmp => ({s:{bmp,zIndex:-1e7},gx:0,gy:1,sx:32,sy:24,ax:1,ay:1,pt:0,hit:0,base:10}));
+  w.sortParts();
+  assert.ok(w.parts[0].s.zIndex < 0);
+  assert.ok(w.parts[1].s.zIndex > 0);
+});

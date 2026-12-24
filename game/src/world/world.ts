@@ -72,6 +72,12 @@ const SCREEN_TO_DIR: Record<string, number> = { '0,-1': 1, '1,-1': 2, '1,0': 3, 
 // 相对自己的候选站位。上下排错开半格，给坐骑和名字留空间。
 const partyOffsets = [[-96,0], [96,0], [-192,0], [192,0], [-48,120], [48,120], [-144,120], [144,120],
   [-48,-120], [48,-120], [-144,-120], [144,-120]];
+// 大型坐骑沿实际地形找整格站位，覆盖斜向延伸的洞道。
+const mountOffsets: [number, number][] = [];
+for (let x = -8; x <= 8; x++) for (let y = -8; y <= 8; y++) {
+  const dx = (x+y)*32, dy = (y-x)*24;
+  if (Math.abs(dx) <= 288 && Math.abs(dy) <= 192) mountOffsets.push([dx, dy]);
+}
 const PARTY_POINT_MARGIN = 0.28;
 const PARTY_MAX_SPREAD_DIST_SQ = 384 * 384;
 const PARTY_TIGHT_GRID_OFFSETS: readonly [number, number][] = (() => {
@@ -147,34 +153,53 @@ export function planPartySpread(
   const result = new Map<string, { ox: number; oy: number }>();
   const centerPx = iso(center.gx, center.gy);
   const taken: { x: number; y: number }[] = [centerPx];
-  const freeWide = (x: number, y: number) => !taken.some(t => ((x - t.x) / 92) ** 2 + ((y - t.y) / 136) ** 2 < 1);
+  const large = members.some(m => m.nameHeight > 110);
+  const width = large ? 116 : 92, height = large ? 190 : 136;
+  const space = (x: number, y: number) => {
+    let nearest = Infinity;
+    for (const t of taken) nearest = Math.min(nearest, ((x - t.x) / width) ** 2 + ((y - t.y) / height) ** 2);
+    return nearest;
+  };
   const freeTight = (x: number, y: number) => !taken.some(t => ((x - t.x) / 40) ** 2 + ((y - t.y) / 30) ** 2 < 1);
 
-  for (const m of members) {
+  // 高个坐骑可选的位置少，优先为它们留出显示名字的空间。
+  for (const m of large ? [...members].sort((a, b) => b.nameHeight - a.nameHeight) : members) {
     const p = iso(m.gx, m.gy);
     let ox = 0, oy = 0;
     if (Math.max(Math.abs(m.gx - center.gx), Math.abs(m.gy - center.gy)) <= 4) {
-      const top = centerPx.y + Math.max(110, m.nameHeight) - screen.halfH;
+      const top = centerPx.y + Math.max(110, m.nameHeight) + (large ? 10 : 0) - screen.halfH;
       const clip = (x: number, y: number) =>
-        Math.max(0, Math.abs(x - centerPx.x) + 44 - screen.halfW, top - y, y - centerPx.y + 32 - screen.halfH);
+        Math.max(0, Math.abs(x - centerPx.x) + 44 - screen.halfW, top - y, y - centerPx.y + (large ? 52 : 32) - screen.halfH);
       const validTarget = (x: number, y: number) =>
         (x - p.x) ** 2 + (y - p.y) ** 2 <= PARTY_MAX_SPREAD_DIST_SQ &&
         isPartyPointSafe(x, y, walkable) &&
         isPartyPathClear(centerPx.x, centerPx.y, x, y, walkable) &&
         isPartyPathClear(p.x, p.y, x, y, walkable);
 
+      // 脚下可走也可能被前景墙盖住。给坐骑两侧和前方留出一格。
+      const cost = (x: number, y: number) => {
+        let score = (x - p.x) ** 2 + (y - p.y) ** 2 + (large ? 550 : 36) * clip(x, y) ** 2;
+        if (large) {
+          const gx = Math.round(x / 64 - y / 48), gy = Math.round(x / 64 + y / 48);
+          if (!walkable(gx-1, gy) || !walkable(gx, gy+1)) score += 105000;
+          else if (!walkable(gx-2, gy) || !walkable(gx, gy+2)) score += 12000;
+        }
+        return score;
+      };
       let found = false;
-      let best = freeWide(p.x, p.y) ? 36 * clip(p.x, p.y) ** 2 : Infinity;
+      let best = space(p.x, p.y) >= 1 ? cost(p.x, p.y) : Infinity;
       if (best < Infinity) found = true;
 
       if (best > 0) {
-        for (const [dx, dy] of partyOffsets) {
+        for (const [dx, dy] of large ? mountOffsets : partyOffsets) {
           const x = centerPx.x + dx;
-          const y = Math.max(centerPx.y + dy, top);
-          if (!freeWide(x, y) || !validTarget(x, y)) continue;
+          const y = large ? centerPx.y + dy : Math.max(centerPx.y + dy, top);
+          const gap = space(x, y);
+          // gap 是按骑乘宽高归一化的距离平方。拥挤处允许缩到六成，优先选完整间距。
+          if (gap < (large ? .36 : 1)) continue;
           const stayBonus = Math.hypot(x - m.curX, y - m.curY) < 12 ? -200 : 0;
-          const score = (x - p.x) ** 2 + (y - p.y) ** 2 + 36 * clip(x, y) ** 2 + stayBonus;
-          if (score < best) { best = score; ox = x - p.x; oy = y - p.y; found = true; }
+          const score = cost(x, y) + stayBonus + Math.max(0, 1 - gap) * 245000;
+          if (score < best && validTarget(x, y)) { best = score; ox = x - p.x; oy = y - p.y; found = true; }
         }
       }
 
@@ -1455,6 +1480,8 @@ export class World {
       people.push({ x, y, gx: (x / 32 - y / 24) / 2, gy: (x / 32 + y / 24) / 2, z: a.root.zIndex });
     }
     for (const p of this.parts) {
+      // 琉璃洞窟的黑色边墙（15305）是地图边界，画在角色后面，避免截断靠边的坐骑。
+      if (p.s.bmp === 5831) continue;
       let z = PART_BEHIND + p.base;
       let front = -Infinity;
       for (const c of people) {
