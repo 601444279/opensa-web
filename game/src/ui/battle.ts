@@ -11,6 +11,14 @@ import { petElements } from './pet_elements.ts';
 //   目标除了单位编号 0~19，还有 20 = 0~9 号这一边全体、21 = 10~19 号那一边全体、22 = 场上所有人、23~26 = 某一排。
 //   一方全倒或收到 BU 就算结束，客户端发 EO 告诉服务端"我离开战斗了"（battle_proc.cpp 里的 lssproto_EO_send）。
 import { loadSpr as sprData } from '../sprites.ts';
+
+// 旧高清包有三套发色在同一朝向的七帧叠了黄发，只给这些帧取原图。
+export function battleFrameUrl(bmp: number) {
+  const offset = bmp - 17970;
+  const frame = offset % 1528;
+  const original = offset >= 0 && offset < 3 * 1528 && (frame === 0 || (frame >= 11 && frame <= 16));
+  return `/api/gfx/${bmp}.png${original ? '?orig=1' : ''}`;
+}
 import { aiMode } from './ai_mode.ts';
 import { idle } from './idle.ts';
 import { autoCatch, estimateCatch } from './auto_catch.ts';
@@ -308,7 +316,7 @@ function loadImg(bmp: number) {
     }, failed);
   };
   im.onerror = failed;
-  im.src = `/api/gfx/${bmp}.png`;
+  im.src = battleFrameUrl(bmp);
 }
 /** 单位一进场就把它朝着的方向上所有动作的帧都先下好 */
 function preloadUnit(d: SprJson, dir: number) {
@@ -660,7 +668,7 @@ export class BattleUI {
       const img = (bmp: number) => {
         let p = imgs.get(bmp);
         if (!p) {
-          p = new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = `/api/gfx/${bmp}.png`; });
+          p = new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = battleFrameUrl(bmp); });
           imgs.set(bmp, p);
         }
         return p;
@@ -1211,7 +1219,7 @@ export class BattleUI {
         const st = ue.body.style;
         st.left = `calc(var(--u, 1px) * ${fr.ox + (fr.dx ?? 0)})`; st.top = `calc(var(--u, 1px) * ${fr.oy + (fr.dy ?? 0)})`;
         st.width = `calc(var(--u, 1px) * ${fr.w})`; st.height = `calc(var(--u, 1px) * ${fr.h})`;
-        ue.body.src = `/api/gfx/${fr.bmp}.png`;
+        ue.body.src = battleFrameUrl(fr.bmp);
       }
     }
     // 飘字：伤害数字（原版字体，颜色照调色板）、Miss/Guard/Counter 字图、打中火花
@@ -1248,7 +1256,7 @@ export class BattleUI {
         if (f && im.dataset.img !== String(f.bmp) && !imgReady.has(f.bmp)) loadImg(f.bmp);
         else if (f && im.dataset.img !== String(f.bmp)) {
           im.dataset.img = String(f.bmp);
-          im.src = `/api/gfx/${f.bmp}.png`;
+          im.src = battleFrameUrl(f.bmp);
           im.style.marginLeft = `calc(var(--u, 1px) * ${f.ox + (f.dx ?? 0)})`; im.style.marginTop = `calc(var(--u, 1px) * ${f.oy + (f.dy ?? 0)})`;
           im.style.width = `calc(var(--u, 1px) * ${f.w})`; im.style.height = `calc(var(--u, 1px) * ${f.h})`;
         }
@@ -1260,7 +1268,7 @@ export class BattleUI {
         el.dataset.img = String(g);
         void sprData(g).then((d) => {
           const f = d?.still; if (!f || im.dataset.img !== String(g)) return;
-          im.src = `/api/gfx/${f.bmp}.png`;
+          im.src = battleFrameUrl(f.bmp);
           im.style.marginLeft = `calc(var(--u, 1px) * ${f.ox})`; im.style.marginTop = `calc(var(--u, 1px) * ${f.oy})`;
           im.style.width = `calc(var(--u, 1px) * ${f.w})`; im.style.height = `calc(var(--u, 1px) * ${f.h})`;
         });

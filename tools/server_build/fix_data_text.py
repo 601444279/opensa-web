@@ -456,6 +456,15 @@ def fix_guild_trials(data_dir):
 
 
 def main(data_dir: str) -> None:
+    # 萨村饲育员。只追加镶宝石，服务端按技能表 Da 资格和原价校验。
+    trainer = os.path.join(data_dir, 'npc/genout/psks_1003_18_13')
+    if os.path.isfile(trainer):
+        with open(trainer, 'rb') as f:
+            raw = f.read()
+        updated = re.sub(rb'(?m)^pet_skill:[0-9,]+', lambda m: m[0] if b'572' in m[0][10:].split(b',') else m[0] + b',572', raw)
+        if raw != updated:
+            with open(trainer, 'wb') as f:
+                f.write(updated)
     fix_guild_trials(data_dir)
     changed = 0
     by_file: dict[str, list] = {}

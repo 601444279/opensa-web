@@ -255,3 +255,13 @@ test('施放属性精灵显示对应地水火风图标，恢复或新开战时�
   assert.equal(ui.stage.field, 0);
   assert.equal(ui.fieldAttr.hidden, true);
 });
+
+test('三套发色只在叠色的21帧切回原图，保留相邻高清帧', async () => {
+  const { battleFrameUrl } = await import('../src/ui/battle.ts');
+  for (const start of [17970, 19498, 21026]) {
+    for (let i = -1; i <= 17; i++) {
+      assert.equal(battleFrameUrl(start+i).endsWith('?orig=1'), i === 0 || (i >= 11 && i <= 16));
+    }
+  }
+  assert.equal(battleFrameUrl(16442), '/api/gfx/16442.png');
+});
