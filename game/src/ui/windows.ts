@@ -2,6 +2,7 @@
 // 窗口位置照原版 menu.cpp：左边的窗口 MakeWindowDisp(4, 4, 272, …)，系统窗口 (4, 4, 3×7 格)。
 import { claimSlot, showBottomLine, touchTap } from './skin.ts';
 import { battleSpeed } from './battle_speed.ts';
+import { FONT_SCALES, fontScale } from './chat.ts';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -57,16 +58,17 @@ export interface SystemActions {
 
 
 /** 系统设定：照原版 menu.cpp（systemWndNo 0 主页、3 音效设定、4 背景音乐），一行一个文字选项，鼠标移上去有框。
- *  主页：回记录点、原地登出、聊天设定、背景音乐、音效设定、快捷键、经验倍率、关闭。原地遇敌、自动战斗开关在右上「動作」面板（ui/action_panel.ts）。 */
+ *  主页：回记录点、原地登出、聊天设定、背景音乐、音效设定、字体大小、快捷键、经验倍率、关闭。原地遇敌、自动战斗开关在右上「動作」面板（ui/action_panel.ts）。 */
 export class SystemWindow extends SkWindow {
   private a: SystemActions;
-  private page: 'main' | 'bgm' | 'se' | 'exp' | 'record' | 'quit' | 'keys' = 'main';
+  private page: 'main' | 'bgm' | 'se' | 'exp' | 'font' | 'record' | 'quit' | 'keys' = 'main';
   private titleEl: HTMLElement;
   private foot: HTMLElement;
   constructor(host: HTMLElement, a: SystemActions) {
     super(host, 'systemWin', '系统设定'); this.a = a;
     this.titleEl = this.box.querySelector('.title') as HTMLElement;
     this.foot = this.box.querySelector('.sk-foot') as HTMLElement;
+    fontScale.apply();
   }
   escape() {
     if (this.page === 'main') this.close();
@@ -82,10 +84,10 @@ export class SystemWindow extends SkWindow {
       return b;
     };
     const line = (t: string, cls = '') => el('div', cls ? `sk-optnote ${cls}` : 'sk-optnote', t);
-    const go = (p: 'main' | 'bgm' | 'se' | 'exp' | 'record' | 'quit' | 'keys') => () => {
+    const go = (p: 'main' | 'bgm' | 'se' | 'exp' | 'font' | 'record' | 'quit' | 'keys') => () => {
       this.page = p;
     };
-    const title = this.page === 'keys' ? '快捷键' : this.page === 'main' ? '系统设定' : this.page === 'bgm' ? '背景音乐' : this.page === 'se' ? '音效设定' : this.page === 'exp' ? '经验倍率' : '登出';
+    const title = this.page === 'keys' ? '快捷键' : this.page === 'main' ? '系统设定' : this.page === 'bgm' ? '背景音乐' : this.page === 'se' ? '音效设定' : this.page === 'exp' ? '经验倍率' : this.page === 'font' ? '字体大小' : '登出';
     this.titleEl.textContent = title; this.titleEl.dataset.title = title;
     // 窗口大小和位置照原版：主页 3×7 格贴左上 (4,4)，背景音乐 4×8、音效设定/经验倍率 4×6 在画面正中（skin.css 按 data-page 摆）
     this.box.dataset.page = this.page;
@@ -104,6 +106,7 @@ export class SystemWindow extends SkWindow {
         opt('原地登出', go('quit')),
         opt('聊天设定', () => showBottomLine('聊天设定还没做（原版有，这一版先不开）。')),
         opt('背景音乐', go('bgm')), opt('音效设定', go('se')),
+        opt('字体大小', go('font')),
         opt('快捷键', go('keys')),
         opt('经验倍率', go('exp')),
         // 12-11 老板：自动战斗设定、画质、战斗速度不放这里（自动战斗设定、战斗速度在右上「動作」面板；画质在状况栏的钮上）
@@ -145,6 +148,30 @@ export class SystemWindow extends SkWindow {
         line('全队战斗经验 1～5 倍'),
         row,
         opt('返　回', go('main'), 'aqua'),
+      );
+    } else if (this.page === 'font') {
+      const chatScale = fontScale.get('chat');
+      const sysScale = fontScale.get('system');
+      const adjust = (target: 'chat' | 'system', d: -1 | 1) => () => {
+        this.a.sound.beep(fontScale.step(target, d));
+      };
+      const chatRow = el('div', 'sk-optrow');
+      chatRow.append(
+        opt('缩　小', adjust('chat', -1), 'sk-step', chatScale <= FONT_SCALES[0]),
+        opt('放　大', adjust('chat', 1), 'sk-step', chatScale >= FONT_SCALES[FONT_SCALES.length - 1]),
+      );
+      const sysRow = el('div', 'sk-optrow');
+      sysRow.append(
+        opt('缩　小', adjust('system', -1), 'sk-step', sysScale <= FONT_SCALES[0]),
+        opt('放　大', adjust('system', 1), 'sk-step', sysScale >= FONT_SCALES[FONT_SCALES.length - 1]),
+      );
+      this.body.replaceChildren(
+        line(`◆ 聊天文字 ${fontScale.label(chatScale)} ◆`),
+        chatRow,
+        line(`◆ 系统列表 ${fontScale.label(sysScale)} ◆`),
+        sysRow,
+        opt('恢复默认', () => { this.a.sound.beep(fontScale.reset()); }, '', chatScale === 1 && sysScale === 1),
+        opt('回上一页', go('main'), 'aqua'),
       );
     } else if (this.page === 'record' || this.page === 'quit') {
       const rec = this.page === 'record';

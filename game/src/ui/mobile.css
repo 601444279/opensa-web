@@ -23,6 +23,8 @@ html.bar2 .bar-strip2 { display: block; clip-path: inset(0 0 0 57.5%); }
 html.bar2 .bar-r2, html.bar2 .bar-strip2 { --bsx: 320; --bsy: 24; }
 /* 聊天输入框在两排菜单上面占一整行 */
 html.skin.bar2 body #chat { bottom: calc(var(--u) * var(--bar-k) * 48); }
+html.skin.bar2 body #chat .log { width: 100%; max-width: calc(100vw - 8px); max-height: min(calc(var(--u) * 92 * var(--chat-fs-scale, 1)), 28dvh); }
+html.skin.bar2 body #systemWin { max-height: calc(100dvh - var(--u) * (var(--bar-k, 1) * 48 + 16)); }
 /* 右下“手动/自动战斗”那行字：原来摆在画面正中往右 220，窄屏会出屏幕，改贴右边、聊天框上面 */
 html.bar2 body #aiMode, html.bar2 body:has(#hudLayer:not([hidden])):not(:has(#battle:not([hidden]))) #aiMode {
   left: auto; right: calc(var(--u) * 8); top: auto; bottom: calc(var(--u) * (var(--bar-k) * 48 + 30)); position: fixed;
@@ -74,10 +76,10 @@ html.skin body #actionWin .sk-body { overflow-y: auto; min-height: 0; }
   #bottomLine { bottom: calc(var(--home-gap) + 38px); }
   html.skin body #systemWin .sk-opt { touch-action: manipulation; min-height: min(34px, 8dvh); min-width: 84%; }
   html.skin body #systemWin .sk-body { gap: 0; }
-  html.skin body #systemWin .sk-optnote { font-size: max(12px, var(--fs)); }
+  html.skin body #systemWin .sk-optnote { font-size: max(12px, calc(var(--fs) * var(--sys-fs-scale, 1))); }
   html.skin body #minimap canvas { width: clamp(100px, 34dvh, 156px); height: auto; margin: auto; }
   html.skin body #minimap .mmtitle { min-height: 24px; line-height: 24px; font-size: 12px; padding-bottom: 0; }
-  html.skin body #chat .bar { height: calc(var(--u) * var(--bar-k) * 24); }
-  html.skin body #chat input { font-size: 16px; height: 100%; }
+  html.skin body #chat .bar { height: auto; min-height: calc(var(--u) * var(--bar-k) * 24); }
+  html.skin body #chat input { font-size: max(16px, calc(var(--fs) * var(--chat-fs-scale, 1))); height: auto; min-height: 100%; }
   html.skin body #chat .log { max-height: 16dvh; }
 }
