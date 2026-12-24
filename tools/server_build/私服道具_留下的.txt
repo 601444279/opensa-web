@@ -37,5 +37,3 @@
 21194 忍者公仔的身体  <- enemy1 忍者宝宝
 21195 忍者公仔的手  <- enemy1 忍者宝宝
 21196 忍者公仔的头  <- enemy1 忍者宝宝
-30011 褐那之枪4  <- npc/giiru/event/sink/sink05a
-30012 褐那之棍4  <- npc/giiru/event/sink/sink05a

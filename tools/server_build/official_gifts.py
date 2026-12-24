@@ -271,7 +271,7 @@ CHECKIN = (1000, 110, 28)
 # 装备下标写进角色存档，只在末尾追加，不重排。
 ISLAND_ITEMS = (20571,20572,20570,20595,20596,20597,2122,2123,2119,2120,2121)
 POINT_GEAR = (*ISLAND_ITEMS,
-              *range(20720, 20743), 1979, 10076,1452,8998,10092,18312,18364,18547,
+              *range(20720, 20743), None, 10076,1452,8998,10092,18312,18364,18547,
               15206,14634,14933,17559,17060)
 POINT_ITEMS = (13067,2435,11879,19011,13090,13092,18558,19013)
 
@@ -332,7 +332,7 @@ def point_pool(data: Path, info):
     rows.extend((info[t][0], enemy, 0, 11) for t, enemy in POINT_ONLY.items())
     names = {int(c[16]): c[0] for c in (l.split(',') for l in rd(data/'itemset6.txt'))
              if len(c)>16 and c[16].isdigit()}
-    rows.extend((names[i], i, k, 12) for k, i in enumerate(POINT_GEAR))
+    rows.extend((names[i], i, k, 12) for k, i in enumerate(POINT_GEAR) if i is not None)  # 34 为已撤下的周年庆之棒，不能挪用旧存档位
     rows.extend((names[i], i, 0, 13) for i in POINT_ITEMS)
     if len(rows) >= 100 or len(POINT_GEAR) > 54:
         raise ValueError('神社奖池超过服务端容量')

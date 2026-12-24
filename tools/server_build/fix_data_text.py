@@ -603,6 +603,46 @@ def fix_guild_trials(data_dir):
             path.write_bytes(out)
 
 
+def fix_spirit_seal_rewards(data):
+    """巴哈 1571/3327，交给母女的奖励不同。29114、29115 是本服新编号。"""
+    folder = data / 'npc/my/ruieryasi'
+    if not folder.exists():
+        return
+    path = data / 'itemset6.txt'
+    raw = path.read_bytes()
+    rows = {c[16]: c for line in raw.splitlines() if not line.startswith(b'#')
+            and len(c := line.split(b',')) > 50}
+    additions = []
+    for npc, iid, name, stat, column in (
+        ('nitixisi', b'29114', '健康手环', '体力', 43),
+        ('mother', b'29115', '智慧手环', '气力', 45),
+    ):
+        row = rows[b'2594'].copy()  # 普通手环，无套装、精灵或附加效果
+        row[0] = row[1] = name.encode('gbk')
+        row[2] = f'{stat}+40 魅力+5'.encode('gbk')
+        row[16] = iid
+        row[column:column+2] = [b'40', b'40']
+        row[49:51] = [b'5', b'5']
+        row[78:82] = [b'0', b'0', b'1', b'1']  # 正常装备，重登保留
+        if iid not in rows:
+            additions.append(b','.join(row))
+        elif rows[iid] != row:
+            raise ValueError(f'十三精灵印奖励编号被占用 {iid}')
+        arg = folder / (npc + '.arg')
+        old = arg.read_bytes()
+        new = old.replace(b'GetRandItem:2964,2965,2966', b'GetItem:' + iid + b'*1')
+        if new != old:
+            arg.write_bytes(new)
+    if additions:
+        path.write_bytes(raw.rstrip(b'\r\n') + b'\n' + b'\n'.join(additions) + b'\n')
+    # 记录点 GetItem 是收取条件，按对白收修尼修尼的肉。
+    arg = folder / 'sp.arg'
+    old = arg.read_bytes()
+    new = old.replace(b'GetItem:20920*1', b'GetItem:2968*1')
+    if old != new:
+        arg.write_bytes(new)
+
+
 def main(data_dir: str) -> None:
     # 萨村饲育员。只追加镶宝石，服务端按技能表 Da 资格和原价校验。
     trainer = os.path.join(data_dir, 'npc/genout/psks_1003_18_13')
@@ -614,6 +654,7 @@ def main(data_dir: str) -> None:
             with open(trainer, 'wb') as f:
                 f.write(updated)
     fix_guild_trials(data_dir)
+    fix_spirit_seal_rewards(Path(data_dir))
     changed = 0
     by_file: dict[str, list] = {}
     for rel, key, new in FIXES:

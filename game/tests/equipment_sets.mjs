@@ -14,13 +14,14 @@ test('单件可预览，背包不计入穿戴，三件开启对应属性', () =>
   assert.ok(setInfo(names[0], gear(...names)).bonuses.every(p => p.active));
   assert.equal(setInfo('普通木棒', []), undefined);
 });
-test('同名不同等级分开计算，仅首套生效，未穿的部件不加成', () => {
-  const items = gear('盖洛亚兜', '盖洛亚铠', '盖洛亚棍棒', '褐那腰带LV4', '褐那之靴LV4', '褐那手套LV4');
-  assert.ok(!setInfo('褐那腰带LV4', items).bonuses.some(p => p.active));
-  assert.ok(!setInfo('褐那腰带LV5', items).parts.some(p => p.owned));
-  const parts = setInfo('褐那腰带LV4', items.slice(3)).bonuses;
+test('撤下的套件不再显示，仅首套生效，未穿部件不加成', () => {
+  const items = gear('盖洛亚兜', '盖洛亚铠', '盖洛亚棍棒', '魔魂兜', '魔魂手环A', '魔魂鞋A');
+  for (const name of ['褐那腰带LV4', '碧华之盾LV5', '洛炎手套LV4', '温特之靴LV5'])
+    assert.equal(setInfo(name, items), undefined);
+  assert.ok(!setInfo('魔魂兜', items).bonuses.some(p => p.active));
+  const parts = setInfo('魔魂兜', items.slice(3)).bonuses;
   assert.equal(parts.filter(p => p.active).length, 3);
-  assert.equal(parts.find(p => p.text === '每回合回血80').active, false);
+  assert.equal(parts.find(p => p.text === '每回合回血20').active, false);
 });
 test('每个有属性的套装都能通过任一部件查看全部有效加成', () => {
   for (const {parts} of sets) for (const {name,gfx} of parts) {
