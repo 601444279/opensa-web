@@ -212,15 +212,15 @@ export class Hud {
   }
 
   private drawClock() {
-    // 服务器一天 5400 秒。查拉等定时 NPC 在 300~701 出现，太阳和月亮各用一对原图。
+    // 服务器一天 5400 秒。按服务端 getLSTime 的夜间条件（300 < hour <= 700），太阳和月亮各用一对原图。
     const hour = gameHour();
-    const night = hour >= 300 && hour < 702;
+    const night = hour > 300 && hour <= 700;
     if (this.clockMenu.open) {
       this.clockMenu.children[0].setAttribute('aria-pressed', String(!night));
       this.clockMenu.children[1].setAttribute('aria-pressed', String(night));
     }
     const i0 = night ? 2 : 0, i1 = i0 + 1;
-    const progress = night ? (hour - 300) / 402 : ((hour + 322) % 1024) / 622;
+    const progress = night ? (hour - 301) / 400 : ((hour + 323) % 1024) / 624;
     const G = [26117, 26118, 26119, 26120];
     // 原版：两张的接缝（太阳/月亮就画在接缝上）从画面右边 720 滑到 657，一头一尾时太阳只露一半，
     // 贴在“?”钮边上像被挡住。这边让接缝只在窗中间那段滑（离两边各留 SUN_R），太阳、月亮任何时候都整个露出来
