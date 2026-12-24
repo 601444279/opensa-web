@@ -1,3 +1,4 @@
+import { carving } from './pet_chart.ts';
 import { petElements } from './pet_elements.ts';
 // 状态条、道具栏、宠物栏的临时界面（只求能用，正式界面以后由设计岗位做）。
 import type { StatusStore, Item } from '../net/status.ts';
@@ -1516,7 +1517,16 @@ export function growthStrip(pet: import('../net/status.ts').Pet, again: () => vo
   tb.classList.add('pg-scored');
   row('总成长', totalGrowth);
   tb.title = '总成长 = 攻 + 防 + 敏，血量单列';
-  wrap.append(tb);
+  const values = r.growth ?? r.theory;
+  if (values && r.ref) {
+    const row = el('div', 'pg-comparison');
+    const chart = el('div', 'pg-chart');
+    const source = r.growth ? (r.from === 'estimate' ? '估算' : '实测') : '理论';
+    chart.title = source + '成长占各项上限的比例，中心为 0，短刻度为 50%，外圈为 100%';
+    chart.innerHTML = carving(values, r.ref);
+    row.append(chart, tb);
+    wrap.append(row);
+  } else wrap.append(tb);
   if (!r.theory) wrap.append(el('div', 'pg-note', '缺少成长点，无法评定先天资质'));
   else if (!r.growth && r.note) wrap.append(el('div', 'pg-note', r.note));
   return wrap;

@@ -735,6 +735,9 @@ html.skin body #battle .submenu.pfbattle > .pf-name { color: #fff; }
 html.skin body #battle .submenu.pfbattle .sv { color: inherit; }
 /* 宠物状况窗下面的成长率一条（12-10，原版没有）：贴在 26045 底下，不压原版版式 */
 html.skin body .sk-full > .pg-strip { background-color: #3a2a18; background-clip: padding-box; position: absolute; left: 0; top: calc(100% + var(--u) * 4); width: calc(var(--u) * 272); box-sizing: border-box; padding: calc(var(--u) * 4) calc(var(--u) * 8); font-size: calc(var(--u) * 11); line-height: 1.35; }
+.pg-strip .pg-comparison { display: grid; align-items: center; grid-template-columns: 30% 1fr; gap: calc(var(--u) * 3); }
+.pg-strip .pg-carving { display: block; width: 100%; }
+.pg-strip .pg-comparison .pg-tab { column-gap: calc(var(--u) * 2); }
 .pg-strip .pg-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: calc(var(--u) * 2); }
 .pg-strip .pg-t { font-weight: 700; }
 .pg-strip .pg-grade { border: 1px solid; border-radius: calc(var(--u) * 3); padding: 0 calc(var(--u) * 6); font-weight: 700; cursor: help; }
