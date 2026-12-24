@@ -72,3 +72,13 @@ test('镶宝石结果反馈对比装备 memo 变化并列出消耗宝石', () =>
   assert.match(failMsg, /没有镶成/);
   assert.match(failMsg, /精工装备/);
 });
+
+test('修复限平时，必须提交两个不同的单件背包物品',()=>{
+  assert.equal(isCraftSkill({id:540,name:'修复',field:2}),true);
+  assert.equal(isCraftSkill({id:540,name:'修复',field:1}),false);
+  const items = Array(20).fill(null);
+  items[10] = {pile:1}; items[11] = {pile:1}; items[12] = {pile:2};
+  assert.ok(canSubmitCraft('repair',[10,11],items));
+  for (const slots of [[10],[10,10],[10,12],[10,11,12],[0,11],[10,13]])
+    assert.equal(canSubmitCraft('repair',slots,items),false);
+});

@@ -455,8 +455,20 @@ def spr_json(spr_no: int):
     actions = {}
     for a in anims:
         frames = []
-        for f in a["frames"]:
+        for pos, f in enumerate(a["frames"]):
             meta = bmp_meta(f["bmpNo"])
+            if not meta and f["bmpNo"] != 0xFFFFFFFF:
+                # 仅从同一造型、动作、朝向借相邻画面，保留本帧偏移、命中标记和时长。
+                for n in sorted(range(len(a["frames"])), key=lambda i: abs(i - pos)):
+                    meta = bmp_meta(a["frames"][n]["bmpNo"])
+                    if meta:
+                        break
+                if not meta:  # 整个方向的单帧动作损坏时，借同一动作的最近方向
+                    same = (b for b in anims if b["action"] == a["action"] and b is not a and b["frames"])
+                    for other in sorted(same, key=lambda b: abs((b["dir"] - a["dir"] + 4) % 8 - 4)):
+                        meta = bmp_meta(other["frames"][min(pos, len(other["frames"]) - 1)]["bmpNo"])
+                        if meta:
+                            break
             if meta:
                 frames.append({**meta, "dx": f["dx"], "dy": f["dy"], **({"snd": f["snd"]} if f.get("snd") else {})})
         if frames:

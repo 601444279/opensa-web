@@ -150,6 +150,8 @@ class StoneAgeArchive:
         self.spr_index: Dict[int, Tuple[int, int]] = {}
         # 扩展包里的图和造型各自在自己的 real_N / spr_N 里（编号 -> 文件），基础包的不记，用上面两个
         self.bmp_real: Dict[int, Path] = {}
+        self._invalid_width = {}
+        self._checked_sprites = set()
         self.spr_file: Dict[int, Path] = {}
         self.adrn_files: List[Path] = [self.data_dir / "adrn_138.bin"]
         self._load_adrn(self.data_dir / "adrn_138.bin")
@@ -176,6 +178,8 @@ class StoneAgeArchive:
                 "<IIIiiiiBB", rec, 0
             )
             (map_no,) = struct.unpack_from("<I", rec, 76)
+            if w <= 0 and h > 0 and size > 16:
+                self._invalid_width.setdefault(bmp_no, (real or self.real_path, (addr, size, ox, oy, w, h, east, south, map_no)))
             if w > 0 and h > 0 and size > 0:
                 if real is not None:
                     if bmp_no in self.adrn_map:   # 和先读的包撞号：先读的为准
@@ -272,7 +276,36 @@ class StoneAgeArchive:
                         "frames": frames,
                     }
                 )
+        if spr_no not in self._checked_sprites:
+            self._check_frame_widths(anims)
+            self._checked_sprites.add(spr_no)
         return anims
+
+    def _check_frame_widths(self, anims):
+        # 部分动作索引宽度被减去若干倍高度，既会漏帧也会压扁正宽帧。
+        # 只读当前造型引用的 RD 头，核对长度和高度后按实际像素宽度显示。
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            files = {}
+            for no in sorted({f["bmpNo"] for a in anims for f in a["frames"]}):
+                if no in self.adrn_map:
+                    path, info = self.bmp_real.get(no, self.real_path), self.adrn_map[no]
+                elif no in self._invalid_width:
+                    path, info = self._invalid_width[no]
+                else:
+                    continue
+                if path not in files:
+                    files[path] = stack.enter_context(path.open("rb"))
+                f = files[path]
+                f.seek(info[0])
+                head = f.read(16)
+                if len(head) != 16 or head[:2] != b"RD":
+                    continue
+                w, h, size = struct.unpack_from("<III", head, 4)
+                if size == info[1] and h == info[5] and 0 < w <= 4096 and w != info[4]:
+                    self.adrn_map[no] = (*info[:4], w, *info[5:])
+                    if path != self.real_path:
+                        self.bmp_real[no] = path
 
 
 if __name__ == "__main__":

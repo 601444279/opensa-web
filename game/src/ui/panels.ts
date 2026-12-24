@@ -26,17 +26,21 @@ const TYPE_NAMES: Record<number, string> = {
 const MERGE_SKILLS = /加工|料理|合成|炼金/;
 const INSLAY_SKILLS = /镶宝石|镶嵌/;
 export const INSLAY_SKILL_ID = 572;
-export type CraftMode = 'merge' | 'inslay';
+export type CraftMode = 'merge' | 'inslay' | 'repair';
+function craftMode(sk: { id: number; name: string; field: number }): CraftMode {
+  return sk.id === 540 ? 'repair' : isInslaySkill(sk) ? 'inslay' : 'merge';
+}
 export interface CraftSnapshotItem { name: string; n: number; memo: string }
 export function isInslaySkill(sk: { id?: number; name: string; field: number }): boolean {
   return sk.field === 2 && (sk.id === INSLAY_SKILL_ID || INSLAY_SKILLS.test(sk.name));
 }
 export function isCraftSkill(sk: { id?: number; name: string; field: number }): boolean {
-  return sk.field === 2 && (MERGE_SKILLS.test(sk.name) || isInslaySkill(sk));
+  return sk.field === 2 && (sk.id === 540 || MERGE_SKILLS.test(sk.name) || isInslaySkill(sk));
 }
 export function canSubmitCraft(mode: CraftMode, picked: number[], items: (Item | null)[], bagCapacity = items.length - EQUIP_SLOTS): boolean {
   if (picked.length < 2) return false;
-  if (mode === 'inslay') {
+  if (mode === 'repair' && picked.length !== 2) return false;
+  if (mode !== 'merge') {
     if (picked.length > 4) return false;
     const seen = new Set<number>();
     for (const slot of picked) {
@@ -55,6 +59,7 @@ export function summarizeCraftResult(
   before: (CraftSnapshotItem | null)[],
   after: (Item | null)[],
 ): string {
+  if (mode === 'repair') return ok ? '装备修复完成。' : '修复失败，请检查材料和装备耐久度。';
   if (!ok) {
     return mode === 'inslay'
       ? '没有镶成（需要 1 件可镶嵌的精工装备和 1~3 颗宝石，且不能超过 3 颗上限）。聊天栏可能有服务端的说明'
@@ -1170,7 +1175,7 @@ export class Panels {
       const t = k.txt(sk.name, 57, 59 + sk.slot * 25, 190, 'left', sk.field === 1 ? FONT_PAL[7] : FONT_PAL[0]);
       t.classList.add('link');
       t.onmouseenter = () => { memo.textContent = sk.memo; };
-      if (isCraftSkill(sk)) t.onclick = () => { this.merge = { pet: this.petNo, skill: sk.slot, name: sk.name, mode: isInslaySkill(sk) ? 'inslay' : 'merge', picked: [] }; this.mergeNote = ''; this.renderPets(); };
+      if (isCraftSkill(sk)) t.onclick = () => { this.merge = { pet: this.petNo, skill: sk.slot, name: sk.name, mode: craftMode(sk), picked: [] }; this.mergeNote = ''; this.renderPets(); };
     });
     k.btn(26180, 26181, 40, 322, '上一只', '上一只宠物', () => step(-1));
     k.btn(26182, 26183, 84, 322, '下一只', '下一只宠物', () => step(1));
@@ -1219,7 +1224,7 @@ export class Panels {
         // 加工、料理、镶宝石这类平时用的技能（场合 2）：点了选道具合成/镶嵌
         if (isCraftSkill(k)) {
           const b = el('button', 'use', `用${k.name}`);
-          b.onclick = () => { this.merge = { pet: no, skill: k.slot, name: k.name, mode: isInslaySkill(k) ? 'inslay' : 'merge', picked: [] }; this.mergeNote = ''; this.renderPets(); };
+          b.onclick = () => { this.merge = { pet: no, skill: k.slot, name: k.name, mode: craftMode(k), picked: [] }; this.mergeNote = ''; this.renderPets(); };
           sk.append(b);
         }
       }
@@ -1332,7 +1337,9 @@ export class Panels {
     const m = this.merge!, items = this.status.items;
     const isInslay = m.mode === 'inslay';
     const wrap = el('div', 'merge');
-    wrap.append(el('div', 'k', isInslay
+    wrap.append(el('div', 'k', m.mode === 'repair'
+      ? '选择 1 件耐久低于 80% 的装备和 1 份对应材料或修复之石，成功后消耗材料。'
+      : isInslay
       ? `${m.name}：选择 1 件精工装备和 1~3 颗宝石（共 2~4 件，堆叠物品不可镶嵌）`
       : `${m.name}：选择道具和数量（至少 2 件，身上要留一格空位）`));
     const list = el('div', 'mlist');
@@ -1346,12 +1353,12 @@ export class Panels {
         for (let i = 0; i < n; i++) m.picked.push(slot);
         updateGo();
       };
-      if (isInslay) {
+      if (m.mode !== 'merge') {
         const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = m.picked.includes(slot);
         const stacked = (it.pile || 1) > 1;
         cb.disabled = stacked;
         cb.onchange = () => pick(Number(cb.checked));
-        lab.append(cb, document.createTextNode(stacked ? `${it.name} ×${it.pile}（堆叠不可镶嵌）` : it.name));
+        lab.append(cb, document.createTextNode(stacked ? `${it.name} ×${it.pile}（请先拆分）` : it.name));
       } else if (it.pile > 1) {
         const qty = document.createElement('select');
         for (let n = 0; n <= it.pile; n++) qty.add(new Option(String(n), String(n)));

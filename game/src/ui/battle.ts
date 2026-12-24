@@ -834,7 +834,7 @@ export class BattleUI {
     this.stage = new Stage({
       sound: (n) => this.onSeNo(n),
       // 每条指令开演时才写战斗记录，不提前剧透后面的结果
-      other: (tag, parts) => { const l = [tag, ...parts].join('|'); if (tag === 'B+' || tag === 'BH' || tag === 'BB' || tag === 'BO' || tag === 'BY' || tag === 'BI') this.logAttacks(l); else this.movie(l); },
+      other: (tag, parts) => { const l = [tag, ...parts].join('|'); if (['Bh', 'Bp', 'Bf', 'Bb', 'Bd'].includes(tag)) this.logSkillHits(tag, parts); else if (tag === 'B+' || tag === 'BH' || tag === 'BB' || tag === 'BO' || tag === 'BY' || tag === 'BI') this.logAttacks(l); else this.movie(l); },
       gfx: (no, g) => {   // BN 换装备换了造型：直接换图，不重建单位
         const u = this.units.get(no); if (u) u.gfx = g;
         const ue = this.unitEls.get(no); if (!ue) return;
@@ -1478,6 +1478,29 @@ export class BattleUI {
         continue;
       }
     }
+  }
+
+  // 将物件编号、护卫和溅射记录转成普通技能命中，复用反弹、护盾、吸收的日志。
+  private logSkillHits(tag: string, parts: string[]) {
+    if (!parts[0]?.startsWith('a')) return;
+    const hits = ['B+', parts[0]];
+    for (let i = 1; i < parts.length; i++) {
+      if (!parts[i].startsWith('r')) continue;
+      const flag = i + (tag === 'Bb' ? 2 : 1);
+      if (!parts[flag]?.startsWith('f') || !parts[flag+1]?.startsWith('d')) continue;
+      const guard = tag === 'Bb' && parts[flag+4]?.startsWith('g') ? parts[flag+4] : null;
+      const target = guard ? 'r' + guard.slice(1) : parts[i];
+      if (tag === 'Bd') {
+        const name = this.name(hex(target.slice(1)));
+        this.logHit([name], '剧毒发作', name, hex(parts[flag+1].slice(1)), true);
+        return;
+      }
+      hits.push(target, parts[flag], parts[flag+1]);
+    }
+    if (hits.length > 2) this.logAttacks(hits.join('|') + '|FF|');
+    const j = parts.find(x => x.startsWith('j'));
+    if (j && tag === 'Bh') this.log(`${this.name(hex(parts[0].slice(1)))} 吸收了 ${hex(j.slice(1))} 点体力`);
+    if (j && tag === 'Bp' && hits[2]) this.log(`${this.name(hex(hits[2].slice(1)))} 损失了 ${hex(j.slice(1))} 点气力`);
   }
 
   /** 攻击写进战斗记录（演出由 battle_movie.ts 放）：BH|a攻击者|r目标|f标志|d伤害|p宠物伤害|…|FF；

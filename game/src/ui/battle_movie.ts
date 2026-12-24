@@ -103,7 +103,8 @@ interface AttMagic {
 
 // oft/vg410.h 的攻击种类位
 const ATT_DEATH = 1 << 0, ATT_SATISFACTORY = 1 << 2, ATT_GUARD = 1 << 3, ATT_COUNTER = 1 << 4, ATT_DODGE = 1 << 5,
-  ATT_AKO1 = 1 << 6, ATT_AKO2 = 1 << 7, ATT_REFLEX = 1 << 10, ATT_ABSORPTION = 1 << 11, ATT_BALLIA = 1 << 12, ATT_CRUSH = 1 << 13;
+  ATT_AKO1 = 1 << 6, ATT_AKO2 = 1 << 7, ATT_REFLEX = 1 << 10, ATT_ABSORPTION = 1 << 11, ATT_BALLIA = 1 << 12, ATT_CRUSH = 1 << 13,
+  ATT_ARRANGE = 1 << 24, ATT_TRAP = 1 << 25, ATT_NO_DAMAGE = 1 << 26, ATT_EXPLODE = 1 << 29;
 /** 原版 set_guard_mark：镜子 SPR_mirror、护盾 SPR_barrior、吸收 SPR_kyusyu（anim_tbl.h） */
 const SPR_MIRROR = 100650, SPR_BARRIOR = 100651, SPR_KYUSYU = 100652;
 /** Crush 字图 CG_ICON_CRUSH */
@@ -230,6 +231,7 @@ export class Actor {
   se: number[] = [];
   vct = 0;                   // 状态号，照 monster() 的 case 编号
   first = false;
+  hitTiming = false;
   stimer = 0;
   hitStop = 0;
   life: number; maxLife: number;
@@ -407,6 +409,7 @@ export interface Effect {
   offX?: number;
   /** 不跟单位、自己算位置（攻击魔法放在固定点的那种） */
   pos?: () => [number, number];
+  travel?: number;
   /** 画在哪层：不填在所有人前面；'under' 在所有人脚下（原版 DISP_PRIO_TILE + 1）；'over' 紧贴在跟着的那个人前面 */
   layer?: 'under' | 'over';
   /** 'magic' 放一遍就收（放完调 done）；'status' 一直循环到解除；'piyo' 绕着头转圈；'fly' 飞行道具，位置和动作由 Fly 推 */
@@ -468,6 +471,9 @@ export class Stage {
   /** 正在放的攻击魔法（原版 AttMgc / bRunAttMgc） */
   /** 上一条 B+ 的后段动画号（打中时放在目标身上） */
   private proNext = 0;
+  private drain: { hp: boolean; amount: number } | null = null;
+  private boundaries: (Effect | undefined)[] = [];
+  private launchFire: (() => void) | null = null;
   private att: AttMagic | null = null;
   /** 地震（原版 g_iRunEarthQuake 0 没有 1 刚开 2 震着 3 收）、还剩几拍、错开到第几格；piyo_point 战斗里每 8 拍走一格 */
   private quake = 0; private quakeNum = 0;
@@ -567,7 +573,7 @@ export class Stage {
       // 一条演完：还要等所有活着的单位回到站着（原版 master case 1 的检查）
       for (const a of this.actors.values()) if (a.life > 0 && a.vct !== 0 && !a.dead && !a.hidden) return;
       this.actionTicks = 0;
-      m.busy = false; this.proNext = 0;
+      m.busy = false; this.proNext = 0; this.drain = null;
       if (m.who) m.who.isMaster = false;
       m.who = null;
       for (const a of this.actors.values()) { a.sync = 0; a.syncNext = null; a.syncFirst = null; }
@@ -578,6 +584,11 @@ export class Stage {
       if (!tag) { this.finishLine(); return; }
       if (tag !== 'BK' && tag !== 'BX') { const save = c.i; this.hooks.other(tag, tag === 'BJ' && c.peek(1) === 'iBC614E' ? c.until('12345678') : tag === 'B$' ? c.until('5711438') : c.chunk()); c.i = save; }   // 写战斗记录（攻击魔法里的数可能长得像指令名，按位置读到收尾）
       if (tag === 'Bz') { c.chunk(); continue; }   // 施放名称和下一条动作同帧显示，不增加动画等待
+      if (tag === 'Bh' || tag === 'Bp') {
+        if (!this.startAttack(c)) continue;
+        this.drain = { hp: tag === 'Bh', amount: c.next('j') ? c.num() : 0 };
+        return;
+      }
       if (tag === 'BH') { if (this.startAttack(c)) return; continue; }
       if (tag === 'BI') {   // 从地底冒出来打（原版 ATT_IN：先摆到画面外的角上，再当普通攻击演）
         const save = c.i; const a = this.actors.get(c.num()); c.i = save;
@@ -609,6 +620,34 @@ export class Stage {
     const who = c.num();
     const a = this.actors.get(who);
     switch (tag) {
+      case 'Bd': { // 剧毒到期，按战报结算，不让中毒者冲向自己
+        const t = this.actors.get(c.num());
+        const [, damage, pet] = c.hit();
+        if (!t || t.hidden) return false;
+        this.begin(t, 1);
+        this.damageHp(t, damage, pet);
+        return true;
+      }
+      case 'Ba': { // 结界的施放图、展开图和常驻图是连续的三个号
+        const state = c.num();
+        const side = state < 2 ? state : [101789, 101777, 101783, 101795].includes(state) ? 0 :
+          [101786, 101774, 101780, 101792].includes(state) ? 1 : -1;
+        if (side < 0) return false;
+        const old = this.boundaries[side];
+        if (old) old.kill = true;
+        this.boundaries[side] = undefined;
+        if (state < 2) return false;
+        const anchor = new Actor(-1, 320, 240, 3, 1, 1);
+        this.begin(anchor, 1);
+        this.animFx(state + 1, anchor, 'magic', 0, { layer: 'under', done: () => {
+          this.boundaries[side] = this.animFx(state + 2, anchor, 'mark', 0, { layer: 'under' });
+          this.m.done = this.m.cnt;
+        } });
+        return true;
+      }
+      case 'Bb':
+      case 'Bf':
+        return !!a && !a.hidden && this.petVolley(a, c, tag === 'Bf');
       case 'BF': {   // BF|编号：钻进地里——背过身走出画面，停在外面（原版 ATT_FADE_OUT，下回合 BI 从角上冒出来打）
         if (!a || a.hidden) return false;
         a.vct = 80; a.first = false;
@@ -619,6 +658,14 @@ export class Stage {
         if (!a || a.hidden) return false;
         a.newGfx = g; a.vct = 82; a.first = false;
         this.begin(a, 1); return true;
+      }
+      case 'Bc': {   // Bc|a编号|上马造型|…：宠技骑乘换回上马造型（原版 master case ATT_RIDE）
+        const g = c.num();
+        c.num();
+        if (!a || a.hidden) return false;
+        if (g > 0) this.hooks.gfx(a.no, g);
+        a.vct = 0; a.act = ANIM.STAND; a.first = false; a.restart(); a.pattern(true);
+        return false;
       }
       case 'BV': {   // BV|编号|属性：场地属性变了，施法的人身上放一遍特效 100600（原版 ATT_VARIABLE）；编号不在场上（BV|15|0 回合到了恢复）只记属性
         const attr = c.num();
@@ -754,6 +801,68 @@ export class Stage {
     return false;
   }
 
+  private damageHp(t: Actor, damage: number, pet: number, volley = false) {
+    if (t.life <= 0) { if (!volley) this.m.done = this.m.cnt; return; }
+    t.damage = damage; t.petDamage = pet;
+    this.num(t, 6, -64);
+    if (t.life > 0 && damage >= t.life) this.slow++;
+    t.life = Math.max(0, t.life - damage);
+    this.jujutsuMark(t);
+    t.act = ANIM.DAMAGE; t.restart(); t.pattern(true);
+    t.vct = volley ? 241 : 78; t.stimer = 0;
+  }
+
+  // Bb 每个攻击物件可以依次打多个目标。Bf 先发射火焰，再在该排分散。
+  private petVolley(a: Actor, c: Cmd, fire: boolean) {
+    const groups = new Map<number, { target: Actor; sprite: number; kind: number; damage: number; pet: number }[]>();
+    let first: Actor | undefined;
+    while (c.next('r')) {
+      const target = this.actors.get(c.num());
+      const id = fire ? groups.size : c.num();
+      const [kind, damage, pet] = c.hit();
+      const sprite = fire ? (first ? 101735 : 101734) : c.num();
+      const t = c.next('g') ? this.actors.get(c.num()) ?? target : target;
+      if (fire && c.next('n')) c.num();
+      if (!t || t.hidden) continue;
+      first ??= t;
+      if (!groups.has(id)) groups.set(id, []);
+      groups.get(id)!.push({ target: t, sprite, kind, damage, pet });
+    }
+    if (!first) return false;
+    this.begin(a, groups.size);
+    const origin = first;
+    const send = (id: number, from: Actor) => {
+      const hit = groups.get(id)!.shift();
+      if (!hit) { this.m.done++; return; }
+      const { target: t, sprite, kind, damage, pet } = hit;
+      const x = from.x, y = from.y - 30;
+      const frames = Math.max(1, Math.ceil(Math.hypot(t.x - x, t.y - 30 - y) / 15));
+      let frame = 0;
+      const e = this.animFx(sprite, t, 'magic', 0, {
+        travel: frames, pos: () => {
+          const k = ++frame / frames;
+          return [x + (t.x - x) * k, y + (t.y - 30 - y) * k];
+        },
+        done: () => {
+          if (kind & (ATT_REFLEX | ATT_BALLIA | ATT_ABSORPTION)) this.guardMark(kind, t);
+          if (kind & ATT_DODGE) this.num(t, 0, -64);
+          else if (kind & ATT_ABSORPTION) {
+            t.life = Math.min(t.maxLife, t.life + damage);
+            t.damage = damage; t.petDamage = pet; this.num(t, 14, -64);
+          } else if (!(kind & ATT_BALLIA)) this.damageHp(kind & ATT_REFLEX ? a : t, damage, pet, true);
+          if (fire && id === 0) for (const i of groups.keys()) if (i) send(i, origin);
+          send(id, t);
+        },
+      });
+      e.anim!.dir = CRS_TO_DIR[radar(x, y, t.x, t.y - 30)[0]];
+    };
+    if (fire) {
+      a.faceTo(first.x, first.y); a.act = ANIM.ATTACK; a.restart(); a.vct = 240;
+      this.launchFire = () => send(0, a);
+    } else for (const id of groups.keys()) send(id, a);
+    return true;
+  }
+
   /** BD|r目标|种类(0 血 1 气)|方向(0 减 1 加)|d数值|p骑宠：原版 master case ATT_DAMAGE。紧接着同种类同方向的 BD 一起冒数字 */
   private damage(a: Actor, c: Cmd): boolean {
     const kind = c.num(), up = c.num();
@@ -762,12 +871,7 @@ export class Stage {
     for (let t = a; ;) {
       t.damage = c.num(); t.petDamage = c.next('p') ? c.num() : 0;
       if (kind === 0 && up === 0) {         // 扣血：红字、受伤火花、受伤动作，停 60 拍；扣死了接着倒下
-        this.num(t, 6, -64);
-        t.life -= t.damage;
-        this.jujutsuMark(t);
-        if (t.life <= 0) { t.life = 0; this.slow++; }
-        t.act = ANIM.DAMAGE; t.restart(); t.pattern(true);
-        t.vct = 78; t.stimer = 0;
+        this.damageHp(t, t.damage, t.petDamage);
       } else if (kind === 0 && up === 1) {  // 回血：绿字，音效 102
         this.num(t, 14, -64);
         t.life = Math.min(t.maxLife, t.life + t.damage);
@@ -811,6 +915,8 @@ export class Stage {
     console.warn('[battle] 跳过异常演出', reason, this.cmd?.i, this.m.who?.no, this.m.who?.vct);
     this.m = { busy: false, done: 0, cnt: 0, wait: 0, who: null };
     this.slow = this.proNext = 0;
+    this.launchFire = this.drain = null;
+    this.boundaries = [];
     this.flies = [];
     this.effects = [];
     for (const a of this.actors.values()) {
@@ -1026,7 +1132,8 @@ export class Stage {
         a.act = ANIM.ATTACK;
         if (a.pattern(false)) { a.vct = 37; a.first = false; a.stimer = 60; break; }
         if (a.hit && a.hit < 10100) {
-          this.hooks.sound(this.hitSe(a.hit), a.x);
+          const se = this.hitSe(a.hit);
+          if (se > 0) this.hooks.sound(se, a.x);
           this.icon(a, ICON.CAPTURE, -64);
           t.vct = 45; t.target = a;
           t.spd = a.spd = 8;
@@ -1265,6 +1372,15 @@ export class Stage {
       case 110:   // Capture Up：停 60 拍
         if (!--a.stimer) { m.done = m.cnt; a.vct = 0; }
         break;
+      case 240: {
+        a.hit = 0;
+        const ended = a.pattern(false);
+        if (ended || (a.hit >= 10000 && a.hit < 10100)) {
+          this.launchFire?.(); this.launchFire = null;
+        }
+        if (ended) { a.vct = 0; a.faceHome(); }
+        break;
+      }
       case 30: {  // 投掷斧、石头、鞭炮：转向目标放投掷动作，打中帧扔出去（一次一个目标）
         const t = a.target!;
         if (!a.first) { a.faceTo(t.x, t.y); a.act = a.wtype === 0 ? ANIM.ATTACK : ANIM.THROW; a.first = true; }
@@ -1367,15 +1483,16 @@ export class Stage {
         if (g && g.info.length === g.finished) this.endAttMagic();
         break;
       }
-      case ATTACK_MAGIC_CASE + 5:   // 攻击魔法没打中（伤害 0）：站 60 拍，整条魔法到这里就算演完
+      case ATTACK_MAGIC_CASE + 5:   // 攻击魔法没打中（伤害 0）：站 60 拍，还要等后续目标
         if (a.stimer > 60) a.stimer = 0;
-        if (++a.stimer === 60) { a.vct = 0; if (this.att) this.endAttMagic(); }
+        if (++a.stimer === 60) { a.vct = 0; if (this.att && ++this.att.finished === this.att.info.length) this.endAttMagic(); }
         break;
+      case 241:   // 群攻由最后一个攻击物件结束，目标只负责受伤动作
       case 78:    // 扣血后停 60 拍；扣死了就地倒下
         if (++a.stimer === 60) {
+          if (a.vct === 78) m.done = m.cnt;
           a.stimer = 0;
           if (a.life <= 0) { a.vct = VCT_DIE + 1; this.slow--; } else a.vct = 0;
-          m.done = m.cnt;
         }
         break;
       case 79:    // 回复后停 60 拍
@@ -1413,6 +1530,7 @@ export class Stage {
     const t = a.target!;
     if (!a.first) {
       a.hit = 0;
+      a.hitTiming = false;
       a.faceTo(t.x, t.y);
       // 下一段是反击：出手的人等着挨反击，不急着收
       const nf = a.isMaster && !a.sync ? this.cmd!.peekFlag() : 0;   // 合击不读反击
@@ -1424,7 +1542,10 @@ export class Stage {
         if (fx) this.animFx(fx, a, 'magic', -48);
       }
       if (a.kind & (1 << 17)) this.icon(a, 25869, -48);
-      if (a.kind & (1 << 18)) this.animFx(101418, a, 'magic', -48);
+      if (a.kind & ((1 << 18) | ATT_EXPLODE)) {
+        if (a.kind & ATT_EXPLODE) a.life = 1;
+        this.animFx(101418, a, 'magic', -48);
+      }
       if (a.kind & ATT_ATTPREPROSKILL && this.proNext) this.animFx(this.proNext, t, 'magic', -39);
       if (a.kind & ATT_G_CRASH) this.icon(a, ICON_GUARD_BREAK, -64 + 16);   // 破除防御：出手的人头上冒“Guard Break”
       a.first = true;
@@ -1443,19 +1564,32 @@ export class Stage {
     }
     if (!a.hit) return;
     // 打中的那一帧
-    const k = a.kind;
+    const k = a.kind & ATT_TRAP ? a.kind | ATT_REFLEX : a.kind;
     if (k & (ATT_REFLEX | ATT_ABSORPTION | ATT_BALLIA)) this.guardMark(k, t);   // 镜子、护盾、吸收的图挂在目标身上
     // 打在镜子上：挨打的换成出手的人自己（原版 a1 = BODY_WORK(0,a0) = a0）
     t.deathFlag = !!(k & ATT_DEATH);   // 原版在换人之前记在原目标身上
     const v = k & ATT_REFLEX ? a : t;
     if (v === a) a.deathFlag = false;
+    if (this.drain && a.hit < 10100 && a.isMaster) {
+      const { hp, amount } = this.drain;
+      this.drain = null;
+      if (amount > 0) {
+        const u = hp ? a : t;
+        u.damage = amount; u.petDamage = 0;
+        if (hp) u.life = Math.min(u.maxLife, u.life + amount);
+        this.num(u, hp ? 14 : 16, hp ? -64 : -96);
+      }
+    }
     v.combo = false;
-    if (k & ATT_DODGE) {   // 闪开了：对方侧身退一步，出手的人挥空（音效 8）
-      v.vct = 16; v.crs = a.crs; v.damageAng = a.dir; v.stimer = 0; v.first = true; v.target = a;
-      if (k & ATT_COUNTER) this.icon(a, 26507, -64 + 16);
+    if (k & ATT_DODGE) {   // 闪开了：对方侧身退一步，出手的人挥空（音效 8）；多段命中帧只触发一次闪避（原版 ATR_HIT_TIMING）
+      if (!a.hitTiming) {
+        a.hitTiming = true;
+        v.vct = 16; v.crs = a.crs; v.damageAng = a.dir; v.stimer = 0; v.first = true; v.target = a;
+        if (k & ATT_COUNTER) this.icon(a, 26507, -64 + 16);
+        if (a.sync === 1) this.syncPass(a);   // 原版合击里闪开不叫下一个（服务端合击不发闪避）；这里叫上，免得后面的人干站着
+      }
       a.hit = 0;
       this.hooks.sound(8, a.x);
-      if (a.sync === 1) this.syncPass(a);   // 原版合击里闪开不叫下一个（服务端合击不发闪避）；这里叫上，免得后面的人干站着
       return;
     }
     if (a.hit < 10100 && k & ATT_CRUSH) this.icon19(v);   // 破防：头上 112 冒“Crush”
@@ -1476,11 +1610,15 @@ export class Stage {
         a.pow = 0; a.petPow = 0;
       }
     } else if (k & ATT_BALLIA) { a.pow = 0; a.petPow = 0; }   // 护盾：这一下不扣
-    else v.vct = 10;
+    else if (!(k & ATT_NO_DAMAGE)) v.vct = 10;
     if (v === a && !a.sync && v.vct === 10) a.reflected = true;
     v.kaishin = !!(k & ATT_SATISFACTORY);
     v.damage = a.pow; v.petDamage = a.petPow;
     v.guard = !!(k & ATT_GUARD);
+    if (k & ATT_ARRANGE) {
+      if (!v.combo) this.icon(v, 26510, -64);
+      v.act = ANIM.GUARD;
+    }
     if (!v.combo) {
       if (k & (1 << 19)) this.animFx(101411, v, 'magic', -64);
       if (k & (1 << 20)) this.animFx(101416, v, 'magic', -64);
@@ -1490,12 +1628,13 @@ export class Stage {
     a.hitStop = v.kaishin ? HIT_STOP_TIM * 4 : HIT_STOP_TIM;
     if (v.damage || v.petDamage || k & (ATT_BALLIA | ATT_ABSORPTION)) {
       if (k & ATT_COUNTER && !v.combo) this.icon(a, 26507, -64 + 16);   // 反击的人头上冒“Counter!”
-      this.hooks.sound(this.hitSe(a.hit), a.x);
+      const se = this.hitSe(a.hit);
+      if (se > 0) this.hooks.sound(se, a.x);
       this.sparks(k, a.hitStop, v);
       if (v.combo) a.hitStop = a.sync ? 2 : HIT_STOP_TIM;
     }
     a.hit = 0;
-    if (!(a.pow || a.petPow)) { a.hitStop = 0; this.hooks.sound(8, a.x); }
+    if (!(a.pow || a.petPow)) { a.hitStop = 0; if (!(k & ATT_NO_DAMAGE)) this.hooks.sound(8, a.x); }
   }
 
   /** 合击：轮到下一个人打（原版 VCT_NO(BODY_WORK(1)) = 2，COUNTER(p_master) 换成他） */
@@ -1507,10 +1646,10 @@ export class Stage {
     this.m.who = n;
   }
 
-  /** 原版 play_damage：打中音效按“打中”标记分武器 */
+  /** 原版 play_damage：打中音效按“打中”标记分武器（10005 弓、10006 投掷斧不播近战打击音） */
   private hitSe(hit: number) {
     if (hit >= 10100) hit -= 100;
-    return ({ 10000: 250, 10001: 254, 10002: 251, 10003: 251, 10004: 252, 10007: 254 } as Record<number, number>)[hit] ?? 250;
+    return ({ 10000: 250, 10001: 254, 10002: 251, 10003: 251, 10004: 252, 10005: 0, 10006: 0, 10007: 254 } as Record<number, number>)[hit] ?? 250;
   }
 
   /** case 10 挨打 */
@@ -1849,9 +1988,9 @@ export class Stage {
         f.crs = (f.crs - 8) & 31;
         b.vct = 2; b.spd = 0; b.crs = 16; b.lie = 30;
         f.vct = 4;
-        // 另一半：再来一对影子和碎块，往另一边飞
+        // 另一半：再来一对影子和碎块，往另一边飞（副碎块不重复驱动 shooter.stimer，避免击杀后串扰下一目标）
         const s2 = this.mkFly('stoneShadow', f.e.sprNo!, f.x, f.y);
-        s2.dir = f.dir; s2.target = f.target; s2.shooter = f.shooter; s2.bits = f.bits; s2.pow = f.pow; s2.petPow = f.petPow;
+        s2.dir = f.dir; s2.target = f.target; s2.shooter = null; s2.died = f.died; s2.bits = f.bits; s2.pow = f.pow; s2.petPow = f.petPow;
         s2.crs = (f.crs + 15) & 31; s2.spd = f.spd; s2.group = f.group; s2.vct = 4;
         const b2 = this.mkFly('stone', half ? 25783 : 25784, b.x, b.y);
         b2.partner = s2; s2.partner = b2;
@@ -1869,13 +2008,13 @@ export class Stage {
         break;
       case 6:
         if (this.settled(f.target)) {
-          if (!f.died) f.shooter!.stimer = 1;
+          if (!f.died && f.shooter) f.shooter.stimer = 1;
           f.kill(); b.kill();
         }
         break;
       case 7:
         if (f.land) { f.land = false; this.hooks.sound(251, f.x); f.hide(); b.vct = 4; }
-        if (!--f.wait) { if (f.died) f.shooter!.stimer = 1; f.vct = 5; }
+        if (!--f.wait) { if (f.died && f.shooter) f.shooter.stimer = 1; f.vct = 5; }
         break;
     }
   }
@@ -1980,7 +2119,7 @@ export class Stage {
         this.steerBoomerang(f, t.x, t.y);
         const d = Math.hypot(t.x - f.x, t.y - f.y);
         if (d > 1000) {   // 原版：离得太远（大于 1000）直接挪到目标右上方，改成往回飞
-          f.back = true; f.caught = false;
+          f.back = true; f.caught = false; f.target = a;
           const k = (PLACE_NO[t.no] ?? t.no) === 17 ? 1 : 2;   // 原版看格子号
           f.x = t.x + 128 * k; f.y = t.y - 96 * k;
           return;
@@ -2102,13 +2241,13 @@ export class Stage {
         const done = () => {
           if (this.att !== g) return;
           g.numAttackeds++; this.attDamage(g, k, false);
-          if (g.numAttackeds === g.attacks.length && !g.info.length) this.endAttMagic();
+          if (g.numAttackeds === g.targets.length && !g.info.length) this.endAttMagic();
         };
         if (!t) { done(); continue; }
         this.animFx(g.post, t, 'magic', g.qsy, { offX: g.qsx, layer: g.postOn === 1 ? undefined : 'under', done });
       }
     }
-    if (g.numAttackeds === g.attacks.length && !g.info.length) this.endAttMagic();
+    if (g.post === -1 && g.numAttackeds === g.attacks.length && !g.info.length) this.endAttMagic();
   }
   /** 结算这个目标对应的伤害段：红字（伤害 0 冒 Miss）、精灵火花、受伤动作，然后抖 40 拍（204）或站 60 拍（205） */
   private attDamage(g: AttMagic, key: number, canMiss: boolean) {
@@ -2118,7 +2257,7 @@ export class Stage {
       // 原版每个编号都有人；我们这边不在场或藏着的不会跑 204，直接算它抖完，免得整条魔法等不到头
       if (!t || t.hidden) { g.finished++; if (g.info.length === g.finished) this.endAttMagic(); continue; }
       t.damage = dmg; t.petDamage = pet; t.stimer = 0;
-      const miss = canMiss && dmg === 0;
+      const miss = canMiss && dmg === 0 && pet === 0;
       this.num(t, miss ? 0 : 6, -64);
       t.vct = miss ? ATTACK_MAGIC_CASE + 5 : ATTACK_MAGIC_CASE + 4;
       t.life -= dmg;
@@ -2205,16 +2344,20 @@ export class Stage {
       return true;
     }
     if (!e.ready) {   // 动作帧还没拿到就原地等；这个图号没有就收掉（精灵照样往下演）
-      const d = this.spr(e.sprNo!);
+      let d = this.spr(e.sprNo!);
       if (d === undefined) return true;
+      // 旧表引用的扩展造型不在当前包时，用施技宠物自己的攻击帧。
+      if (!d && e.travel && this.m.who?.spr) d = this.m.who.spr;
       if (!d) { if (e.mode === 'magic') e.done?.(); return false; }
       if (e.mode === 'magic') {
-        const frames = d.actions?.[0]?.[0]?.frames ?? Object.values(d.actions?.[0] ?? {})[0]?.frames;
+        const frames = d.actions?.[0]?.[an.dir]?.frames ?? Object.values(d.actions?.[0] ?? {})[0]?.frames;
         // 短特效在高速播放时可能早于首图解码结束。等首帧，但坏图不能卡住战斗。
-        if (frames?.length && this.hooks.imgReady && !this.hooks.imgReady(frames[0].bmp) && e.t < 30) return true;
+        const first = frames?.[0] ?? d.still;
+        if (first && this.hooks.imgReady && !this.hooks.imgReady(first.bmp) && e.t < 30) return true;
         if (!frames?.some(f => f.snd && SE_TABLE[f.snd])) this.effectSound(spellSound(e.sprNo!), e.x);
       }
       an.spr = d; e.ready = true;
+      if (d.still) an.frame = d.still;
     }
     if (e.mode === 'piyo') {
       if (w.hidden || w.life !== 0) return false;
@@ -2237,6 +2380,16 @@ export class Stage {
     }
     if (e.pos) [e.x, e.y] = e.pos();
     else { e.x = w.x + (e.offX ?? 0); e.y = w.y + e.offY!; }
+    if (e.travel !== undefined) {
+      an.pattern(true);
+      if (--e.travel > 0) return true;
+      e.done?.(); return false;
+    }
+    if (an.spr?.still) {
+      an.frame = an.spr.still;
+      if (++e.vct < 30) return true;
+      e.done?.(); return false;
+    }
     if (an.pattern(false, e.speed)) { e.done?.(); return false; }
     return true;
   }
@@ -2258,7 +2411,7 @@ export class Stage {
   }
   /** 原版 set_guard_mark：在挨打的人身上（脚底往上 32）放一遍镜子 / 护盾 / 吸收的图 */
   private guardMark(kind: number, t: Actor) {
-    const no = kind & ATT_REFLEX ? SPR_MIRROR : kind & ATT_BALLIA ? SPR_BARRIOR : SPR_KYUSYU;
+    const no = kind & ATT_TRAP ? (t.no < 10 ? 101696 : 101630) : kind & ATT_REFLEX ? SPR_MIRROR : kind & ATT_BALLIA ? SPR_BARRIOR : SPR_KYUSYU;
     this.animFx(no, t, 'magic', -32);
   }
   /** Crush 字图（damage_num case 19）：脚底往上 112，不跳 */

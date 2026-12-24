@@ -1,0 +1,840 @@
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -595,6 +595,7 @@
+       char_index = BattleArray[battle_index].Side[j].Entry[i].char_index;
+       if (CHAR_CHECKINDEX(char_index) == FALSE)
+         continue;
++      CHAR_setWorkInt(char_index, CHAR_WORKTEMPTATION, 0);
+       if (BATTLE_IsCharge(char_index) == FALSE) {
+         CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM1, BATTLE_COM_NONE);
+       }
+@@ -8514,8 +8515,6 @@
+ 
+ #ifdef _PETSKILL_HECTOR
+     case BATTLE_COM_S_HECTOR:
+-      gBattleStausChange = CHAR_GETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3);
+-      gBattleStausTurn = CHAR_GETWORKINT_HIGH(char_index, CHAR_WORKBATTLECOM3);
+       break;
+ #endif
+ 
+@@ -9050,44 +9049,19 @@
+ #endif
+         if (!CHAR_CHECKINDEX(def_index))
+           break;
+-        char *pszP;
+         int skill = CHAR_GETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3);
+-        char *pszOption = PETSKILL_getChar(skill, PETSKILL_OPTION);
+-        int fPer = 60;
+-        if ((pszP = strstr(pszOption, "命%")) != NULL) {
+-          sscanf(pszP + 3, "%d", &fPer);
+-        }
+-
+-#ifdef _PROFESSION_SKILL // WON ADD 人物职业技能
+-        if (PROFESSION_BATTLE_StatusAttackCheck(char_index, def_index, 2,
+-                                                fPer)) {
+-#ifdef _FIX_PETSKILL_HECTOR
+-          char szTurn[] = "turn";
+-          int status = -1, i = 0, turn = 3;
+-          pszP = pszOption;
+-          for (; status == -1 && pszP[0] != 0; pszP++) {
+-            for (i = 1; i < BATTLE_ST_END; i++) {
+-              if (i < BattleStatusNameCount && strncmp(pszP, aszStatus[i], 2) == 0) {
+-                status = i;
+-                pszP += 2;
+-                break;
+-              }
+-            }
++        char *opt = PETSKILL_getChar(skill, PETSKILL_OPTION);
++        char *duration = opt ? strstr(opt, "turn") : NULL;
++        if (duration) {
++          int status = !strncmp(opt, "\xC2\xDE", 2) ? BATTLE_ST_DRAGNET :
++                       !strncmp(opt, "\xC2\xD2", 2) ? BATTLE_ST_CONFUSION :
++                       BATTLE_ST_PARALYSIS;
++          int turn = atoi(duration + 4);
++          if (turn > 0 && PROFESSION_BATTLE_StatusAttackCheck(char_index, def_index, status, 60)) {
++            CHAR_setWorkInt(def_index, StatusTbl[status], turn);
++            BATTLE_BadStatusString(defNo, status);
+           }
+-
+-          if ((pszP = strstr(pszP, szTurn)) != NULL) {
+-            pszP += sizeof(szTurn);
+-            sscanf(pszP, "%d", &turn);
+-          }
+-
+-          CHAR_setWorkInt(def_index, StatusTbl[status], turn); // 设定麻痹
+-#else
+-
+-          CHAR_setWorkInt(def_index, StatusTbl[2], 1); // 设定麻痹
+-
+-#endif
+-        }
+-#endif
++        }
+       }
+ #endif
+ #ifdef _PETSKILL_ANTINTER
+@@ -9404,10 +9378,11 @@
+         pszOption = PETSKILL_getChar(
+             CHAR_GETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3),
+             PETSKILL_OPTION);
+-        if (pszOption == "\0")
++        petrate = 30;
++        pettime = 60;
++        pigbbi = 100250;
++        if (pszOption != NULL && pszOption[0] != '\0')
+           sscanf(pszOption, "%d %d %d", &petrate, &pettime, &pigbbi);
+-        else
+-          petrate = 30, pettime = 60, pigbbi = 100250;
+ 
+         if (rand() % 100 < petrate) {
+           CHAR_setWorkInt(defindex, CHAR_WORKITEMMETAMO, 0); // 道具变身取消
+@@ -10072,6 +10047,12 @@
+       canCountineCounter = BATTLE_S_Barrier(battle_index, attackNo, defNo, array);
+     } break;
+ #endif
++    case BATTLE_COM_S_TEMPTATION:
++      array = CHAR_GETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3);
++      defNo = CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM2);
++      if (!BATTLE_S_Temptation(battle_index, attackNo, defNo, array))
++        BATTLE_NoAction(battle_index, attackNo);
++      break;
+     case BATTLE_COM_S_NOCAST: {
+       array = CHAR_GETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3);
+       defNo = CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM2);
+@@ -10859,10 +10840,10 @@
+     skillid = CHAR_getCharSkill(char_index, i);
+     Pskillid = PROFESSION_SKILL_getskillArray(skillid);
+     if (Pskillid <= 0)
+-      return;
++      continue;
+     skill_name = PROFESSION_SKILL_getChar(Pskillid, PROFESSION_SKILL_FUNCNAME);
+     if (skill_name == "\0")
+-      return;
++      continue;
+     if ((strcmp(skill_name, "PROFESSION_REBACK")) == 0) {
+       if (profession_class !=
+           PROFESSION_SKILL_getInt(Pskillid, PROFESSION_SKILL_PROFESSION_CLASS))
+--- a/server/gmsv/battle/battle_command.c
++++ b/server/gmsv/battle/battle_command.c
+@@ -347,8 +347,8 @@
+         char *magicarg;
+         int magic_array = -1;
+         magic_array = MAGIC_getMagicArray(magicindex);
+-        magicarg = MAGIC_getChar(magic_array, MAGIC_OPTION);
+-        if (magicarg != "\0" && strstr(magicarg, "SKILL") != NULL) {
++        magicarg = magic_array < 0 ? NULL : MAGIC_getChar(magic_array, MAGIC_OPTION);
++        if (magicarg && strstr(magicarg, "SKILL") != NULL) {
+           int mp = ITEM_getInt(item_index, ITEM_MAGICUSEMP);
+           if (MAGIC_AttSkill(char_index, ToNo, magic_array, mp) == FALSE) {
+             CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM1, BATTLE_COM_WAIT);
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -94,12 +94,12 @@
+                      "\xBE\xE7" /* 剧 */, "\xD5\xCF" /* 障 */, "\xC4\xAC" /* 默 */
+ #ifdef _PET_SKILL_SARS // WON ADD
+                      ,
+-                     "\xCE\xC1" /* 瘟 */
++                     "\xC9\xB7" /* 煞 */
+ #endif
+ #ifdef _PROFESSION_SKILL // WON ADD
+                      ,
+                      "\xD4\xCE" /* 晕 */,
+-                     "缠绕",
++                     "\xB2\xF8" /* 缠 */,
+                      "\xC2\xDE" /* 罗 */,
+                      "\xB1\xAC" /* 爆 */,
+                      "\xCD\xFC" /* 忘 */,
+@@ -853,6 +853,15 @@
+   per += Df_Luck;
+ 
+   per += gBattleDuckModyfy;
++  // 觉醒的两种表格写法，命中降低对手闪避，回避提高自身闪避。
++  for (int n = 0; n < 2; n++) {
++    int actor = n ? defindex : attackindex;
++    if (CHAR_getWorkInt(actor, CHAR_WORKBATTLECOM1) != BATTLE_COM_S_HECTOR) continue;
++    char *opt = PETSKILL_getChar(CHAR_GETWORKINT_LOW(actor, CHAR_WORKBATTLECOM3), PETSKILL_OPTION);
++    if (!opt || strstr(opt, "turn")) continue;
++    char *value = strstr(opt, n ? "\xBB\xD8" : "\xC3\xFC");
++    if (value && (value = strchr(value, '%'))) per += (n ? 1 : -1) * atoi(value + 1);
++  }
+   if (CHAR_getWorkInt(attackindex, CHAR_WORKDRUNK) > 0) {
+     per += RAND(20, 30);
+   }
+@@ -4662,6 +4671,7 @@
+ 
+   if (CHAR_getWorkInt(defindex, CHAR_WORKBATTLECOM1) == BATTLE_COM_GUARD &&
+       CHAR_getWorkInt(defindex, CHAR_WORKCONFUSION) <= 0) {
++    flg |= BCF_GUARD;
+     strncat(szBuffer, "(GUARD)", sizeof(szBuffer));
+     iRet = FALSE;
+   }
+@@ -5884,6 +5894,9 @@
+ 
+   switch (iWork) {
+   case BATTLE_RET_ALLGUARD:
++    flg |= BCF_GUARD;
++    iRet = TRUE;
++    break;
+   case BATTLE_RET_MISS:
+     iRet = TRUE;
+     break;
+@@ -5910,6 +5923,7 @@
+ 
+   if (CHAR_getWorkInt(defindex, CHAR_WORKBATTLECOM1) == BATTLE_COM_GUARD &&
+       CHAR_getWorkInt(defindex, CHAR_WORKCONFUSION) <= 0) {
++    flg |= BCF_GUARD;
+     strncat(szBuffer, "(GUARD)", sizeof(szBuffer));
+     iRet = FALSE;
+   }
+@@ -5942,6 +5956,7 @@
+ #ifdef _ENEMY_FALLGROUND
+       else if (CHAR_getInt(defindex, CHAR_WHICHTYPE) == CHAR_TYPEENEMY) {
+         if (CHAR_getInt(defindex, CHAR_RIDEPET) > 0) {
++          flg |= BCF_FALL;
+           CHAR_setInt(defindex, CHAR_RIDEPET, -1);
+           BATTLE_changeRideImage(defindex);
+           CHAR_setWorkInt(defindex, CHAR_WORKPETFALL, 1);
+@@ -6061,6 +6076,9 @@
+ 
+   switch (iWork) {
+   case BATTLE_RET_ALLGUARD:
++    flg |= BCF_GUARD;
++    iRet = TRUE;
++    break;
+   case BATTLE_RET_MISS:
+     iRet = TRUE;
+     break;
+@@ -6087,6 +6105,7 @@
+ 
+   if (CHAR_getWorkInt(defindex, CHAR_WORKBATTLECOM1) == BATTLE_COM_GUARD &&
+       CHAR_getWorkInt(defindex, CHAR_WORKCONFUSION) <= 0) {
++    flg |= BCF_GUARD;
+     strncat(szBuffer, "(GUARD)", sizeof(szBuffer));
+     iRet = FALSE;
+   }
+@@ -6119,6 +6138,7 @@
+ #ifdef _ENEMY_FALLGROUND
+       else if (CHAR_getInt(defindex, CHAR_WHICHTYPE) == CHAR_TYPEENEMY) {
+         if (CHAR_getInt(defindex, CHAR_RIDEPET) > 0) {
++          flg |= BCF_FALL;
+           CHAR_setInt(defindex, CHAR_RIDEPET, -1);
+           BATTLE_changeRideImage(defindex);
+           CHAR_setWorkInt(defindex, CHAR_WORKPETFALL, 1);
+@@ -6365,6 +6385,9 @@
+   par = BATTLE_AttrAdjust(attackindex, defindex, 100);
+   switch (iWork) {
+   case BATTLE_RET_ALLGUARD:
++    *flg |= BCF_GUARD;
++    iRet = TRUE;
++    break;
+   case BATTLE_RET_MISS:
+     // snprintf( szBuffer, sizeof(szBuffer),
+     //	"(%s)朝向(%s)发动绝技,没击中。",
+@@ -6427,6 +6450,7 @@
+   if (CHAR_getWorkInt(defindex, CHAR_WORKBATTLECOM1) == BATTLE_COM_GUARD &&
+       CHAR_getWorkInt(defindex, CHAR_WORKCONFUSION) <= 0) {
+     // strncat( szBuffer,  "(GUARD)", sizeof( szBuffer ) );
++    *flg |= BCF_GUARD;
+     iRet = FALSE;
+   }
+ 
+@@ -6993,7 +7017,7 @@
+     int timid = 0;
+     char *timidc = NULL;
+     pszP = PETSKILL_getChar(skill, PETSKILL_OPTION);
+-    if ((timidc = strstr(pszP, "命%")) != NULL)
++    if ((timidc = strstr(pszP, "\xC3\xFC%" /* 命% */)) != NULL)
+       sscanf(timidc + 3, "%d", &timid);
+     snprintf(szCommand, sizeof(szCommand), "BH|a%X|r%X|f%X|d%X|p%X|FF|",
+              attackNo, defNo, flg, damage, petdamage);
+@@ -7078,8 +7102,8 @@
+ 
+     flg |= BCF_B_SKILLACT; // 击中後秀图
+ 
+-    snprintf(szCommand, sizeof(szCommand), "B+|a%X|r%X|f%X|d%X|e%X|s%X|h%X|FF|",
+-             attackNo, defNo, flg, damage, 0, 0, img2);
++    snprintf(szCommand, sizeof(szCommand), "B+|a%X|r%X|f%X|d%X|p%X|e%X|s%X|h%X|FF|",
++             attackNo, defNo, flg, damage, petdamage, 0, 0, img2);
+     BATTLESTR_ADD(szCommand);
+ 
+     break;
+@@ -7097,7 +7121,7 @@
+   case BATTLE_COM_S_REGRET: {
+     int img2 = 0, Success = 0;
+     char *psz = NULL;
+-    if ((psz = strstr(pszP, "命%")) != NULL)
++    if ((psz = strstr(pszP, "\xC3\xFC%" /* 命% */)) != NULL)
+       sscanf(psz + 3, "%d", &Success);
+     if ((PROFESSION_BATTLE_StatusAttackCheck(attackindex, defindex, 12,
+                                              Success) == 0) ||
+@@ -7115,16 +7139,16 @@
+       img2 = 101418; // 101704;
+ 
+     flg |= BCF_B_SKILLACT; // 击中後秀图
+-    snprintf(szCommand, sizeof(szCommand), "B+|a%X|r%X|f%X|d%X|e%X|s%X|h%X|FF|",
+-             attackNo, defNo, flg, damage, 0, 0, img2);
++    snprintf(szCommand, sizeof(szCommand), "B+|a%X|r%X|f%X|d%X|p%X|e%X|s%X|h%X|FF|",
++             attackNo, defNo, flg, damage, petdamage, 0, 0, img2);
+     BATTLESTR_ADD(szCommand);
+     break;
+   }
+   // 人物伤害
+   case BATTLE_COM_S_REGRET2: {
+-    int Success;
++    int Success = 0;
+     char *psz = NULL;
+-    if ((psz = strstr(pszP, "命%")) != NULL)
++    if ((psz = strstr(pszP, "\xC3\xFC%" /* 命% */)) != NULL)
+       sscanf(psz + 3, "%d", &Success);
+     if ((PROFESSION_BATTLE_StatusAttackCheck(attackindex, defindex, 12,
+                                              Success) == 0) ||
+@@ -7196,7 +7220,7 @@
+   if (getStringFromIndexWithDelim(magicarg, "|", 4, buf1, sizeof(buf1)) ==
+       FALSE)
+     return FALSE;
+-  if (strstr(buf1, "单") != 0) {
++  if (strstr(buf1, "\xB5\xA5" /* 单 */) != 0) {
+     if (toNo >= 20)
+       return FALSE;
+   }
+@@ -7455,38 +7479,27 @@
+ #ifdef _PETSKILL_TEMPTATION
+ BOOL BATTLE_S_Temptation(int battleindex, int attackNo, int defNo, int skill) {
+   BOOL iRet = FALSE;
+-  char *magicarg;
+   char szWork[256];
+-  int attackindex, defindex, defside, flg = 0, img2, img1;
+-  int target;
+-
+-  magicarg = PETSKILL_getChar(skill, PETSKILL_OPTION);
+-  if (magicarg == "\0") {
+-    print("\n magicarg == NULL ");
+-    return iRet;
+-  }
+-  attackindex = BATTLE_No2Index(battleindex, attackNo);
+-  defindex = BATTLE_No2Index(battleindex, defNo);
+-  if (CHAR_CHECKINDEX(attackindex) == FALSE)
+-    return iRet;
+-  if (CHAR_CHECKINDEX(defindex) == FALSE)
+-    return iRet;
+-  if (CHAR_getInt(defindex, CHAR_WHICHTYPE) != CHAR_TYPEPET)
+-    return iRet;
++  int flg = 0, img2, img1, target = -1, count = 0;
++  char *magicarg = PETSKILL_getChar(skill, PETSKILL_OPTION);
++  if (!magicarg || !*magicarg || defNo < 0 || defNo >= 2 * SIDE_OFFSET ||
++      attackNo / SIDE_OFFSET == defNo / SIDE_OFFSET)
++    return FALSE;
++  int defindex = BATTLE_No2Index(battleindex, defNo);
++  if (!CHAR_CHECKINDEX(defindex) || CHAR_getInt(defindex, CHAR_WHICHTYPE) != CHAR_TYPEPET ||
++      CHAR_getWorkInt(defindex, CHAR_WORKBATTLECOM1) != BATTLE_COM_ATTACK ||
++      !BATTLE_TargetCheck(battleindex, defNo))
++    return FALSE;
+   if (CHAR_getWorkInt(defindex, CHAR_WORKFIXAI) <= atoi(magicarg)) {
+-    // 技能攻击
+-    CHAR_setWorkInt(defindex, CHAR_WORKTEMPTATION,
+-                    1); //用来解除打自己方1滴血的限制
+-    defside = CHAR_getWorkInt(defindex, CHAR_WORKBATTLESIDE);
+-    target = CHAR_getWorkInt(defindex, CHAR_WORKBATTLECOM2);
+-
+-    if (CHAR_getWorkInt(defindex, CHAR_WORKBATTLECOM1) == BATTLE_COM_ATTACK) {
+-      CHAR_setWorkInt(defindex, CHAR_WORKBATTLECOM2,
+-                      BATTLE_DefaultAttacker(battleindex, defside));
+-    } else {
+-      CHAR_setWorkInt(defindex, CHAR_WORKBATTLECOM2,
+-                      BATTLE_DefaultAttacker(battleindex, defside));
+-    }
++    int start = defNo / SIDE_OFFSET * SIDE_OFFSET;
++    for (int no = start; no < start + SIDE_OFFSET; no++) {
++      if (no == defNo || !BATTLE_TargetCheck(battleindex, no)) continue;
++      count++;
++      if (RAND(1, count) == 1) target = no;
++    }
++    if (target < 0) return FALSE;
++    CHAR_setWorkInt(defindex, CHAR_WORKTEMPTATION, 1);
++    CHAR_setWorkInt(defindex, CHAR_WORKBATTLECOM2, target);
+     img1 = 101505; // 珠珠动画101637; //准备期动画
+     img2 = 101502; // 珠珠动画101645; //击中後动画
+     flg |= BCF_NO_DAMAGE;
+@@ -7556,7 +7569,7 @@
+ int BATTLE_S_Barrier(int battleindex, int attackNo, int defNo, int marray) {
+   BOOL iRet = FALSE;
+   int battlemode;
+-  int i, turn, perStatus, char_index, toindex;
++  int i, turn = 3, perStatus, char_index, toindex;
+   int ToList[SIDE_OFFSET * 2 + 1];
+   char *magicarg;
+   int Success = 0;
+@@ -7607,6 +7620,7 @@
+       if (BATTLE_StatusAttackCheck(char_index, toindex, BATTLE_ST_BARRIER,
+                                    Success, 30, 1.0, &perStatus) == TRUE) {
+         CHAR_setWorkInt(toindex, CHAR_WORKBARRIER, turn + 1);
++        BATTLE_BadStatusString(ToList[i], BATTLE_ST_BARRIER);
+       }
+     }
+   }
+@@ -7617,7 +7631,7 @@
+ int BATTLE_S_Nocast(int battleindex, int attackNo, int defNo, int marray) {
+   BOOL iRet = FALSE;
+   int battlemode;
+-  int i, turn, perStatus, char_index, toindex;
++  int i, turn = 3, perStatus, char_index, toindex;
+   int ToList[SIDE_OFFSET * 2 + 1];
+   char *magicarg;
+   int Success = 0;
+@@ -7842,7 +7856,7 @@
+   skill_level = PROFESSION_CHANGE_SKILL_LEVEL_A(skill_level);
+ 
+   // 动画方式 0原地秀动画 1人物移动秀动画
+-  if ((pszP = strstr(pszOption, "Ч%")) != NULL)
++  if ((pszP = strstr(pszOption, "\xD0\xA7%")) != NULL) /* GBK: 效% */
+     sscanf(pszP + 3, "%d", &effect);
+ 
+   // 准备期的动画
+@@ -8124,7 +8138,7 @@
+   // 将 NORMAL 及 CRITICAL 的 flg 改成 职业的flg
+   if (img2 != 0) {
+     if (flg == BCF_NORMAL || flg == BCF_KAISHIN) {
+-      if ((pszP = strstr(pszOption, "前")) != NULL)
++      if ((pszP = strstr(pszOption, "\xC7\xB0")) != NULL) /* GBK: 前 */
+         flg |= BCF_F_SKILLACT; // 击中前秀图
+       else
+         flg |= BCF_B_SKILLACT; // 击中後秀
+@@ -8400,7 +8414,7 @@
+   img2 = PROFESSION_SKILL_getInt(skill, PROFESSION_SKILL_IMG_2);
+ 
+   // 使用回合数
+-  if ((pszP = strstr(pszOption, "回%")) != NULL)
++  if ((pszP = strstr(pszOption, "\xBB\xD8%")) != NULL) /* GBK: 回% */
+     sscanf(pszP + 3, "%d", &turn);
+   if (turn < 1)
+     turn = 1;
+@@ -8650,6 +8664,8 @@
+       else
+         count += 2;
+     }
++    if (count <= 0)
++      break;
+     if (skill_level >= 100)
+       addhp = 5000 / count;
+     else if (skill_level > 95)
+@@ -8694,7 +8710,7 @@
+                         CHAR_getWorkInt(ridepet, CHAR_WORKMAXHP)));
+       }
+       snprintf(szCommand, sizeof(szCommand), "BD|r%X|%X|%X|d%X|p%X|", ToList[i],
+-               BD_KIND_HP, 1, addhp, ridepet ? addhp : 0);
++               BD_KIND_HP, 1, addhp, ridepet != -1 ? addhp : 0);
+       BATTLESTR_ADD(szCommand);
+ 
+       if (BattleArray[battleindex].norisk == 0 &&
+@@ -8755,7 +8771,7 @@
+   skill_level = PROFESSION_CHANGE_SKILL_LEVEL_A(skill_level);
+ 
+   // 技能等级 rate
+-  if ((pszP = strstr(pszOption, "倍%")) != NULL)
++  if ((pszP = strstr(pszOption, "\xB1\xB6%")) != NULL) /* GBK: 倍% */
+     sscanf(pszP + 3, "%f", &rate);
+ 
+   // 准备期的动画
+@@ -8771,7 +8787,7 @@
+     turn = 1;
+ 
+   // 动画方式 0原地秀动画 1人物移动秀动画
+-  if ((pszP = strstr(pszOption, "Ч%")) != NULL)
++  if ((pszP = strstr(pszOption, "\xD0\xA7%")) != NULL) /* GBK: 效% */
+     sscanf(pszP + 3, "%d", &effect);
+ 
+   // 目标地球一周，不动作
+@@ -8841,18 +8857,18 @@
+       return iRet;
+ 
+     // 改变状态
+-    if (((pszP = strstr(pszOption, "缠")) != NULL) ||
+-        ((pszP = strstr(pszOption, "挑")) != NULL) ||
+-        ((pszP = strstr(pszOption, "忘")) != NULL) ||
+-        ((pszP = strstr(pszOption, "火")) != NULL) ||
+-        ((pszP = strstr(pszOption, "冰")) != NULL) ||
+-        ((pszP = strstr(pszOption, "雷")) != NULL) ||
+-        ((pszP = strstr(pszOption, "罗")) != NULL) ||
++    if (((pszP = strstr(pszOption, "\xB2\xF8")) != NULL) || /* GBK: 缠 */
++        ((pszP = strstr(pszOption, "\xCC\xF4")) != NULL) || /* GBK: 挑 */
++        ((pszP = strstr(pszOption, "\xCD\xFC")) != NULL) || /* GBK: 忘 */
++        ((pszP = strstr(pszOption, "\xBB\xF0")) != NULL) || /* GBK: 火 */
++        ((pszP = strstr(pszOption, "\xB1\xF9")) != NULL) || /* GBK: 冰 */
++        ((pszP = strstr(pszOption, "\xC0\xD7")) != NULL) || /* GBK: 雷 */
++        ((pszP = strstr(pszOption, "\xC2\xDE")) != NULL) || /* GBK: 罗 */
+         ((pszP = strstr(pszOption, "\xBB\xF7")) != NULL) || /* GBK: 击 */
+         ((pszP = strstr(pszOption, "\xB6\xB3")) != NULL) || /* GBK: 冻 */
+         ((pszP = strstr(pszOption, "\xD1\xD7")) != NULL) /* GBK: 炎 */
+ #ifdef _PROFESSION_ADDSKILL
+-        || ((pszP = strstr(pszOption, "抗")) != NULL)
++        || ((pszP = strstr(pszOption, "\xBF\xB9")) != NULL) /* GBK: 抗 */
+ #endif
+     ) {
+       for (i = 1; i < BATTLE_ST_END; i++) {
+@@ -9058,7 +9074,7 @@
+ 
+         // 树根缠绕 降敏
+         if (skill_type == BATTLE_COM_S_ENTWINE) {
+-          if ((pszP = strstr(pszOption, "敏%")) != NULL)
++          if ((pszP = strstr(pszOption, "\xC3\xF4%")) != NULL) /* GBK: 敏% */
+             sscanf(pszP + 3, "%d", &dex);
+           dex = skill_level * 4 + dex;
+           old_dex = CHAR_getWorkInt(toindex, CHAR_WORKFIXDEX);
+@@ -9171,7 +9187,7 @@
+     BATTLE_MultiList(battleindex, defNo2, ToList);
+ 
+     // 改变状态
+-    if ((pszP = strstr(pszOption, "晕")) != NULL) {
++    if ((pszP = strstr(pszOption, "\xD4\xCE")) != NULL) { /* GBK: 晕 */
+       for (i = 1; i < BATTLE_ST_END; i++) {
+         if (i < BattleStatusNameCount && strncmp(pszP, aszStatus[i], 2) == 0) {
+           status = i;
+@@ -9181,7 +9197,7 @@
+     }
+ 
+     // 成功率
+-    if ((pszP = strstr(pszOption, "成%")) != NULL)
++    if ((pszP = strstr(pszOption, "\xB3\xC9%")) != NULL) /* GBK: 成% */
+       sscanf(pszP + 3, "%d", &Success);
+     Success += skill_level * 4;
+     perStatus = Success;
+@@ -9223,7 +9239,7 @@
+       if (img2 != 0) {
+         if (flg == BCF_NORMAL || flg == BCF_KAISHIN) {
+           hit = 1;
+-          if ((pszP = strstr(pszOption, "前")) != NULL) {
++          if ((pszP = strstr(pszOption, "\xC7\xB0")) != NULL) { /* GBK: 前 */
+             flg |= BCF_F_SKILLACT; // 击中前秀图
+           } else {
+             flg |= BCF_B_SKILLACT; // 击中後秀图
+@@ -9287,7 +9303,7 @@
+       return iRet;
+ 
+     // 改变状态
+-    if (((pszP = strstr(pszOption, "毒")) != NULL)) {
++    if (((pszP = strstr(pszOption, "\xB6\xBE")) != NULL)) { /* GBK: 毒 */
+ 
+       for (i = 1; i < BATTLE_ST_END; i++) {
+         if (i < BattleStatusNameCount && strncmp(pszP, aszStatus[i], 2) == 0) {
+@@ -9298,7 +9314,7 @@
+     }
+ 
+     // 成功率
+-    if ((pszP = strstr(pszOption, "成%")) != NULL)
++    if ((pszP = strstr(pszOption, "\xB3\xC9%")) != NULL) /* GBK: 成% */
+       sscanf(pszP + 3, "%d", &Success);
+     Success += skill_level * 2;
+     perStatus = Success;
+@@ -9492,13 +9508,13 @@
+     else
+       power = 20;
+ 
+-    if (((pszP = strstr(pszOption, "地结界")) != NULL))
++    if (((pszP = strstr(pszOption, "\xB5\xD8\xBD\xE1\xBD\xE7")) != NULL)) /* GBK: 地结界 */
+       status = CHAR_WORKFIXEARTHAT_BOUNDARY;
+-    else if (((pszP = strstr(pszOption, "水结界")) != NULL))
++    else if (((pszP = strstr(pszOption, "\xCB\xAE\xBD\xE1\xBD\xE7")) != NULL)) /* GBK: 水结界 */
+       status = CHAR_WORKFIXWATERAT_BOUNDARY;
+-    else if (((pszP = strstr(pszOption, "火结界")) != NULL))
++    else if (((pszP = strstr(pszOption, "\xBB\xF0\xBD\xE1\xBD\xE7")) != NULL)) /* GBK: 火结界 */
+       status = CHAR_WORKFIXFIREAT_BOUNDARY;
+-    else if (((pszP = strstr(pszOption, "风结界")) != NULL)) {
++    else if (((pszP = strstr(pszOption, "\xB7\xE7\xBD\xE1\xBD\xE7")) != NULL)) { /* GBK: 风结界 */
+       status = CHAR_WORKFIXWINDAT_BOUNDARY;
+     } else { //破结界
+       status = CHAR_WORKFIXEARTHAT_BOUNDARY;
+@@ -9521,7 +9537,7 @@
+         loop = 0;
+     }
+ 
+-    if (((pszP = strstr(pszOption, "破结界")) != NULL)) {
++    if (((pszP = strstr(pszOption, "\xC6\xC6\xBD\xE1\xBD\xE7")) != NULL)) { /* GBK: 破结界 */
+       if (defNo2 < 10)
+         defNo2 = 20;
+       else
+@@ -9531,7 +9547,7 @@
+     memset(ToList, -1, sizeof(ToList));
+     BATTLE_MultiList(battleindex, defNo2, ToList);
+ 
+-    if (((pszP = strstr(pszOption, "破结界")) == NULL)) { // 先把所有结界清除
++    if (((pszP = strstr(pszOption, "\xC6\xC6\xBD\xE1\xBD\xE7")) == NULL)) { // 先把所有结界清除 /* GBK: 破结界 */
+       for (j = CHAR_WORKFIXEARTHAT_BOUNDARY;
+            j < CHAR_WORKFIXEARTHAT_BOUNDARY + 4; j++) {
+         for (i = 0; ToList[i] != -1; i++) {
+@@ -10272,8 +10288,8 @@
+ void BATTLE_BattleModel(int battleindex, int attackNo, int myside) {
+   int iToList[SIDE_OFFSET * 2 + 1], i, i0, i1, i2,
+       iEffect = -1, iTurn = -1, iEffectHit = 0, iType, iObjectNum, char_index;
+-  int iActionNumber[4] = {-1, -1, -1, -1}, iActionAmount = 0;
+-  char szData[32], szData2[32], *pszOption = NULL;
++  int iActionNumber[10] = {-1, -1, -1, -1}, iActionAmount = 0;
++  char szData[128], szData2[32], *pszOption = NULL;
+   AttackObject AAttackObject[10];
+ 
+   char_index = BATTLE_No2Index(battleindex, attackNo);
+@@ -10335,7 +10351,7 @@
+     BATTLE_NoAction(battleindex, attackNo);
+     return;
+   } else {
+-    for (i = 0; i < 4; i++) {
++    for (i = 0; i < 10; i++) {
+       // 取得图号
+       if (getStringFromIndexWithDelim(szData, " ", i + 1, szData2,
+                                       sizeof(szData2)) != FALSE)
+@@ -10357,6 +10373,10 @@
+   iObjectNum =
+       CHAR_GETWORKINT_HIGH(char_index, CHAR_WORKBATTLECOM2); // 取得攻击物件数量
+ 
++  if (!iActionAmount || iObjectNum < 1 || iObjectNum > 10 || iToList[0] == -1) {
++    BATTLE_NoAction(battleindex, attackNo);
++    return;
++  }
+   i1 = 0;
+   // 初始化 AAttackObject
+   for (i = 0; i < iObjectNum; i++) {
+--- a/server/gmsv/battle/pet_skill.c
++++ b/server/gmsv/battle/pet_skill.c
+@@ -26,6 +26,14 @@
+   int status; /*  仇及戊穴件玉毛矢永玄互隙烂仄凶执 */
+ } PETSKILL_PetskillFunctionTable;
+ 
++static int PETSKILL_Temptation(int index, int target, int array, char *data) {
++  CHAR_setWorkInt(index, CHAR_WORKBATTLECOM1, BATTLE_COM_S_TEMPTATION);
++  CHAR_setWorkInt(index, CHAR_WORKBATTLECOM2, target);
++  CHAR_SETWORKINT_LOW(index, CHAR_WORKBATTLECOM3, array);
++  CHAR_setWorkInt(index, CHAR_WORKBATTLEMODE, BATTLE_CHARMODE_C_OK);
++  return TRUE;
++}
++
+ static PETSKILL_PetskillFunctionTable PETSKILL_functbl[] = {
+     {"PETSKILL_None", PETSKILL_None, 0},
+     {"PETSKILL_NormalAttack", PETSKILL_NormalAttack, 0},
+@@ -77,6 +85,7 @@
+     {"ENEMYSKILL_ReLife", ENEMYSKILL_ReLife, 0},
+     {"ENEMYSKILL_ReHP", ENEMYSKILL_ReHP, 0},
+     {"ENEMYSKILL_EnemyHelp", ENEMYSKILL_EnemyHelp, 0},
++    {"ENEMYSKILL_EnemyHELP", ENEMYSKILL_EnemyHelp, 0},
+ #endif
+ #ifdef _SKILL_DAMAGETOHP
+     {"PETSKILL_DamageToHp", PETSKILL_DamageToHp, 0},
+@@ -191,6 +200,8 @@
+ #endif
+ 
+ #ifdef _PETSKILL_HECTOR
++    {"PETSKILL_Temptation", PETSKILL_Temptation, 0},
++    {"PETSKILL_Awaken", PETSKILL_Hector, 0},
+     {"PETSKILL_Hector", PETSKILL_Hector, 0},
+ #endif
+ 
+@@ -2368,6 +2379,13 @@
+     strdef = (int)(strdef * fPer);
+     CHAR_setWorkInt(char_index, CHAR_WORKDEFENCEPOWER,
+                     (CHAR_getWorkInt(char_index, CHAR_WORKFIXTOUGH) + strdef));
++  } else if ((pszP = strstr(pszOption, "\xB7\xC0" /* 防 */)) != NULL &&
++             sscanf(pszP + 2, "%f", &fPer) == 1) {
++    fPer = (fPer / 100);
++    strdef = CHAR_getWorkInt(char_index, CHAR_WORKFIXTOUGH);
++    strdef = (int)(strdef * fPer);
++    CHAR_setWorkInt(char_index, CHAR_WORKDEFENCEPOWER,
++                    (CHAR_getWorkInt(char_index, CHAR_WORKFIXTOUGH) + strdef));
+   }
+ 
+   CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM1, BATTLE_COM_S_REGRET);
+@@ -2450,6 +2468,9 @@
+     return FALSE;
+   }
+ 
++  if ((pszP = strstr(pszOption, "\xB7\xC0%" /* 防% */)) != NULL)
++    CHAR_setWorkInt(char_index, CHAR_WORKDEFENCEPOWER,
++                    CHAR_getWorkInt(char_index, CHAR_WORKFIXTOUGH) * (100 + atoi(pszP + 3)) / 100);
+   // 读取攻值
+   if ((pszP = strstr(pszOption, "\xB9\xA5%" /* 攻% */)) != NULL) {
+     sscanf(pszP + 3, "%f", &fPer);
+@@ -2548,7 +2569,7 @@
+   int i, iType, iObjectNum, iValue;
+   int iAddPowerType[3] = {CHAR_WORKATTACKPOWER, CHAR_WORKDEFENCEPOWER,
+                           CHAR_WORKQUICK};
+-  char *pszOption = "\0", szData[32], szData2[32];
++  char *pszOption = "\0", szData[32];
+   char szWord[3][3] = {"\xB9\xA5", "\xB7\xC0", "\xC3\xF4"} /* GBK */;
+ 
+   pszOption = PETSKILL_getChar(array, PETSKILL_OPTION);
+@@ -2583,26 +2604,23 @@
+   if (getStringFromIndexWithDelim(pszOption, "|", 6, szData, sizeof(szData)) !=
+       FALSE) {
+     for (i = 0; i < 3; i++) {
+-      if (getStringFromIndexWithDelim(szData, " ", i + 1, szData2,
+-                                      sizeof(szData2)) != FALSE) {
+-        // 检查设定
+-        if (strstr(szData2, szWord[i]) != NULL) {
+-          iValue = CHAR_getWorkInt(char_index, iAddPowerType[i]);
+-          // 有带 "%" 的设定 ex: "攻%"
+-          if (strstr(szData2, "%") != NULL) {
+-            sscanf(szData2 + 3, "%f", &fPer);
++      char *pszWord = strstr(szData, szWord[i]);
++      if (pszWord != NULL) {
++        iValue = CHAR_getWorkInt(char_index, iAddPowerType[i]);
++        // 有带 "%" 的设定 ex: "攻%"
++        if (pszWord[2] == '%') {
++          if (sscanf(pszWord + 3, "%f", &fPer) == 1) {
+             fPer = (fPer / 100);
+             iValue += (int)(iValue * fPer);
++            CHAR_setWorkInt(char_index, iAddPowerType[i], iValue);
+           }
+-          // 没带 "%" 的设定 ex: "攻"
+-          else {
+-            sscanf(szData2 + 2, "%f", &fPer);
+-            iValue = (int)fPer;
+-          }
++        }
++        // 没带 "%" 的设定 ex: "攻"
++        else if (sscanf(pszWord + 2, "%f", &fPer) == 1) {
++          iValue = (int)fPer;
+           CHAR_setWorkInt(char_index, iAddPowerType[i], iValue);
+         }
+-      } else
+-        break;
++      }
+     }
+   }
+ 
+--- a/server/gmsv/battle/battle_magic.c
++++ b/server/gmsv/battle/battle_magic.c
+@@ -3737,13 +3737,13 @@
+     // 右方
+     if (toNo == 20 || toNo == 25 || toNo == 26) {
+       if (getStringFromIndexWithDelim(pszOption, "|", 1, temp, sizeof(temp))) {
+-        if (strcmp("地结界", temp) == 0)
++        if (strcmp("\xB5\xD8\xBD\xE1\xBD\xE7", temp) == 0) /* GBK: 地结界 */
+           PROFESSION_MAGIC_CHANG_IMG2(101786, pszOption, attIdx);
+-        else if (strcmp("水结界", temp) == 0)
++        else if (strcmp("\xCB\xAE\xBD\xE1\xBD\xE7", temp) == 0) /* GBK: 水结界 */
+           PROFESSION_MAGIC_CHANG_IMG2(101774, pszOption, attIdx);
+-        else if (strcmp("火结界", temp) == 0)
++        else if (strcmp("\xBB\xF0\xBD\xE1\xBD\xE7", temp) == 0) /* GBK: 火结界 */
+           PROFESSION_MAGIC_CHANG_IMG2(101780, pszOption, attIdx);
+-        else if (strcmp("风结界", temp) == 0)
++        else if (strcmp("\xB7\xE7\xBD\xE1\xBD\xE7", temp) == 0) /* GBK: 风结界 */
+           PROFESSION_MAGIC_CHANG_IMG2(101792, pszOption, attIdx);
+         else
+           PROFESSION_MAGIC_CHANG_IMG2(101770, pszOption, attIdx);
+--- a/server/gmsv/battle/profession_skill.c
++++ b/server/gmsv/battle/profession_skill.c
+@@ -1302,7 +1302,7 @@
+ 
+   pszOption = PROFESSION_SKILL_getChar(array, PROFESSION_SKILL_OPTION);
+ 
+-  if ((pszP = strstr(pszOption, "倍%")) != NULL)
++  if ((pszP = strstr(pszOption, "\xB1\xB6%")) != NULL) /* GBK: 倍% */
+     sscanf(pszP + 3, "%d", &rate);
+   per = skill_level * rate;
+ 
+@@ -1328,7 +1328,7 @@
+     ret = -1;
+   }
+   pszOption = PROFESSION_SKILL_getChar(array, PROFESSION_SKILL_OPTION);
+-  if ((pszP = strstr(pszOption, "倍%")) != NULL)
++  if ((pszP = strstr(pszOption, "\xB1\xB6%")) != NULL) /* GBK: 倍% */
+     sscanf(pszP + 3, "%d", &rate);
+   per = skill_level * rate;
+   img1 = PROFESSION_SKILL_getInt(array, PROFESSION_SKILL_IMG_1);
+--- a/server/gmsv/char/skill.c
++++ b/server/gmsv/char/skill.c
+@@ -616,7 +616,7 @@
+     // 破除结界耗损mp与其他结界不同
+     if ((pszP =
+              strstr(PROFESSION_SKILL_getChar(Pskillid, PROFESSION_SKILL_OPTION),
+-                    "破结界")) != NULL) { // 技能的参数
++                    "\xC6\xC6\xBD\xE1\xBD\xE7")) != NULL) { // 技能的参数 /* GBK: 破结界 */
+       if (skill_level >= 9)
+         dec_mp = 20;
+       else if (skill_level > 4)
+--- a/server/gmsv/include/version.h
++++ b/server/gmsv/include/version.h
+@@ -304,6 +304,14 @@
+ #define _PETSKILL_RETRACE        // (可开放) Change 宠技:追迹攻击
+ #define _PETSKILL_HECTOR         // (可开放) Change 宠技:威吓
+ // 2003/10/13更新
++#define _PETSKILL_TEMPTATION
++#define _SKILL_NOCAST
++#define _PETSKILL_EXPLODE
++#define _PETSKILL_LER
++#define _PETSKILL_ACUPUNCTURE
++#define _SHOOTCHESTNUT
++#define _PETSKILL_FIXITEM
++#define _ITEM_ATTSKILLMAGIC
+ #define _PETSKILL_FIREKILL       // (可开放) Change 宠技:火线猎杀
+ #define _PETSKILL_DAMAGETOHP     // (可开放) Change 宠技:暗月狂狼(嗜血技的变体)
+ #define _PETSKILL_BECOMEFOX      // (可开放) Change 宠技:媚惑术
+--- a/server/gmsv/include/battle.h
++++ b/server/gmsv/include/battle.h
+@@ -368,6 +368,7 @@
+ #ifndef _SKILL_NOCAST
+   BATTLE_COM_S_NOCAST,
+ #endif
++  BATTLE_COM_S_TEMPTATION,
+   BATTLE_COM_END
+ } BATTLE_COM;
+ 
+--- a/server/gmsv/include/battle_event.h
++++ b/server/gmsv/include/battle_event.h
+@@ -236,6 +236,7 @@
+ int BATTLE_S_Barrier(int battle_idnex, int attackNo, int defNo, int marray);
+ #endif
+ 
++BOOL BATTLE_S_Temptation(int battleindex, int attackNo, int defNo, int skill);
+ int BATTLE_S_Nocast(int battle_idnex, int attackNo, int defNo, int marray);
+ 
+ #ifdef _SKILL_ROAR // vincent宠技:大吼
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -1581,6 +1581,7 @@
+   CHAR_WORKCARD_OPT0, CHAR_WORKCARD_OPT1, CHAR_WORKCARD_OPT2, CHAR_WORKCARD_OPT3, CHAR_WORKCARD_OPT4, CHAR_WORKCARD_OPT5,
+   CHAR_WORKPETSHOP_ACTION, CHAR_WORKPETSHOP_OWNER, CHAR_WORKPETSHOP_PET, CHAR_WORKPETSHOP_POS,
+   CHAR_WORKPOINT_MENU,
++  CHAR_WORKTEMPTATION,
+   CHAR_WORKDATAINTNUM,
+   CHAR_WORKENCOUNTPROBABILITY_MIN = CHAR_NPCWORKINT1,
+   CHAR_WORKENCOUNTPROBABILITY_MAX = CHAR_NPCWORKINT2,
+--- a/server/gmsv/magic/magic.c
++++ b/server/gmsv/magic/magic.c
+@@ -691,7 +691,7 @@
+     if (getStringFromIndexWithDelim(magicarg, ";", 1, buff1, sizeof(buff1)) ==
+         FALSE)
+       return FALSE;
+-    snprintf(funName, sizeof(funName), buff1);
++    snprintf(funName, sizeof(funName), "%s", buff1);
+     if (getStringFromIndexWithDelim(magicarg, ";", 2, buff1, sizeof(buff1)) ==
+         FALSE)
+       return FALSE;
+@@ -703,7 +703,11 @@
+     print("\n *func not FOUND !!");
+     return FALSE;
+   }
+-  if (func(from_char_index, to_char_index, skillID, "MAGICSKILL") == FALSE)
++  int skillArray = PETSKILL_getPetskillArray(skillID);
++  if (skillArray < 0 || strcmp(funName, PETSKILL_getChar(skillArray, PETSKILL_FUNCNAME)) ||
++      CHAR_getWorkInt(from_char_index, CHAR_WORKNOCAST) > 0)
++    return FALSE;
++  if (func(from_char_index, to_char_index, skillArray, "MAGICSKILL") == FALSE)
+     return FALSE;
+   CHAR_setInt(from_char_index, CHAR_MP,
+               CHAR_getInt(from_char_index, CHAR_MP) - mp);
+@@ -762,8 +766,7 @@
+                                    BATTLE_ST_BARRIER, Success, 30, 1.0,
+                                    &perStatus) == TRUE) {
+         CHAR_setWorkInt(to_char_index, CHAR_WORKBARRIER, turn + 1);
+-        //		       BATTLE_BadStatusString( ToList[i],
+-        // BATTLE_ST_BARRIER );
++        BATTLE_BadStatusString(ToList[i], BATTLE_ST_BARRIER);
+       }
+     }
+     return TRUE;
+@@ -836,6 +839,7 @@
+                                    &perStatus) == TRUE &&
+           CHAR_getInt(to_char_index, CHAR_WHICHTYPE) != CHAR_TYPEPET) {
+         CHAR_setWorkInt(to_char_index, CHAR_WORKNOCAST, turn);
++        BATTLE_BadStatusString(ToList[i], BATTLE_ST_NOCAST);
+         GmsvServer_NC_send(getfdFromfrom_char_index(to_char_index), 1);
+       }
+     }

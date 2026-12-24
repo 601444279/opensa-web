@@ -1,0 +1,75 @@
+--- a/server/gmsv/battle/pet_skill.c
++++ b/server/gmsv/battle/pet_skill.c
+@@ -1921,7 +1921,7 @@
+   int item_indexs[MAXFIXITEM] = {-1, -1};
+   int itemnos[MAXFIXITEM] = {-1, -1};
+ 
+-  if (!CHAR_CHECKINDEX(index))
++  if (!data || !*data || !CHAR_CHECKINDEX(index))
+     return FALSE;
+   if (CHAR_getInt(index, CHAR_WHICHTYPE) != CHAR_TYPEPET)
+     return FALSE;
+@@ -1941,11 +1941,11 @@
+         FALSE)
+       break;
+     itemno = atoi(buf);
+-    if (!CHAR_CHECKITEMINDEX(char_index, itemno))
+-      continue;
++    if (itemno < CHAR_STARTITEMARRAY || !CHAR_CHECKITEMINDEX(char_index, itemno))
++      return FALSE;
+     item_index = CHAR_getItemIndex(char_index, itemno);
+-    if (!ITEM_CHECKINDEX(item_index))
+-      continue;
++    if (!ITEM_CHECKINDEX(item_index) || ITEM_getInt(item_index, ITEM_USEPILENUMS) > 1)
++      return FALSE;
+ 
+     if (i >= MAXFIXITEM) {
+       CHAR_talkToCli(char_index, -1, "修复每次只能选择两个物品。",
+@@ -2000,6 +2000,7 @@
+     return FALSE;
+   }
+ 
++  if (i != MAXFIXITEM) return FALSE;
+   if (PETSKILL_ITEM_FixItem(char_index, fixindex, item_indexs) == FALSE) {
+     return FALSE;
+   } else {
+--- a/server/gmsv/item/item_gen.c
++++ b/server/gmsv/item/item_gen.c
+@@ -1508,7 +1508,7 @@
+     return FALSE;
+   }
+ 
+-  if ((buf2 = ITEM_getChar(index, ITEM_INGNAME0)) == "\0")
++  if (!ITEM_CHECKINDEX(index) || !(buf2 = ITEM_getChar(index, ITEM_INGNAME0)))
+     return FALSE;
+ 
+   for (i = 0; i < 5; i++) { // ITEM_INGVALUE0
+@@ -1524,7 +1524,7 @@
+   if (i >= 5) {
+ #ifdef _ITEM_FIXALLBASE
+     char *ITEM_ARG = ITEM_getChar(index, ITEM_ARGUMENT);
+-    if (ITEM_ARG != "\0" && !strcmp(ITEM_ARG, "FIXITEMALL")) {
++    if (ITEM_ARG && !strcmp(ITEM_ARG, "FIXITEMALL")) {
+     } else {
+ #endif
+       CHAR_talkToCli(charindex, -1, "", CHAR_COLORYELLOW);
+@@ -1555,14 +1555,14 @@
+     // ITEM_setInt( fixindex, ITEM_MAXDAMAGECRUSHE, maxcrushes);
+ 
+     buf1 = ITEM_getChar(fixindex, ITEM_SECRETNAME);
+-    if (strstr(buf1, "(") != 0) {
++    if (buf1 && strstr(buf1, "(") != 0) {
+       char buf5[256];
+       if (getStringFromIndexWithDelim(buf1, "(", 1, buf5, sizeof(buf5)) !=
+           FALSE) {
+-        sprintf(buf1, buf5);
+-      }
+-    }
+-    ITEM_setChar(fixindex, ITEM_SECRETNAME, buf1);
++        ITEM_setChar(fixindex, ITEM_SECRETNAME, buf5);
++      }
++    }
++
+     ITEM_setInt(fixindex, ITEM_CRUSHLEVEL, 0);
+   }
+   return TRUE;
