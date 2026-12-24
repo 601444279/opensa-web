@@ -295,13 +295,14 @@ def pet_material_shops(data_dir):
 
 
 def configure_pet_recipes(data_dir):
-    """独立编号保留已穿戴的四件，旧宠装不参与加工。"""
+    """先借旧模板生成独立编号宠装，再从运行表移除旧合成宠装。"""
     path = Path(data_dir) / 'itemset6.txt'
     if not path.is_file():
         return 0
     recipes = pet_recipes()
     lines = path.read_bytes().split(b'\n')
     positions = {}
+    legacy = set()
     changed = 0
     for i, line in enumerate(lines):
         if line.startswith(b'#'):
@@ -311,10 +312,9 @@ def configure_pet_recipes(data_dir):
             continue
         iid = int(row[16])
         positions[iid] = i
-        if iid not in recipes and row[19] in (b'31', b'32', b'33', b'34', b'35', b'36', b'37') and row[83] == b'1':
-            row[83] = b'0'
-            lines[i] = b','.join(row)
-            changed += 1
+        if (3666 <= iid <= 4877 and row[19] in (b'31', b'32', b'33', b'34', b'35', b'36', b'37')
+                and row[0].startswith('合成'.encode('gbk'))):
+            legacy.add(i)
     for iid, (template, name, level, hp, atk, defense, quick, materials) in recipes.items():
         if template not in positions:
             continue
@@ -337,6 +337,9 @@ def configure_pet_recipes(data_dir):
         else:
             lines.insert(len(lines) - (lines[-1] == b''), line)
         changed += 1
+    if legacy:
+        lines = [line for i, line in enumerate(lines) if i not in legacy]
+        changed += len(legacy)
     if changed:
         path.write_bytes(b'\n'.join(lines))
     return changed

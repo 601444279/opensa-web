@@ -41,27 +41,26 @@ class PetEquipmentTest(unittest.TestCase):
                 ranges = [list(map(int, part.split('-'))) for part in items.split(',')]
                 self.assertLessEqual(sum(r[-1] - r[0] + 1 for r in ranges), 32)
 
-    def test_preserve_first_four_and_legacy(self):
+    def test_generate_before_removing_legacy(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'itemset6.txt'
             rows = []
             for iid in (3666, 3667, 3668, 3731, 3999, 2111):
                 row = ['0'] * 94
+                row[0] = '合成头套' if iid != 3999 else '专用盔'
                 row[16] = str(iid)
                 row[19] = '31' if iid != 2111 else '1'
                 row[83] = '1'
                 rows.append(row)
-            path.write_bytes('\n'.join(','.join(r) for r in rows).encode())
-            self.assertEqual(configure_pet_recipes(folder), 9)
+            path.write_bytes('\n'.join(','.join(r) for r in rows).encode('gbk'))
+            self.assertEqual(configure_pet_recipes(folder), 8)
             saved = path.read_bytes()
             self.assertEqual(configure_pet_recipes(folder), 0)
             self.assertEqual(path.read_bytes(), saved)
             result = [line.split(',') for line in saved.decode('gbk').splitlines()]
-            for row in rows[:5]:
-                row[83] = '0'
-            self.assertEqual(result[:6], rows)
-            self.assertEqual(len(result), 10)
-            for row, (iid, hp, defense, parts) in zip(result[6:], [
+            self.assertEqual(result[:2], rows[4:])
+            self.assertEqual(len(result), 6)
+            for row, (iid, hp, defense, parts) in zip(result[2:], [
                 (27001, 0, 1, ['皮', '骨', '牙']),
                 (27002, 6, 2, ['皮', '骨', '木', '水龙的皮']),
                 (27003, 12, 4, ['皮', '骨', '鳞', '水龙的皮']),
@@ -71,3 +70,22 @@ class PetEquipmentTest(unittest.TestCase):
                 self.assertEqual((int(row[16]), int(row[43]), int(row[39])), (iid, hp, defense))
                 self.assertEqual(row[82:84], ['0', '1'])
                 self.assertEqual(list(filter(None, row[84::2])), parts)
+
+    def test_full_table_only_removes_420_pet_templates(self):
+        source = Path(__file__).resolve().parents[2] / 'data/orig/server/gmsv/data/itemset6.txt'
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'itemset6.txt'
+            path.write_bytes(source.read_bytes())
+            def entries():
+                return {int(c[16]): c for line in path.read_bytes().splitlines()
+                        if not line.startswith(b'#') and len(c := line.split(b',')) == 94 and c[16].isdigit()}
+            before = entries()
+            configure_pet_recipes(folder)
+            after = entries()
+            removed = before.keys() - after.keys()
+            self.assertEqual(len(removed), 420)
+            self.assertTrue(all(31 <= int(before[i][19]) <= 37 for i in removed))
+            self.assertEqual(after.keys() - before.keys(), set(range(27001, 27091)))
+            self.assertTrue(all(before[i] == after[i] for i in before.keys() & after.keys()))
+            self.assertTrue(all(after[i][83] == b'1' for i in range(27001, 27091)))
+            self.assertEqual(configure_pet_recipes(folder), 0)
