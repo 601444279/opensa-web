@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 globalThis.location = { port: '5280' };
 globalThis.window = { setInterval };
 
-const { World, isPartyPointSafe, isPartyPathClear, planPartySpread } = await import('../src/world/world.ts');
+const { World, isPartyPointSafe, isPartyPathClear } = await import('../src/world/world.ts');
 
 const iso = (gx, gy) => ({ x: (gx + gy) * 32, y: (gy - gx) * 24 });
 
@@ -78,6 +78,7 @@ function makeFakeWorld(map, actorsList, partyIds) {
     self: actors.get(partyIds[0]) ?? null,
     party: [...partyIds],
     predictedSteps: [],
+    partyTail: [],
     path: [],
     marker: { visible: false },
     pendingTalk: null,
@@ -113,99 +114,13 @@ test('防穿墙：半格贴墙与隔墙对面空地均被拦截，不斜穿墙�
   assert.equal(isPartyPathClear(c0.x, c0.y, c1.x, c1.y, cornerWalk), false);
 });
 
-test('停步不乱飞进墙：贴薄墙与拐角停步时队友全员落在合法地面且不穿墙', () => {
-  // L 形房间：y=10 的 x=4..12 可走，x=12 的 y=5..10 可走，其余全墙
-  const walkable = (gx, gy) =>
-    (gy === 10 && gx >= 4 && gx <= 12) ||
-    (gx === 12 && gy >= 5 && gy <= 10) ||
-    (gx >= 11 && gx <= 13 && gy >= 5 && gy <= 7); // 墙另一侧上方小房间
-
-  // 队长在 (12, 8)，队友 1 在 (12, 9)，队友 2 在 (12, 10)，队友 3 在拐角另一侧 (10, 10)
-  const center = { gx: 12, gy: 8 };
-  const members = [
-    { id: 'm1', gx: 12, gy: 9 },
-    { id: 'm2', gx: 12, gy: 10 },
-    { id: 'm3', gx: 10, gy: 10 },
-  ].map(m => {
-    const p = iso(m.gx, m.gy);
-    return { ...m, curX: p.x, curY: p.y, nameHeight: 60 };
-  });
-
-  const offsets = planPartySpread(center, members, { halfW: 640, halfH: 360 }, walkable);
-  const centerPx = iso(center.gx, center.gy);
-  for (const m of members) {
-    const p = iso(m.gx, m.gy);
-    const off = offsets.get(m.id);
-    assert.ok(off);
-    const tx = p.x + off.ox;
-    const ty = p.y + off.oy;
-    assert.equal(isPartyPointSafe(tx, ty, walkable), true, `${m.id} 目标点进墙`);
-    if (off.ox !== 0 || off.oy !== 0) {
-      assert.equal(isPartyPathClear(p.x, p.y, tx, ty, walkable), true, `${m.id} 移动路径穿墙`);
-      assert.equal(isPartyPathClear(centerPx.x, centerPx.y, tx, ty, walkable), true, `${m.id} 隔墙选位`);
-    }
-  }
-  // 拐角另一侧的 m3 不能穿墙飞到队长旁边，应保持原位 (0,0)
-  assert.deepEqual(offsets.get('m3'), { ox: 0, oy: 0 });
-});
-
-test('狭窄处不来回重叠：1 格宽走廊排队停步保持稳定，同格重叠时沿走廊排开不进墙', () => {
-  // 1 格宽横向走廊：y=10, x=5..15 可走，上下全是墙
-  const walkable = (gx, gy) => gy === 10 && gx >= 5 && gx <= 15;
-
-  // 情况 A：排成一列停步（各自在不同格子），应留在各自格子且多帧稳定不抖动
-  const queued = [
-    { id: 'm1', gx: 9, gy: 10 },
-    { id: 'm2', gx: 8, gy: 10 },
-    { id: 'm3', gx: 7, gy: 10 },
-    { id: 'm4', gx: 6, gy: 10 },
-  ].map(m => {
-    const p = iso(m.gx, m.gy);
-    return { ...m, curX: p.x, curY: p.y, nameHeight: 60 };
-  });
-  const qOff = planPartySpread({ gx: 10, gy: 10 }, queued, { halfW: 640, halfH: 360 }, walkable);
-  for (const m of queued) {
-    assert.deepEqual(qOff.get(m.id), { ox: 0, oy: 0 }, `${m.id} 在窄路正常排队时不应乱飞`);
-  }
-
-  // 情况 B：全部同格重叠在 (10,10)，应沿走廊排开，互不重叠、不进墙，且连续 30 帧不来回跳动
-  const stacked = ['m1', 'm2', 'm3', 'm4'].map(id => {
-    const p = iso(10, 10);
-    return { id, gx: 10, gy: 10, curX: p.x, curY: p.y, nameHeight: 60 };
-  });
-  let firstPlan;
-  for (let frame = 0; frame < 30; frame++) {
-    const offMap = planPartySpread({ gx: 10, gy: 10 }, stacked, { halfW: 640, halfH: 360 }, walkable);
-    const positions = [iso(10, 10)];
-    for (const m of stacked) {
-      const p = iso(m.gx, m.gy);
-      const off = offMap.get(m.id);
-      const tx = p.x + off.ox;
-      const ty = p.y + off.oy;
-      assert.equal(isPartyPointSafe(tx, ty, walkable), true, `${m.id} 在走廊里进墙`);
-      assert.equal(isPartyPathClear(p.x, p.y, tx, ty, walkable), true, `${m.id} 在走廊里路径穿墙`);
-      // 不能与其他人重叠在同一坐标
-      for (const other of positions) {
-        assert.ok(Math.hypot(tx - other.x, ty - other.y) >= 35, `${m.id} 与队友重叠`);
-      }
-      positions.push({ x: tx, y: ty });
-      // 模拟插值推进
-      m.curX += (tx - m.curX) * 0.35;
-      m.curY += (ty - m.curY) * 0.35;
-    }
-    const snapshot = stacked.map(m => offMap.get(m.id));
-    if (!firstPlan) firstPlan = snapshot;
-    else assert.deepEqual(snapshot, firstPlan, `第 ${frame} 帧选位抖动`);
-  }
-});
-
-test('过图不错位：跨图切换期间不散开，同图传送与大跨度同步清零残留偏移', () => {
+test('过图不错位：跨图切换期间不排队，同图传送与大跨度同步清零残留偏移', () => {
   const openMap = makeGridMap(30, 30, new Set(), 100);
   const leader = makeFakeActor('p0', 10, 10);
   const mate = makeFakeActor('p1', 10, 10);
   const world = makeFakeWorld(openMap, [leader, mate], ['p0', 'p1']);
 
-  // 开阔地停步散开，确认 mate 获得非零视觉偏移，但真实坐标 gx/gy 不变
+  // 开阔地停步排队，确认 mate 获得非零视觉偏移，但真实坐标 gx/gy 不变
   for (let i = 0; i < 20; i++) world.spreadParty(50);
   assert.ok(mate.offsetX !== 0 || mate.offsetY !== 0);
   assert.equal(mate.gx, 10);
@@ -218,7 +133,7 @@ test('过图不错位：跨图切换期间不散开，同图传送与大跨度�
   assert.equal(leader.gx, 20);
   assert.equal(leader.gy, 20);
 
-  // 再次散开后，模拟跨图 switching=true 期间 spreadParty 不应再写入偏移
+  // 再次排队后，模拟跨图 switching=true 期间 spreadParty 不应再写入偏移
   mate.teleport(20, 20);
   world.switching = true;
   world.spreadParty(100);
@@ -239,7 +154,7 @@ test('过图不错位：跨图切换期间不散开，同图传送与大跨度�
   assert.equal(mate.gy, 20);
 });
 
-test('不影响实际服务器坐标：视觉散开与跟随只改 offset，不篡改 gx/gy 与 onFollowStep', () => {
+test('不影响实际服务器坐标：视觉排队与跟随只改 offset，不篡改 gx/gy 与 onFollowStep', () => {
   const openMap = makeGridMap(30, 30, new Set(), 100);
   const leader = makeFakeActor('p0', 10, 10);
   const mate1 = makeFakeActor('p1', 9, 10);
@@ -250,7 +165,7 @@ test('不影响实际服务器坐标：视觉散开与跟随只改 offset，不�
   world.self = mate1;
   world.onFollowStep = (x, y) => reported.push([x, y]);
 
-  // 停步散开多帧
+  // 停步排队多帧
   for (let i = 0; i < 25; i++) world.spreadParty(50);
   // 所有成员的逻辑坐标严格未变
   assert.deepEqual([leader.gx, leader.gy], [10, 10]);
@@ -263,31 +178,6 @@ test('不影响实际服务器坐标：视觉散开与跟随只改 offset，不�
   assert.deepEqual([mate1.gx, mate1.gy], [10, 10]);
   assert.deepEqual([mate2.gx, mate2.gy], [9, 10]);
   assert.deepEqual(reported, [[10, 10]]);
-});
-
-test('琉璃八楼五骑贴近黑边，沿斜向通道散开并留出坐骑、名字的位置', () => {
-  // 21008 下边界 y=57，西侧凹入处在 y=50..52 另有空地。
-  const ground = (x,y) => (y >= 53 && y <= 56) ||
-    (y >= 50 && y <= 52 && x >= 69-y && x <= 25-(52-y)*2);
-  for (const [x,y] of [[22,53],[28,55],[28,56]]) {
-    const members = [122,142,124,178].map((nameHeight,id) => {
-      const gx = y === 53 ? x : x-id-1;
-      const p = iso(gx,y);
-      return {id,gx,gy:y,curX:p.x,curY:p.y,nameHeight};
-    });
-    const center = iso(x,y);
-    const plan = planPartySpread({gx:x,gy:y},members,{halfW:340,halfH:224},ground);
-    const taken = [center];
-    for (const m of members) {
-      const {ox,oy} = plan.get(m.id);
-      const tx = m.curX+ox, ty = m.curY+oy;
-      assert.ok(isPartyPathClear(m.curX,m.curY,tx,ty,ground));
-      assert.ok(ty-m.nameHeight >= center.y-224);
-      assert.ok(Math.abs(tx-center.x) <= 296 && ty <= center.y+172);
-      for (const t of taken) assert.ok(Math.hypot(tx-t.x,ty-t.y) >= 95);
-      taken.push({x:tx,y:ty});
-    }
-  }
 });
 
 test('黑色边墙保持在坐骑背后，普通前景物件仍正常遮挡', () => {

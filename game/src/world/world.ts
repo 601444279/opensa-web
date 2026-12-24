@@ -69,29 +69,7 @@ const KEY_DIRS: Record<string, [number, number]> = {
 const WASD: Record<string, string> = { KeyW: 'ArrowUp', KeyS: 'ArrowDown', KeyA: 'ArrowLeft', KeyD: 'ArrowRight' };
 const SCREEN_TO_DIR: Record<string, number> = { '0,-1': 1, '1,-1': 2, '1,0': 3, '1,1': 4, '0,1': 5, '-1,1': 6, '-1,0': 7, '-1,-1': 0 };
 
-// 相对自己的候选站位。上下排错开半格，给坐骑和名字留空间。
-const partyOffsets = [[-96,0], [96,0], [-192,0], [192,0], [-48,120], [48,120], [-144,120], [144,120],
-  [-48,-120], [48,-120], [-144,-120], [144,-120]];
-// 大型坐骑沿实际地形找整格站位，覆盖斜向延伸的洞道。
-const mountOffsets: [number, number][] = [];
-for (let x = -8; x <= 8; x++) for (let y = -8; y <= 8; y++) {
-  const dx = (x+y)*32, dy = (y-x)*24;
-  if (Math.abs(dx) <= 288 && Math.abs(dy) <= 192) mountOffsets.push([dx, dy]);
-}
 const PARTY_POINT_MARGIN = 0.28;
-const PARTY_MAX_SPREAD_DIST_SQ = 384 * 384;
-const PARTY_TIGHT_GRID_OFFSETS: readonly [number, number][] = (() => {
-  const out: [number, number][] = [];
-  for (let dgy = -3; dgy <= 3; dgy++) {
-    for (let dgx = -3; dgx <= 3; dgx++) {
-      if (dgx === 0 && dgy === 0) continue;
-      out.push([dgx, dgy]);
-    }
-  }
-  out.sort((a, b) => (a[0] * a[0] + a[1] * a[1]) - (b[0] * b[0] + b[1] * b[1]));
-  return out;
-})();
-
 const iso = (gx: number, gy: number) => ({ x: (gx + gy) * 32, y: (gy - gx) * 24 });
 
 /** 屏幕坐标 (x,y) 及其周围安全余量是否全部落在可走地面上（整数格中心只要求本格可走，半格边界要求相邻接触格都可走）。 */
@@ -134,92 +112,6 @@ export function isPartyPathClear(
   return true;
 }
 
-export interface PartySpreadMember {
-  id: string;
-  gx: number;
-  gy: number;
-  curX: number;
-  curY: number;
-  nameHeight: number;
-}
-
-/** 计算停稳后每个队友相对自身真实格子的视觉偏移；只做纯视觉排布，不改变服务端/逻辑格子坐标。 */
-export function planPartySpread(
-  center: { gx: number; gy: number },
-  members: PartySpreadMember[],
-  screen: { halfW: number; halfH: number },
-  walkable: (gx: number, gy: number) => boolean,
-): Map<string, { ox: number; oy: number }> {
-  const result = new Map<string, { ox: number; oy: number }>();
-  const centerPx = iso(center.gx, center.gy);
-  const taken: { x: number; y: number }[] = [centerPx];
-  const large = members.some(m => m.nameHeight > 110);
-  const width = large ? 116 : 92, height = large ? 190 : 136;
-  const space = (x: number, y: number) => {
-    let nearest = Infinity;
-    for (const t of taken) nearest = Math.min(nearest, ((x - t.x) / width) ** 2 + ((y - t.y) / height) ** 2);
-    return nearest;
-  };
-  const freeTight = (x: number, y: number) => !taken.some(t => ((x - t.x) / 40) ** 2 + ((y - t.y) / 30) ** 2 < 1);
-
-  // 高个坐骑可选的位置少，优先为它们留出显示名字的空间。
-  for (const m of large ? [...members].sort((a, b) => b.nameHeight - a.nameHeight) : members) {
-    const p = iso(m.gx, m.gy);
-    let ox = 0, oy = 0;
-    if (Math.max(Math.abs(m.gx - center.gx), Math.abs(m.gy - center.gy)) <= 4) {
-      const top = centerPx.y + Math.max(110, m.nameHeight) + (large ? 10 : 0) - screen.halfH;
-      const clip = (x: number, y: number) =>
-        Math.max(0, Math.abs(x - centerPx.x) + 44 - screen.halfW, top - y, y - centerPx.y + (large ? 52 : 32) - screen.halfH);
-      const validTarget = (x: number, y: number) =>
-        (x - p.x) ** 2 + (y - p.y) ** 2 <= PARTY_MAX_SPREAD_DIST_SQ &&
-        isPartyPointSafe(x, y, walkable) &&
-        isPartyPathClear(centerPx.x, centerPx.y, x, y, walkable) &&
-        isPartyPathClear(p.x, p.y, x, y, walkable);
-
-      // 脚下可走也可能被前景墙盖住。给坐骑两侧和前方留出一格。
-      const cost = (x: number, y: number) => {
-        let score = (x - p.x) ** 2 + (y - p.y) ** 2 + (large ? 550 : 36) * clip(x, y) ** 2;
-        if (large) {
-          const gx = Math.round(x / 64 - y / 48), gy = Math.round(x / 64 + y / 48);
-          if (!walkable(gx-1, gy) || !walkable(gx, gy+1)) score += 105000;
-          else if (!walkable(gx-2, gy) || !walkable(gx, gy+2)) score += 12000;
-        }
-        return score;
-      };
-      let found = false;
-      let best = space(p.x, p.y) >= 1 ? cost(p.x, p.y) : Infinity;
-      if (best < Infinity) found = true;
-
-      if (best > 0) {
-        for (const [dx, dy] of large ? mountOffsets : partyOffsets) {
-          const x = centerPx.x + dx;
-          const y = large ? centerPx.y + dy : Math.max(centerPx.y + dy, top);
-          const gap = space(x, y);
-          // gap 是按骑乘宽高归一化的距离平方。拥挤处允许缩到六成，优先选完整间距。
-          if (gap < (large ? .36 : 1)) continue;
-          const stayBonus = Math.hypot(x - m.curX, y - m.curY) < 12 ? -200 : 0;
-          const score = cost(x, y) + stayBonus + Math.max(0, 1 - gap) * 245000;
-          if (score < best && validTarget(x, y)) { best = score; ox = x - p.x; oy = y - p.y; found = true; }
-        }
-      }
-
-      // 狭窄通道中开阔候选全被墙挡住：若真实落脚格已与已占位不重叠则留在原地；若同格重叠则沿可走整格错开。
-      if (!found && !freeTight(p.x, p.y)) {
-        let tightBest = Infinity;
-        for (const [dgx, dgy] of PARTY_TIGHT_GRID_OFFSETS) {
-          const cand = iso(center.gx + dgx, center.gy + dgy);
-          if (!freeTight(cand.x, cand.y) || !validTarget(cand.x, cand.y)) continue;
-          const stayBonus = Math.hypot(cand.x - m.curX, cand.y - m.curY) < 12 ? -200 : 0;
-          const score = (cand.x - p.x) ** 2 + (cand.y - p.y) ** 2 + 36 * clip(cand.x, cand.y) ** 2 + stayBonus;
-          if (score < tightBest) { tightBest = score; ox = cand.x - p.x; oy = cand.y - p.y; }
-        }
-      }
-    }
-    taken.push({ x: p.x + ox, y: p.y + oy });
-    result.set(m.id, { ox, oy });
-  }
-  return result;
-}
 const depth = (gx: number, gy: number) => (gy - gx) * 10;
 const PART_BEHIND = -1e7;   // 不盖任何人的地图物件统一排在所有人后面（它们之间再按格子深度）
 type MapImage = Sprite & { bmp: number; loading: boolean; wanted: boolean };
@@ -547,7 +439,6 @@ class Actor {
   }
 
   get walking() { return this.moving || this.linger > 0; }
-  get nameHeight() { return 18 - this.label.y; }
 
   // 只移动显示容器，名字、气泡和点击区域一起走。下一步仍从真实位置出发。
   spread(dx: number, dy: number, dt: number) {
@@ -1264,6 +1155,7 @@ export class World {
   setParty(ids: string[]) {
     for (const id of this.party) if (ids.length < 2 || !ids.includes(id)) this.actors.get(id)?.spread(0, 0, Infinity);
     if (ids.length !== this.party.length || ids.some((id, i) => id !== this.party[i])) {
+      this.partyTail = [];
       this.predictedSteps.length = 0;
       for (const id of ids) this.actors.get(id)?.spread(0, 0, Infinity);
     }
@@ -1271,7 +1163,9 @@ export class World {
     if (this.isFollower) { this.path = []; this.marker.visible = false; this.pendingTalk = null; this.endHoldWalk(); }
   }
 
+  private partyTail: { gx: number; gy: number }[] = [];
   private resetPartySpread() {
+    this.partyTail = [];
     for (const id of this.party) this.actors.get(id)?.spread(0, 0, Infinity);
   }
 
@@ -1309,31 +1203,37 @@ export class World {
   private spreadParty(dt: number) {
     const me = this.self;
     if (!me || this.switching || !this.map || this.party.length < 2) return;
-    // 行走和连续两步之间沿用跟随路线，停稳后再错开队员。
-    if (this.party.some(id => this.actors.get(id)?.walking)) {
-      for (const id of this.party) {
-        const a = this.actors.get(id);
-        if (a) this.safeSpread(a, 0, 0, dt);
-      }
+    const line = this.party.map(id => this.actors.get(id)).filter(a => !!a);
+    const selfIndex = line.indexOf(me);
+    if (selfIndex < 0 || line.length < 2) return;
+    const trail = [...line, ...this.partyTail].filter((p, i, all) =>
+      !i || p.gx !== all[i-1].gx || p.gy !== all[i-1].gy);
+    // 传送或队员还没加载齐时，不把断开的两段当成连续脚印。
+    if (trail.some((p, i) => i && Math.max(Math.abs(p.gx-trail[i-1].gx), Math.abs(p.gy-trail[i-1].gy)) > 1)) {
+      this.partyTail = [];
+      for (const a of line) this.safeSpread(a, 0, 0, dt);
       return;
     }
-    const members: PartySpreadMember[] = [];
-    for (const id of this.party) {
-      const a = this.actors.get(id);
-      if (!a || a === me || !a.root.visible) continue;
-      members.push({ id, gx: a.gx, gy: a.gy, curX: a.root.x, curY: a.root.y, nameHeight: a.nameHeight });
+    // 刚组队或过图时还没有足够的脚印，顺着队尾延长。同格时按队长身后排。
+    const last = trail[trail.length - 1], prev = trail[trail.length - 2];
+    const [dx, dy] = prev ? [prev.gx - last.gx, prev.gy - last.gy] : DIRS[line[0].dir & 7];
+    let spacing = 1.5;
+    while (trail.length <= Math.ceil(spacing * (line.length - 1))) {
+      const p = trail[trail.length - 1];
+      if (!this.partyGround(p.gx - dx, p.gy - dy)) {
+        spacing = (trail.length - 1) / (line.length - 1);
+        break;
+      }
+      trail.push({ gx: p.gx - dx, gy: p.gy - dy });
     }
-    const offsets = planPartySpread(
-      { gx: me.gx, gy: me.gy },
-      members,
-      { halfW: this.app.screen.width / (2 * this.zoom), halfH: this.app.screen.height / (2 * this.zoom) },
-      (gx, gy) => this.partyGround(gx, gy),
-    );
-    for (const m of members) {
-      const a = this.actors.get(m.id);
-      const off = offsets.get(m.id);
-      if (a && off) this.safeSpread(a, off.ox, off.oy, dt);
-    }
+    const offsets = line.map((a, i) => {
+      const step = Math.min(spacing * i, trail.length - 1);
+      const from = trail[Math.floor(step)], to = trail[Math.ceil(step)];
+      const t = step % 1;
+      return iso(from.gx + (to.gx - from.gx) * t - a.gx, from.gy + (to.gy - from.gy) * t - a.gy);
+    });
+    const anchor = offsets[selfIndex];
+    line.forEach((a, i) => this.safeSpread(a, offsets[i].x - anchor.x, offsets[i].y - anchor.y, dt));
   }
   get selfId(): string { for (const [id, a] of this.actors) if (a === this.self) return id; return ''; }
   /** 组队里不是队长：自己不能走，跟着队长 */
@@ -1364,6 +1264,8 @@ export class World {
       }
       px = ox; py = oy;
     }
+    this.partyTail.unshift({ gx: px, gy: py });
+    if (this.partyTail.length >= this.party.length) this.partyTail.pop();
   }
 
   /** 进战斗时清掉身边的人和 NPC（照原版 process.cpp：遇敌时 resetCharObj）。战斗结束服务端会重发身边还在的（BattleEncountOut → CHAR_sendArroundCharaData）。
