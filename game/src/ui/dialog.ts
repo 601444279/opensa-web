@@ -34,8 +34,8 @@ export class DialogUI {
   special: (w: ServerWindow) => boolean = () => false;
   /** 选宠物窗口要列出身上的宠物：下标就是宠物格 */
   pets: () => (PetCard | null)[] = () => [];
-  shopRows: () => { idx: number; name: string; face?: number; pets: (PetCard | null)[] }[] =
-    () => [{ idx: 0, name: '主角', pets: this.pets() }];
+  shopRows: () => { idx: number; obj: number; name: string; face?: number; pets: (PetCard | null)[] }[] =
+    () => [{ idx: 0, obj: 0, name: '主角', pets: this.pets() }];
   private destination = -1;
 
   constructor(host: HTMLElement) {
@@ -89,6 +89,7 @@ export class DialogUI {
     box.replaceChildren();
     box.classList.remove('pet-dialog', 'pet-shop', 'item-pool');
     if (w.type === WIN.POOLMAIN) { this.showPool(w); return; }
+    this.poolRecipient = 0;
     if (w.type === WIN.PETFUSION) { this.showFusion(w); return; }
     const lines = w.text.split('\n');
     let start = -1;
@@ -356,12 +357,13 @@ export class DialogUI {
   }
 
   private depositPage = 0;
+  private poolRecipient = 0;
 
   private showPool(w: ServerWindow) {
     const box = this.box;
     box.classList.add('item-pool');
     const render = (requested: number) => {
-      const { draw, remote, total, size, page, pages, capacity, free, items } = poolPage(w.text, requested);
+      const { draw, remote, bag, total, size, page, pages, capacity, free, items } = poolPage(w.text, requested);
       const verb = draw ? '领取' : '寄放';
       box.innerHTML = `<div class="pool-head"><b class="sk-title-plain">${verb}道具</b>
         <span>${draw ? '已寄放 ' + total + (capacity ? ' / ' + capacity : '') + ' 件' : '还能寄放 ' + free + ' 件'}</span></div>
@@ -375,6 +377,53 @@ export class DialogUI {
       const [prev, next, confirm, back] = box.querySelectorAll('button');
       title.textContent = total ? '选择道具查看详情' : draw ? '还没有寄放道具' : '背包里没有道具';
       detail.textContent = !draw && !free ? '寄放处已满，请先领取道具。' : '';
+      const rows = this.shopRows();
+      let owner = draw ? this.poolRecipient : bag;
+      const current = () => rows.find(row => row.obj === owner);
+      const target = document.createElement('span');
+      const faces = document.createElement('div');
+      const updateOwner = () => {
+        const row = current();
+        target.textContent = row ? (draw ? '领到 ' : '来自 ') + row.name : '请重新选择角色';
+        for (const button of faces.querySelectorAll('button')) {
+          const on = Number(button.value) === owner;
+          button.classList.toggle('on', on);
+          button.setAttribute('aria-pressed', String(on));
+        }
+      };
+      if (rows.length > 1 || owner) {
+        faces.className = 'pool-faces sk-members faces';
+        box.append(faces);
+        target.className = 'pool-target';
+        title.before(target);
+        for (const { obj, name, face } of rows) {
+          const button = document.createElement('button');
+          button.className = 'sk-member noskin';
+          button.value = String(obj);
+          button.title = draw ? '领取到' + name + '的背包' : '从' + name + '的背包寄放';
+          button.setAttribute('aria-label', button.title);
+          const img = new Image(), label = document.createElement('span');
+          img.alt = ''; label.textContent = name;
+          button.append(img, label);
+          const fallback = () => {
+            const b = document.createElement('b');
+            b.textContent = name.slice(0, 1);
+            img.replaceWith(b);
+          };
+          img.onerror = fallback;
+          if (face) void iconUrl(face).then(url => { if (url) img.src = url; else fallback(); }, fallback);
+          else fallback();
+          button.onclick = () => {
+            if (obj === owner) return;
+            if (!draw) return this.reply(0, '0@0:' + obj);
+            owner = this.poolRecipient = obj;
+            updateOwner();
+            confirm.disabled = !grid.querySelector('.selected');
+          };
+          faces.append(button);
+        }
+        updateOwner();
+      }
       const flip = (to: number) => remote ? this.reply(0, String(-to - 1)) : render(to);
       prev.disabled = page === 0; next.disabled = page + 1 >= pages;
       prev.onclick = () => flip(page - 1); next.onclick = () => flip(page + 1);
@@ -405,9 +454,15 @@ export class DialogUI {
           title.classList.toggle('set', !!suit);
           title.textContent = [label, suit, state].filter(Boolean).join('　');
           detail.textContent = item.detail;
-          confirm.disabled = item.blocked || (!draw && !free);
+          confirm.disabled = !current() || item.blocked || (!draw && !free);
           confirm.onclick = () => {
-            this.reply(0, item.slot);
+            const selected = current();
+            if (!selected || !this.shopRows().some(row => row.obj === owner && row.name === selected.name)) {
+              detail.textContent = '队伍已变化，请返回重新选择。';
+              confirm.disabled = true;
+              return;
+            }
+            this.reply(0, owner ? item.slot + ':' + owner : item.slot);
             if (!draw) this.depositPage = page;
           };
         };

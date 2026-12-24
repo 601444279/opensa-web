@@ -11,12 +11,12 @@ export function petCards(s: StatusStore) {
 
 // 服务端用真实队伍序号和宠物格定位，不能把离队成员或空格压缩掉。
 export function petShopRows(leader: StatusStore, team: CompanionManager[], floor?: number) {
-  const rows = [{ idx: 0, name: '主角', face: leader.face, pets: petCards(leader) }];
+  const rows = [{ idx: 0, obj: 0, name: '主角', face: leader.face, pets: petCards(leader) }];
   leader.party.forEach((member, idx) => {
     if (!idx || !member || floor == null) return;
     const m = team.find(c => c.state.charName === member.name);
     if (!m?.session || !m.state.inParty || m.state.floor !== floor || m.state.inBattle || m.state.busy) return;
-    rows.push({ idx, name: m.displayName, face: m.session.status.face, pets: petCards(m.session.status) });
+    rows.push({ idx, obj: member.id, name: m.displayName, face: m.session.status.face, pets: petCards(m.session.status) });
   });
   return rows;
 }

@@ -16,3 +16,11 @@ test('领取使用实际仓位，兼容有空洞的存档和未分页的旧窗�
   assert.equal(poolPage('1|店|提示|满|确认|肉|0|1|0|20|说明|3|').items[0].slot, '1');
   assert.equal(poolPage('1|店|提示|满|page:0:0:528:48|').pages, 1);
 });
+
+test('选中的伙伴背包和真实道具标记在存取时保留', () => {
+  const deposit = poolPage('0|528|店|提示|满|bag:204|尖牙之靴|0|50|21717|敏+13|1|11@47|');
+  assert.equal(deposit.bag, 204);
+  assert.equal(deposit.items[0].slot, '11@47');
+  const draw = poolPage('1|店|提示|满|page:10:528:528:48|尖牙之靴|528@47|0|5000|21717|敏+13|1|');
+  assert.equal(draw.items[0].slot, '528@47');
+});

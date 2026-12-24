@@ -249,6 +249,35 @@ html.skin body #dialog.item-pool .buttons button {
   #dialog .pool-grid { margin-block: 4px; gap: 2px; }
   html.skin body #dialog.item-pool .pool-slot { aspect-ratio: 1.34; }
 }
+/* 和道具窗复用圆形队员栏。右侧给头像和选中箭头留出窗口外的空间。 */
+html.skin body #dialog.item-pool:has(.pool-faces) {
+  --face-unit: clamp(.86px, min(.23vh, .28vw), 2.5px);
+  --rail: calc(58 * var(--face-unit) + 10px);
+  max-width: calc(100vw - var(--rail) - 12px);
+  left: calc(50% - var(--rail) / 2);
+  overflow: visible;
+}
+html.skin body #dialog.item-pool .pool-faces {
+  --u: var(--face-unit); position: absolute; top: 4%; left: calc(100% + 20px);
+  transform: none; flex-direction: column;
+}
+html.skin body #dialog.item-pool .pool-faces button.sk-member {
+  padding: 0; background: none; box-shadow: none; border: none; line-height: 1.1;
+}
+html.skin body #dialog.item-pool .pool-faces button.sk-member span {
+  flex: none; font-size: clamp(11px, calc(9 * var(--u)), 20px); max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+}
+#dialog .pool-target { float: right; color: var(--gold); margin-left: 6px; }
+#dialog.item-pool:has(.pool-faces) .pool-info { max-height: 4.05em; overflow-y: auto; }
+@media (max-width: 480px) {
+  html.skin body #dialog.item-pool:has(.pool-faces) { padding: 4px; font-size: 12px; }
+  html.skin body #dialog.item-pool .pool-faces { left: calc(100% + 13px); }
+  html.skin body #dialog.item-pool:has(.pool-faces) .buttons { gap: 2px; --u: .75px; }
+}
+@media (max-width: 360px) {
+  html.skin body #dialog.item-pool:has(.pool-faces) .buttons button { font-size: 11px; border-width: 3px !important; }
+  html.skin body #dialog.item-pool:has(.pool-faces) .buttons { font-size: 10px; }
+}
 /* 宠物融合列表 */
 html.skin body #dialog .pool-list { max-height: 50vh; overflow-y: auto; margin: calc(var(--u) * 4) 0; }
 html.skin body #dialog .line.off { opacity: .45; }
