@@ -97,3 +97,20 @@ test('忠犬替主人受击，后续连击仍按各段目标结算',()=>{
   play('BH|a0|rA|f202|d3|p0|gB|rA|f2|d5|p0|FF|');
   assert.deepEqual(units.map(a=>a.life),[200,495,497]);
 });
+
+test('旧群攻物件按攻击造型换号，分组和伤害不变，已有物件保留',()=>{
+  const {play,stage,units} = scene();
+  const seen = new Set();
+  const spr = stage.spr;
+  stage.spr = id => { seen.add(id); return spr(id); };
+  const ids = [102006,102013,102014,102015,102016,110116,110117,102024,110118,110119,
+    110112,128001,110152,110153,110149,103006,110150,110088,110005,110004,110097,128000,131000,101867];
+  const expected = [104181,104186,104187,104188,104189,100327,100328,104190,100329,100330,
+    100873,100874,104420,104423,104418,104417,104417,104609,104588,104514,104419,104572,104583,101867];
+  ids.forEach((id,i)=>{
+    seen.clear();
+    play('Bb|a0|rA|i0|f2|dA|p0|a'+id.toString(16).toUpperCase()+'|FF|');
+    assert.ok(seen.has(expected[i]),String(id));
+    assert.equal(units[1].life,500-10*(i+1));
+  });
+});

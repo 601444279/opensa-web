@@ -27,6 +27,20 @@ function spellSound(no: number) {
 export type SprFrame = { bmp: number; w: number; h: number; ox: number; oy: number; dx?: number; dy?: number; snd?: number };
 export type SprJson = { still?: SprFrame; actions?: Record<string, Record<string, { time: number; frames: SprFrame[] }>> } | null;
 
+// 仅限 Bb 群攻的旧物件号。按当前 8.0 包的攻击帧匹配，地图、坐骑和人物造型不改。
+const VOLLEY_SPRITES: Readonly<Partial<Record<number, number>>> = {
+  102006: 104181, // 绅士猪
+  102013: 104186, 102014: 104187, 102015: 104188, 102016: 104189, // 四色多基，避开同名骑乘图
+  110088: 104609, // 异形
+  110152: 104420, 110153: 104423, 110149: 104418, // 肯菲、亚巴斯、克洛亚
+  103006: 104417, 110150: 104417, // 菲罗斯两版技能
+  110005: 104588, 110004: 104514, 131000: 104583, // 哥斯兽、魔人、狮虎兽
+  110097: 104419, 128000: 104572, // 取对应技能持有者玛露莎尔、卡露莎特
+  // 虎王和卧虎藏龙缺同版图，按虎色和水圣兽选用现有无骑手造型。
+  110112: 100873, 128001: 100874,
+  110116: 100327, 110117: 100328, 102024: 104190, 110118: 100329, 110119: 100330,
+};
+
 export const ANIM = { ATTACK: 0, DAMAGE: 1, DEAD: 2, STAND: 3, WALK: 4, SIT: 5, HAND: 6, HAPPY: 7, ANGRY: 8, SAD: 9, GUARD: 10, THROW: 12 } as const;
 
 // anim_tbl.h 的图号
@@ -830,7 +844,8 @@ export class Stage {
       const target = this.actors.get(c.num());
       const id = fire ? groups.size : c.num();
       const [kind, damage, pet] = c.hit();
-      const sprite = fire ? (first ? 101735 : 101734) : c.num();
+      const model = fire ? (first ? 101735 : 101734) : c.num();
+      const sprite = fire ? model : VOLLEY_SPRITES[model] ?? model;
       const t = c.next('g') ? this.actors.get(c.num()) ?? target : target;
       if (fire && c.next('n')) c.num();
       if (!t || t.hidden) continue;
