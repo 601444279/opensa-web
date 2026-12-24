@@ -23,6 +23,56 @@ const TYPE_NAMES: Record<number, string> = {
 /** 道具能在什么时候用（服务端 ITEM_FIELD：0 都行 1 战斗中 2 平时） */
 /** 平时用、要选道具的宠物技能 */
 const MERGE_SKILLS = /加工|料理|合成|炼金/;
+const INSLAY_SKILLS = /镶宝石|镶嵌/;
+export const INSLAY_SKILL_ID = 572;
+export type CraftMode = 'merge' | 'inslay';
+export interface CraftSnapshotItem { name: string; n: number; memo: string }
+export function isInslaySkill(sk: { id?: number; name: string; field: number }): boolean {
+  return sk.field === 2 && (sk.id === INSLAY_SKILL_ID || INSLAY_SKILLS.test(sk.name));
+}
+export function isCraftSkill(sk: { id?: number; name: string; field: number }): boolean {
+  return sk.field === 2 && (MERGE_SKILLS.test(sk.name) || isInslaySkill(sk));
+}
+export function canSubmitCraft(mode: CraftMode, picked: number[], items: (Item | null)[], bagCapacity = items.length - EQUIP_SLOTS): boolean {
+  if (picked.length < 2) return false;
+  if (mode === 'inslay') {
+    if (picked.length > 4) return false;
+    const seen = new Set<number>();
+    for (const slot of picked) {
+      if (slot < EQUIP_SLOTS || seen.has(slot)) return false;
+      const it = items[slot];
+      if (!it || (it.pile || 1) > 1) return false;
+      seen.add(slot);
+    }
+    return true;
+  }
+  return picked.length <= bagCapacity;
+}
+export function summarizeCraftResult(
+  mode: CraftMode,
+  ok: number,
+  before: (CraftSnapshotItem | null)[],
+  after: (Item | null)[],
+): string {
+  if (!ok) {
+    return mode === 'inslay'
+      ? '没有镶成（需要 1 件可镶嵌的精工装备和 1~3 颗宝石，且不能超过 3 颗上限）。聊天栏可能有服务端的说明'
+      : '没有做成（这些道具不能合成，或者身上没有空位）。聊天栏可能有服务端的说明';
+  }
+  const gone: string[] = [], got: string[] = [], updated: string[] = [];
+  const label = (name: string, n: number) => n > 1 ? name + ' ×' + n : name;
+  for (let i = EQUIP_SLOTS; i < Math.max(before.length, after.length); i++) {
+    const a = before[i], b = after[i];
+    const kept = a && b && a.name === b.name ? Math.min(a.n, b.pile || 1) : 0;
+    if (a && a.n > kept) gone.push(label(a.name, a.n - kept));
+    if (b && (b.pile || 1) > kept) got.push(label(b.name, (b.pile || 1) - kept));
+    if (a && b && a.name === b.name && a.memo !== (b.memo ?? '')) updated.push(b.name);
+  }
+  if (mode === 'inslay') {
+    return `✓ 镶嵌完成（${updated.join('、') || got.join('、') || '装备已更新'}），用掉了 ${gone.join('、') || '—'}`;
+  }
+  return `✓ 做成了「${got.join('、') || '？'}」，用掉了 ${gone.join('、') || '—'}`;
+}
 const FIELD_NAMES = ['战斗中和平时都能用', '只能在战斗中用', '只能在平时用'];
 /** 装备前后对比看的数值 */
 const BONUS_KEYS = [['atk', '攻击'], ['def', '防御'], ['quick', '敏捷'], ['charm', '魅力'], ['maxHp', '耐久力上限'], ['maxMp', '气力上限']] as const;
@@ -1119,7 +1169,7 @@ export class Panels {
       const t = k.txt(sk.name, 57, 59 + sk.slot * 25, 190, 'left', sk.field === 1 ? FONT_PAL[7] : FONT_PAL[0]);
       t.classList.add('link');
       t.onmouseenter = () => { memo.textContent = sk.memo; };
-      if (sk.field === 2 && MERGE_SKILLS.test(sk.name)) t.onclick = () => { this.merge = { pet: this.petNo, skill: sk.slot, name: sk.name, picked: [] }; this.mergeNote = ''; this.renderPets(); };
+      if (isCraftSkill(sk)) t.onclick = () => { this.merge = { pet: this.petNo, skill: sk.slot, name: sk.name, mode: isInslaySkill(sk) ? 'inslay' : 'merge', picked: [] }; this.mergeNote = ''; this.renderPets(); };
     });
     k.btn(26180, 26181, 40, 322, '上一只', '上一只宠物', () => step(-1));
     k.btn(26182, 26183, 84, 322, '下一只', '下一只宠物', () => step(1));
@@ -1165,10 +1215,10 @@ export class Panels {
       if (!skills.length) sk.append(el('span', '', '无'));
       for (const k of skills) {
         const t = el('span', 'skill', k.name); t.title = k.memo; sk.append(t);
-        // 加工、料理这类平时用的技能（场合 2）：点了选道具合成
-        if (k.field === 2 && MERGE_SKILLS.test(k.name)) {
+        // 加工、料理、镶宝石这类平时用的技能（场合 2）：点了选道具合成/镶嵌
+        if (isCraftSkill(k)) {
           const b = el('button', 'use', `用${k.name}`);
-          b.onclick = () => { this.merge = { pet: no, skill: k.slot, name: k.name, picked: [] }; this.mergeNote = ''; this.renderPets(); };
+          b.onclick = () => { this.merge = { pet: no, skill: k.slot, name: k.name, mode: isInslaySkill(k) ? 'inslay' : 'merge', picked: [] }; this.mergeNote = ''; this.renderPets(); };
           sk.append(b);
         }
       }
@@ -1272,17 +1322,20 @@ export class Panels {
     setTimeout(() => { input.focus(); input.select(); });
   }
 
-  /** 宠物加工/料理：选 2 样以上道具交给服务端合成（服务端 item_gen.c ITEM_mergeItem_merge：
-   *  道具要能合成，料理要全是食材；身上至少空一格；战斗中不能用） */
+  /** 宠物加工/料理/镶宝石：加工选 2 样以上道具合成；镶宝石选 1 件精工装备和 1~3 颗宝石（pet_skill.c PETSKILL_Inslay） */
   onPetSkill: (pet: number, skill: number, data: string) => void = () => {};
-  private merge: { pet: number; skill: number; name: string; picked: number[] } | null = null;
+  private merge: { pet: number; skill: number; name: string; mode: CraftMode; picked: number[] } | null = null;
   private mergeNote = '';
-  private mergeBefore: ({ name: string; n: number } | null)[] | null = null;
+  private mergeBefore: { mode: CraftMode; items: (CraftSnapshotItem | null)[] } | null = null;
   private mergeBox() {
     const m = this.merge!, items = this.status.items;
+    const isInslay = m.mode === 'inslay';
     const wrap = el('div', 'merge');
-    wrap.append(el('div', 'k', `${m.name}：选择道具和数量（至少 2 件，身上要留一格空位）`));
+    wrap.append(el('div', 'k', isInslay
+      ? `${m.name}：选择 1 件精工装备和 1~3 颗宝石（共 2~4 件，堆叠物品不可镶嵌）`
+      : `${m.name}：选择道具和数量（至少 2 件，身上要留一格空位）`));
     const list = el('div', 'mlist');
+    const updateGo = () => { go.disabled = !canSubmitCraft(m.mode, m.picked, items); };
     for (let slot = EQUIP_SLOTS; slot < items.length; slot++) {
       const it = items[slot];
       if (!it) continue;
@@ -1290,9 +1343,15 @@ export class Panels {
       const pick = (n: number) => {
         m.picked = m.picked.filter(x => x !== slot);
         for (let i = 0; i < n; i++) m.picked.push(slot);
-        go.disabled = m.picked.length < 2 || m.picked.length > items.length - EQUIP_SLOTS;
+        updateGo();
       };
-      if (it.pile > 1) {
+      if (isInslay) {
+        const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = m.picked.includes(slot);
+        const stacked = (it.pile || 1) > 1;
+        cb.disabled = stacked;
+        cb.onchange = () => pick(Number(cb.checked));
+        lab.append(cb, document.createTextNode(stacked ? `${it.name} ×${it.pile}（堆叠不可镶嵌）` : it.name));
+      } else if (it.pile > 1) {
         const qty = document.createElement('select');
         for (let n = 0; n <= it.pile; n++) qty.add(new Option(String(n), String(n)));
         qty.value = String(m.picked.filter(x => x === slot).length);
@@ -1306,9 +1365,10 @@ export class Panels {
       list.append(lab);
     }
     const go = el('button', '', `开始${m.name}`);
-    go.disabled = m.picked.length < 2;
+    updateGo();
     go.onclick = () => {
-      this.mergeBefore = this.status.items.map(x => x ? { name: x.name, n: x.pile || 1 } : null);
+      if (!canSubmitCraft(m.mode, m.picked, items)) return;
+      this.mergeBefore = { mode: m.mode, items: this.status.items.map(x => x ? { name: x.name, n: x.pile || 1, memo: x.memo ?? '' } : null) };
       this.mergeNote = `${m.name}中……`;
       sfx.no(115); this.onPetSkill(m.pet, m.skill, m.picked.join('|'));
       this.merge = null;
@@ -1319,23 +1379,13 @@ export class Panels {
     wrap.append(list, go, cancel);
     return wrap;
   }
-  /** 服务端回了 PS：成功就对比道具栏，说出用掉了什么、做出了什么 */
+  /** 服务端回了 PS：成功就对比道具栏，说出用掉了什么、做出了什么/镶嵌了哪件装备 */
   petSkillResult(ok: number) {
     const before = this.mergeBefore;
     this.mergeBefore = null;
     if (!before) return;
     const finish = () => {
-      if (!ok) { this.mergeNote = '没有做成（这些道具不能合成，或者身上没有空位）。聊天栏可能有服务端的说明'; this.renderPets(); return; }
-      const after = this.status.items;
-      const gone: string[] = [], got: string[] = [];
-      const label = (name: string, n: number) => n > 1 ? name + ' ×' + n : name;
-      for (let i = EQUIP_SLOTS; i < Math.max(before.length, after.length); i++) {
-        const a = before[i], b = after[i];
-        const kept = a && b && a.name === b.name ? Math.min(a.n, b.pile || 1) : 0;
-        if (a && a.n > kept) gone.push(label(a.name, a.n - kept));
-        if (b && (b.pile || 1) > kept) got.push(label(b.name, (b.pile || 1) - kept));
-      }
-      this.mergeNote = `✓ 做成了「${got.join('、') || '？'}」，用掉了 ${gone.join('、') || '—'}`;
+      this.mergeNote = summarizeCraftResult(before.mode, ok, before.items, this.status.items);
       this.renderPets();
       if (!this.inv.hidden) this.renderInventory();
     };

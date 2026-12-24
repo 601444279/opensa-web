@@ -1,0 +1,164 @@
+--- a/server/gmsv/battle/pet_skill.c
++++ b/server/gmsv/battle/pet_skill.c
+@@ -1700,11 +1700,15 @@
+   int char_index, petid;
+ 
+   int inslayindex = -1, inslayno = -1;
+-  int i, j, itemno;
++  int i, j, itemno, count = 0, gemcount = 0;
+ #define MAXINSLAY 15
+ 
+-  int item_indexs[MAXINSLAY] = {-1, -1, -1, -1};
+-  int itemnos[MAXINSLAY] = {-1, -1, -1, -1};
++  int item_indexs[MAXINSLAY];
++  int itemnos[MAXINSLAY];
++  for (i = 0; i < MAXINSLAY; i++) {
++    item_indexs[i] = -1;
++    itemnos[i] = -1;
++  }
+ 
+   if (!CHAR_CHECKINDEX(index))
+     return FALSE;
+@@ -1726,36 +1730,33 @@
+         FALSE)
+       break;
+     itemno = atoi(buf);
+-    if (!CHAR_CHECKITEMINDEX(char_index, itemno))
+-      continue;
++    if (itemno < CHAR_STARTITEMARRAY || !CHAR_CHECKITEMINDEX(char_index, itemno)) {
++      CHAR_talkToCli(char_index, -1, "请先把装备放进背包再镶嵌。", CHAR_COLORYELLOW);
++      return FALSE;
++    }
+     item_index = CHAR_getItemIndex(char_index, itemno);
+     if (!ITEM_CHECKINDEX(item_index))
+-      continue;
+-#ifdef _INSLAY_NOT_PILENUMS
++      return FALSE;
+     if (ITEM_getInt(item_index, ITEM_CANBEPILE) == 1 &&
+         ITEM_getInt(item_index, ITEM_USEPILENUMS) > 1) {
+       CHAR_talkToCli(char_index, -1, "叠加物品无法进行精工。",
+                      CHAR_COLORYELLOW);
+       return FALSE;
+     }
+-#endif
+-
+-    if (i >= MAXINSLAY) {
++
++    if (count >= MAXINSLAY) {
+       CHAR_talkToCli(char_index, -1, "精工每次只能选择四个物品。",
+                      CHAR_COLORYELLOW);
+       return FALSE;
+     }
+-    for (j = 0; j < MAXINSLAY; j++) {
++    for (j = 0; j < count; j++) {
+       if (item_indexs[j] == item_index) {
+         print("精工物品index相同 ERROR !!\n");
+         return FALSE;
+       }
+     }
+-    if ((buf1 = ITEM_getChar(item_index, ITEM_TYPECODE)) == "\0") {
+-      print(" ITEM_TYPECODE == NULL 错误 !!\n");
+-      return FALSE;
+-    }
+-    if (!strcmp(buf1, "\0") || !strcmp(buf1, "NULL")) {
++    buf1 = ITEM_getChar(item_index, ITEM_TYPECODE);
++    if (buf1 == NULL || buf1[0] == '\0' || !strcmp(buf1, "NULL")) {
+       CHAR_talkToCli(char_index, -1, "这样物品不适合精工。", CHAR_COLORYELLOW);
+       return FALSE;
+     }
+@@ -1768,9 +1769,12 @@
+                        CHAR_COLORYELLOW);
+         return FALSE;
+       }
+-    }
+-    item_indexs[i] = item_index;
+-    itemnos[i] = itemno;
++    } else {
++      gemcount++;
++    }
++    item_indexs[count] = item_index;
++    itemnos[count] = itemno;
++    count++;
+   }
+ 
+   if (!ITEM_CHECKINDEX(inslayindex)) {
+@@ -1778,11 +1782,39 @@
+                    CHAR_COLORYELLOW);
+     return FALSE;
+   }
++  if (gemcount <= 0) {
++    CHAR_talkToCli(char_index, -1, "精工必须至少选择一颗宝石。",
++                   CHAR_COLORYELLOW);
++    return FALSE;
++  }
+ #ifdef _EXPANSION_ITEM_INSLAY
+   int maxinslay =
+       max(3, min(atoi(PETSKILL_getChar(array, PETSKILL_OPTION)), 25));
+-#endif
+-  for (i = 0; i < MAXINSLAY; i++) {
++#else
++  int maxinslay = 3;
++#endif
++  {
++    char *inslaystr = ITEM_getChar(inslayindex, ITEM_INLAYCODE);
++    int used = 0;
++    if (inslaystr != NULL) {
++      char codebuf[64];
++      for (i = 0; i < maxinslay; i++) {
++        if (getStringFromIndexWithDelim(inslaystr, "|", i + 1, codebuf,
++                                        sizeof(codebuf)) == FALSE)
++          break;
++        if (codebuf[0] != '\0' && strcmp(codebuf, "NULL") != 0)
++          used++;
++      }
++    }
++    if (used + gemcount > maxinslay) {
++      char token[128];
++      snprintf(token, sizeof(token), "武器或防具最多镶嵌%d颗宝石，当前已镶%d颗。",
++               maxinslay, used);
++      CHAR_talkToCli(char_index, -1, token, CHAR_COLORYELLOW);
++      return FALSE;
++    }
++  }
++  for (i = 0; i < count; i++) {
+     if (!ITEM_CHECKINDEX(item_indexs[i]))
+       break;
+     if (inslayindex == item_indexs[i])
+--- a/server/gmsv/item/item_gen.c
++++ b/server/gmsv/item/item_gen.c
+@@ -1362,13 +1362,13 @@
+     return FALSE;
+   if (item_index == inslayindex)
+     return FALSE;
+-  if ((code = ITEM_getChar(item_index, ITEM_TYPECODE)) == "\0") {
++  code = ITEM_getChar(item_index, ITEM_TYPECODE);
++  if (code == NULL || code[0] == '\0' || !strcmp(code, "NULL")) {
+     print(" ITEM_TYPECODE == NULL error !!\n");
+     return FALSE;
+   }
+-  if (!strcmp(code, "NULL"))
+-    return FALSE;
+-  if ((inslaystr = ITEM_getChar(inslayindex, ITEM_INLAYCODE)) == "\0") {
++  inslaystr = ITEM_getChar(inslayindex, ITEM_INLAYCODE);
++  if (inslaystr == NULL) {
+     print(" ITEM_INLAYCODE == NULL error !!\n");
+     return FALSE;
+   }
+@@ -1435,14 +1435,13 @@
+       ITEM_setInt(inslayindex, ITEM_MAGICUSEMP, mp);
+     }
+     for (i = ITEM_FIRSTFUNCTION; i < ITEM_LASTFUNCTION; i++) { // function
+-      ITEM_setChar(inslayindex, i, "\0");
+-      if ((funstr = ITEM_getChar(item_index, i)) != NULL) {
++      if ((funstr = ITEM_getChar(item_index, i)) != NULL && funstr[0] != '\0') {
+         ITEM_setChar(inslayindex, i, funstr);
+       }
+     }
+ 
+-    if ((funstr = ITEM_getChar(item_index, ITEM_ARGUMENT)) != NULL) { //参数
+-      ITEM_setChar(inslayindex, ITEM_ARGUMENT, "\0");
++    if ((funstr = ITEM_getChar(item_index, ITEM_ARGUMENT)) != NULL &&
++        funstr[0] != '\0') { //参数
+       ITEM_setChar(inslayindex, ITEM_ARGUMENT, funstr);
+     }
+ 
