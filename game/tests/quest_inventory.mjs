@@ -31,6 +31,24 @@ test('采石场：伙伴带钥匙、心性之镜、真实之眼，守门、遇�
   assert.equal(p.debugTracked().step.where.floor,31907);
 });
 
+test('真知之间交眼后，伙伴的备用眼不应把队伍带出精灵之间', () => {
+  const spare = bag(item('真实之眼'));
+  const p = panel(bag(item('心性之镜')), [spare], [29,54], [4,30]);
+  p.trackedFor = ''; p.trackedId = 'lj29';
+  const target = floor => {
+    p.currentFloor = () => floor;
+    return p.debugTracked().step.where;
+  };
+  assert.equal(target(31909).who, '哈恩的使者');
+  assert.deepEqual(target(31910), {floor:31910, x:8, y:9, who:'精灵的使者'});
+  assert.deepEqual(target(31911), {floor:31911, x:10, y:6, who:'精灵之木'});
+  assert.equal(p.supplies(31911,10,6).has('真实之眼'), false);
+  spare.pop();
+  assert.equal(target(31911).who, '精灵之木');
+  p.end[0] |= 1 << 29;
+  assert.equal(target(31911).who, '库伊老爷爷');
+});
+
 test('玄黄洞窟导航不卸岚歌的风之竖琴，有同名备用琴时只取背包里的', async () => {
   const name = '风的竖琴 [风]';
   const owner = { items: bag(), drop: assert.fail };
@@ -843,4 +861,41 @@ test('猜谜塔查克等三十关直接对话只取一张通用券，优先主�
   assert.deepEqual(needs(['道具交换卷','入场卷 A'],[]), []);
   assert.deepEqual(needs([],[a],801,34,23), []);
   assert.deepEqual(needs([],[b],812,28,14), []);
+});
+
+test('山顶到点找不到不死鸟才换路，看到实际位置优先，拿到羽毛改去伊拉', async () => {
+  const { preparation } = await import('../src/ui/quest_prep.ts');
+  const p = panel(bag(), [], [40], [4]);
+  p.currentFloor = () => 20309;
+  p.trackedFor = ''; p.trackedId = 'tfire';
+  p.seen = () => false;
+  p.currentPos = () => ({x:43,y:70});
+  const target = () => p.debugTracked().step.where;
+  assert.equal(target().x,46);
+  p.currentPos = () => ({x:45,y:46});
+  assert.equal(target().x,55);
+  assert.equal(target().x,55);
+  p.seen = (name, spot) => name === '不死鸟' && spot?.x === 32;
+  assert.equal(target().x,32);
+  assert.equal(preparation('tfire', p.ctx()), '不死鸟的羽毛[火] 0/1');
+  p.status.items.push(item('不死鸟的羽毛[火]'));
+  assert.equal(preparation('tfire', p.ctx()), '不死鸟的羽毛[火] 1/1');
+  assert.equal(p.debugTracked().step.tip, undefined);
+  assert.equal(target().floor,30016);
+});
+
+test('火精灵从拉多拉三楼直接上山，落地保持本区目标，看到别区的不死鸟才换路', () => {
+  const p = panel(bag(), [], [40], [4]);
+  p.trackedFor = ''; p.trackedId = 'tfire';
+  p.currentFloor = () => 20304;
+  p.currentPos = () => ({x:65,y:7});
+  const goal = () => p.debugTracked().step.where;
+  assert.equal(goal().x,18);
+  p.currentFloor = () => 20309;
+  p.currentPos = () => ({x:20,y:25});
+  assert.equal(goal().x,18);
+  p.seen = (name, spot) => name === '不死鸟' && spot?.x === 46;
+  assert.equal(goal().x,46);
+  p.currentFloor = () => 20304;
+  assert.equal(goal().x,46);
 });

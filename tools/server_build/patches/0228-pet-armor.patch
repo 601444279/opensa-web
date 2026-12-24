@@ -1,0 +1,83 @@
+--- a/server/gmsv/char/char_item.c
++++ b/server/gmsv/char/char_item.c
+@@ -2674,8 +2674,11 @@
+    tooth, chest, back, claw, foot). Legacy item types have a different order.
+    Dedicated IDs keep legacy rolls out. All confirmed families have a head. */
+ int CHAR_petGearSlot(int species, int itemid) {
+-  if (itemid < 27001 || itemid > 27003) return -1;
+-  if (species == -1) return 0;
++  int slot;
++  if (itemid >= 27001 && itemid <= 27003) slot = 0;
++  else if (itemid == 27004) slot = 3;
++  else return -1;
++  if (species == -1) return slot;
+   static const int heads[] = {
+     1, 2, 3, 11, 12, 13, 14, 31, 32, 33, 34, 41, 42, 43,
+     44, 51, 52, 53, 54, 71, 72, 73, 74, 81, 82, 83, 84, 85,
+@@ -2692,7 +2695,7 @@
+     815, 816, 817, 818, 819, 1182, 2061, 2062, 2063, 2064, 2065,
+   };
+   for (int i = 0; i < arraysizeof(heads); ++i)
+-    if (species == heads[i]) return 0;
++    if (species == heads[i]) return slot;
+   return -1;
+ }
+ 
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -1416,7 +1416,11 @@
+     flg |= (petSlot + 1) << 6;
+     int hp = ITEM_getInt(item_index, ITEM_MODIFYHP);
+     int def = ITEM_getInt(item_index, ITEM_MODIFYDEFENCE);
+-    if (hp) snprintf(escapeeffectstring, sizeof escapeeffectstring, "HP%+d  DEF%+d", hp, def);
++    int atk = ITEM_getInt(item_index, ITEM_MODIFYATTACK);
++    int quick = ITEM_getInt(item_index, ITEM_MODIFYQUICK);
++    if (atk || quick) snprintf(escapeeffectstring, sizeof escapeeffectstring,
++                              "HP%+d ATK%+d DEF%+d SPD%+d", hp, atk, def, quick);
++    else if (hp) snprintf(escapeeffectstring, sizeof escapeeffectstring, "HP%+d  DEF%+d", hp, def);
+     else snprintf(escapeeffectstring, sizeof escapeeffectstring, "DEF%+d", def);
+   }
+   if (ITEM_getInt(item_index, ITEM_CANPETMAIL)) {
+--- a/server/gmsv/npc/npc_petshop.c
++++ b/server/gmsv/npc/npc_petshop.c
+@@ -238,8 +238,9 @@
+       if (shopPet(owner, slot) != pet) goto changed;
+       if (page_no == 7 && CHAR_getCharPoolPetElement(toindex) < 0) goto changed;
+       if (page_no == 3 || page_no == 4) {
+-        if (ITEM_CHECKINDEX(CHAR_getItemIndex(pet, 0))) {
+-          CHAR_talkToCli(toindex, -1, "请先卸下宠物头套再出售。", CHAR_COLORYELLOW);
++        for (int slot = 0; slot < CHAR_PETITEMNUM; ++slot) {
++          if (!ITEM_CHECKINDEX(CHAR_getItemIndex(pet, slot))) continue;
++          CHAR_talkToCli(toindex, -1, "请先卸下宠物装备再出售。", CHAR_COLORYELLOW);
+           return;
+         }
+         int quoted = CHAR_getWorkInt(toindex, CHAR_WORKSHOPRELEVANTSEC);
+--- a/server/gmsv/item/item_gen.c
++++ b/server/gmsv/item/item_gen.c
+@@ -540,7 +540,25 @@
+       for (i = 0; i < icache_num; i++) {             //  搜寻全部ITEM
+         if (icache[i].use && icache[i].canmergeto) { // 如果是可合成的ITEM
+           icache[i].hitnum = 0;
+-          for (j = 0; j < icache[i].inguse; j++) { // 这个ITEM的材料数
++          /* The ordinary pet cap (1000) truncates grade 11 (1125).
++             Compare the original four ingredients for this recipe alone.
++             Keep the normal component count draw and candidate selection. */
++          if (i == 27004) {
++            if (searchtable != 0 || itemsnum != 4 || ingnum != 4 ||
++                icache[i].inguse != 4 || !CHAR_CHECKINDEX(petindex)) continue;
++            for (j = 0; j < 4; ++j) {
++              for (k = 0; k < 4; ++k) {
++                if (items[k].data[ITEM_TYPE] != ITEM_OTHER ||
++                    !items[k].data[ITEM_CANMERGEFROM] ||
++                    items[k].data[ITEM_INGVALUE0] != icache[i].ingval[j]) continue;
++                if (ITEM_getAtomIndexByName(items[k].string[ITEM_INGNAME0].string) ==
++                    icache[i].ingind[j]) {
++                  icache[i].hitnum++;
++                  break;
++                }
++              }
++            }
++          } else for (j = 0; j < icache[i].inguse; j++) { // 这个ITEM的材料数
+             for (k = 0; k < ingnum; k++) {         // 合成的材料数
+               if (icache[i].ingind[j] == ingindtable[k]) { // 材料符合
+                 if (searchtable == 0) { // 道具合成的话

@@ -28,7 +28,7 @@ test('统一积分池保留原转数和收集位，不混入图鉴奖励', () =>
   const ids = patch.match(/static const int ids\[\] = \{([^}]+)\}/)[1].match(/\d+/g).map(Number);
   assert.deepEqual(circuitIds, ids);
   assert.deepEqual(new Set(group(empty(6), '神社积分抽奖').pets.map(p => p.no)), new Set(ids));
-  assert.deepEqual([0,1,2,3,4,5,6].map(t => group(empty(t), '神社积分抽奖').pets.length), [5,9,14,17,21,25,28]);
+  assert.deepEqual([0,1,2,3,4,5,6].map(t => group(empty(t), '神社积分抽奖').pets.length), [8,12,17,20,24,28,31]);
   const rewards = group(empty(6), '图鉴奖励').pets;
   for (const n of [1182,1177,150]) assert.ok(!rewards.some(p => p.no === n));
   for (const n of [119,117,120]) assert.ok(rewards.some(p => p.no === n && p.zones.length));
@@ -44,7 +44,7 @@ test('统一积分池保留原转数和收集位，不混入图鉴奖励', () =>
 test('积分按20分一抽估算，旧签单列，不重复计入积分', () => {
   const bag = [{name:'长毛象签·二等',pile:2}, {name:'长毛象签·一等',pile:3}, null];
   const c = collection(2, p => circuitIds.slice(0,12).includes(p.no), bag, state);
-  assert.match(c.summary(), /还缺 2 种宠物.*850积分可抽42次.*旧签5张/);
+  assert.match(c.summary(), /还缺 5 种宠物.*850积分可抽42次.*旧签5张/);
   assert.match(collection(2, () => true, [], state).summary(), /已集齐/);
 });
 
@@ -57,7 +57,7 @@ test('454 种图鉴和 260 种收集目标无缺口，按获取方式去重核�
     assert.ok(p.zones.length || sources(p).size, p.name);
   }
   for (const [name, count] of Object.entries({来吉卡:21, 图鉴奖励:8, 任务补抓:26, 饲养丛林:27, 宠物融合:41,
-    神社积分抽奖:26})) {
+    神社积分抽奖:29})) {
     assert.equal(group(c, name).pets.filter(p => sources(p).size === 1).length, count, name);
   }
   for (const [name, ids] of [['来吉卡',[733,1097]], ['图鉴奖励',[749,1090,1091,1070]], ['任务补抓',[160,1114]]]) {

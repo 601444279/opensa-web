@@ -281,6 +281,8 @@ test('图鉴详情大图与宠物面板状况页预览单击切换朝向，列�
         contains(x) { return classes.has(x); },
         toggle(x, on) { const next = on ?? !classes.has(x); if (next) classes.add(x); else classes.delete(x); node.className = [...classes].join(' '); return next; },
       },
+      querySelector: () => makeNode('span'),
+      get firstElementChild() { return null; },
       setAttribute(k, v) { this[k] = v; },
       addEventListener() {},
       append(...xs) { this.children.push(...xs); },
@@ -309,6 +311,7 @@ test('图鉴详情大图与宠物面板状况页预览单击切换朝向，列�
   };
   globalThis.document = {
     documentElement: makeNode('html', 'skin'),
+    querySelector: () => null,
     createElement: (tag) => makeNode(tag),
   };
   globalThis.fetch = async (url) => ({
@@ -349,7 +352,7 @@ test('图鉴详情大图与宠物面板状况页预览单击切换朝向，列�
       earth: 50, water: 50, fire: 0, wind: 0, maxSkill: 7,
     };
     const panels = Object.assign(Object.create(Panels.prototype), {
-      petBox: makeNode('div', 'panel'),
+      petBox: makeNode('div', 'panel'), petTeam: makeNode('div'),
       petPage: 'status',
       petNo: 0,
       viewing: 'self',

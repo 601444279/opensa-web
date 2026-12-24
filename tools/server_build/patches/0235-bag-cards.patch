@@ -1,0 +1,35 @@
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -1073,6 +1073,10 @@
+   // so they must not stop removal of the remaining quest props.
+   if (id >= 19702 && id <= 19715) return 0;
+   switch (id) {
++  // Shrine cards, quiz tickets and fishing materials consume one per use.
++  case 29100: case 29101: case 29102: case 29103:
++  case 2751: case 2752:
++  case 2569: case 2570: case 2571: case 2572: case 2573: case 2574:
+   // Sea equipment recipes (sa70/neweq): water, coral, volcanic rock
+   // and their fragments. 1732-1737 are unrelated items.
+   case 1683:
+@@ -1091,8 +1095,7 @@
+   case 2414: case 2415: case 2424: case 2432: case 2433: case 2434:
+   case 2446: case 2449: case 2450: case 2451: case 2452: case 2453:
+   case 2454: case 2455: case 2456: case 2463: case 2464: case 2484:
+-  case 2528: case 2529: case 2530: case 2531: case 2569: case 2570:
+-  case 2571: case 2572: case 2573: case 2574: case 2887:
++  case 2528: case 2529: case 2530: case 2531: case 2887:
+   case 19136: case 19137: case 19138: case 19139: case 19688:
+   case 20827: case 21025: case 21115: case 21116: case 21117:
+   case 21185: case 21189: case 21193: case 21197: case 21201:
+--- a/server/gmsv/npc/npc_eventaction.c
++++ b/server/gmsv/npc/npc_eventaction.c
+@@ -2356,7 +2356,8 @@
+ 			neednum = atoi( buf2);
+ 			if( NPC_ActionDoPileDelItem( talker, itemid, neednum) == FALSE ) return FALSE;
+ 		}else{
+-			if (ITEM_isBagMaterial(itemid)) {
++			// Quiz exits clear all remaining tickets, even if one kind is absent.
++			if (itemid != 2751 && itemid != 2752 && ITEM_isBagMaterial(itemid)) {
+ 				if (!NPC_ActionDoPileDelItem(talker, itemid, 1)) return FALSE;
+ 			} else NPC_ActionDoPileClearItem( talker, itemid);
+ 		}

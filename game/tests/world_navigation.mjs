@@ -371,7 +371,7 @@ test('火转取羽毛在拉多拉回廊找守门人过关，不折返回加鲁�
       [200, 501, 647, 20301, 281, 125], [20301, 281, 125, 200, 501, 647],
       [20301, 200, 40, 20301, 200, 37],
       [20301, 228, 27, 20302, 65, 6], [20302, 65, 6, 20301, 228, 27],
-      [20302, 64, 87, 20309, 20, 25],
+      [20302, 38, 87, 20306, 65, 5], [20306, 34, 59, 20307, 44, 75], [20307, 8, 31, 20309, 43, 70],
     ],
   }) }));
   await w.loadFloors();
@@ -418,12 +418,12 @@ test('火转取羽毛在拉多拉回廊找守门人过关，不折返回加鲁�
   assert.deepEqual(toCave, [228, 27]);
 });
 
-test('火转取羽毛任务提示拉特拉守门人单人过关', async () => {
+test('火转取羽毛保留前往目标，不展开过关路线', async () => {
   const { LATE_TRANS_QUESTS } = await import('../src/ui/quest_late_trans.ts');
   const q = LATE_TRANS_QUESTS.find(q => q.id === 'tfire');
   const st = q.state({ floor: 20301, end: n => n === 4, now: n => n === 40, has: () => false });
   assert.equal(st.step.where.floor, 20309);
-  assert.match(st.step.tip, /拉特拉的守门人.*单人/);
+  assert.equal(st.step.tip, undefined);
 });
 
 test('琉璃三楼先找大地的审判，过墙后路标和脚步都改去四楼', async t => {
@@ -448,4 +448,49 @@ test('琉璃三楼先找大地的审判，过墙后路标和脚步都改去四�
   w.navStep();
   assert.deepEqual(w.path, [0]);
   assert.deepEqual(w.goalDoors(), { next: 21004, tiles: [[34, 6]] });
+});
+
+test('不死鸟在山顶不同区域，三楼 65,7 的路标和脚步都按目标入口选路', () => {
+  const w = new World();
+  w.floors = { names: {}, warps: [
+    [20304,65,5,20309,20,25], [20304,44,75,20303,8,43],
+    [20303,65,5,20302,64,87], [20302,38,87,20306,65,5],
+    [20306,34,59,20307,44,75], [20307,8,31,20309,43,70],
+  ] };
+  w.floorsLoading = Promise.resolve();
+  w.map = {floor:20304, w:80, h:90, block:[]};
+  w.self = {gx:65, gy:7};
+  for (const [x,y,next,tx,ty] of [[46,45,20303,44,75],[18,13,20309,65,5]]) {
+    w.setGoal({floor:20309,x,y,label:'不死鸟'});
+    w.nav = w.goal;
+    w.navAt = -1000;
+    assert.equal(w.goalDoors().next, next);
+    w.navStep();
+    assert.deepEqual(w.path.reduce(([a,b],d)=>[a+DIRS[d][0],b+DIRS[d][1]],[65,7]),[tx,ty]);
+  }
+});
+
+test('三楼点前往直上山顶，隔山看见不死鸟也不自动踩回洞口', async () => {
+  const { LATE_TRANS_QUESTS } = await import('../src/ui/quest_late_trans.ts');
+  const quest = LATE_TRANS_QUESTS.find(q => q.id === 'tfire');
+  const target = quest.state({floor:20304,end:n=>n===4,now:n=>n===40,has:()=>false}).step.where;
+  const w = new World();
+  w.floors = {names:{},warps:[[20304,65,5,20309,20,25],[20309,20,25,20304,65,5]]};
+  w.map = {floor:20304,w:80,h:90,block:[]};
+  w.self = {gx:65,gy:7};
+  w.nav = w.goal = {...target,label:'不死鸟'};
+  w.navAt = -1000;
+  w.navStep();
+  assert.deepEqual(w.path,[0,0]);
+  w.map.floor = 20309;
+  w.self = {gx:20,gy:25};
+  w.actors.set('bird',{gx:46,gy:45,data:{name:'不死鸟',kind:2}});
+  w.path = [];
+  w.navAt = -1000;
+  let msg;
+  w.onNav = t => { msg = t; };
+  w.navStep();
+  assert.equal(w.nav,null);
+  assert.deepEqual(w.path,[]);
+  assert.match(msg,/再点前往/);
 });

@@ -1,8 +1,8 @@
 import type { GrowthResult } from './petgrowth.ts';
 
 let sequence = 0;
-// 外圈为同种上限。四轴从零起算，超出上限时只限制图形，数字保留原值。
-export function carving(values: number[], ref: NonNullable<GrowthResult['ref']>) {
+// 同转数共用线性坐标。单次升级的实测值可越界，只裁剪图形。
+export function carving(values: number[], ref: Pick<NonNullable<GrowthResult['ref']>, 'max'>) {
   const labels = ['血', '攻', '敏', '防'];
   const order = [0, 1, 3, 2];
   const v = order.map(j => ref.max[j] > 0 ? Math.max(0, Math.min(1, values[j] / ref.max[j])) : 0);

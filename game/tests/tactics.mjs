@@ -481,3 +481,68 @@ test('点名全体补血按当前血量判断，未指定的群补仍避免重�
     battleKind.end();
   }
 });
+
+test('最后一项练满后自动退出，下次野战出手按原策略使用满级技能', async t => {
+  const { trainingFor, saveTraining } = await import('../src/ui/training_store.ts');
+  selectRole('test','练满恢复');
+  battleKind.fromOwner(1);
+  t.after(() => battleKind.end());
+  const s = status('练满恢复'), team = [unit(0),unit(10)];
+  s.prof = {cls:2};
+  s.proSkills = [{slot:3,id:6,use:1,mp:10,level:100},{slot:4,id:1,use:1,mp:10,level:99.99}];
+  const book = loadBook();
+  book.people[1] = [rule('skill')];
+  saveBook(book);
+  const original = loadBook();
+  const act = () => tacticCommand(s,0,team,50,false);
+  saveTraining(s,{enabled:true,ids:[]});
+  assert.deepEqual(trainingFor(s),{enabled:true,ids:[]});
+  saveTraining(s,{enabled:true,ids:[6,1]});
+  assert.equal(act(),'P|4|A');
+  assert.deepEqual(trainingFor(s),{enabled:true,ids:[1]});
+  s.proSkills[1].level = 100;
+  assert.equal(act(),'P|3|A');
+  assert.deepEqual(trainingFor(s),{enabled:false,ids:[]});
+  assert.deepEqual(loadBook(),original);
+});
+
+test('勾选只限制日常职业攻击自动选招，按50%判一次，气够就放，否则继续下一条', async t => {
+  const { saveTraining } = await import('../src/ui/training_store.ts');
+  selectRole('test','日常勾选');
+  battleKind.fromOwner(1);
+  t.after(() => battleKind.end());
+  const team = [unit(0),unit(1),unit(10,90),unit(11,10)];
+  const book = loadBook();
+  book.people[1] = [rule('skill',100,'weak',2,50),rule('magic',100,'strong'),rule('attack')];
+  book.people[2] = [rule('skill',100,'strong')];
+  saveBook(book);
+  const actors = ['日常勾选','伙伴'].map((name,i) => {
+    const s=status(name);
+    s.prof={cls:2};
+    s.proSkills=[1,6].map((id,slot)=>({slot,id,use:1,mp:15,level:10}));
+    s.magics.push(spell(4,'攻击','火',9));
+    saveTraining(s,{enabled:true,ids:[i?1:6]});
+    return s;
+  });
+  let roll=0;
+  t.mock.method(Math,'random',()=>roll);
+  const run=(i=0,mp=15,field=team)=>tacticCommand(actors[i],i,field,mp,false);
+  for(let n=0;n<100;n++){
+    roll=n/100;
+    assert.equal(run(),n<50?'P|1|B':'J|4|A');
+    assert.equal(run(1),n<50?'P|0|B':'J|4|A');
+  }
+  roll=0;
+  assert.equal(run(0,14),'J|4|A');
+  assert.equal(run(0,15,team.slice(0,3)),'J|4|A');
+  saveTraining(actors[0],{enabled:true,ids:[]});
+  assert.equal(run(),'J|4|A');
+  book.people[1][0].source='P6';
+  saveBook(book);
+  assert.equal(run(),'P|1|B');
+  book.people[1][0].enabled=false;
+  saveBook(book);
+  assert.equal(run(1),'J|4|A');
+  battleKind.fromOwner(6);
+  assert.equal(run(),'P|0|A');
+});

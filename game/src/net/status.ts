@@ -63,6 +63,7 @@ export interface Pet {
   yhp?: number; yatk?: number; ydef?: number; yquick?: number; ylv?: number;
   /** 宠物模板号（enemybase）和成长档 0~5（补丁 0075 带在全量 K 末尾） */
   petId?: number; petRank?: number; allocPoint?: number;
+  gearHp?: number; gearAtk?: number; gearDef?: number; gearQuick?: number;
 }
 
 // P 消息按位掩码给出变化的字段，顺序从第 1 位开始（第 0 位为 1 表示全部字段都在）
@@ -84,6 +85,7 @@ export const GOLD_MAX = 100_000_000;
 export class StatusStore {
   player: Partial<PlayerStatus> = {};
   items: (Item | null)[] = [];
+  petGear: (Item | null)[][] = [[], [], [], [], []];
   pets: (Pet | null)[] = [null, null, null, null, null];
   /** 精灵，按装备位存（没有精灵的位是 null） */
   magics: (Magic | null)[] = [];
@@ -203,7 +205,7 @@ export class StatusStore {
       const no = Number(body[0]);
       const t = body.slice(2).split('|');
       const kubun = a62toi(t[0]);
-      if (kubun === 0) { this.pets[no] = null; return 'K'; }
+      if (kubun === 0) { this.petGear[no] = []; this.pets[no] = null; return 'K'; }
       const pet = (this.pets[no] ?? { no }) as unknown as Record<string, number | string>;
       if (kubun === 1) {
         // 全量：前 18 个数字字段（t[1..18]），t[19] 是转生次数，开 _PET_STATUS_FUSION_FIELD 时 t[20] 是融合标志，再往后是名字
@@ -214,8 +216,24 @@ export class StatusStore {
         pet.name = this.text(t[k] ?? ''); pet.freeName = this.text(t[k + 1] ?? '');
         // 名字后面：_PETCOM_ 的 抓到时 血|攻|防|敏|等级、_NEW_RIDEPETS 的能不能骑、补丁 0075 的 模板号|成长档（server char.c CHAR_makeStatusString 'K'）
         // 0196 在成长档后追加四项成长点，旧服尾随的空字段不能当作 0。
+        // 0220 在成长点之后只发送已装备格，格式同背包单格更新。
+        this.petGear[no] = [];
+        for (let i = k + 11; i + ITEM_FIELDS < t.length && t[i]; i += ITEM_FIELDS + 1) {
+          const slot = Number(t[i]);
+          if (Number.isInteger(slot) && slot >= 0 && slot < 7)
+            this.petGear[no][slot] = this.parseItem(slot, t.slice(i + 1, i + 1 + ITEM_FIELDS));
+        }
+        // 宠装的实际加成计入战斗面板，不计入升级成长。
+        pet.gearHp = pet.gearAtk = pet.gearDef = pet.gearQuick = 0;
+        for (const item of this.petGear[no]) {
+          if (!item) continue;
+          pet.gearHp += Number(item.memo.match(/HP([+-]\d+)/)?.[1] ?? 0);
+          pet.gearAtk += Number(item.memo.match(/ATK([+-]\d+)/)?.[1] ?? 0);
+          pet.gearDef += Number(item.memo.match(/DEF([+-]\d+)/)?.[1] ?? 0);
+          pet.gearQuick += Number(item.memo.match(/SPD([+-]\d+)/)?.[1] ?? 0);
+        }
         delete pet.allocPoint;
-        const tail = t.slice(k + 2).map(Number);
+        const tail = t.slice(k + 2, k + 11).map(Number);
         if (tail.length >= 8 && tail.slice(0, 8).every(Number.isFinite)) {
           [pet.yhp, pet.yatk, pet.ydef, pet.yquick, pet.ylv] = tail.slice(0, 5);
           pet.petId = tail[6]; pet.petRank = tail[7];

@@ -1,0 +1,212 @@
+--- a/server/common/gmsv_server.h
++++ b/server/common/gmsv_server.h
+@@ -165,9 +165,7 @@
+ #define LSSPROTO_S2_SEND 125
+ #endif
+ 
+-#ifdef _PET_ITEM
+ #define LSSPROTO_PET_ITEM_RECV 127
+-#endif
+ 
+ #ifdef _MOVE_SCREEN
+ #define LSSPROTO_MOVE_SCREEN_SEND 128
+@@ -433,10 +431,8 @@
+ void GmsvServer_S2_send(int client_fd, char *data);
+ #endif
+ 
+-#ifdef _PET_ITEM
+ void GmsvServer_PETITEM_recv(int client_fd, int x, int y, int petindex, int fromindex,
+                              int toindex);
+-#endif
+ 
+ #ifdef _ASSESS_ABILITY
+ void GmsvServer_ASSESS_ABILITY_recv(int client_fd);
+--- a/server/common/gmsv_server_send.c
++++ b/server/common/gmsv_server_send.c
+@@ -1360,7 +1360,6 @@
+     return 0;
+   }
+ #endif
+-#ifdef _PET_ITEM
+   if (func == LSSPROTO_PET_ITEM_RECV) {
+     int check_sum_calc = 0, check_sum_recv;
+     int petindex;
+@@ -1389,7 +1388,6 @@
+     util_DiscardMessage();
+     return 0;
+   }
+-#endif
+ #ifdef _ASSESS_ABILITY
+   if (func == LSSPROTO_ASSESS_ABILITY_RECV) {
+     int check_sum_calc = 0, check_sum_recv;
+--- a/server/common/gmsv_server_recv.c
++++ b/server/common/gmsv_server_recv.c
+@@ -1022,7 +1022,6 @@
+   CHAR_moveEquipItem(char_index, fromid, toid);
+ }
+ 
+-#ifdef _PET_ITEM
+ void GmsvServer_PETITEM_recv(int client_fd, int x, int y, int petindex, int fromindex,
+                              int toindex) {
+   int char_index;
+@@ -1048,9 +1047,11 @@
+ 
+   if (CHAR_getWorkInt(char_index, CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_NONE)
+     return;
+-  CHAR_movePetItem(char_index, petindex, fromindex, toindex);
+-}
+-#endif
++#ifdef _STREET_VENDOR
++  if (CHAR_getWorkInt(char_index, CHAR_WORKSTREETVENDOR) != -1) return;
++#endif
++  CHAR_moveVerifiedPetItem(char_index, petindex, fromindex, toindex);
++}
+ 
+ void GmsvServer_SKUP_recv(int client_fd, int skillid) {
+   int char_index;
+--- a/server/gmsv/include/char.h
++++ b/server/gmsv/include/char.h
+@@ -143,6 +143,8 @@
+ int CHAR_findEmptyItemBoxNo(int index);
+ 
+ void CHAR_moveEquipItem(int index, int fromindex, int toindex);
++int CHAR_petGearSlot(int species, int itemid);
++void CHAR_moveVerifiedPetItem(int index, int petid, int fromindex, int toindex);
+ #ifdef _PET_ITEM
+ void CHAR_movePetItem(int index, int petid, int fromindex, int toindex);
+ void CHAR_sendPetItemData(int char_index, int petid);
+--- a/server/gmsv/char/char_item.c
++++ b/server/gmsv/char/char_item.c
+@@ -2670,6 +2670,51 @@
+ }
+ #endif
+ 
++/* Only verified item/species pairs may return a client slot (head, wing,
++   tooth, chest, back, claw, foot). Legacy item types have a different order.
++   No complete official roll intervals have been established yet. */
++int CHAR_petGearSlot(int species, int itemid) {
++  return -1;
++}
++
++void CHAR_moveVerifiedPetItem(int owner, int no, int from, int to) {
++  if (!CHAR_CHECKINDEX(owner) || no < 0 || no >= CHAR_MAXPETHAVE ||
++      CHAR_getFlg(owner, CHAR_ISDIE) || CHAR_getInt(owner, CHAR_RIDEPET) == no)
++    return;
++  int pet = CHAR_getCharPet(owner, no);
++  if (!CHAR_CHECKINDEX(pet) || CHAR_getInt(pet, CHAR_WHICHTYPE) != CHAR_TYPEPET ||
++      CHAR_getWorkInt(pet, CHAR_WORKPLAYERINDEX) != owner ||
++      CHAR_getInt(pet, CHAR_MAILMODE) != CHAR_PETMAIL_NONE) return;
++
++  int bag, slot, held, worn;
++  if (from >= CHAR_STARTITEMARRAY && from < CheckCharMaxItem(owner)) {
++    bag = from;
++    held = CHAR_getItemIndex(owner, bag);
++    if (!ITEM_CHECKINDEX(held) || ITEM_getInt(held, ITEM_USEPILENUMS) > 1) return;
++    if (CHAR_getInt(pet, CHAR_PETID) <= 0) return;
++    slot = CHAR_petGearSlot(CHAR_getInt(pet, CHAR_PETID), ITEM_getInt(held, ITEM_ID));
++    if (slot < 0 || slot >= CHAR_PETITEMNUM || (to != -1 && to != slot) ||
++        CHAR_getInt(pet, CHAR_LV) < ITEM_getInt(held, ITEM_LEVEL) ||
++        CHAR_getInt(pet, CHAR_VARIABLEAI) < 100) return;
++    worn = CHAR_getItemIndex(pet, slot);
++  } else {
++    if (from < 0 || from >= CHAR_PETITEMNUM || to != -1) return;
++    slot = from;
++    worn = CHAR_getItemIndex(pet, slot);
++    if (!ITEM_CHECKINDEX(worn)) return;
++    bag = CHAR_findEmptyItemBox(owner);
++    if (bag < CHAR_STARTITEMARRAY) return;
++    held = -1;
++  }
++  CHAR_setItemIndex(owner, bag, worn);
++  CHAR_setItemIndex(pet, slot, held);
++  CHAR_complianceParameter(pet);
++  CHAR_sendItemDataOne(owner, bag);
++  char category[8];
++  snprintf(category, sizeof category, "K%d", no);
++  CHAR_sendStatusString(owner, category);
++}
++
+ #ifdef _PET_ITEM
+ void CHAR_sendPetItemData(int char_index, int petid) {
+   int i;
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -2777,15 +2777,13 @@
+     }
+   }
+ 
+-#ifdef _PET_ITEM
+   for (i = 0; i < CHAR_MAXPETITEMHAVE; i++) {
+     char linedata[1024 * 8];
+     char *itemstring = "\0";
+     if (CHAR_getItemIndex(petindex, i) != -1)
+       itemstring =
+           ITEM_makeStringFromItemIndex(CHAR_getItemIndex(petindex, i), 1);
+-    if (itemstring == "\0")
+-      continue;
++    if (!*itemstring) continue;
+     snprintf(linedata, sizeof(linedata),
+              PETITEMRESERVESTRING "%d:%s" NONCHAR_DELIMITER, i, itemstring);
+     strncpysafe(&CHAR_petdataString[strlength],
+@@ -2797,7 +2795,6 @@
+       return "\0";
+     }
+   }
+-#endif
+ 
+   if (strstr(CHAR_petdataString, "name:") == NULL ||
+       strstr(CHAR_petdataString, "ownt:") == NULL) {
+@@ -2868,7 +2865,6 @@
+         }
+       }
+       if (!found) {
+-#ifdef _PET_ITEM
+         if (strncmp(petfirstToken, PETITEMRESERVESTRING,
+                     strlen(PETITEMRESERVESTRING)) == 0) {
+           int item_index;
+@@ -2882,7 +2878,7 @@
+ 
+             ret =
+                 ITEM_makeExistItemsFromStringToArg(petsecondToken, &itmone, 1);
+-            if (ret == TRUE) {
++            if (ret == TRUE && CHAR_petGearSlot(ch->data[CHAR_PETID], itmone.data[ITEM_ID]) == item_index) {
+               int existitem_index;
+               existitem_index = ITEM_initExistItemsOne(&itmone);
+               ch->indexOfExistItems[item_index] = existitem_index;
+@@ -2890,7 +2886,6 @@
+             }
+           }
+         }
+-#endif
+       }
+       if (!found) {
+         if (strncmp(petfirstToken, PETSKILLSERVERSTRING,
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -3310,6 +3310,14 @@
+              sizeof(CHAR_statusSendBuffer) - strlength - 1, "%d|%d|%u|",
+              CHAR_getInt(pindex, CHAR_PETID), CHAR_getInt(pindex, CHAR_PETRANK),
+              (unsigned int)CHAR_getInt(pindex, CHAR_ALLOCPOINT));
++    /* Append only occupied slots. Old K packets end before this extension. */
++    for (int slot = 0; slot < CHAR_PETITEMNUM; ++slot) {
++      int item = CHAR_getItemIndex(pindex, slot);
++      if (!ITEM_CHECKINDEX(item)) continue;
++      size_t used = strlen(CHAR_statusSendBuffer);
++      snprintf(CHAR_statusSendBuffer + used, sizeof CHAR_statusSendBuffer - used,
++               "%d|%s|", slot, ITEM_makeItemStatusString(-1, item));
++    }
+     return CHAR_statusSendBuffer;
+     break;
+   }
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -1410,6 +1410,9 @@
+     }
+ #endif
+   flg = 0;
++  /* Bits 6..8 carry slot + 1; species -1 asks about the item alone. */
++  int petSlot = CHAR_petGearSlot(-1, ITEM_getInt(item_index, ITEM_ID));
++  if (petSlot >= 0 && petSlot < CHAR_PETITEMNUM) flg |= (petSlot + 1) << 6;
+   if (ITEM_getInt(item_index, ITEM_CANPETMAIL)) {
+     flg |= 1 << 0;
+   }

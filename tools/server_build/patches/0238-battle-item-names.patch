@@ -1,0 +1,28 @@
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -9647,10 +9647,14 @@
+         }
+       }
+ #endif
+-      CHAR_ItemUse(char_index, CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM2),
+-                   CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM3));
+-
++      // The last use can remove the item. Snapshot its name before use.
+       int itemtype = ITEM_getEquipPlace(char_index, item_index);
++      int itemTarget = CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM2);
++      char itemLabel[128];
++      snprintf(itemLabel, sizeof(itemLabel), "%X:%s", itemTarget,
++               ITEM_getChar(item_index, ITEM_NAME));
++      CHAR_ItemUse(char_index, itemTarget, CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM3));
++
+       if (itemtype == CHAR_ARM || itemtype == CHAR_HEAD ||
+           itemtype == CHAR_BODY || itemtype == CHAR_DECORATION1 ||
+           itemtype == CHAR_DECORATION2) {
+@@ -9664,6 +9668,7 @@
+ #endif
+       }
+ 
++      BATTLE_CastName(tacticStart, attackNo, 'i', itemLabel);
+       break;
+ 
+ #ifdef _PSKILL_FALLGROUND

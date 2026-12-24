@@ -4,7 +4,7 @@ import type { Circuit } from '../net/session.ts';
 
 // 0129 circuitBit 的存档位，和签池展示顺序无关。
 export const circuitIds = [4,1232,1235,1233,1234,910,965,1133,800,1075,725,1076,
-  1253,1254,1278,1277,4008,4009,4010,4011,135,136,55,56,1049,1182,1177,150];
+  1253,1254,1278,1277,4008,4009,4010,4011,135,136,55,56,1049,1182,1177,150,324,784,813];
 
 type Route = { pet: PokedexPet; source: string; trans: number; text: string; bit?: number; axe?: boolean };
 function routes(village: number): Route[] {

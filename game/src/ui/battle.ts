@@ -32,7 +32,6 @@ import { imgButton, LH, LW, meta, pic, place, showBottomLine, U, uiUrl } from '.
 import type { ImgButton } from './skin.ts';
 import type { Item, PetSkill, StatusStore } from '../net/status.ts';
 import { tacticCommand } from './tactics.ts';
-import { trainingFor } from './training_store.ts';
 import type { ProfessionUI } from './profession.ts';
 import type { BattleResult } from '../net/session.ts';
 import { Actor, ANIM, RASTER_TBL, Stage } from './battle_movie.ts';
@@ -49,7 +48,7 @@ export interface BattleUnit {
 }
 
 /** 战斗文字的一条：攻击类单独记（横幅上好合并），其它整句 */
-type BannerItem = { kind: 'text'; text: string; short?: string; spell?: string } | { kind: 'hit'; atks: string[]; verb: string; tgt: string; dmgs: number[]; down: boolean };
+type BannerItem = { kind: 'text'; text: string; short?: string; spell?: string; instant?: boolean } | { kind: 'hit'; atks: string[]; verb: string; tgt: string; dmgs: number[]; down: boolean };
 const SIDE_OFFSET = 10;            // 服务端 battle.h：编号 0~9 是我方（0~4 人，5~9 宠物），10~19 是敌方
 const BC_FLG_DEAD = 1 << 1;
 const BC_NO_CAPTURE = 0x80000000;  // 0138：同名同造型的任务怪和野生宠也能区分
@@ -1019,9 +1018,12 @@ export class BattleUI {
       // 自己的宠物不在场上了（被打飞、跑掉、被偷走，或开战时耐久力 0 没上场）：服务端已经把出战取消了（CHAR_DEFAULTPET = -1）
       // 但不另外通知客户端。原版在宠物离场的演出里自己把 pc.battlePetNo 改成 -1（oft.cpp monster() case 11/89/96），这里照样改，
       // 不然宠物窗还写“出战中”，下一场宠物却不出来。
-      if (this.status && this.status.battlePet >= 0 && !this.units.has(this.myNo + 5)) {
-        if (!prev.size) this.log(`${this.status.pets[this.status.battlePet]?.freeName || this.status.pets[this.status.battlePet]?.name || '宠物'} 没有上场（耐久力为 0 或不能出战）`);
-        this.status.battlePet = -1;
+      // 战场位置属于主角，即使手动指令已经切换给伙伴。
+      const owner = this.status;
+      if (owner && owner.battlePet >= 0 && !this.units.has(this.myNo + 5)) {
+        const missing = owner.pets[owner.battlePet];
+        if (!prev.size) this.log(`${missing?.freeName || missing?.name || '宠物'} 没有上场（耐久力为 0 或不能出战）`);
+        owner.battlePet = -1;
       }
       for (const [no, u] of this.units) {
         const old = prev.get(no);
@@ -1125,11 +1127,12 @@ export class BattleUI {
 
   /** 宠物不听指挥（原版 oft.cpp ATT_NIX → 动作 90）：头上冒紫色“No!”（CG_ICON_NO 26509，set_damage_num(a0, 18, -64)：
    *  先往上弹、落回，再停 60 帧消失），同时照 pet_nix_tbl 左右扭头：右转 1 格停 13 帧、转回停 5 帧、左转 1 格停 13 帧、转回停 5 帧，来回两遍共 72 帧。
-   *  没有文字提示。卡片每次重画都会重建，所以按时间算该朝哪边，render() 里接着放。 */
+   *  同步写入战报。卡片每次重画都会重建，所以按时间算该朝哪边，render() 里接着放。 */
   private nix = new Map<number, number>();
   /** 鼠标正指着的单位（底部那行跟着血量刷新） */
   private hoverNo = -1;
   private startNix(no: number) {
+    this.log(`${this.name(no)} 不听指挥`);
     this.nix.set(no, performance.now());
     this.render();
   }
@@ -1381,6 +1384,21 @@ export class BattleUI {
   private movie(line: string) {
     const p = line.split('|');
     for (let i = 0; i < p.length; i++) {
+      // 这些指令不占动画时间，同一拍的动作合在一行，战报仍逐人记录。
+      if (['bg', 'bn', 'bt'].includes(p[i]) && /^[0-9a-f]+$/i.test(p[i + 1])) {
+        const action = p[i] === 'bg' ? '防御' : p[i] === 'bt' ? '蓄力' : '未行动';
+        this.addEntry({ kind: 'text', text: `${this.name(hex(p[i + 1]))} ${action}`, instant: true });
+        continue;
+      }
+      if (p[i] === 'Bc' && p[i + 1]?.startsWith('a')) {
+        this.log(`${this.name(hex(p[i + 1].slice(1)))} 骑上了宠物`);
+        continue;
+      }
+      if (p[i] === 'Ba') {
+        const state = hex(p[i + 2]);
+        this.log(state < 2 ? '结界解除了' : '结界展开了');
+        continue;
+      }
       // 捕捉：BT|a出手|r目标|f1|（f1 成功，battle_event.c 的 BATTLE_Capture）
       if (p[i] === 'BT' && p[i + 1]?.[0] === 'a') {
         const who = hex(p[i + 1].slice(1)), tgt = hex(p[i + 2]?.slice(1)), ok = p[i + 3] === 'f1';
@@ -1410,6 +1428,18 @@ export class BattleUI {
       if (p[i] === 'BL' && p[i + 1]?.[0] === 'r') { this.log(`${this.name(hex(p[i + 1].slice(1)))} 复活了`); continue; }
       // 文字：BK|一行\t一行…（“装备受到损伤”“使用××不成功”这类，画面右上也开框）
       if (p[i] === 'BK') { this.log((p[i + 1] ?? '').split('\t').filter((x) => x).join(' ')); continue; }
+      // 0238 在消耗前保存道具名，随实际演出发送，避免背包格已清空或换位。
+      if (p[i] === 'Bz' && /^a[0-9A-F]+$/.test(p[i + 1]) && p[i + 2]?.startsWith('i:')) {
+        const item = /^i:([0-9A-F]+):(.+)$/.exec(p[i + 2]);
+        if (item) {
+          const no = hex(p[i + 1].slice(1)), target = hex(item[1]), spell = item[2];
+          const to = target === no ? '自己' : target < 20 ? this.name(target) :
+            target === 22 ? '全场' : target === 20 || target === 21 ?
+              ((target === 20) === (this.myNo < SIDE_OFFSET) ? '我方全体' : '敌方全体') : '';
+          this.addEntry({ kind: 'text', text: `${this.name(no)} ${to ? '对' + to : ''}使用 ${spell}`, spell });
+          continue;
+        }
+      }
       // 0189 按实际出手发一次名字，后面的特效可能有多段，也可能由道具触发。
       if (p[i] === 'Bz' && /^a[0-9A-F]+$/.test(p[i + 1]) && /^[pms]:./.test(p[i + 2])) {
         const label = p[i + 2], spell = label.slice(2);
@@ -1460,9 +1490,16 @@ export class BattleUI {
         const stat = ['', '', '', '回避', '攻', '防', '敏'][sub];
         if (sub === 3) this.log(`${this.name(tgt)} 回避 ${v >= 0 ? '上升' : '下降'}`);
         else if (stat) this.log(`${this.name(tgt)} ${stat} ${v >= 0 ? '上升' : '下降'}${v}%`);
-        else if (kind === '耐久力' && sub === 1 && !v && p[i + 5]?.startsWith('p') && hex(p[i + 5].slice(1)) > 0)
-          this.log(`${this.name(tgt)} 的骑宠 耐久力 +${hex(p[i + 5].slice(1))}`);
-        else this.log(`${this.name(tgt)} ${kind} ${sub === 0 ? '-' : '+'}${Math.abs(v)}`);
+        else {
+          const mount = kind === '耐久力' && p[i + 5]?.startsWith('p') ? hex(p[i + 5].slice(1)) : 0;
+          const mp = sub === 2 && p[i + 6]?.startsWith('m') ? hex(p[i + 6].slice(1)) | 0 : 0;
+          const sign = sub === 0 || v < 0 ? '-' : '+';
+          const changes = [];
+          if (v || (!mount && !mp)) changes.push(`${kind} ${sign}${Math.abs(v)}`);
+          if (mount) changes.push(`骑宠耐久力 ${sign}${mount}`);
+          if (mp) changes.push(`气力 ${mp > 0 ? '+' : ''}${mp}`);
+          this.log(`${this.name(tgt)} ${changes.join('，')}`);
+        }
         continue;
       }
       // 换宠物：BS|s主人|f0 收回；BS|s主人|f1|g造型|l等级|h血|名字|m最大血 派出
@@ -1489,13 +1526,14 @@ export class BattleUI {
       const flag = i + (tag === 'Bb' ? 2 : 1);
       if (!parts[flag]?.startsWith('f') || !parts[flag+1]?.startsWith('d')) continue;
       const guard = tag === 'Bb' && parts[flag+4]?.startsWith('g') ? parts[flag+4] : null;
-      const target = guard ? 'r' + guard.slice(1) : parts[i];
+      const target = parts[i];
       if (tag === 'Bd') {
         const name = this.name(hex(target.slice(1)));
         this.logHit([name], '剧毒发作', name, hex(parts[flag+1].slice(1)), true);
         return;
       }
-      hits.push(target, parts[flag], parts[flag+1]);
+      hits.push(target, guard ? 'f' + (hex(parts[flag].slice(1)) | 0x200).toString(16) : parts[flag], parts[flag+1]);
+      if (guard) hits.push(guard);
     }
     if (hits.length > 2) this.logAttacks(hits.join('|') + '|FF|');
     const j = parts.find(x => x.startsWith('j'));
@@ -1529,7 +1567,11 @@ export class BattleUI {
       let last = atk;
       for (let j = i + (tag === 'BB' ? 2 : 1); j < p.length && p[j] !== 'FF' && p[j] !== tag; j++) {
         if (p[j][0] !== 'r') { if (/^[a-z]/.test(p[j])) continue; break; }   // p、g（属性强化带的技能号）这些跳过
-        const tgt = hex(p[j].slice(1)), f = hex(p[j + 1]?.slice(1) ?? '0'), d = p[j + 2] ?? '';
+        const original = hex(p[j].slice(1)), f = hex(p[j + 1]?.slice(1) ?? '0'), d = p[j + 2] ?? '';
+        const guard = p[j + 3]?.startsWith('p') ? p[j + 4] : p[j + 3];
+        const cover = (f & 0x200) && guard?.startsWith('g') ? hex(guard.slice(1)) : 255;
+        const tgt = cover < 20 ? cover : original;
+        if (tgt !== original) this.addEntry({ kind: 'text', text: `${this.name(tgt)} 护卫 ${this.name(original)}`, instant: true });
         // r目标|f标志|d伤害|p..；反击段是 r被反击者|f..|counter伤害|p..，出手的是上一段挨打的人（battle_event.c）
         if (d.startsWith('counter')) this.logHit([this.name(last)], '反击', this.name(tgt), hex(d.slice(7)), !!(f & 1));
         else {
@@ -1565,7 +1607,7 @@ export class BattleUI {
       actorName: this.s.player.name,
       tactic: playerOff || plan?.blocked ? undefined : tacticCommand(this.s, this.actorNo, this.units.values(), this.actorMp, !!plan, plan && !plan.helper ? this.catches : undefined),
       myNo: this.actorNo, units,
-      training: trainingFor(this.s), proSkills: this.s.proSkills, playerAtk: this.player.atk, petAtk: this.s.pets[pet]?.atk,
+      proSkills: this.s.proSkills, playerAtk: this.player.atk, petAtk: this.s.pets[pet]?.atk,
       playerMenuOff: playerOff, petMenuOff: !!(this.bpFlag & BP_PET_MENU_OFF),
       mp: this.actorMp, maxMp: this.player.maxMp ?? 100,
       items: this.s.items, magics: this.s.magics,
@@ -2215,7 +2257,7 @@ export class BattleUI {
     this.paint(d, e);
     this.logBox.appendChild(d);
     if (!this.logBox.hidden) this.logBox.scrollTop = this.logBox.scrollHeight;
-    // 一个石框，精灵名保留三秒。换回合只清合并记录，不撤掉正在显示的精灵。
+    // 名称和没有独立动画的动作保留三秒，避免被同一拍的伤害挤掉。
     const now = performance.now();
     if (this.turn !== this.bTurn || now - this.bLast > 3000) {
       this.bItems = []; this.bTurn = this.turn;
@@ -2230,6 +2272,19 @@ export class BattleUI {
     line.classList.remove('out');
     clearTimeout(this.bHide);
     this.bHide = window.setTimeout(() => line.classList.add('out'), 4000);
+    if (e.kind === 'text' && e.instant) {
+      this.bItems = [];
+      let row = line.querySelector<HTMLElement>('.instant');
+      if (!row) {
+        row = document.createElement('span');
+        row.className = 'spell instant';
+        line.append(row);
+        window.setTimeout(() => row?.remove(), 3000);
+      }
+      if (row.textContent) row.append('、');
+      this.paint(row, e);
+      return;
+    }
     line.querySelector('.event')?.remove();
     if (e.kind === 'text' && e.spell) {
       this.bItems = [];
@@ -2239,7 +2294,8 @@ export class BattleUI {
       const name = document.createElement('span');
       name.className = 'good'; name.textContent = e.spell;
       row.append(name);
-      if (line.childElementCount >= 2) line.firstElementChild?.remove();
+      const casts = line.querySelectorAll('.spell:not(.instant)');
+      if (casts.length >= 2) casts[0].remove();
       line.append(row);
       window.setTimeout(() => row.remove(), 3000);
       return;

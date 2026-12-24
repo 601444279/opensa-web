@@ -1,0 +1,172 @@
+--- a/server/gmsv/include/battle.h
++++ b/server/gmsv/include/battle.h
+@@ -460,6 +460,7 @@
+   int char_index;
+   int spiritSpent, spiritHeals;
+   int tacticSkill, tacticCommand;
++  unsigned long long practiced; /* one credit per trigger type per turn */
+   int bid;
+   int escape;
+   int flg;
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -5046,8 +5046,10 @@
+   BATTLE_ai_all(battle_index, 1, 0);
+   BATTLE_Battling(battle_index);
+   for (int side = 0; side < 2; ++side)
+-    for (int slot = 0; slot < BATTLE_ENTRY_MAX; ++slot)
++    for (int slot = 0; slot < BATTLE_ENTRY_MAX; ++slot) {
+       pBattle->Side[side].Entry[slot].tacticSkill = 0;
++      pBattle->Side[side].Entry[slot].practiced = 0;
++    }
+   pBattle->fixedTargets = 0; // 处理战斗
+   pBattle->Side[0].flg &= ~BSIDE_FLG_SURPRISE;
+   pBattle->Side[1].flg &= ~BSIDE_FLG_SURPRISE;
+--- a/server/gmsv/include/profession_skill.h
++++ b/server/gmsv/include/profession_skill.h
+@@ -86,7 +86,7 @@
+ void PROFESSION_rewardKill(int player);
+ void PROFESSION_NORMAL_SKILL_LEVLE_UP(Skill* skill, int Pskillid, int char_index );
+ int PROFESSION_weaponSkillId(int weapon);
+-void PROFESSION_SKILL_WEAPON_FOCUS_LVEVEL_UP(int char_index, int critical);
++void PROFESSION_SKILL_WEAPON_FOCUS_LVEVEL_UP(int char_index);
+ void PROFESSION_SKILL_DUAL_WEAPON_LVEVEL_UP( int char_index, char *name );
+ int PROFESSION_SKILL_DEC_COST_MP( int char_index, int skill, int Pskillid, int skill_level );
+ int PROFESSION_SKILL_ADDSK( int char_index, int skill, int level );
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -1553,7 +1553,7 @@
+   if (*pDamage > 0 && CHAR_getInt(attackindex, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER &&
+       CHAR_getInt(attackindex, PROFESSION_CLASS) > 0 &&
+       CHAR_getInt(defindex, CHAR_WHICHTYPE) == CHAR_TYPEENEMY)
+-    PROFESSION_SKILL_WEAPON_FOCUS_LVEVEL_UP(attackindex, iRet == BATTLE_RET_CRITICAL);
++    PROFESSION_SKILL_WEAPON_FOCUS_LVEVEL_UP(attackindex);
+ #endif
+ 
+   if (opt == BATTLE_COM_S_GBREAK) {
+--- a/server/gmsv/battle/profession_skill.c
++++ b/server/gmsv/battle/profession_skill.c
+@@ -402,12 +402,7 @@
+     }
+ 
+     ret = func(char_index, toNo, Pskillid, data, skill_level);
+-    if (ret == -1) {
+-      int rands = rand() % 10;
+-      if (rands > 5)
+-        return ret;
+-    }
+-
++    if (ret != 1) return ret;
+     PROFESSION_NORMAL_SKILL_LEVLE_UP(&hskill->skill, Pskillid, char_index);
+   } else {
+     logErr("\n func ");
+@@ -512,7 +507,7 @@
+   }
+ }
+ 
+-void PROFESSION_SKILL_WEAPON_FOCUS_LVEVEL_UP(int char_index, int critical) {
++void PROFESSION_SKILL_WEAPON_FOCUS_LVEVEL_UP(int char_index) {
+   int id = PROFESSION_weaponSkillId(BATTLE_GetWepon(char_index));
+   if (id < 0) return;
+   for (int i = 0; i < CHAR_SKILLMAXHAVE; ++i) {
+@@ -521,7 +516,6 @@
+     if (index < 0) return;
+     Skill *skill = &CHAR_getCharHaveSkill(char_index, i)->skill;
+     PROFESSION_NORMAL_SKILL_LEVLE_UP(skill, index, char_index);
+-    if (critical) PROFESSION_NORMAL_SKILL_LEVLE_UP(skill, index, char_index);
+     return;
+   }
+ }
+@@ -558,10 +552,10 @@
+   return -1;
+ }
+ 
+-static void addPractice(Skill *skill, int Pskillid, int char_index) {
++static void addPractice(Skill *skill, int Pskillid, int char_index, int gain) {
+   int skill_level = SKILL_getRealInt(skill, SKILL_LEVEL);
+   int previous = skill_level;
+-  skill_level = min(skill_level + PROFESSION_SKILL_ADD_POINT,
++  skill_level = min(skill_level + gain,
+                     PROFESSION_SKILL_MAX_LEVEL * 100);
+   SKILL_setInt(skill, SKILL_LEVEL, skill_level);
+ 
+@@ -603,25 +597,48 @@
+       selected = idx;
+     }
+   }
+-  if (skill) addPractice(skill, selected, player);
++  if (skill) addPractice(skill, selected, player, PROFESSION_SKILL_ADD_POINT);
++}
++
++// Hundredths of a percentage point. Accepting a paid command counts even
++// when another actor finishes the fight before its animation plays.
++static int practiceGain(int id, int mp, int level) {
++  if (id <= 0 || (id >= 63 && id <= 65) || level >= 10000) return 0;
++  int tier = level < 5000 ? 0 : level < 8000 ? 1 : 2;
++  static const int weapon[] = {5, 3, 2}, element[] = {20, 14, 8};
++  static const int low[] = {30, 20, 12}, normal[] = {40, 28, 16};
++  static const int costly[] = {50, 35, 20}, field[] = {120, 80, 50};
++  if (id >= 26 && id <= 32) return weapon[tier];
++  if (id >= 18 && id <= 20) return element[tier];
++  if (id == 44 || id == 45) return field[tier];
++  if (id == 33 || id == 53 || id == 40 || id == 49 || mp >= 17)
++    return costly[tier];
++  if (id == 25 || id == 43 || id == 11 || mp >= 10) return normal[tier];
++  return low[tier];
+ }
+ 
+ void PROFESSION_NORMAL_SKILL_LEVLE_UP(Skill *skill, int Pskillid,
+                                       int char_index) {
+-  int skill_level = 0, up_fix_value = 0;
+-  int rand_num = RAND(0, 10000), rand_num2 = 0;
+-
+-  skill_level = SKILL_getRealInt(skill, SKILL_LEVEL);
+-  if (skill_level >= PROFESSION_SKILL_MAX_LEVEL * 100)
+-    return;
+-
+-  up_fix_value =
+-      PROFESSION_SKILL_getInt(Pskillid, PROFESSION_SKILL_FIX_VALUE) * 100;
+-  rand_num2 = RAND(0, up_fix_value);
+-
+-  if (rand_num > skill_level + rand_num2)
+-    addPractice(skill, Pskillid, char_index);
+-  return;
++  int id = SKILL_getInt(skill, SKILL_IDENTITY);
++  if (PROFESSION_SKILL_getInt(Pskillid, PROFESSION_SKILL_PROFESSION_CLASS) !=
++      CHAR_getInt(char_index, PROFESSION_CLASS)) return;
++  int gain = practiceGain(id, PROFESSION_SKILL_getInt(Pskillid, PROFESSION_SKILL_COST_MP),
++                          SKILL_getRealInt(skill, SKILL_LEVEL));
++  if (!gain) return;
++  if (id != 44 && id != 45) {
++    int bi = CHAR_getWorkInt(char_index, CHAR_WORKBATTLEINDEX);
++    if (!BATTLE_CHECKINDEX(bi)) return;
++    int no = BATTLE_Index2No(bi, char_index);
++    if (no < 0 || no >= 2 * SIDE_OFFSET) return;
++    BATTLE_ENTRY *entry = &BattleArray[bi].Side[no / SIDE_OFFSET].Entry[no % SIDE_OFFSET];
++    // All weapon types share a credit. Other passives are independent of the active skill.
++    int key = (id >= 26 && id <= 32) ? 26 :
++              ((id >= 18 && id <= 20) || id == 25 || id == 33 || id == 43 || id == 53) ? id : 0;
++    unsigned long long bit = 1ULL << key;
++    if (entry->practiced & bit) return;
++    entry->practiced |= bit;
++  }
++  addPractice(skill, Pskillid, char_index, gain);
+ }
+ 
+ void PROFESSION_LEVEL_CHECK_UP(int char_index) {
+@@ -658,8 +675,13 @@
+     CHAR_setInt(char_index, PROFESSION_SKILL_POINT, next_skill_point);
+     CHAR_sendStatusString(char_index, "P");
+ 
+-    CHAR_sendCToArroundCharacter(
+-        CHAR_getWorkInt(char_index, CHAR_WORKOBJINDEX));
++    int obj = CHAR_getWorkInt(char_index, CHAR_WORKOBJINDEX);
++    CHAR_sendCToArroundCharacter(obj);
++    // The map broadcast skips everyone still in battle, including the learner.
++    if (CHAR_getWorkInt(char_index, CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_NONE) {
++      int fd = getfdFromCharaIndex(char_index);
++      if (fd >= 0) CHAR_sendCSpecifiedObjindex(fd, obj);
++    }
+ 
+     if (old_level + 1 == 13)
+       CHAR_talkToCli(char_index, -1, "职业达到13级！请回本职业公会找就职导师领取进阶装备。", CHAR_COLORYELLOW);

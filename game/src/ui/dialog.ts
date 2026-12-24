@@ -178,7 +178,7 @@ export class DialogUI {
       grade.style.color = growth.grade.color;
       grade.title = gradeTip(growth);
       const mean = document.createElement('small');
-      mean.textContent = `理论成长 ${growth.theoryScore!.toFixed(2)}`;
+      mean.textContent = growth.score != null ? `实际成长 ${growth.score.toFixed(2)}` : `预估成长 ${growth.theoryScore!.toFixed(2)}`;
       card.append(grade, mean);
     };
     if (p.pet?.petId) {

@@ -55,8 +55,8 @@ function txt(box: HTMLElement, t: string, x: number, y: number, w: number, color
 }
 
 /**
- * 一页技能格（职业技能窗和战斗选技能窗共用）：4×4，每格图标中心 (47+60j, 93+57i)，名字右对齐 8 字节在 (18+60j, 101+57i)；
- * 指着时下面写名字、熟练度、耗气和说明。battle=true 时：不画格子，平时技能盖叉，名字一律白字。
+ * 一页技能格（职业技能窗和战斗选技能窗共用）：4×4，每格图标中心 (47+60j, 93+57i)。
+ * 指着时下面写名字、技能类型、耗气和说明。battle=true 时：不画格子，平时技能盖叉，名字一律白字。
  */
 function skillGrid(box: HTMLElement, skills: ProSkill[], mp: number, battle: boolean, onPick: (k: ProSkill) => void, plan?: Training) {
   const info = el('div', 'pf-info');
@@ -67,7 +67,9 @@ function skillGrid(box: HTMLElement, skills: ProSkill[], mp: number, battle: boo
     const ok = (mp >= k.mp && k.mp !== 0) || (battle && k.id === 11);
     // 战斗窗原版写的是画面坐标，窗口左上在 (3,6)，这里减掉
     txt(info, k.name, 17, 306, 90, ok ? WHITE : GRAY);
-    txt(info, `${k.level.toFixed(2)}%`, battle ? 94 : 102, battle ? 304 : 306, 60, ok ? WHITE : GRAY);
+    const type = k.id >= 63 && k.id <= 65 ? '固定' : k.level >= 100 ? '满级'
+      : !k.use ? '地图' : !k.mp && k.id !== 11 ? '被动' : '主动';
+    txt(info, type, battle ? 94 : 102, battle ? 304 : 306, 60, type === '满级' ? YELLOW : WHITE);
     txt(info, `(耗费MP:${k.mp})`, battle ? 167 : 162, 306, 110, ok ? WHITE : GRAY);
     wrapGbk(k.memo, 34).slice(0, 4).forEach((l, i) => txt(info, l, battle ? 15 : 17, (battle ? 334 : 336) + i * 24, 270));
   };
@@ -82,7 +84,8 @@ function skillGrid(box: HTMLElement, skills: ProSkill[], mp: number, battle: boo
     const ic = iconImg(k.icon, cx, cy);
     const hit = abs(el('button', 'pf-hit noskin'), cx - 22, cy - 22, 44, 44);
     hit.type = 'button';
-    hit.setAttribute('aria-label', k.name);
+    hit.setAttribute('aria-label', k.name + (k.level >= 100 ? ' · 满级' : ''));
+    if (k.level >= 100) hit.classList.add('pf-max');
     if (plan?.enabled && practiceTarget(k) && k.level < 100) {
       hit.setAttribute('role', 'checkbox');
       hit.setAttribute('aria-checked', String(plan.ids.includes(k.id)));
@@ -92,9 +95,7 @@ function skillGrid(box: HTMLElement, skills: ProSkill[], mp: number, battle: boo
     hit.onclick = (e) => { e.stopPropagation(); onPick(k); };
     box.append(ic);
     if (battle && (k.use === 0)) box.append(abs(Object.assign(document.createElement('img'), { className: 'pf-cross', src: uiUrl(25117), alt: '' }), cx - 20, cy - 20, 40, 40));
-    const color = battle ? WHITE : FONT_PAL[k.use + 1] ?? WHITE;
-    const nm = txt(box, k.name, (battle ? -3 : 0) + j * 60 + (battle ? 26 : 18) - 10, (battle ? 115 - 6 : 101) + i * 57, 62, color, 'right');
-    nm.classList.add('pf-name');
+    if (battle) txt(box, k.name, 13 + j * 60, 109 + i * 57, 62, WHITE, 'right').classList.add('pf-name');
     box.append(hit);
   });
 }
@@ -188,16 +189,16 @@ export class ProfessionUI {
     toggle.onclick = () => { plan.enabled = !plan.enabled; save(); };
     w.box.append(toggle);
     txt(w.box, (st.player.name ?? '') + '  Lv.' + p.level, 16, 51, 230, '#ffd681');
-    txt(w.box, plan.enabled ? (count ? '野战随机练勾选技能。被动自动练。' : '点技能勾选。未勾选时不放职业技。') : '开启练习后，可点选要练的战斗技能。', 14, 399, 250, '#ffe2a6');
+    txt(w.box, plan.enabled ? (count ? '日常职业攻击设为「自动选择」生效。' : '点选技能，供日常职业攻击自动选招。') : '开启练习后，可点选要练的战斗技能。', 14, 399, 250, '#ffe2a6');
     txt(w.box, PROF_NAME[p.cls] ?? '', 76, 31, 120, FONT_PAL[1]);
     txt(w.box, String(p.point), 246, 31, 40, FONT_PAL[1]);
     tabs(w.box, this.tab, 0, (i) => { this.tab = i; this.onSe(217); this.render(); });
     skillGrid(w.box, pageSkills(st.proSkills, this.tab), st.player.mp ?? 0, false, (k) => {
       if (plan.enabled) {
+        if (k.level >= 100) { showBottomLine(k.name + '已满级。'); return; }
         if (!k.use) { showBottomLine('此技能不能在战斗中练习。'); return; }
-        if (k.level >= 100) { showBottomLine('熟练度已满。'); return; }
         if (!practiceTarget(k)) {
-          showBottomLine(k.id >= 26 && k.id <= 32 ? '装备对应武器命中野怪即可练习，会心额外判定。'
+          showBottomLine(k.id >= 26 && k.id <= 32 ? '装备对应武器命中野怪即可练习。'
             : k.mp === 0 && k.id !== 11 ? '被动技能满足条件时自动练习。' : '此技能需要手动选择时机或目标。');
           return;
         }
@@ -354,5 +355,5 @@ export class ProfessionUI {
     draw();
   }
 
-  snapshot() { return { prof: this.s.prof, skills: this.s.proSkills.filter(Boolean).map((k) => `${k!.slot}:${k!.name}/${k!.kind}/${k!.level}%`), open: !!this.win, shop: this.shop && { npc: this.shop.npc, n: this.shop.list.length, page: this.shop.page }, gbk: gbkLen('') }; }
+  snapshot() { return { prof: this.s.prof, skills: this.s.proSkills.filter(Boolean).map((k) => `${k!.slot}:${k!.name}/${k!.kind}${k!.level >= 100 ? "/满级" : ""}`), open: !!this.win, shop: this.shop && { npc: this.shop.npc, n: this.shop.list.length, page: this.shop.page }, gbk: gbkLen('') }; }
 }

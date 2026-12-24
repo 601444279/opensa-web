@@ -46,6 +46,7 @@ export type Circuit = { rebirth?: number; seen: number; pity: number; points: nu
 
 export interface SessionEvents {
   onLearningPoints?: (gain: number) => void;
+  onSkillProgress?: (name: string, level: number) => void;
   onSelf?: (pos: SelfPos) => void;            // 自己的位置（登录、切地图、被服务端纠正时）
   onObjects?: (objs: WorldObject[]) => void;  // 视野里出现或更新的对象
   /** 事件标记：end[i]/now[i] 是第 i 组 32 个事件（事件 n 在第 n>>5 组第 n&31 位），来自补丁 0019 */
@@ -330,7 +331,9 @@ export class Session {
     }
     if (index < 0 && text.startsWith('@GV ')) { const f = this.gvWait; this.gvWait = null; f?.(unescapeStr(text).slice(4).trim()); return; }
     const shown = readable(text);
-    // 服务端 char_talk.c:1155 会把 GM 指令原文回显给玩家，过滤掉伙伴自动执行的 GM 回显，避免聊天栏露出口令或刷屏
+    // 统一由技能表跨整点触发，避免重复显示服务端的文字通知。
+    if (index < 0 && /^.+技能熟练度上升为\d+[。.]?$/.test(shown)) return;
+    // 服务端 char_talk.c:1155 会把 GM 指令原文回显给玩家，过滤控制台回显，避免聊天栏露出口令或刷屏
     if (index < 0 && (shown.startsWith('您使用GM命令[') || /^玩家.+的(等级|体力|腕力|耐力|敏捷)设置为/.test(shown) || /^把名称:.+账号:.+c[1-4]\s+传送到/.test(shown))) {
       return;
     }
@@ -339,7 +342,19 @@ export class Session {
 
   // 状态消息有很多种，按首字母区分。C 是位置：地图编号|地图宽|地图高|x|y；其余交给 StatusStore
   private onStatus(s: string) {
-    if (s[0] !== 'C') { const k = this.status.apply(s); if (k) this.events.onStatus?.(k); return; }
+    if (s[0] !== 'C') {
+      const previous = this.status.proSkills;
+      const k = this.status.apply(s);
+      if (k === 'S') for (const skill of this.status.proSkills) {
+        if (!skill) continue;
+        const level = Math.floor(skill.level);
+        if (previous.some(old => old?.id === skill.id && old.level < level)) {
+          this.events.onSkillProgress?.(skill.name, level);
+        }
+      }
+      if (k) this.events.onStatus?.(k);
+      return;
+    }
     const [floor, mapW, mapH, x, y] = s.slice(1).split('|').map(Number);
     this.pos = { x, y };
     this.events.onSelf?.({ floor, mapW, mapH, x, y });
@@ -525,6 +540,9 @@ export class Session {
   skillUp(stat: number) { this.send(MSG.SKUP, [['i', stat]]); }
 
   /** 把道具从 from 格挪到 to 格：挪到 0~8 是装备，从 0~8 挪到背包是卸下（原版 menu.cpp 拖道具发 MI） */
+  movePetItem(pet: number, from: number) {
+    this.send(MSG.PETITEM, [['i', this.pos.x], ['i', this.pos.y], ['i', pet], ['i', from], ['i', -1]]);
+  }
   moveItem(from: number, to: number) { this.send(MSG.MI, [['i', from], ['i', to]]); }
 
   /** 把道具丢在脚下（原版 lssproto_DI_send(x, y, 道具格)） */

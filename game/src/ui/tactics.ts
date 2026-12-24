@@ -1,6 +1,6 @@
 import { loadBook, rule, triggered, type Action } from './tactics_book.ts';
 import type { Magic, ProSkill, StatusStore } from '../net/status.ts';
-import { battleKind, tryMirror, sweepTarget, ailments, CURES, cureMatches, F, healAmount, isHealMagic, isMirrorMagic, isReviveMagic, isWhole, petAidClaims, type SupUnit } from './battle_support.ts';
+import { battleKind, pickProfessionSkill, tryMirror, sweepTarget, ailments, CURES, cureMatches, F, healAmount, isHealMagic, isMirrorMagic, isReviveMagic, isWhole, petAidClaims, type SupUnit } from './battle_support.ts';
 import { bloodCommand, mpItem, practiceTarget, recoverMp } from './profession_training.ts';
 import { trainingFor } from './training_store.ts';
 import { trialMeat } from './meat_keep.ts';
@@ -92,12 +92,19 @@ export function tacticCommand(s: Status, no: number, field: Iterable<Fighter>, m
       if (catching || enemies.length < r.count) continue;
       const foe = enemies.sort((u,v) => (r.target === 'strong' ? -1 : 1)*(u.hp-v.hp))[0];
       if (!foe) continue;
-      if (battleKind.wild && trainingFor(s).enabled) return;
       if (a === 'attack') {
         const target = r.target === 'weak' ? sweepTarget(no,units,s.player.atk ?? 0,foe.no) ?? foe.no : foe.no;
         return target < 0 ? 'G' : 'H|'+X(target);
       }
-      if (battleKind.wild && a === 'skill' && !r.source && enemies.every(u => u.hp <= (s.player.atk ?? 0) * .75)) continue;
+      if (battleKind.wild && a === 'skill' && !r.source) {
+        const plan = trainingFor(s);
+        if (plan.enabled) {
+          const cmd = pickProfessionSkill(no, units, enemies, s.proSkills, mp, plan.ids);
+          if (cmd) return cmd;
+          continue;
+        }
+        if (enemies.every(u => u.hp <= (s.player.atk ?? 0) * .75)) continue;
+      }
       const row = foe.no < 5 ? 25 : foe.no < 10 ? 26 : foe.no < 15 ? 23 : 24;
       if (a === 'ailment') {
         for (const m of spells) {

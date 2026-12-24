@@ -120,3 +120,29 @@ test('隔离服实战回放逐次显示职业技能、精灵与效果，旧服�
   ui.movie('BJ|a0|n:滋润的精灵 Lv2|m4|e1|e2|r0|FF|');
   assert.equal(events.at(-1),'队长 释放精灵 滋润的精灵 Lv2');
 });
+
+test('按出手顺序显示道具、战宠技能与同拍动作，回复不漏骑宠和气力',async()=>{
+  const {Stage}=await import('../src/ui/battle_movie.ts');
+  const events=[];
+  const ui=Object.assign(Object.create(BattleUI.prototype),{
+    units:new Map([[0,{name:'队长'}],[1,{name:'伙伴'}],[5,{name:'战宠'}],[15,{name:'敌人'}]]),
+    myNo:0,unitEls:new Map(),nix:new Map(),render(){},addEntry:e=>events.push(e),
+  });
+  const stage=new Stage({sound(){},nix:no=>ui.startNix(no),other:(tag,parts)=>ui.movie([tag,...parts].join('|')),loadSpr:async()=>null});
+  stage.spr=()=>({actions:{0:Object.fromEntries(Array.from({length:8},(_,i)=>[i,{time:96,frames:[{bmp:1},{bmp:2}]}]))}});
+  stage.abortMovie=reason=>assert.fail(String(reason));
+  stage.play('Bz|a0|i:0:耐久力回复药|BJ|a0|m64|e18904|e188F9|r0|FF|BD|r0|0|1|d68|p0|bn|5|'+
+    'Bz|a1|i:5:大块肉|BJ|a1|m26|e18904|e188FA|r5|FF|BD|r5|0|1|d7F|p0|'+
+    'bg|1|bt|f|BX|5|Bc|a0|12|0|Ba|0|18D9D|Ba|0|1|BD|r0|0|2|A|p4|m2|Bz|a5|s:连续攻击|');
+  for(let i=0;stage.playing && i<500;i++) stage.tick();
+  assert.equal(stage.playing,false);
+  assert.deepEqual(events.map(e=>e.text),['队长 对自己使用 耐久力回复药','队长 耐久力 +104','战宠 未行动',
+    '伙伴 对战宠使用 大块肉','战宠 耐久力 +127','伙伴 防御','敌人 蓄力','战宠 不听指挥','队长 骑上了宠物',
+    '结界展开了','结界解除了','队长 耐久力 +10，骑宠耐久力 +4，气力 +2','战宠 释放技能 连续攻击']);
+  assert.equal(events[0].spell,'耐久力回复药');
+  assert.equal(events[5].instant,true);
+  ui.logAttacks('BH|aF|r0|f202|d3|p0|g5|r0|f2|d5|p0|g5|FF|');
+  assert.equal(events.at(-3).text,'战宠 护卫 队长');
+  assert.equal(events.at(-2).tgt,'战宠');
+  assert.equal(events.at(-1).tgt,'队长');
+});

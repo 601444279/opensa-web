@@ -1,0 +1,106 @@
+--- a/server/gmsv/char/char_item.c
++++ b/server/gmsv/char/char_item.c
+@@ -2672,8 +2672,27 @@
+ 
+ /* Only verified item/species pairs may return a client slot (head, wing,
+    tooth, chest, back, claw, foot). Legacy item types have a different order.
+-   No complete official roll intervals have been established yet. */
++   Dedicated IDs keep legacy rolls out. All confirmed families have a head. */
+ int CHAR_petGearSlot(int species, int itemid) {
++  if (itemid < 27001 || itemid > 27003) return -1;
++  if (species == -1) return 0;
++  static const int heads[] = {
++    1, 2, 3, 11, 12, 13, 14, 31, 32, 33, 34, 41, 42, 43,
++    44, 51, 52, 53, 54, 71, 72, 73, 74, 81, 82, 83, 84, 85,
++    86, 87, 91, 92, 93, 94, 95, 101, 102, 103, 111, 112, 113, 114,
++    123, 124, 129, 141, 142, 143, 144, 170, 171, 172, 173, 174, 175, 191,
++    192, 193, 194, 203, 221, 222, 223, 224, 231, 232, 233, 234, 241, 242,
++    243, 244, 251, 252, 253, 254, 255, 261, 262, 263, 264, 271, 272, 273,
++    274, 301, 303, 304, 311, 312, 313, 314, 315, 321, 322, 323, 324, 325,
++    524, 725, 726, 727, 728, 729, 730, 735, 736, 737, 738, 740, 741, 742,
++    743, 744, 745, 746, 750, 751, 752, 753, 754, 755, 756, 757, 758, 759,
++    760, 761, 762, 763, 764, 765, 766, 767, 768, 769, 770, 771, 776, 778,
++    779, 784, 785, 786, 787, 788, 789, 790, 791, 792, 793, 794, 795, 796,
++    797, 798, 799, 800, 801, 802, 803, 804, 805, 806, 811, 812, 813, 814,
++    815, 816, 817, 818, 819, 1182, 2061, 2062, 2063, 2064, 2065,
++  };
++  for (int i = 0; i < arraysizeof(heads); ++i)
++    if (species == heads[i]) return 0;
+   return -1;
+ }
+ 
+@@ -2693,9 +2712,12 @@
+     if (!ITEM_CHECKINDEX(held) || ITEM_getInt(held, ITEM_USEPILENUMS) > 1) return;
+     if (CHAR_getInt(pet, CHAR_PETID) <= 0) return;
+     slot = CHAR_petGearSlot(CHAR_getInt(pet, CHAR_PETID), ITEM_getInt(held, ITEM_ID));
+-    if (slot < 0 || slot >= CHAR_PETITEMNUM || (to != -1 && to != slot) ||
+-        CHAR_getInt(pet, CHAR_LV) < ITEM_getInt(held, ITEM_LEVEL) ||
+-        CHAR_getInt(pet, CHAR_VARIABLEAI) < 100) return;
++    if (slot < 0 || slot >= CHAR_PETITEMNUM || (to != -1 && to != slot)) return;
++    if (CHAR_getInt(pet, CHAR_LV) < ITEM_getInt(held, ITEM_LEVEL) ||
++        CHAR_getWorkInt(pet, CHAR_WORKFIXAI) < 100) {
++      CHAR_talkToCli(owner, -1, "宠物等级或驯服度不足，无法穿戴。", CHAR_COLORYELLOW);
++      return;
++    }
+     worn = CHAR_getItemIndex(pet, slot);
+   } else {
+     if (from < 0 || from >= CHAR_PETITEMNUM || to != -1) return;
+@@ -2703,7 +2725,10 @@
+     worn = CHAR_getItemIndex(pet, slot);
+     if (!ITEM_CHECKINDEX(worn)) return;
+     bag = CHAR_findEmptyItemBox(owner);
+-    if (bag < CHAR_STARTITEMARRAY) return;
++    if (bag < CHAR_STARTITEMARRAY) {
++      CHAR_talkToCli(owner, -1, "背包已满，无法卸下宠装。", CHAR_COLORYELLOW);
++      return;
++    }
+     held = -1;
+   }
+   CHAR_setItemIndex(owner, bag, worn);
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -1412,7 +1412,13 @@
+   flg = 0;
+   /* Bits 6..8 carry slot + 1; species -1 asks about the item alone. */
+   int petSlot = CHAR_petGearSlot(-1, ITEM_getInt(item_index, ITEM_ID));
+-  if (petSlot >= 0 && petSlot < CHAR_PETITEMNUM) flg |= (petSlot + 1) << 6;
++  if (petSlot >= 0 && petSlot < CHAR_PETITEMNUM) {
++    flg |= (petSlot + 1) << 6;
++    int hp = ITEM_getInt(item_index, ITEM_MODIFYHP);
++    int def = ITEM_getInt(item_index, ITEM_MODIFYDEFENCE);
++    if (hp) snprintf(escapeeffectstring, sizeof escapeeffectstring, "HP%+d  DEF%+d", hp, def);
++    else snprintf(escapeeffectstring, sizeof escapeeffectstring, "DEF%+d", def);
++  }
+   if (ITEM_getInt(item_index, ITEM_CANPETMAIL)) {
+     flg |= 1 << 0;
+   }
+@@ -1614,6 +1620,16 @@
+         RAND(0, ITEM_gTable[ITEM_gIndex[number].index].randomdata[i]);
+     item->data[i] = ITEM_gTable[ITEM_gIndex[number].index].item.data[i] +
+                     randomvalue;
++  }
++  /* Roll only on creation. Save loading uses ITEM_getDefaultItemData. */
++  if (CHAR_petGearSlot(-1, number) >= 0) {
++    const int fields[] = {ITEM_MODIFYATTACK, ITEM_MODIFYDEFENCE, ITEM_MODIFYQUICK, ITEM_MODIFYHP};
++    for (int k = 0; k < arraysizeof(fields); ++k) {
++      int v = item->data[fields[k]];
++      if (!v) continue;
++      int magnitude = (abs(v) * RAND(90, 110) + 50) / 100;
++      item->data[fields[k]] = v < 0 ? -magnitude : magnitude;
++    }
+   }
+   item->data[ITEM_LEAKLEVEL] = 0;
+   return TRUE;
+--- a/server/gmsv/npc/npc_petshop.c
++++ b/server/gmsv/npc/npc_petshop.c
+@@ -238,6 +238,10 @@
+       if (shopPet(owner, slot) != pet) goto changed;
+       if (page_no == 7 && CHAR_getCharPoolPetElement(toindex) < 0) goto changed;
+       if (page_no == 3 || page_no == 4) {
++        if (ITEM_CHECKINDEX(CHAR_getItemIndex(pet, 0))) {
++          CHAR_talkToCli(toindex, -1, "请先卸下宠物头套再出售。", CHAR_COLORYELLOW);
++          return;
++        }
+         int quoted = CHAR_getWorkInt(toindex, CHAR_WORKSHOPRELEVANTSEC);
+         if (NPC_GetCost(npc_index, toindex, pet) != quoted) goto changed;
+       }

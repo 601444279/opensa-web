@@ -1,0 +1,104 @@
+/* 26044/26045/26130 共用左窗，右侧每人保留五个槽。 */
+.pet-layout { display: contents; }
+.pet-team { display: none; }
+html.skin .pet-layout:has(#pets.sk-full:not([hidden])) {
+  --u: min(calc(100vw / 764), calc(100dvh / 480));
+  position: fixed; left: 50%; top: calc(4 * var(--u)); margin-left: calc(-376 * var(--u));
+  width: calc(752 * var(--u)); display: flex; flex-direction: row-reverse; justify-content: space-between;
+}
+html.skin .pet-layout { z-index: 12; }
+html.skin body:has(#battle:not([hidden])) .pet-layout { z-index: 32; }
+html.skin body .pet-layout #pets.sk-full { position: relative; left: 0; top: 0; flex: none; }
+html.skin body .pet-layout:has(#pets.sk-full:not([hidden])) .pet-team {
+  display: grid; grid-template-columns: 14% repeat(5, minmax(0, 1fr)); grid-auto-rows: calc(80 * var(--u));
+  align-content: space-around; column-gap: calc(8 * var(--u)); padding: 0 calc(7 * var(--u));
+  width: calc(470 * var(--u)); height: calc((32 + 82 * var(--owners)) * var(--u)); background: #392f26 padding-box;
+  font-size: max(11px, calc(11 * var(--u))); text-align: center;
+}
+.pet-team button {
+  /* 主人没有等级，也留出同一行，让头像和名称分别对齐宠物。 */
+  position: relative; isolation: isolate; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: max(11.8px, calc(10.62 * var(--u))) calc(45 * var(--u)) 1.15em;
+  align-content: center; place-items: center; padding: 0; border: 0; background: none; font: inherit; line-height: 1.15;
+  text-shadow: 1px 1px 1px #000; color: var(--txt); cursor: pointer;
+}
+.pet-team button:disabled { cursor: default; opacity: 1; }
+.pet-team button .icon { grid-row: 2; }
+.pet-team button b { grid-row: 3; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pet-team .pt-owner { color: var(--gold); }
+.pt-owner .icon { width: calc(36 * var(--u)); aspect-ratio: 1; object-fit: cover; border-radius: 50%; border: 2px solid #d6b47c; }
+.pt-owner[aria-pressed=true] .icon { border-color: gold; box-shadow: 0 0 7px #ffcb3d; }
+.pt-pet span { color: var(--txt-dim); }
+.pt-pet .icon { width: 86%; height: calc(45 * var(--u)); object-fit: contain; image-rendering: pixelated; }
+.pt-pet span { font-size: max(10px, calc(9 * var(--u))); display: flex; align-items: center; gap: .21em; line-height: 1.18; }
+.pt-pet b { font-weight: 400; }
+.pet-team .pt-pet:is(:hover,:focus-visible):enabled { background: #efb54224; color: var(--gold); }
+.pet-team .pt-pet[aria-pressed=true] { color: var(--gold); outline: var(--u) solid cyan; outline-offset: calc(-1 * var(--u)); background: #efb54224; }
+.pt-pet::before, .pg-seal::before {
+  content: ''; position: absolute; z-index: -1; width: calc(48 * var(--u)); aspect-ratio: 48/38;
+  background: url(/api/ui/26455.png) 11.67% 45.26% / 635.42% 1210.53% no-repeat;
+  clip-path: polygon(49% 0,64% 3%,100% 48%,98% 60%,59% 100%,41% 100%,0 57%,1% 44%,37% 3%);
+}
+.pet-paw { width: .96em; height: .96em; object-fit: contain; }
+.pet-paw[data-grade="普通"] { filter: grayscale(1) brightness(1.16); opacity: .75; }
+.pet-paw[data-grade="优秀"] { filter: hue-rotate(174deg) brightness(1.3); }
+.pet-paw[data-grade="稀有"] { filter: hue-rotate(227deg) brightness(1.2); }
+.pet-paw[data-grade="卓越"] { filter: hue-rotate(290deg) brightness(1.25); }
+.pet-paw[data-grade="极品"] { filter: hue-rotate(-13deg) saturate(1.6) brightness(1.2); }
+.pet-paw[data-grade="完美"] { filter: brightness(1.55); }
+
+html.skin body #pets .pg-strip {
+  position: absolute; left: 0; top: calc(100% + var(--u) * 4); width: 100%; height: calc(105 * var(--u));
+  background: #392a1e padding-box; padding: 0; color: #fae5b4;
+}
+html.skin body #pets .pg-open {
+  display: grid; align-items: center; grid-template-columns: 41% 34% 25%; width: 100%; height: 100%; text-align: center;
+  background: none; border: 0; box-shadow: none; padding: 0; font-size: calc(11 * var(--u)); line-height: 1.18; text-shadow: 1px 2px 1px #170c04;
+}
+.pg-carving { display: block; width: 100%; max-height: calc(80 * var(--u)); filter: drop-shadow(0 2px 1px #211104); }
+.pg-score { color: #f7dfad; font-variant-numeric: tabular-nums; }
+.pg-meter.element-gems {
+  position: static; width: 100%; height: calc(10 * var(--u)); color: #ffbd48;
+}
+.pg-pair {
+  display: flex; justify-content: center; align-items: baseline; gap: .2em;
+  margin: calc(4 * var(--u)) 0 calc(6 * var(--u)); white-space: nowrap;
+  font-size: calc(16 * var(--u)); line-height: 1.1; font-weight: 600; color: #e1c899;
+}
+.pg-pair strong { color: #fff3c8; font-weight: 800; }
+.pg-limit { color: #d8ad70; font-size: .82em; }
+.pg-grade { font-size: calc(14 * var(--u)); }
+.pg-seal { position: relative; isolation: isolate; display: grid; place-items: center; width: calc(43 * var(--u)); height: calc(39 * var(--u)); margin: 0 auto; }
+.pg-seal::before { width: 100%; }
+.pg-seal img { width: 65%; height: 70%; }
+.pg-grade:is([data-grade="极品"],[data-grade="完美"]) .pg-seal::after {
+  content: '✦'; position: absolute; right: 2%; top: 18%; color: #fff9bd; text-shadow: 0 0 5px orange;
+}
+.pg-grade[data-grade="完美"] .pg-seal::after { text-shadow: 0 0 5px orange, calc(-32 * var(--u)) calc(5 * var(--u)) 1px #fff9bd; }
+html.skin body dialog.pg-detail {
+  --u: min(1.65px, 0.36vw); width: min(490px, 96vw); max-height: 95dvh; padding: 10px 14px; background: #38291c padding-box;
+  font-size: clamp(13px, 3.6vw, 16px);
+}
+@media (max-width: 510px) {
+  .pg-detail section { flex-direction: column; }
+  .pg-detail section table { width: 100%; font-size: 1em; }
+  .pg-detail section .pg-carving { width: 46%; }
+}
+.pg-detail::backdrop { background: #100904ac; }
+.pg-detail header, .pg-detail section { display: flex; align-items: center; justify-content: space-between; }
+.pg-detail header { font-size: 1.15em; color: var(--gold); overflow-wrap: anywhere; }
+.pg-detail button { font-size: 24px; color: var(--gold); background: none; border: none; cursor: pointer; }
+.pg-detail .pg-carving { width: 32%; max-height: none; }
+.pg-detail table { font-size: .9em; flex: 1; text-align: right; font-variant-numeric: tabular-nums; }
+.pg-detail td:nth-child(2) { color: var(--gold); }
+.pg-detail td:nth-child(3) { width: 43%; padding: 0 .4em; }
+.pg-detail tbody tr:last-child { font-weight: bold; color: #fff3c8; }
+@media (max-width: 719px) and (max-aspect-ratio: 3/2) {
+  html.skin .pet-layout:has(#pets.sk-full:not([hidden])) {
+    --u: min(1.3px, calc(100vw / 478)); left: 0; top: 0; width: 100vw; margin: 0; max-height: calc(100dvh - 60px);
+    overflow-y: auto; overscroll-behavior: contain; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0;
+  }
+  html.skin body .pet-layout:has(#pets.sk-full:not([hidden])) .pet-team { flex: none; font-size: max(10px, calc(11 * var(--u))); }
+  html.skin body .pet-layout #pets.sk-full { --u: min(1.6px, calc(100vw / 280)); }
+  html.skin body .pet-layout #pets[data-page="status"] { margin-bottom: calc(110 * var(--u)); }
+}

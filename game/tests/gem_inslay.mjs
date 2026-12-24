@@ -32,7 +32,7 @@ test('识别 572 镶宝石为平时可用的镶嵌入口，不误触战斗技能
   assert.equal(isCraftSkill({ id: 10, name: '背水一战', field: 1 }), false);
 });
 
-test('镶宝石选品保护：仅允许 2~4 件背包非堆叠唯一槽位', () => {
+test('镶宝石选品保护：普通物品不可重复提交', () => {
   const items = bag([
     [9, { name: '铜铠3', pile: 1 }],
     [10, { name: '红宝石', pile: 1 }],
@@ -73,7 +73,7 @@ test('镶宝石结果反馈对比装备 memo 变化并列出消耗宝石', () =>
   assert.match(failMsg, /精工装备/);
 });
 
-test('修复限平时，必须提交两个不同的单件背包物品',()=>{
+test('修复限平时，必须提交两个不同格的背包物品',()=>{
   assert.equal(isCraftSkill({id:540,name:'修复',field:2}),true);
   assert.equal(isCraftSkill({id:540,name:'修复',field:1}),false);
   const items = Array(20).fill(null);
@@ -81,4 +81,19 @@ test('修复限平时，必须提交两个不同的单件背包物品',()=>{
   assert.ok(canSubmitCraft('repair',[10,11],items));
   for (const slots of [[10],[10,10],[10,12],[10,11,12],[0,11],[10,13]])
     assert.equal(canSubmitCraft('repair',slots,items),false);
+});
+
+test('同一叠最多镶三颗，不能超量、只选宝石或重复提交修复材料', () => {
+  const items = bag([
+    [9, { type: 7, name: '铜铠1' }],
+    [10, { type: 22, name: '红宝石', pile: 2 }],
+    [11, { type: 16, name: '修复之石', pile: 4 }],
+    [12, { type: 22, name: '蓝宝石', pile: 20 }],
+  ]);
+  assert.ok(canSubmitCraft('inslay', [9, 10, 10], items));
+  assert.ok(canSubmitCraft('inslay', [9, 12, 12, 12], items));
+  for (const slots of [[9, 10, 10, 10], [10, 10], [9, 12, 12, 12, 12], [9, 11]])
+    assert.equal(canSubmitCraft('inslay', slots, items), false);
+  assert.ok(canSubmitCraft('repair', [9, 11], items));
+  assert.equal(canSubmitCraft('repair', [11, 11], items), false);
 });

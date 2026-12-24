@@ -1,3 +1,4 @@
+import { phoenixSpots } from '../world/phoenix.ts';
 import { itemNeed } from './quest_item_need.ts';
 // 任务面板（按 Q）后期部分：就职、人物转生 1~5 转及它的前置事件（四大精灵）、宠物转生，以及 50~140 级去哪练。
 // 内容照仓库根目录 后期事件攻略-就职转生练级.md 整理，那份文档写了每条数据的出处，这里只在关键处注明。
@@ -16,6 +17,7 @@ interface Step { text: string; where?: Where; tip?: string; /** 练级点的短�
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 interface QState { kind: Kind; step?: Step; reward?: string }
 interface Ctx {
+  phoenixIndex?: number;
   end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number;
   carriedPets?: Ctx['pets']; ownPets?: Ctx['pets']; pets: { petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[];
   level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string;
@@ -85,8 +87,13 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       if (c.end(40)) return { kind: 'done', reward: '火的羽毛饰品（攻 +2 防 -7 敏 +5 魅 +3 [火]）' };
       if (!c.end(4)) return ADULT;
       if (!c.now(40)) return { kind: 'todo', step: { text: '找达那村的真红，接精灵仪式', where: at(5106, 26, 15, '真红（达那村长老房间）'), tip: '达那村在吉鲁岛' } };
-      if (!c.has('不死鸟的羽毛[火]')) return { kind: 'doing', step: { text: '去拉多拉山山顶找不死鸟要羽毛', where: at(20309, 46, 45, '不死鸟（拉多拉山山顶）'), tip: '从加鲁卡 (421,577) 进拉多拉的回廊，(200,39) 找拉特拉的守门人单人通过（先解散队伍，需做完成人仪式并已接火精灵任务），经拉多拉洞窟上山顶；山顶有奇宝把守，打赢后找不死鸟' } };
-      return { kind: 'doing', step: { text: c.floor === 5000 ? '坐加美航空到北吉鲁区，再去深红地下 9 楼交羽毛' : '羽毛交给深红的洞窟地下 9 楼的伊拉', where: at(30016, 26, 30, '伊拉（深红的洞窟地下 9 楼）'), tip: '从拉多拉山下山，经海底通路到福尔德村。加美航空选北吉鲁区（每人 3000 石币），穿过北吉鲁山岭，从 (295,259) 进巴那姆的洞窟，地下 2 楼 (45,41) 守人要 65 级。地下 7、9 楼有 84 级火之守护兽，最后一战最高 86 级' } };
+      if (!c.has('不死鸟的羽毛[火]')) {
+        // 没看到不死鸟前，优先沿当前三楼上山。初始出生点不能证明它还在那里。
+        const local = phoenixSpots.find(p => p.from === c.floor);
+        const { x, y } = c.phoenixIndex == null ? local ?? phoenixSpots[0] : phoenixSpots[c.phoenixIndex];
+        return { kind: 'doing', step: { text: '找不死鸟领取羽毛', where: at(20309, x, y, '不死鸟（拉多拉山山顶）') } };
+      }
+      return { kind: 'doing', step: { text: '把不死鸟的羽毛交给伊拉', where: at(30016, 26, 30, '伊拉（深红的洞窟地下 9 楼）') } };
     },
   },
   {

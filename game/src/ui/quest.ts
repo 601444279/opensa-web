@@ -1,3 +1,4 @@
+import { phoenixSpots } from '../world/phoenix.ts';
 import { preparation, prepStarts } from './quest_prep.ts';
 import { rebirthRoute, scoreEvents } from './rebirth_route.ts';
 import { HANDBOOK, RECRUIT_ENTRY } from './quest_handbook.ts';
@@ -32,7 +33,7 @@ type PetWithHolder = NonNullable<StatusStore['pets'][number]> & { holder?: strin
 interface Step { subquest?: string; text: string; useCrystal?: boolean; requires?: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 export interface QState { kind: Kind; step?: Step; reward?: string }
-export interface Ctx { circuitGear?: number; ownItems?: ReturnType<typeof teamInventory>; angel?: number[]; gear?: number; guildGear?: number; profLevel?: number; petSpace?: boolean; gfx?: number; dragonGuard?: number; documentSpot?: Where; habitats?: number; equipped: (name: string) => boolean; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; carriedPets?: Ctx['pets']; ownPets?: Ctx['pets']; pets: { holder?: string; petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string; /** 人物转数 0~6 */ trans?: number; /** 职业 1 白狼勇士 2 暗灵法师 3 追猎者，0 没就职 */ prof?: number }
+export interface Ctx { phoenixIndex?: number; circuitGear?: number; ownItems?: ReturnType<typeof teamInventory>; angel?: number[]; gear?: number; guildGear?: number; profLevel?: number; petSpace?: boolean; gfx?: number; dragonGuard?: number; documentSpot?: Where; habitats?: number; equipped: (name: string) => boolean; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; carriedPets?: Ctx['pets']; ownPets?: Ctx['pets']; pets: { holder?: string; petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string; /** 人物转数 0~6 */ trans?: number; /** 职业 1 白狼勇士 2 暗灵法师 3 追猎者，0 没就职 */ prof?: number }
 export interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 
 const floorRegions = FLOOR_REGION as Record<string, string>;
@@ -571,7 +572,7 @@ export class QuestPanel {
   currentFloor: () => number = () => 0;
   currentPos: () => { x: number; y: number; gfx?: number } = () => ({ x: 0, y: 0 });
   /** 身边看得到叫这个名字的人吗（里奥捉迷藏用） */
-  seen: (who: string) => boolean = () => true;
+  seen: (who: string, spot?: { x: number; y: number }) => boolean = () => true;
   /** 伙伴 1 信息（M9：在 e16 交贝鲁卡前插入“去萨姆吉尔村广场找伙伴”一步，入队后消失） */
   companionInfo: () => { name: string; joined: boolean; ready: boolean; floor: number; x: number; y: number } | null = () => null;
   /** 哪个伙伴身上有这件道具（给伙伴名字，没有给 ''） */
@@ -670,12 +671,23 @@ export class QuestPanel {
   }
   private refreshTimer = 0;
 
+  private phoenixSearch?: { player: string; index: number };
   private dragonSearch?: { player: string; guard: number; retry: boolean };
   private documentSearch?: { player: string; second: boolean; spot: Where };
   private ctx(): Ctx {
     const bit = (arr: number[], n: number) => ((arr[n >> 5] ?? 0) >>> (n & 31) & 1) === 1;
     const items = teamInventory([...this.status.items, ...this.partyItems()]);
     const player = this.status.player.name ?? '', floor = this.currentFloor(), pos = this.currentPos();
+    const seeking = bit(this.now, 40) && !bit(this.end, 40) && !items.has('不死鸟的羽毛[火]');
+    if (!seeking || this.phoenixSearch?.player !== player) this.phoenixSearch = undefined;
+    if (seeking && floor === 20309) {
+      const visible = phoenixSpots.findIndex(p => this.seen('不死鸟', p));
+      const here = phoenixSpots.findIndex(p => Math.max(Math.abs(p.x - pos.x), Math.abs(p.y - pos.y)) <= 1);
+      const landing = phoenixSpots.findIndex(p => Math.max(Math.abs(p.landing[0] - pos.x), Math.abs(p.landing[1] - pos.y)) <= 2);
+      if (visible >= 0) this.phoenixSearch = { player, index: visible };
+      else if (here >= 0) this.phoenixSearch = { player, index: (here + 1) % phoenixSpots.length };
+      else if (landing >= 0 && !this.phoenixSearch) this.phoenixSearch = { player, index: landing };
+    }
     if (!bit(this.now, 65) || bit(this.end, 65)) this.documentSearch = undefined;
     else if (floor === 500) {
       const second = items.has('给米兰达队长的公文'), last = this.documentSearch;
@@ -694,6 +706,7 @@ export class QuestPanel {
     const ownPets = petList(restingQuestPets(this.status));
     const partnerPets = this.partyPets?.() ?? [];
     return {
+      phoenixIndex: this.phoenixSearch?.index,
       dragonGuard: this.dragonSearch?.guard,
       documentSpot: this.documentSearch?.player === player ? this.documentSearch.spot : undefined,
       end: (n) => bit(this.end, n), now: (n) => bit(this.now, n),

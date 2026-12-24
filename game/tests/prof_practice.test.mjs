@@ -97,3 +97,43 @@ test('法师主动魔法与附体可自动练习，被动属性熟练度保持�
   assert.equal(practiceTarget(mk(19, 0)), null);      // 雷熟练度（被动）
   assert.equal(practiceTarget(mk(20, 0)), null);      // 冰熟练度（被动）
 });
+
+test('主角与伙伴各自跨整点提示，登录、换格、重复同步、服务端文字和满级不重报', async () => {
+  const { Session } = await import('../src/net/session.ts');
+  const { toGbk, toUtf8 } = await import('../src/net/saproto.ts');
+  const { skillProgressText } = await import('../src/ui/training_store.ts');
+  const chat = [];
+  const session = who => new Session({
+    onSkillProgress: (name, level) => chat.push(skillProgressText(who, name, level)),
+    onChat: c => chat.push(c.text),
+  });
+  const player = session('你'), partner = session('阿石');
+  const skill = n => '1|6|1|1|29249|10|' + n + '|' + toGbk('召雷术') + '|';
+  player.onStatus('S' + skill(52.32));
+  partner.onStatus('S' + skill(99.96));
+  player.onStatus('S||' + skill(52.99));
+  assert.deepEqual(chat, []);
+  player.onTalk(-1, 'P|' + toGbk('召雷术') + toUtf8('技能熟练度上升为53'), 4);
+  player.onStatus('S' + skill(53.12));
+  player.onStatus('S||' + skill(53.12));
+  partner.onTalk(-1, 'P|' + toGbk('召雷术') + toUtf8('技能熟练度上升为100'), 4);
+  partner.onStatus('S||' + skill(100));
+  partner.onStatus('S' + skill(100));
+  assert.deepEqual(chat, ['你的「召雷术」熟练度升至 53%。', '阿石的「召雷术」熟练度升至 100%，已满级。']);
+  player.onTalk(12, 'P|' + toGbk('召雷术技能熟练度上升为100'), 4);
+  assert.equal(chat.length, 3);
+});
+
+test('满级只移出本人的练习名单，保留其他技能和开关', async t => {
+  const { trainingFor, saveTraining } = await import('../src/ui/training_store.ts');
+  const old = globalThis.localStorage, saved = new Map();
+  t.after(() => { globalThis.localStorage = old; });
+  globalThis.localStorage = { getItem: k => saved.get(k), setItem: (k,v) => saved.set(k,v) };
+  const a = {player:{name:'甲'},prof:{cls:2},proSkills:[{id:6,level:100},{id:1,level:99.99}]};
+  const b = {...a,player:{name:'乙'},proSkills:[{id:6,level:50}]};
+  for (const s of [a,b]) saveTraining(s,{enabled:true,ids:[6,1]});
+  assert.deepEqual(trainingFor(a),{enabled:true,ids:[1]});
+  a.proSkills[0].level = 0;
+  assert.deepEqual(trainingFor(a).ids,[1]);
+  assert.deepEqual(trainingFor(b).ids,[6,1]);
+});

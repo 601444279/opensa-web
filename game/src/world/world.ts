@@ -1,3 +1,4 @@
+import { phoenixEntrance } from './phoenix.ts';
 // 画面：按服务端给的位置画地图、角色和 NPC。图片全部按原版编号向素材服务要。
 import { blend, daylight, gameHour } from './daylight.ts';
 import { skey } from '../store.ts';
@@ -1967,7 +1968,7 @@ export class World {
   nav: { floor: number; x: number; y: number; label: string; returnBy?: number } | null = null;
   /** 任务追踪的目标（小地图、整张地图上闪的点）；不会自己走，点“前往”才走 */
   goal: { floor: number; x: number; y: number; label: string } | null = null;
-  setGoal(g: { floor: number; x: number; y: number; label: string } | null) { this.goal = g; if (g) void this.loadFloors(); }
+  setGoal(g: { floor: number; x: number; y: number; label: string } | null) { if (phoenixEntrance(this.goal) !== phoenixEntrance(g)) this.doors = null; this.goal = g; if (g) void this.loadFloors(); }
   // 同一张图上队友和小地图会反复查询任务门。传送表只加载一次，按出发地图索引，保留原顺序。
   private byFloor = new Map<number, number[][]>();
   private warpsFrom(floor: number) {
@@ -2181,6 +2182,7 @@ export class World {
   private routeStep(to: number, here: Set<string>, avoidDead = true, gate = false): number[] | null {
     const m = this.map, me = this.self;
     if (!m || !me) return null;
+    const entrance = to === 20309 ? phoenixEntrance(this.nav) : undefined;
     const startKey = `${m.floor}:${me.gx},${me.gy}`;
     const first = new Map<string, number[]>();
     const seen = new Set<string>([startKey]);
@@ -2189,6 +2191,7 @@ export class World {
       const [f, x, y, key] = q[head];
       const region = key === startKey ? here : this.navRegions.get(f)?.find((c) => c.has(`${x},${y}`));
       for (const e of this.warpsFrom(f)) {
+        if (entrance && e[3] === to && f !== entrance) continue;
         if ((!gate && e[7] === 1) || (region && !region.has(`${e[1]},${e[2]}`))) continue;
         // 去漆黑洞窟只能从西吉鲁落地，北吉鲁和其他岸区走不到第一道关卡。
         if (to >= 32001 && to <= 32021 && e[3] === 300 && f !== 300 && f !== 32001 && e[4] !== 159) continue;
@@ -2213,11 +2216,15 @@ export class World {
     return this.nextFloorBy(from, to, false) ?? this.nextFloorBy(from, to, true);
   }
   private nextFloorBy(from: number, to: number, gate: boolean): number | null {
+    const entrance = to === 20309 ? phoenixEntrance(this.goal) : undefined;
     const prev = new Map<number, number>([[from, from]]), q = [from];
     for (let head = 0; head < q.length; head++) {
       const f = q[head];
       if (f === to) break;
-      for (const e of this.warpsFrom(f)) if ((gate || e[7] !== 1) && !prev.has(e[3])) { prev.set(e[3], f); q.push(e[3]); }
+      for (const e of this.warpsFrom(f)) {
+        if (entrance && e[3] === to && f !== entrance) continue;
+        if ((gate || e[7] !== 1) && !prev.has(e[3])) { prev.set(e[3], f); q.push(e[3]); }
+      }
     }
     if (!prev.has(to)) return null;
     let f = to; while (prev.get(f) !== from) f = prev.get(f)!;
@@ -2306,6 +2313,15 @@ export class World {
     const summit = n.floor === 60067 && n.label.startsWith('布兰恩') && (m.floor === 60066 || m.floor === 60067);
     const dragon = n.floor === 60072 && n.x === 44 && n.y === 48 && [60072, 60073, 60074].includes(m.floor);
     if (m.floor !== this.navFloor) {   // 换了图：记一次。同一张图进了好几次说明在两张图之间打转（12-16 花田任务在庄园门口反复进出）
+      // 刚上山时允许看见隔壁山头的 NPC，但不能自动踩回刚来的洞口。
+      if (m.floor === 20309 && this.navFloor !== -1 && phoenixEntrance(n)) {
+        const bird = [...this.actors.values()].find(a => a.data.name === '不死鸟');
+        if (phoenixEntrance(n) !== this.navFloor || (bird && (bird.gx !== n.x || bird.gy !== n.y))) {
+          this.nav = null;
+          this.onNav('已到拉多拉山顶，不死鸟在另一条山路。再点前往才会下山换路。', true);
+          return;
+        }
+      }
       this.navFloor = m.floor;
       // 魔龙阵和萨伊洛飞龙迷宫会反复换层，只有重复落在同一入口才算绕圈。
       const visit = dragon || summit || (m.floor >= 32001 && m.floor <= 32021) ? `${m.floor}:${me.gx},${me.gy}` : m.floor;

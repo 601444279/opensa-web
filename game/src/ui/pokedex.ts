@@ -24,6 +24,12 @@ if (typeof document !== 'undefined' && !(globalThis as { process?: { versions?: 
   void import('./pokedex.css');
 }
 
+const dexAliases = new Map([
+  ['蓝暴', '左迪洛斯'], ['佐迪洛斯', '左迪洛斯'],
+  ['萨多金格', '多萨金格'], ['薩多金格', '多萨金格'],
+  ['艾德摩米', '艾尔摩米'], ['卡芙娜', '卡芙丽'],
+]);
+
 type TabKey = 'all' | 'earth' | 'water' | 'fire' | 'wind' | 'ride' | 'wild' | 'special' | 'caught' | 'fav';
 
 function hasSpecialPets() { return POKEDEX_PETS.some((p) => specialKind(p)); }
@@ -444,7 +450,7 @@ export class PokedexWindow {
   toggle() { if (this.isOpen) this.close(); else this.open(); }
 
   private filtered(): PokedexPet[] {
-    const q = this.query === '蓝暴' || this.query === '佐迪洛斯' ? '左迪洛斯' : this.query;
+    const q = dexAliases.get(this.query) ?? this.query;
     const out = POKEDEX_PETS.filter((p) => {
       if (q && !p.name.toLowerCase().includes(q) && !String(p.no).includes(q)) return false;
       switch (this.tab) {
@@ -764,7 +770,7 @@ export class PokedexWindow {
       const ai = mainAttrIndex(p.attr);
       if (known && ai >= 0) {
         const dot = el('i', 'px-dot');
-        dot.style.background = ATTR_COLORS[ai][0];
+        dot.style.background = ATTR_COLORS[ai];
         badges.appendChild(dot);
       }
       if (p.ride) badges.appendChild(el('span', 'px-ride', '骑'));

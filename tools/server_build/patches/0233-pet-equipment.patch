@@ -1,0 +1,134 @@
+--- a/server/gmsv/char/char_item.c
++++ b/server/gmsv/char/char_item.c
+@@ -2670,32 +2670,47 @@
+ }
+ #endif
+ 
+-/* Only verified item/species pairs may return a client slot (head, wing,
+-   tooth, chest, back, claw, foot). Legacy item types have a different order.
+-   Dedicated IDs keep legacy rolls out. All confirmed families have a head. */
++// Client slot order: head, wing, tooth, chest, back, claw, foot.
++// Keep the original four save IDs. Foot kinds: biped, quadruped, fin.
+ int CHAR_petGearSlot(int species, int itemid) {
+-  int slot;
+-  if (itemid >= 27001 && itemid <= 27003) slot = 0;
+-  else if (itemid == 27004) slot = 3;
+-  else return -1;
++  if (itemid < 27001 || itemid > 27090) return -1;
++  int group = (itemid - 27001) / 10;
++  if (itemid == 27004) group = 3;
++  if (itemid == 27036) group = 0;
++  int slot = group < 6 ? group : 6;
+   if (species == -1) return slot;
+-  static const int heads[] = {
+-    1, 2, 3, 11, 12, 13, 14, 31, 32, 33, 34, 41, 42, 43,
+-    44, 51, 52, 53, 54, 71, 72, 73, 74, 81, 82, 83, 84, 85,
+-    86, 87, 91, 92, 93, 94, 95, 101, 102, 103, 111, 112, 113, 114,
+-    123, 124, 129, 141, 142, 143, 144, 170, 171, 172, 173, 174, 175, 191,
+-    192, 193, 194, 203, 221, 222, 223, 224, 231, 232, 233, 234, 241, 242,
+-    243, 244, 251, 252, 253, 254, 255, 261, 262, 263, 264, 271, 272, 273,
+-    274, 301, 303, 304, 311, 312, 313, 314, 315, 321, 322, 323, 324, 325,
+-    524, 725, 726, 727, 728, 729, 730, 735, 736, 737, 738, 740, 741, 742,
+-    743, 744, 745, 746, 750, 751, 752, 753, 754, 755, 756, 757, 758, 759,
+-    760, 761, 762, 763, 764, 765, 766, 767, 768, 769, 770, 771, 776, 778,
+-    779, 784, 785, 786, 787, 788, 789, 790, 791, 792, 793, 794, 795, 796,
+-    797, 798, 799, 800, 801, 802, 803, 804, 805, 806, 811, 812, 813, 814,
+-    815, 816, 817, 818, 819, 1182, 2061, 2062, 2063, 2064, 2065,
++  if (species <= 0) return -1;
++  static const struct { int mask, foot, ids[16]; } families[] = {
++    {0x5d, 2, {1, 2, 3, 170, 725, 726, 727}},
++    {0x5d, 2, {11, 12, 13, 14, 728, 729, 730, 1182}},
++    {0x5d, 1, {101, 102, 103, 757, 758, 759, 760}},
++    {0x5d, 1, {111, 112, 113, 114, 761, 762, 763, 764}},
++    {0x7d, 1, {171, 172, 173, 174, 175, 769, 770, 771}},
++    {0x5d, 2, {31, 32, 33, 34, 735, 736, 737, 738}},
++    {0x5f, 2, {231, 232, 233, 234, 788, 789, 790, 791}},
++    {0x7f, 1, {271, 272, 273, 274, 803, 804, 805, 806}},
++    {0x5d, 2, {41, 42, 43, 44, 740, 741, 742}},
++    {0x5d, 2, {51, 52, 53, 54, 743, 744, 745, 746}},
++    {0x5d, 3, {221, 222, 223, 224, 784, 785, 786, 787}},
++    {0x5d, 3, {241, 242, 243, 244, 792, 793, 794, 795}},
++    {0x7d, 1, {71, 72, 73, 74, 750, 751, 752, 753}},
++    {0x7d, 1, {91, 92, 93, 94, 95, 203, 754, 755, 756, 2061, 2062, 2063, 2064, 2065}},
++    {0x5d, 2, {251, 252, 253, 254, 255, 796, 797, 798}},
++    {0x7d, 1, {301, 303, 304, 811, 812, 813, 814}},
++    {0x7d, 1, {141, 142, 143, 144, 765, 766, 767, 768}},
++    {0x5d, 2, {191, 192, 193, 194, 524, 776, 778, 779}},
++    {0x5d, 2, {261, 262, 263, 264, 799, 800, 801, 802}},
++    {0x5d, 2, {311, 312, 313, 314, 315, 815, 816, 817}},
++    {0x5d, 2, {81, 82, 83, 84, 85, 86, 87}},
++    {0x5d, 3, {321, 322, 323, 324, 325, 818, 819}},
++    {0x5d, 3, {123, 124, 129}},
+   };
+-  for (int i = 0; i < arraysizeof(heads); ++i)
+-    if (species == heads[i]) return slot;
++  for (int i = 0; i < arraysizeof(families); ++i) {
++    if (!(families[i].mask & (1 << slot))) continue;
++    if (slot == 6 && families[i].foot != group - 5) continue;
++    for (int j = 0; j < arraysizeof(families[i].ids) && families[i].ids[j]; ++j)
++      if (families[i].ids[j] == species) return slot;
++  }
+   return -1;
+ }
+ 
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -1414,6 +1414,7 @@
+   int petSlot = CHAR_petGearSlot(-1, ITEM_getInt(item_index, ITEM_ID));
+   if (petSlot >= 0 && petSlot < CHAR_PETITEMNUM) {
+     flg |= (petSlot + 1) << 6;
++    if (petSlot == 6) flg |= ((ITEM_getInt(item_index, ITEM_ID) - 27061) / 10 + 1) << 9;
+     int hp = ITEM_getInt(item_index, ITEM_MODIFYHP);
+     int def = ITEM_getInt(item_index, ITEM_MODIFYDEFENCE);
+     int atk = ITEM_getInt(item_index, ITEM_MODIFYATTACK);
+--- a/server/gmsv/item/item_gen.c
++++ b/server/gmsv/item/item_gen.c
+@@ -541,7 +541,7 @@
+         if (icache[i].use && icache[i].canmergeto) { // 如果是可合成的ITEM
+           icache[i].hitnum = 0;
+           // Pet equipment has one independent roll outside the retry loop.
+-          if (i >= 27001 && i <= 27004) continue;
++          if (i >= 27001 && i <= 27090) continue;
+           for (j = 0; j < icache[i].inguse; j++) { // 这个ITEM的材料数
+             for (k = 0; k < ingnum; k++) {         // 合成的材料数
+               if (icache[i].ingind[j] == ingindtable[k]) { // 材料符合
+@@ -690,7 +690,7 @@
+ // Match original material grades before pet caps and random adjustments.
+ // Each active recipe uses distinct atoms. Order in the bag is irrelevant.
+ static int rollPetGear(ITEM_Item *items, int num) {
+-  for (int id = 27001; id <= 27004 && id < icache_num; ++id) {
++  for (int id = 27001; id <= 27090 && id < icache_num; ++id) {
+     if (!icache[id].use || !icache[id].canmergeto || icache[id].inguse != num)
+       continue;
+     int j;
+@@ -703,6 +703,9 @@
+             ITEM_getAtomIndexByName(items[k].string[ITEM_INGNAME0].string) !=
+                 icache[id].ingind[j]) continue;
+         int value = items[k].data[ITEM_INGVALUE0];
++        if (id == 27050 && j == 3 && value == 1125) break; // sea dragon bone 5 or 6
++        if (j < 3 && value == 1354 && (id == 27028 || id == 27048 ||
++            id == 27068 || id == 27078 || id == 27088)) break; // alternate grade 12
+         if (value == icache[id].ingval[j]) break;
+         // Headgear 2 also accepts grade 8 bone/wood. The two lists
+         // in Bahamut 3190 give water dragon hide 1 and 2 for headgear 3.
+@@ -714,7 +717,10 @@
+     if (j == num) {
+       int delta = RAND(5, 8);
+       int threshold = RAND(0, 1) ? 100 + delta : 100 - delta;
+-      return RAND(1, 100000) <= threshold ? id : -1;
++      if (RAND(1, 100000) > threshold) return -1;
++      // Both foot types were recorded for the same thunder bone recipe.
++      if (id == 27071 && icache[27061].canmergeto && RAND(0, 1)) return 27061;
++      return id;
+     }
+   }
+   return -1;
+@@ -959,7 +965,7 @@
+     return -1;
+   {
+     int created = -1;
+-    if (searchtable == 0 && CHAR_CHECKINDEX(petindex) && (num == 3 || num == 4))
++    if (searchtable == 0 && CHAR_CHECKINDEX(petindex) && num >= 3 && num <= 5)
+       created = rollPetGear(items, num);
+     for (i = 0; i < 5; i++) {
+       if (created < 0)

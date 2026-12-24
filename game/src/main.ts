@@ -15,6 +15,7 @@ import { PokedexWindow } from './ui/pokedex.ts';
 import { MailWindow } from './ui/mail.ts';
 import { FamilyUI } from './ui/family.ts';
 import { ProfessionUI } from './ui/profession.ts';
+import { skillProgressText, trainingFor } from './ui/training_store.ts';
 import { Session, LoginError, BTN } from './net/session.ts';
 import type { CharSlot } from './net/session.ts';
 import { CharScreen } from './ui/charmake.ts';
@@ -255,9 +256,14 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       dialog.show(w);
     },
     onLearningPoints: gain => learningTip('你', gain),
+    onSkillProgress: (name, level) => {
+      if (level === 100) trainingFor(session.status);
+      chat.add(skillProgressText('你', name, level));
+    },
     onChat: (c) => {
       chat.add(c);
       if (!c.speaker && /^(签到成功|今天已签到|积分已满)，/.test(c.text)) {
+        if (c.text.startsWith('签到成功')) chat.add('积分可到萨村下方的神社交换所（62,92）兑换。');
         lastWindowAt = performance.now();
         session.requestQuestFlags();
       }
@@ -475,6 +481,10 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   // M9 伙伴：人物、宠物、道具窗切到伙伴时（panels.viewing 不是 'self'），换装、用道具、出战、骑乘都用伙伴自己的连线发
   const act = () => (panels?.viewing !== 'self' ? cmOf(panels!.viewing)?.session : null) ?? session;
   panels.onUseItem = (slot, target = 0) => { sound.playNo(212); act().useItem(slot, target); };   // 原版用道具 212
+  panels.onMovePetItem = (pet, from) => {
+    const source = panels!.viewing === 'self' ? session : cmOf(panels!.viewing)?.session;
+    source?.movePetItem(pet, from);
+  };
   panels.onMoveItem = (from, to) => act().moveItem(from, to);
   panels.onSkillUp = (stat) => { sound.playNo(211); session.skillUp(stat); };   // 原版状况窗点 UP! 211
   panels.onSelectPet = (no) => act().selectPet(no);
@@ -530,7 +540,8 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       const cs = m.session; const st = m.state;
       if (cs && st.online && (st.joined || st.inParty)) holders.push({ name: st.displayName, get items() { return cs.status.items; }, drop: (s) => cs.dropItem(s) });
     }
-    confirmClean(holders, (t) => chat.add(t), panels?.mineComplete() ?? false);
+    const quizComplete = !!((lastQuestFlags?.[0][44 >> 5] ?? 0) & (1 << (44 & 31)));
+    confirmClean(holders, (t) => chat.add(t), panels?.mineComplete() ?? false, quizComplete);
   };
   panels.onTakePet = (id, no) => { void cmOf(id)?.takePet(no).then(say); };
   panels.companionPetTransHint = id => cmOf(id)?.petTransHint() ?? '伙伴尚未上线。';
@@ -798,7 +809,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   };
   questUI.onGoal = (g) => world.setGoal(g);
   questUI.currentPos = () => { const s = world.miniInfo()?.self; return s ?? { x: 0, y: 0 }; };
-  questUI.seen = (who) => !!world.miniInfo()?.actors.some((a) => a.name === who);
+  questUI.seen = (who, spot) => !!world.miniInfo()?.actors.some((a) => a.name === who && (!spot || (a.x === spot.x && a.y === spot.y)));
   questUI.companionInfo = () => companionMgr ? companionMgr.questStepInfo() : null;
   questUI.partyPets = () => petPartners().flatMap(s => restingQuestPets(s).map(p => p && { ...p, holder: s.player.name }));
   questUI.partyItems = () => partyBags().flatMap(b => b.items);

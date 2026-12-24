@@ -5,7 +5,7 @@
 // 开关是 PageUp / PageDown（ai_mode.ts）；设定在「动作 → 自动战斗设定」，原版细项按账号存。
 // 设定照原版存成三排数：AI_method[5]、AI_target[5]、AI_limit[5]，五行依次是 补血、补气、首次、复活、攻击。
 
-import { recoverMp, type Training } from './profession_training.ts';
+import { recoverMp } from './profession_training.ts';
 import type { Item, Magic, PetSkill, ProSkill } from '../net/status.ts';
 import { attackMagic, healClaimed, isMirrorMagic, mpCost, supportAction, sweepTarget } from './battle_support.ts';
 import { petCommand } from './pet_ai.ts';
@@ -53,7 +53,6 @@ export interface AiContext {
   magics: (Magic | null)[];
   /** 出战宠物的技能栏；没带宠物给空 */
   petSkills: PetSkill[];
-  training?: Training;
   proSkills?: (ProSkill | null)[];
   playerAtk?: number; petAtk?: number;
   hasBattlePet: boolean;
@@ -180,7 +179,7 @@ export function chooseAction(ctx: AiContext, set: AiSetting): AiResult {
     }
     // 职业技能和攻击精灵，留够一次补血 / 复活的气
     if (!player && !ctx.catching) {
-      const c = attackMagic({ training: ctx.training, proSkills: ctx.proSkills, atk: ctx.playerAtk, myNo: ctx.myNo, units: [...ctx.units.values()].map((u) => ({ ...u, flags: (u.flags ?? 0) | (u.dead ? 2 : 0) })), mp: ctx.mp, magics: ctx.magics, pickEnemy: () => attackTarget(ctx) });
+      const c = attackMagic({ proSkills: ctx.proSkills, atk: ctx.playerAtk, myNo: ctx.myNo, units: [...ctx.units.values()].map((u) => ({ ...u, flags: (u.flags ?? 0) | (u.dead ? 2 : 0) })), mp: ctx.mp, magics: ctx.magics, pickEnemy: () => attackTarget(ctx) });
       if (c) {
         player = c;
         const slot = parseInt(c.split('|')[1], 16);

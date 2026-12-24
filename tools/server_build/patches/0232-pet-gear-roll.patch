@@ -1,0 +1,99 @@
+--- a/server/gmsv/item/item_gen.c
++++ b/server/gmsv/item/item_gen.c
+@@ -540,25 +540,9 @@
+       for (i = 0; i < icache_num; i++) {             //  搜寻全部ITEM
+         if (icache[i].use && icache[i].canmergeto) { // 如果是可合成的ITEM
+           icache[i].hitnum = 0;
+-          /* The ordinary pet cap (1000) truncates grade 11 (1125).
+-             Compare the original four ingredients for this recipe alone.
+-             Keep the normal component count draw and candidate selection. */
+-          if (i == 27004) {
+-            if (searchtable != 0 || itemsnum != 4 || ingnum != 4 ||
+-                icache[i].inguse != 4 || !CHAR_CHECKINDEX(petindex)) continue;
+-            for (j = 0; j < 4; ++j) {
+-              for (k = 0; k < 4; ++k) {
+-                if (items[k].data[ITEM_TYPE] != ITEM_OTHER ||
+-                    !items[k].data[ITEM_CANMERGEFROM] ||
+-                    items[k].data[ITEM_INGVALUE0] != icache[i].ingval[j]) continue;
+-                if (ITEM_getAtomIndexByName(items[k].string[ITEM_INGNAME0].string) ==
+-                    icache[i].ingind[j]) {
+-                  icache[i].hitnum++;
+-                  break;
+-                }
+-              }
+-            }
+-          } else for (j = 0; j < icache[i].inguse; j++) { // 这个ITEM的材料数
++          // Pet equipment has one independent roll outside the retry loop.
++          if (i >= 27001 && i <= 27004) continue;
++          for (j = 0; j < icache[i].inguse; j++) { // 这个ITEM的材料数
+             for (k = 0; k < ingnum; k++) {         // 合成的材料数
+               if (icache[i].ingind[j] == ingindtable[k]) { // 材料符合
+                 if (searchtable == 0) { // 道具合成的话
+@@ -703,6 +687,39 @@
+                       "地",  "ˮ",    "火",   "风"};
+ #endif
+ 
++// Match original material grades before pet caps and random adjustments.
++// Each active recipe uses distinct atoms. Order in the bag is irrelevant.
++static int rollPetGear(ITEM_Item *items, int num) {
++  for (int id = 27001; id <= 27004 && id < icache_num; ++id) {
++    if (!icache[id].use || !icache[id].canmergeto || icache[id].inguse != num)
++      continue;
++    int j;
++    for (j = 0; j < num; ++j) {
++      int k;
++      for (k = 0; k < num; ++k) {
++        if (items[k].data[ITEM_TYPE] != ITEM_OTHER ||
++            !items[k].data[ITEM_CANMERGEFROM] ||
++            items[k].string[ITEM_INGNAME1].string[0] ||
++            ITEM_getAtomIndexByName(items[k].string[ITEM_INGNAME0].string) !=
++                icache[id].ingind[j]) continue;
++        int value = items[k].data[ITEM_INGVALUE0];
++        if (value == icache[id].ingval[j]) break;
++        // Headgear 2 also accepts grade 8 bone/wood. The two lists
++        // in Bahamut 3190 give water dragon hide 1 and 2 for headgear 3.
++        if (value == 565 && ((id == 27002 && (j == 1 || j == 2)) ||
++                             (id == 27003 && j == 3))) break;
++      }
++      if (k == num) break;
++    }
++    if (j == num) {
++      int delta = RAND(5, 8);
++      int threshold = RAND(0, 1) ? 100 + delta : 100 - delta;
++      return RAND(1, 100000) <= threshold ? id : -1;
++    }
++  }
++  return -1;
++}
++
+ int ITEM_mergeItem(int char_index, ITEM_Item *items, int num, int money,
+                    int petid, int searchtable, int petindex, int alchemist) {
+   int i;
+@@ -941,9 +958,12 @@
+   if (ingnum == 0)
+     return -1;
+   {
+-    int created;
++    int created = -1;
++    if (searchtable == 0 && CHAR_CHECKINDEX(petindex) && (num == 3 || num == 4))
++      created = rollPetGear(items, num);
+     for (i = 0; i < 5; i++) {
+-      created = ITEM_merge_with_retry(items, num, sortedingindtable, ingnum,
++      if (created < 0)
++        created = ITEM_merge_with_retry(items, num, sortedingindtable, ingnum,
+                                       sortedingtable, searchtable, petindex);
+       if (created >= 0) {
+         // shan begin
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -1631,7 +1631,9 @@
+     for (int k = 0; k < arraysizeof(fields); ++k) {
+       int v = item->data[fields[k]];
+       if (!v) continue;
+-      int magnitude = (abs(v) * RAND(90, 110) + 50) / 100;
++      int delta = RAND(5, 8);
++      int percent = RAND(0, 1) ? 100 + delta : 100 - delta;
++      int magnitude = (abs(v) * percent + 50) / 100;
+       item->data[fields[k]] = v < 0 ? -magnitude : magnitude;
+     }
+   }
