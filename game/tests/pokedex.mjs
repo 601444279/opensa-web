@@ -115,6 +115,7 @@ test('可骑页按人物可用的造型列全坐骑，十座庄园都有来源�
 test('没见过的蓝暴保留剪影和未点亮状态，带路去认定场交箱子', async () => {
   store.clear();
   const w = album();
+  w.favorites = new Set();
   const p = POKEDEX_PETS.find(p=>p.no===302);
   const old = globalThis.document;
   const elements = [];

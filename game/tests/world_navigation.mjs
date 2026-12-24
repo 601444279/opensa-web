@@ -10,7 +10,7 @@ test('迷宫窄道掉头去出口时，队友不挡路，守卫仍会拦路', ()
   w.map = { floor: 122, w: 5, h: 1, block: [0, 0, 0, 0, 0] };
   w.floors = { names: { 118: '迷宫' }, warps: [[122, 4, 0, 118, 1, 1]] };
   w.eventAt.set(4, 3);
-  const actor = (gx, kind) => ({ gx, gy: 0, root: { visible: true }, data: { kind, name: '守卫' } });
+  const actor = (gx, kind) => ({ gx, gy: 0, spread() {}, root: { visible: true }, data: { kind, name: '守卫' } });
   w.self = actor(0, 1);
   w.actors.set('me', w.self);
   w.actors.set('mate', actor(1, 1));
@@ -49,7 +49,7 @@ test('点地上的宠物走到相邻格拾取，脚下用 -1，消失后不误�
   const w = new World();
   w.map = { floor: 31806, w: 4, h: 1, block: [0, 0, 0, 0] };
   w.self = { gx: 0, gy: 0, face() {} };
-  const pet = { gx: 2, gy: 0, root: { visible: true }, data: { id: 'pet', kind: 3, name: '奥卡洛斯' } };
+  const pet = { gx: 2, gy: 0, spread() {}, root: { visible: true }, data: { id: 'pet', kind: 3, name: '奥卡洛斯' } };
   w.actors.set('pet', pet);
   const calls = [];
   w.onLook = () => assert.fail('不应对宠物说 hi');

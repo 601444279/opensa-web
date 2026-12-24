@@ -9,7 +9,7 @@ const { World } = await import('../src/world/world.ts');
 function scene(bmp, size) {
   const w = new World();
   w.app = { screen: { width: 1280, height: 720 } };
-  w.map = { w: size, h: size, tiles: Array(size * size).fill(100), objs: [],
+  w.map = { w: size, h: size, tiles: Array(size * size).fill(100), block: [], objs: [],
     gfx: { 100: { bmp, w: 96, h: 80, ox: -48, oy: -60 } } };
   return w;
 }

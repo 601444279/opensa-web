@@ -73,7 +73,7 @@ const SCREEN_TO_DIR: Record<string, number> = { '0,-1': 1, '1,-1': 2, '1,0': 3, 
 const partyOffsets = [[-96,0], [96,0], [-192,0], [192,0], [-48,120], [48,120], [-144,120], [144,120],
   [-48,-120], [48,-120], [-144,-120], [144,-120]];
 const PARTY_POINT_MARGIN = 0.28;
-const PARTY_MAX_SPREAD_DIST_SQ = 144 * 144;
+const PARTY_MAX_SPREAD_DIST_SQ = 384 * 384;
 const PARTY_TIGHT_GRID_OFFSETS: readonly [number, number][] = (() => {
   const out: [number, number][] = [];
   for (let dgy = -3; dgy <= 3; dgy++) {
