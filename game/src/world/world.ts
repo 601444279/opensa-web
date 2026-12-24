@@ -72,8 +72,129 @@ const SCREEN_TO_DIR: Record<string, number> = { '0,-1': 1, '1,-1': 2, '1,0': 3, 
 // 相对自己的候选站位。上下排错开半格，给坐骑和名字留空间。
 const partyOffsets = [[-96,0], [96,0], [-192,0], [192,0], [-48,120], [48,120], [-144,120], [144,120],
   [-48,-120], [48,-120], [-144,-120], [144,-120]];
+const PARTY_POINT_MARGIN = 0.28;
+const PARTY_MAX_SPREAD_DIST_SQ = 144 * 144;
+const PARTY_TIGHT_GRID_OFFSETS: readonly [number, number][] = (() => {
+  const out: [number, number][] = [];
+  for (let dgy = -3; dgy <= 3; dgy++) {
+    for (let dgx = -3; dgx <= 3; dgx++) {
+      if (dgx === 0 && dgy === 0) continue;
+      out.push([dgx, dgy]);
+    }
+  }
+  out.sort((a, b) => (a[0] * a[0] + a[1] * a[1]) - (b[0] * b[0] + b[1] * b[1]));
+  return out;
+})();
 
 const iso = (gx: number, gy: number) => ({ x: (gx + gy) * 32, y: (gy - gx) * 24 });
+
+/** 屏幕坐标 (x,y) 及其周围安全余量是否全部落在可走地面上（整数格中心只要求本格可走，半格边界要求相邻接触格都可走）。 */
+export function isPartyPointSafe(x: number, y: number, walkable: (gx: number, gy: number) => boolean): boolean {
+  const fgx = x / 64 - y / 48;
+  const fgy = x / 64 + y / 48;
+  const x0 = Math.round(fgx - PARTY_POINT_MARGIN), x1 = Math.round(fgx + PARTY_POINT_MARGIN);
+  const y0 = Math.round(fgy - PARTY_POINT_MARGIN), y1 = Math.round(fgy + PARTY_POINT_MARGIN);
+  for (let gy = y0; gy <= y1; gy++) {
+    for (let gx = x0; gx <= x1; gx++) {
+      if (!walkable(gx, gy)) return false;
+    }
+  }
+  return true;
+}
+
+/** 从 (x0,y0) 到 (x1,y1) 的直线是否全程不穿墙、不斜切墙角。 */
+export function isPartyPathClear(
+  x0: number, y0: number, x1: number, y1: number,
+  walkable: (gx: number, gy: number) => boolean,
+): boolean {
+  const dist = Math.hypot(x1 - x0, y1 - y0);
+  if (dist < 1e-6) return isPartyPointSafe(x1, y1, walkable);
+  const steps = Math.max(1, Math.ceil(dist / 16));
+  let prevGx = Math.round(x0 / 64 - y0 / 48);
+  let prevGy = Math.round(x0 / 64 + y0 / 48);
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const sx = x0 + (x1 - x0) * t;
+    const sy = y0 + (y1 - y0) * t;
+    if (!isPartyPointSafe(sx, sy, walkable)) return false;
+    const gx = Math.round(sx / 64 - sy / 48);
+    const gy = Math.round(sx / 64 + sy / 48);
+    if (gx !== prevGx && gy !== prevGy) {
+      if (!walkable(gx, prevGy) || !walkable(prevGx, gy)) return false;
+    }
+    prevGx = gx;
+    prevGy = gy;
+  }
+  return true;
+}
+
+export interface PartySpreadMember {
+  id: string;
+  gx: number;
+  gy: number;
+  curX: number;
+  curY: number;
+  nameHeight: number;
+}
+
+/** 计算停稳后每个队友相对自身真实格子的视觉偏移；只做纯视觉排布，不改变服务端/逻辑格子坐标。 */
+export function planPartySpread(
+  center: { gx: number; gy: number },
+  members: PartySpreadMember[],
+  screen: { halfW: number; halfH: number },
+  walkable: (gx: number, gy: number) => boolean,
+): Map<string, { ox: number; oy: number }> {
+  const result = new Map<string, { ox: number; oy: number }>();
+  const centerPx = iso(center.gx, center.gy);
+  const taken: { x: number; y: number }[] = [centerPx];
+  const freeWide = (x: number, y: number) => !taken.some(t => ((x - t.x) / 92) ** 2 + ((y - t.y) / 136) ** 2 < 1);
+  const freeTight = (x: number, y: number) => !taken.some(t => ((x - t.x) / 40) ** 2 + ((y - t.y) / 30) ** 2 < 1);
+
+  for (const m of members) {
+    const p = iso(m.gx, m.gy);
+    let ox = 0, oy = 0;
+    if (Math.max(Math.abs(m.gx - center.gx), Math.abs(m.gy - center.gy)) <= 4) {
+      const top = centerPx.y + Math.max(110, m.nameHeight) - screen.halfH;
+      const clip = (x: number, y: number) =>
+        Math.max(0, Math.abs(x - centerPx.x) + 44 - screen.halfW, top - y, y - centerPx.y + 32 - screen.halfH);
+      const validTarget = (x: number, y: number) =>
+        (x - p.x) ** 2 + (y - p.y) ** 2 <= PARTY_MAX_SPREAD_DIST_SQ &&
+        isPartyPointSafe(x, y, walkable) &&
+        isPartyPathClear(centerPx.x, centerPx.y, x, y, walkable) &&
+        isPartyPathClear(p.x, p.y, x, y, walkable);
+
+      let found = false;
+      let best = freeWide(p.x, p.y) ? 36 * clip(p.x, p.y) ** 2 : Infinity;
+      if (best < Infinity) found = true;
+
+      if (best > 0) {
+        for (const [dx, dy] of partyOffsets) {
+          const x = centerPx.x + dx;
+          const y = Math.max(centerPx.y + dy, top);
+          if (!freeWide(x, y) || !validTarget(x, y)) continue;
+          const stayBonus = Math.hypot(x - m.curX, y - m.curY) < 12 ? -200 : 0;
+          const score = (x - p.x) ** 2 + (y - p.y) ** 2 + 36 * clip(x, y) ** 2 + stayBonus;
+          if (score < best) { best = score; ox = x - p.x; oy = y - p.y; found = true; }
+        }
+      }
+
+      // 狭窄通道中开阔候选全被墙挡住：若真实落脚格已与已占位不重叠则留在原地；若同格重叠则沿可走整格错开。
+      if (!found && !freeTight(p.x, p.y)) {
+        let tightBest = Infinity;
+        for (const [dgx, dgy] of PARTY_TIGHT_GRID_OFFSETS) {
+          const cand = iso(center.gx + dgx, center.gy + dgy);
+          if (!freeTight(cand.x, cand.y) || !validTarget(cand.x, cand.y)) continue;
+          const stayBonus = Math.hypot(cand.x - m.curX, cand.y - m.curY) < 12 ? -200 : 0;
+          const score = (cand.x - p.x) ** 2 + (cand.y - p.y) ** 2 + 36 * clip(cand.x, cand.y) ** 2 + stayBonus;
+          if (score < tightBest) { tightBest = score; ox = cand.x - p.x; oy = cand.y - p.y; }
+        }
+      }
+    }
+    taken.push({ x: p.x + ox, y: p.y + oy });
+    result.set(m.id, { ox, oy });
+  }
+  return result;
+}
 const depth = (gx: number, gy: number) => (gy - gx) * 10;
 const PART_BEHIND = -1e7;   // 不盖任何人的地图物件统一排在所有人后面（它们之间再按格子深度）
 type MapImage = Sprite & { bmp: number; loading: boolean; wanted: boolean };
@@ -534,7 +655,12 @@ class Actor {
   face(dir: number) { this.dir = dir & 7; this.refresh(); }
   teleport(gx: number, gy: number) {
     this.actionNo = ACT_STAND; this.clearEmotion();
-    this.gx = gx; this.gy = gy; const p = iso(gx, gy); this.toX = p.x; this.toY = p.y; this.t = 1; this.moving = false; this.place(p.x, p.y); this.refresh();
+    this.offsetX = 0; this.offsetY = 0; this.linger = 0;
+    this.gx = gx; this.gy = gy;
+    const p = iso(gx, gy);
+    this.fromX = this.toX = p.x; this.fromY = this.toY = p.y;
+    this.t = 1; this.moving = false;
+    this.place(p.x, p.y); this.refresh();
   }
 
   private sprRetry = 0;
@@ -944,6 +1070,7 @@ export class World {
       this.map = data ?? { floor: pos.floor, w: pos.mapW, h: pos.mapH, tiles: [], objs: [], block: [], gfx: {} };
       this.doors = null;
       this.switching = false; this.loadingFloor = -1;
+      this.resetPartySpread();
       this.ensureSelfSoon(token);
       this.drawnAt = null;
       this.eventAt.clear();
@@ -954,6 +1081,7 @@ export class World {
     } else if (this.self && (Math.abs(this.self.gx - pos.x) > 1 || Math.abs(this.self.gy - pos.y) > 1)) {
       this.predictedSteps.length = 0;
       this.path = []; this.endHoldWalk(); this.self.teleport(pos.x, pos.y);   // 服务端把我放到了别处，以服务端为准
+      this.resetPartySpread();
     }
     if (changedMap) { this.toneAt = { x: -999, y: -999 }; this.tones = null; }
     this.redrawMapIfNeeded(pos.x, pos.y);
@@ -1047,6 +1175,7 @@ export class World {
     this.path = []; this.marker.visible = false; this.pendingTalk = null; this.endHoldWalk();
     if (me.gx !== x || me.gy !== y) me.teleport(x, y);
     me.face(dir);
+    this.resetPartySpread();
   }
 
   /** 服务端把我拉回去的次数（调试用：说明本地以为能走、服务端不认） */
@@ -1079,6 +1208,7 @@ export class World {
         this.path = []; this.marker.visible = false; this.pendingTalk = null; this.endHoldWalk();
       }
       a.teleport(ev.x, ev.y); a.face(ev.dir);
+      if (a === this.self || (this.party.length > 1 && this.party[0] === ev.id)) this.resetPartySpread();
       return;
     }
     const animNo = CA_TO_ANIM[ev.action];
@@ -1089,8 +1219,13 @@ export class World {
     }
     if (ev.action === 1 || a.gx !== ev.x || a.gy !== ev.y) {
       const ox = a.gx, oy = a.gy;
-      a.stepTo(ev.x, ev.y, ev.dir);
-      if (this.party.length > 1 && this.party[0] === ev.id) this.followChain(ox, oy);
+      if (Math.max(Math.abs(ev.x - ox), Math.abs(ev.y - oy)) > 1) {
+        a.teleport(ev.x, ev.y); a.face(ev.dir);
+        if (this.party.length > 1 && this.party[0] === ev.id) this.resetPartySpread();
+      } else {
+        a.stepTo(ev.x, ev.y, ev.dir);
+        if (this.party.length > 1 && this.party[0] === ev.id) this.followChain(ox, oy);
+      }
     } else if (animNo !== undefined) {
       a.face(ev.dir);
       a.setAction(animNo);
@@ -1103,9 +1238,16 @@ export class World {
   /** 服务端的队伍名单变了（对象编号，队长在前） */
   setParty(ids: string[]) {
     for (const id of this.party) if (ids.length < 2 || !ids.includes(id)) this.actors.get(id)?.spread(0, 0, Infinity);
-    if (ids.length !== this.party.length || ids.some((id, i) => id !== this.party[i])) this.predictedSteps.length = 0;
+    if (ids.length !== this.party.length || ids.some((id, i) => id !== this.party[i])) {
+      this.predictedSteps.length = 0;
+      for (const id of ids) this.actors.get(id)?.spread(0, 0, Infinity);
+    }
     this.party = ids;
     if (this.isFollower) { this.path = []; this.marker.visible = false; this.pendingTalk = null; this.endHoldWalk(); }
+  }
+
+  private resetPartySpread() {
+    for (const id of this.party) this.actors.get(id)?.spread(0, 0, Infinity);
   }
 
   private hasGround(x: number, y: number) {
@@ -1114,22 +1256,34 @@ export class World {
   }
 
   private partyGround(x: number, y: number) {
-    return this.hasGround(x, y) && !this.map!.block?.[y*this.map!.w+x];
+    return this.hasGround(x, y) && this.walkable(x, y);
   }
 
   private safeSpread(a: Actor, dx: number, dy: number, dt: number) {
+    const prevX = a.root.x, prevY = a.root.y;
     a.spread(dx, dy, dt);
-    // 切图、拐弯时插值也可能经过墙外，立即收回到真实落脚点。
-    if (!this.onPartyGround(a.root.x, a.root.y)) a.spread(0, 0, Infinity);
+    // 切图、拐弯时插值也可能经过墙外或擦墙角，立即收回到真实落脚点。
+    const base = iso(a.gx, a.gy);
+    const nextX = a.root.x, nextY = a.root.y;
+    if (
+      (nextX !== base.x || nextY !== base.y) &&
+      (!this.onPartyGround(nextX, nextY) || !this.partyPathClear(prevX, prevY, nextX, nextY))
+    ) {
+      a.spread(0, 0, Infinity);
+    }
   }
 
   private onPartyGround(x: number, y: number) {
-    return this.partyGround(Math.round(x/64 - y/48), Math.round(x/64 + y/48));
+    return isPartyPointSafe(x, y, (gx, gy) => this.partyGround(gx, gy));
+  }
+
+  private partyPathClear(x0: number, y0: number, x1: number, y1: number) {
+    return isPartyPathClear(x0, y0, x1, y1, (gx, gy) => this.partyGround(gx, gy));
   }
 
   private spreadParty(dt: number) {
     const me = this.self;
-    if (!me || this.party.length < 2) return;
+    if (!me || this.switching || !this.map || this.party.length < 2) return;
     // 行走和连续两步之间沿用跟随路线，停稳后再错开队员。
     if (this.party.some(id => this.actors.get(id)?.walking)) {
       for (const id of this.party) {
@@ -1138,28 +1292,22 @@ export class World {
       }
       return;
     }
-    const center = iso(me.gx, me.gy), taken = [center];
-    const halfW = this.app.screen.width / (2 * this.zoom), halfH = this.app.screen.height / (2 * this.zoom);
+    const members: PartySpreadMember[] = [];
     for (const id of this.party) {
       const a = this.actors.get(id);
       if (!a || a === me || !a.root.visible) continue;
-      const p = iso(a.gx, a.gy);
-      // 按落脚格挑最近的空位，行走插值期间不反复换边。
-      const free = (x: number, y: number) => !taken.some(t => ((x-t.x)/92)**2 + ((y-t.y)/136)**2 < 1);
-      const top = center.y + Math.max(110, a.nameHeight) - halfH;
-      const clip = (x: number, y: number) => Math.max(0, Math.abs(x-center.x)+44-halfW, top-y, y-center.y+32-halfH);
-      let ox = 0, oy = 0;
-      let best = free(p.x, p.y) ? 36 * clip(p.x, p.y)**2 : Infinity;
-      if (best && Math.max(Math.abs(a.gx-me.gx), Math.abs(a.gy-me.gy)) <= 4) {
-        for (const [dx, dy] of partyOffsets) {
-          const x = center.x + dx, y = Math.max(center.y + dy, top);
-          if (!free(x, y) || !this.onPartyGround(x, y)) continue;
-          const score = (x-p.x)**2 + (y-p.y)**2 + 36 * clip(x, y)**2;
-          if (score < best) { best = score; ox = x-p.x; oy = y-p.y; }
-        }
-      }
-      taken.push({ x: p.x + ox, y: p.y + oy });
-      this.safeSpread(a, ox, oy, dt);
+      members.push({ id, gx: a.gx, gy: a.gy, curX: a.root.x, curY: a.root.y, nameHeight: a.nameHeight });
+    }
+    const offsets = planPartySpread(
+      { gx: me.gx, gy: me.gy },
+      members,
+      { halfW: this.app.screen.width / (2 * this.zoom), halfH: this.app.screen.height / (2 * this.zoom) },
+      (gx, gy) => this.partyGround(gx, gy),
+    );
+    for (const m of members) {
+      const a = this.actors.get(m.id);
+      const off = offsets.get(m.id);
+      if (a && off) this.safeSpread(a, off.ox, off.oy, dt);
     }
   }
   get selfId(): string { for (const [id, a] of this.actors) if (a === this.self) return id; return ''; }
