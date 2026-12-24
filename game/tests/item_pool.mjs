@@ -3,7 +3,7 @@ import test from 'node:test';
 import { poolPage } from '../src/ui/item_pool.ts';
 
 test('背包第二页保留真实格号、堆叠、禁寄和费用，取空后回退', () => {
-  const text = '0|2|寄放店|提示|满|确认|' + '腰带|0|50|21416|防+13|1|10|'.repeat(24);
+  const text = '0|2|寄放店|提示|满|确认|' + '腰带|0|50|21416|防+13|1|10|'.repeat(48);
   const page = poolPage(text + '肉|1|50|21591|说明|14|53|', 1);
   assert.equal(page.pages, 2);
   assert.equal(page.free, 2);
@@ -11,8 +11,8 @@ test('背包第二页保留真实格号、堆叠、禁寄和费用，取空后�
   assert.equal(poolPage(text, 1).page, 0);
 });
 test('领取使用实际仓位，兼容有空洞的存档和未分页的旧窗口', () => {
-  const page = poolPage('1|寄放店|提示|满|page:4:97:120:24|尖牙之靴|120|0|5000|21717|敏+13|1|');
-  assert.deepEqual([page.page, page.pages, page.free, page.items[0].slot], [4,5,23,'120']);
+  const page = poolPage('1|寄放店|提示|满|page:10:481:528:48|尖牙之靴|528|0|5000|21717|敏+13|1|');
+  assert.deepEqual([page.page, page.pages, page.free, page.items[0].slot], [10,11,47,'528']);
   assert.equal(poolPage('1|店|提示|满|确认|肉|0|1|0|20|说明|3|').items[0].slot, '1');
-  assert.equal(poolPage('1|店|提示|满|page:0:0:120:24|').pages, 1);
+  assert.equal(poolPage('1|店|提示|满|page:0:0:528:48|').pages, 1);
 });

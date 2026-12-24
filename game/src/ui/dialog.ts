@@ -367,18 +367,18 @@ export class DialogUI {
         <span>${draw ? '已寄放 ' + total + (capacity ? ' / ' + capacity : '') + ' 件' : '还能寄放 ' + free + ' 件'}</span></div>
         <div class="pool-grid"></div>
         <div class="pool-info"><b></b><div></div></div>
-        <div class="buttons"><button>上一页</button><span>${page + 1} / ${pages}</span><button>下一页</button>
-        <button disabled>确认${verb}</button><button>返回</button><button>关闭</button></div>`;
+        <div class="buttons"><button class="noskin sk-plain">上一页</button><span>${page + 1} / ${pages}</span><button class="noskin sk-plain">下一页</button>
+        <button class="noskin sk-plain" disabled>确认${verb}</button><button class="noskin sk-plain">返回</button></div>`;
       const grid = box.querySelector<HTMLElement>('.pool-grid')!;
       const title = box.querySelector<HTMLElement>('.pool-info b')!;
       const detail = box.querySelector<HTMLElement>('.pool-info div')!;
-      const [prev, next, confirm, back, close] = box.querySelectorAll('button');
+      const [prev, next, confirm, back] = box.querySelectorAll('button');
       title.textContent = total ? '选择道具查看详情' : draw ? '还没有寄放道具' : '背包里没有道具';
-      detail.textContent = !draw && !free ? '寄放处已满，请先领取道具。' : '绿色菱标代表套装部件';
+      detail.textContent = !draw && !free ? '寄放处已满，请先领取道具。' : '';
       const flip = (to: number) => remote ? this.reply(0, String(-to - 1)) : render(to);
       prev.disabled = page === 0; next.disabled = page + 1 >= pages;
       prev.onclick = () => flip(page - 1); next.onclick = () => flip(page + 1);
-      back.onclick = () => this.reply(0, '0'); close.onclick = () => this.close();
+      back.onclick = () => this.reply(0, '0');
       for (let i = 0; i < size; i++) {
         const item = items[i];
         const cell = document.createElement('button');
@@ -392,7 +392,6 @@ export class DialogUI {
         cell.setAttribute('aria-label', cell.title);
         cell.classList.add('option');
         cell.classList.toggle('blocked', item.blocked);
-        cell.classList.toggle('set', !!suit);
         const img = new Image();
         img.alt = item.name; cell.append(img);
         void iconUrl(item.gfx).then(url => { if (url) img.src = url; });
@@ -486,6 +485,7 @@ export class DialogUI {
       if (this.talkSpeaker !== null) this.close();
       return;
     }
+    if (w.type === WIN.POOLMAIN && select === BTN.CANCEL) return this.close();
     const reply = this.windowReply ?? this.onReply;
     this.close();
     reply(w, select, data);

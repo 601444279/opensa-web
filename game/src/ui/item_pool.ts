@@ -2,7 +2,7 @@
 export function poolPage(text: string, requested = 0) {
   const f = text.split('|'), draw = f[0] === '1';
   const remote = draw && f[4]?.startsWith('page:');
-  const [current, count, capacity, size] = remote ? f[4].slice(5).split(':').map(Number) : [0, 0, 0, 24];
+  const [current, count, capacity, size] = remote ? f[4].slice(5).split(':').map(Number) : [0, 0, 0, 48];
   const items = [];
   for (let i = draw ? 5 : 6; i + 6 < f.length; i += 7) {
     items.push({

@@ -204,14 +204,14 @@ html.skin body #dialog .speaker { color: var(--gold); font-weight: 700; margin-b
 html.skin body #dialog .line { color: var(--txt); min-height: 1.4em; }
 /* 道具寄放和领取共用原版背包石托。 */
 html.skin body #dialog.item-pool {
-  width: min(94vw, 82vh, 760px); padding: clamp(6px, 1.5vh, 18px);
+  width: min(96vw, 98vh, 1380px); max-height: 96vh; bottom: 2vh; padding: clamp(6px, 1.5vh, 18px);
   font-size: clamp(14px, 2vh, 20px); line-height: 1.35;
 }
 #dialog.item-pool .pool-head, html.skin body #dialog.item-pool .buttons {
   display: flex; align-items: center; justify-content: space-between; gap: 5px; color: var(--gold);
 }
 html.skin body #dialog.item-pool .sk-title-plain { margin: 0; min-height: 30px; line-height: max(30px, calc(24 * var(--u))); }
-#dialog .pool-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin-block: 8px; }
+#dialog .pool-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; margin-block: 8px; }
 html.skin body #dialog.item-pool .pool-slot {
   position: relative; isolation: isolate; display: grid; place-items: center; box-sizing: border-box;
   min-width: 0; aspect-ratio: 1.18; padding: 0; border: 1px solid #aa88564a; border-radius: 1px;
@@ -224,25 +224,30 @@ html.skin body #dialog.item-pool .pool-slot {
 }
 #dialog .pool-slot img { position: absolute; width: 87%; height: 89%; object-fit: contain; }
 #dialog .pool-slot small { position: absolute; right: 3px; bottom: 1px; color: white; text-shadow: 1px 1px 2px black, -1px -1px 2px black; }
-#dialog .pool-slot.set::after { content: '◆'; position: absolute; left: 3px; top: 0; font-size: .78em; color: #70ff58; }
 #dialog .pool-slot.blocked img { filter: grayscale(1); opacity: .45; }
 #dialog .pool-slot.blocked::after { content: '禁'; position: absolute; right: 3px; top: 0; color: #ffab88; }
 #dialog .pool-slot:disabled { opacity: .55; cursor: default; }
 #dialog .pool-slot:hover:enabled { filter: brightness(1.23); }
 #dialog .pool-slot.selected { outline: 2px solid #58f052; outline-offset: -2px; }
-#dialog .pool-info { min-height: 4.1em; padding: 5px 8px; background: #1c140da6; }
+#dialog .pool-info { min-height: 2.7em; padding: 5px 8px; background: #1c140da6; }
 #dialog .pool-info b { color: var(--gold); }
 #dialog .pool-info b.set { color: #70ff58; }
-html.skin body #dialog.item-pool .buttons { margin-top: 8px; flex-wrap: wrap; }
-html.skin body #dialog.item-pool .buttons button { font-size: inherit; }
+html.skin body #dialog.item-pool .buttons {
+  display: grid; grid-template-columns: 1fr auto 1fr 1.25fr .85fr; gap: clamp(3px, 1vw, 16px);
+  margin-top: 8px; text-align: center; white-space: nowrap; --u: clamp(1px, .16vw, 2.5px);
+}
+html.skin body #dialog.item-pool .buttons button {
+  min-width: 0; min-height: clamp(32px, 5vh, 62px); padding: 0 !important;
+  font-family: inherit; font-size: clamp(12px, min(3.6vw, 2.4vh), 26px); font-weight: 800;
+}
 @media (max-width: 560px) {
-  #dialog .pool-grid { grid-template-columns: repeat(4, 1fr); }
-  html.skin body #dialog.item-pool .buttons { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; justify-items: center; }
+  #dialog .pool-grid { gap: 2px; }
+  html.skin body #dialog.item-pool .buttons { font-size: 12px; }
 }
 @media (max-height: 500px) and (orientation: landscape) {
-  html.skin body #dialog.item-pool { width: min(95vw, 110vh); font-size: 13px; }
-  #dialog .pool-grid { grid-template-columns: repeat(8, 1fr); margin-block: 4px; }
-  #dialog .pool-info { min-height: 2.7em; }
+  html.skin body #dialog.item-pool { width: min(95vw, 99vh); font-size: 13px; }
+  #dialog .pool-grid { margin-block: 4px; gap: 2px; }
+  html.skin body #dialog.item-pool .pool-slot { aspect-ratio: 1.34; }
 }
 /* 宠物融合列表 */
 html.skin body #dialog .pool-list { max-height: 50vh; overflow-y: auto; margin: calc(var(--u) * 4) 0; }
