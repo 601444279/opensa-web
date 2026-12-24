@@ -1,8 +1,88 @@
 // 聊天栏：上面是最近的消息（原版那样直接写在地图上），下面是石框里的输入框，回车发送。
 import type { ChatLine } from '../net/session.ts';
+import { skey } from '../store.ts';
 
 // 原版的文字颜色编号（server/gmsv/include/char.h 的 CHAR_COLOR*），只取常用几个
 const COLORS = ['#ffffff', '#7fd4ff', '#ff9aff', '#8aa0ff', '#ffe066', '#7fff7f', '#ff6a6a', '#c0c0c0', '#5ac8ff', '#58ff9a'];
+
+export const FONT_SCALES = [1, 1.15, 1.3, 1.5] as const;
+export type FontScale = (typeof FONT_SCALES)[number];
+export type FontTarget = 'chat' | 'system';
+
+const FONT_KEYS: Record<FontTarget, string> = {
+  chat: 'sa.fontScale.chat',
+  system: 'sa.fontScale.system',
+};
+const FONT_VARS: Record<FontTarget, string> = {
+  chat: '--chat-fs-scale',
+  system: '--sys-fs-scale',
+};
+
+export function normalizeFontScale(v: unknown): FontScale {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+  return (FONT_SCALES as readonly number[]).includes(n) ? (n as FontScale) : 1;
+}
+
+function readSavedScale(target: FontTarget): FontScale {
+  try { return normalizeFontScale(localStorage.getItem(skey(FONT_KEYS[target]))); } catch { return 1; }
+}
+
+function writeSavedScale(target: FontTarget, scale: FontScale) {
+  try { localStorage.setItem(skey(FONT_KEYS[target]), String(scale)); } catch { /* 无痕模式只记本次会话 */ }
+}
+
+function applyScaleToDom(target: FontTarget, scale: FontScale, root?: HTMLElement | null) {
+  const el = root ?? (typeof document !== 'undefined' ? document.documentElement : null);
+  if (!el?.style) return;
+  if (scale === 1) el.style.removeProperty(FONT_VARS[target]);
+  else el.style.setProperty(FONT_VARS[target], String(scale));
+}
+
+const scales: Record<FontTarget, FontScale> = {
+  chat: readSavedScale('chat'),
+  system: readSavedScale('system'),
+};
+const listeners = new Set<(target: FontTarget, scale: FontScale) => void>();
+
+export const fontScale = {
+  get(target: FontTarget): FontScale { return scales[target]; },
+  label(scale: FontScale): string { return `${Math.round(scale * 100)}%`; },
+  apply(root?: HTMLElement | null) {
+    applyScaleToDom('chat', scales.chat, root);
+    applyScaleToDom('system', scales.system, root);
+  },
+  reload(root?: HTMLElement | null) {
+    scales.chat = readSavedScale('chat');
+    scales.system = readSavedScale('system');
+    fontScale.apply(root);
+  },
+  set(target: FontTarget, value: number, root?: HTMLElement | null): boolean {
+    if (!(FONT_SCALES as readonly number[]).includes(value)) return false;
+    const next = value as FontScale;
+    const changed = scales[target] !== next;
+    scales[target] = next;
+    writeSavedScale(target, next);
+    applyScaleToDom(target, next, root);
+    if (changed) for (const fn of listeners) fn(target, next);
+    return true;
+  },
+  step(target: FontTarget, delta: -1 | 1, root?: HTMLElement | null): boolean {
+    const idx = FONT_SCALES.indexOf(scales[target]);
+    const nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= FONT_SCALES.length) return false;
+    return fontScale.set(target, FONT_SCALES[nextIdx], root);
+  },
+  reset(root?: HTMLElement | null): boolean {
+    if (scales.chat === 1 && scales.system === 1) return false;
+    fontScale.set('chat', 1, root);
+    fontScale.set('system', 1, root);
+    return true;
+  },
+  onChange(fn: (target: FontTarget, scale: FontScale) => void): () => void {
+    listeners.add(fn);
+    return () => { listeners.delete(fn); };
+  },
+};
 
 export class ChatUI {
   private log: HTMLDivElement;
@@ -10,6 +90,7 @@ export class ChatUI {
   onSend: (text: string) => void = () => {};
 
   constructor(host: HTMLElement) {
+    fontScale.reload();
     const box = document.createElement('div');
     box.id = 'chat';
     box.hidden = true;
@@ -34,6 +115,7 @@ export class ChatUI {
     box.append(this.log, bar);
     this.log.addEventListener('scroll', () => { this.pinned = this.log.scrollTop + this.log.clientHeight >= this.log.scrollHeight - 4; });
     new ResizeObserver(() => this.toBottom()).observe(this.log);
+    fontScale.onChange((target) => { if (target === 'chat') this.toBottom(); });
     host.appendChild(box);
   }
 
