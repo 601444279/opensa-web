@@ -85,3 +85,15 @@ test('火山泉实战战报按前后段播放并结算一次伤害',()=>{
   assert.ok(sprites.has(101697) && sprites.has(101688));
   assert.equal(units[1].life,389);
 });
+
+test('陨石冲击只列主目标时仍播放并结算邻位伤害',()=>{
+  const {play,units} = scene();
+  play('BJ|a0|iBC614E|m0|18B00|18B10|FFFFFFFF|s4|t0|l1|B6|BE|FFFFFFF8|FFFFFFE6|0|0|o0|o0|o0|s1|44C|898|rA|FF|B|B|13|0|A|A|2F|0|12345678|');
+  assert.deepEqual(units.map(a=>a.life),[200,453,481]);
+});
+
+test('忠犬替主人受击，后续连击仍按各段目标结算',()=>{
+  const {play,units} = scene();
+  play('BH|a0|rA|f202|d3|p0|gB|rA|f2|d5|p0|FF|');
+  assert.deepEqual(units.map(a=>a.life),[200,495,497]);
+});

@@ -103,7 +103,7 @@ interface AttMagic {
 
 // oft/vg410.h 的攻击种类位
 const ATT_DEATH = 1 << 0, ATT_SATISFACTORY = 1 << 2, ATT_GUARD = 1 << 3, ATT_COUNTER = 1 << 4, ATT_DODGE = 1 << 5,
-  ATT_AKO1 = 1 << 6, ATT_AKO2 = 1 << 7, ATT_REFLEX = 1 << 10, ATT_ABSORPTION = 1 << 11, ATT_BALLIA = 1 << 12, ATT_CRUSH = 1 << 13,
+  ATT_AKO1 = 1 << 6, ATT_AKO2 = 1 << 7, ATT_GUARDIAN = 1 << 9, ATT_REFLEX = 1 << 10, ATT_ABSORPTION = 1 << 11, ATT_BALLIA = 1 << 12, ATT_CRUSH = 1 << 13,
   ATT_ARRANGE = 1 << 24, ATT_TRAP = 1 << 25, ATT_NO_DAMAGE = 1 << 26, ATT_EXPLODE = 1 << 29;
 /** 原版 set_guard_mark：镜子 SPR_mirror、护盾 SPR_barrior、吸收 SPR_kyusyu（anim_tbl.h） */
 const SPR_MIRROR = 100650, SPR_BARRIOR = 100651, SPR_KYUSYU = 100652;
@@ -188,11 +188,21 @@ export class Cmd {
   raw(): string { return this.t[this.i++] ?? ''; }
   /** 下一段开头是不是这个小写前缀（原版 BattleCmd[command_point] == 'p'） */
   next(prefix: string) { return (this.t[this.i] ?? '').startsWith(prefix); }
+  /** 忠犬的 g 是替伤单位。未置护卫位时 g 仍是属性技能号。 */
+  hitTarget() {
+    const target = this.num();
+    if (target < 0 || target === 255 || !this.next('f')) return target;
+    const flag = parseInt(this.peek(0).slice(1), 16);
+    const guard = this.peek(2).startsWith('p') ? this.peek(3) : this.peek(2);
+    if (!(flag & ATT_GUARDIAN) || !guard.startsWith('g')) return target;
+    const no = parseInt(guard.slice(1), 16);
+    return no >= 0 && no < 20 ? no : target;
+  }
   /** 一段的 标志|伤害|骑宠伤害（p）；带属性强化、属性转换的还跟一个 g（技能号，原版 _ATTDOUBLE_ATTACK 读进 BATTLEGRANO），先读掉免得当成下一个目标 */
   hit(): [number, number, number, number] {
     const k = this.num(), pow = this.num(), pet = this.next('p') ? this.num() : 0;
     const skill = this.next('g') ? this.num() : -1;
-    return [k, pow, pet, skill];
+    return [k, pow, pet, k & ATT_GUARDIAN ? -1 : skill];
   }
   /** 原版 get_next_flg：偷看下一段（目标|标志）的标志，不挪位置 */
   peekFlag(): number {
@@ -742,7 +752,7 @@ export class Stage {
         this.begin(p, 1); return true;
       }
       case 'B+': {   // B+|a出手|r目标|f标志|d伤害|p骑宠|e效果|s前段|h后段|FF：职业技能（原版 ATT_PROSKILL、monster PROSKILL）
-        const tgt = this.actors.get(c.num());
+        const tgt = this.actors.get(c.hitTarget());
         if (!a || !tgt || a.hidden) return false;
         [a.kind, a.pow, a.petPow, a.skill] = c.hit();
         const eff = c.num(), pre = c.num(), post = c.num();
@@ -772,7 +782,7 @@ export class Stage {
         const w = c.num();
         if (!a || a.hidden) { c.chunk(); return false; }
         a.wtype = w; a.vct = w === 0 ? 32 : 30; a.stimer = 0; a.arrows = 1; a.first = false;
-        const t = this.actors.get(c.num());
+        const t = this.actors.get(c.hitTarget());
         [a.kind, a.pow, a.petPow, a.skill] = c.hit();
         if (!t) { c.chunk(); a.vct = 0; return false; }
         a.target = t;
@@ -943,7 +953,7 @@ export class Stage {
   /** BH|a出手|r目标|f标志|d伤害|p骑宠伤害|…|FF（原版 master case ATT_HIT） */
   private startAttack(c: Cmd): boolean {
     const atk = this.actors.get(c.num());
-    const tgt = this.actors.get(c.num());
+    const tgt = this.actors.get(c.hitTarget());
     if (!atk || !tgt || atk.hidden) { c.chunk(); return false; }   // 场上没有这个人：跳过这条
     [atk.kind, atk.pow, atk.petPow, atk.skill] = c.hit();
     atk.target = tgt;
@@ -1018,7 +1028,7 @@ export class Stage {
         if (--a.stimer > 0) break;
         if (a.sync) { a.faceTo(a.homeX, a.homeY); a.vct = 4; a.spd = 32; break; }   // 合击的人打完直接回去
         const c = this.cmd!;
-        const no = c.num();
+        const no = c.hitTarget();
         if (no === 255 || no < 0) { a.faceTo(a.homeX, a.homeY); a.vct = 4; a.spd = 32; break; }
         const prev = a.target;
         const t = this.actors.get(no) ?? prev!;
@@ -1052,7 +1062,7 @@ export class Stage {
           a.reflected = false;
           if (!this.peekEnd()) {
             const c = this.cmd!;
-            const t = this.actors.get(c.num());
+            const t = this.actors.get(c.hitTarget());
             [a.kind, a.pow, a.petPow, a.skill] = c.hit();
             if (t) a.target = t;
             a.hitStop = 0; a.vct = 2; a.first = false; a.restart();
@@ -1393,7 +1403,7 @@ export class Stage {
         a.act = ANIM.STAND; a.pattern(true);
         if (!a.stimer) break;
         const c = this.cmd!;
-        const no = c.num();
+        const no = c.hitTarget();
         if (no === 255 || no < 0) { m.done = m.cnt; a.vct = 0; break; }
         a.vct = 30; a.first = false;
         a.target = this.actors.get(no) ?? a.target;
@@ -1408,7 +1418,7 @@ export class Stage {
         if (a.hit >= 10000 && a.hit < 10100) {
           this.throwFly(a);
           const c = this.cmd!;
-          const no = c.num();
+          const no = c.hitTarget();
           if (no !== 255 && no >= 0) {
             a.back(3);
             a.arrows++;
@@ -1685,7 +1695,7 @@ export class Stage {
   /** 挨打后反击（case 11 的 COUNTER_FLG 那段）：读反击那一段，原地打回去 */
   private counter(a: Actor) {
     const c = this.cmd!;
-    const no = c.num();
+    const no = c.hitTarget();
     const t = this.actors.get(no);
     [a.kind, a.pow, a.petPow, a.skill] = c.hit();
     a.counterFlg = false;
@@ -2104,7 +2114,7 @@ export class Stage {
         this.steerBoomerang(f, px, py);
         if (Math.hypot(px - f.x, py - f.y) < 40) {
           const c = this.cmd!;
-          const no = c.num();
+          const no = c.hitTarget();
           if (no === 255 || no < 0) { this.m.done = this.m.cnt; a.vct = 0; a.boom = null; f.kill(); return; }
           f.target = this.actors.get(no) ?? null;
           [f.bits, f.pow, f.petPow] = c.hit();
@@ -2138,7 +2148,7 @@ export class Stage {
         }
         f.hitStop = (f.hitStop / 4) | 0;
         const c = this.cmd!;
-        const no = c.num();
+        const no = c.hitTarget();
         if (no === 255 || no < 0) { f.target = a; f.back = true; }
         else {
           [f.bits, f.pow, f.petPow] = c.hit();
@@ -2181,6 +2191,8 @@ export class Stage {
       if (k === (tocall ? TOCALL_MAGIC_END : ATTACK_MAGIC_END) || Number.isNaN(k)) break;
       info.push([k, v(), v(), v()]);
     }
+    // 范围魔法有时只预告主目标，邻位只出现在伤害段。漏掉它会一直等不到结算。
+    for (const [key] of info) if (key >= 0 && key < 20 && !idx.includes(key)) idx.push(key);
     if (!a || a.hidden || !idx.length) return false;
     const attacks: AttMagic['attacks'] = [];
     if (show === 1) {
