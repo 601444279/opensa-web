@@ -32,13 +32,25 @@ try {
       assert(j >= 0);
       fields[j] = key+'='+value;
     }
+    if (i) {
+      const j=fields.findIndex(x=>x.startsWith('pet0='));
+      const template=fields[j];
+      const make=(no,gfx,petId,name,lv)=>template.replace('pet0=', 'pet'+no+'=')
+        .replace(/(bi:|bbi:)\d+/g,'$1'+gfx).replace(/dmswc:\d+/,'dmswc:'+petId)
+        .replace(/lv:\d+/,'lv:'+lv).replace(/name:[^\\]+/,'name:'+name);
+      fields.splice(j,1,make(0,100328,192,'Mount',116),make(1,100360,272,'Dragon',130));
+      for(const [k,v] of Object.entries({lv:130,ridepet:0,slt:1,learnride:200})){
+        const idx=fields.findIndex(x=>x.startsWith(k+'='));
+        if(idx<0) fields.splice(j,0,k+'='+v); else fields[idx]=k+'='+v;
+      }
+    }
     fs.writeFileSync(file, fields.join('\\n'), 'latin1');
   }
   const a = await open(id), b = await open(id+'c1');
   const pet = a.status.pets[0].petId, other = b.status.pets[0].petId;
   const sort = (...args) => a.sortPets(...args);
   assert.equal(await sort(-1,0,pet,-1,5,-1), 'no changed');
-  assert.equal(await sort(-1,0,pet,123456,1,-1), 'no changed');
+  assert.equal(await sort(-1,0,pet,123456,1,-1), 'no party');
   assert.equal(await sort(-1,0,pet,-1,4,other), 'no changed');
   a.petState(0,4);
   await wait(200);
@@ -58,25 +70,43 @@ try {
   await wait(800);
   const dest = a.status.party.find(m => m?.name === id+'c1')?.id;
   assert(dest != null, 'partner join');
-  assert.equal(await sort(-1,4,pet,dest,0,other),'no changed');
+  assert.equal(await sort(-1,4,pet,dest,0,other),'no party');
   const bind = await fetch('http://127.0.0.1:5275/gm/companion', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ owner: id, character: id, group: pageGroup, target: id+'c1', action: 'bind' }),
   });
   assert.equal((await bind.json()).ok, true);
   await wait(400);
-  assert.equal(await sort(-1,4,pet,dest,0,other),'no battle');
-  a.selectPet(-1);
-  b.selectPet(-1);
+  // Slot 0 is mounted, slot 1 is the active Lv130 dragon (#272).
+  assert.equal(b.status.player.ridePetNo,0);
+  assert.equal(b.status.battlePet,1);
+  assert.equal(await b.sortPets(-1,1,272,-1,3,-1),'ok sort');
+  assert.equal(b.status.battlePet,3);
+  assert.equal(await b.sortPets(-1,0,other,-1,3,272),'ok sort');
+  assert.equal(b.status.player.ridePetNo,3);
+  assert.equal(b.status.battlePet,0);
+  assert.equal(await sort(-1,4,pet,dest,3,other),'no ride');
+  assert.equal(a.status.battlePet,4);
+  assert.equal(b.status.pets[3].petId,other);
+  assert.equal(await b.sortPets(-1,3,other,-1,1,-1),'ok sort');
+  assert.equal(b.status.player.ridePetNo,1);
+  assert.equal(await sort(dest,0,272,-1,4,pet),'ok sort');
+  await wait(350);
+  assert.equal(a.status.battlePet,-1);
+  assert.equal(b.status.battlePet,-1);
+  assert.equal(b.status.pets[0].petId,pet);
+  assert.equal(a.status.pets[4].petId,272);
+  assert.equal(await sort(dest,0,pet,-1,4,272),'ok sort');
+  await wait(300);
   a.renamePet(4,'SortA');
   b.renamePet(0,'SortB');
   await wait(500);
-  assert.equal(await sort(-1,4,pet,dest,0,other),'ok sort');
+  assert.equal(await sort(-1,4,pet,dest,0,272),'ok sort');
   await wait(300);
   assert.equal(b.status.pets[0].freeName,'SortA');
   assert.equal(a.status.pets[4].freeName,'SortB');
   assert.equal(await sort(dest,0,pet,-1,2,-1),'ok sort');
-  assert.equal(await sort(-1,2,pet,-1,4,other),'ok sort');
+  assert.equal(await sort(-1,2,pet,-1,4,272),'ok sort');
   await close();
   const saved = await open(id);
   assert.equal(saved.status.pets[2].freeName,'SortB');
