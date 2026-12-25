@@ -5,6 +5,7 @@ from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.firefox.service import Service
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
+sys.stdout.reconfigure(encoding='utf-8')
 server = subprocess.Popen(['node','node_modules/vite/bin/vite.js','--config','tests/check.config.mjs','--host','127.0.0.1','--port','15728','--strictPort'])
 browser = pathlib.Path(sys.argv[1])
 options = webdriver.FirefoxOptions()
@@ -48,7 +49,9 @@ try:
         cnt=js('return store.cnt')
         time.sleep(.3)
         assert cnt>2 and cnt==js('return store.cnt'),cnt
-        find('#shop button[aria-label=减少]').click()
+        minus=find('#shop button[aria-label=减少]')
+        print('minus',minus.rect)
+        ActionChains(driver).move_to_element(minus).click().perform()
         assert js('return store.cnt')==cnt-1
         print('PASS quantity',mode,cnt)
 except Exception:
