@@ -27,7 +27,17 @@ export interface WorldObject {
 }
 export interface ActionEvent { id: string; x: number; y: number; action: number; dir: number }
 /** 服务端弹出的窗口（NPC 对话、选项、商店等）。text 已去掉转义并转成正常文字 */
-export interface ServerWindow { type: number; buttons: number; seqno: number; objindex: number; text: string }
+// 0253：图号跟随每一行发奖结果，不根据背包位置或名称猜测。
+export function shrineWindow(text: string) {
+  const art: number[] = [];
+  const clean = text.replace(/^@gfx(-?\d+):/gm, (_, id) => {
+    art.push(Number(id));
+    return '';
+  });
+  return art.length ? { text: clean, prizeArt: art } : { text };
+}
+
+export interface ServerWindow { prizeArt?: number[]; type: number; buttons: number; seqno: number; objindex: number; text: string }
 // 窗口种类（client/stoneage/systeminc/login.h）和按钮（server/gmsv/include/char.h）
 export const WIN = { MESSAGE: 0, LINEINPUT: 1, SELECT: 2, PETSELECT: 3, SHOPMENU: 6, SHOPMAIN: 7, LIMITSHOPMAIN: 8, WIDEMESSAGE: 10, WIDELINEINPUT: 11, POOLMAIN: 13, SHOWRIDEPET: 30, PETFUSION: 40 } as const;
 /** 一块矩形区域的事件层：events 按行排列，宽 x2-x1（服务端 map/readmap.c MAP_getdataFromRECT） */
@@ -281,9 +291,12 @@ export class Session {
       case MSG.SKUP_R: this.status.skillUpPoints = this.int(m, 0); this.events.onStatus?.('P'); break;
       case MSG.SI_R: this.status.swapItems(this.int(m, 0), this.int(m, 1)); this.events.onStatus?.('I'); break;
       case MSG.TK_R: this.onTalk(this.int(m, 0), this.str(m, 1), this.int(m, 2)); break;
-      case MSG.WN_R:
-        this.events.onWindow?.({ type: this.int(m, 0), buttons: this.int(m, 1), seqno: this.int(m, 2), objindex: this.int(m, 3), text: readable(this.str(m, 4)) });
+      case MSG.WN_R: {
+        const seqno = this.int(m, 2), text = readable(this.str(m, 4));
+        this.events.onWindow?.({ type: this.int(m, 0), buttons: this.int(m, 1), seqno, objindex: this.int(m, 3),
+          ...(seqno === 28751 ? shrineWindow(text) : { text }) });
         break;
+      }
       case MSG.S_R: this.onStatus(this.str(m, 0)); break;
       case MSG.FS_R: this.status.flags = this.int(m, 0); this.events.onStatus?.('F'); break;
       // 组队的回复：request(1 加入 0 离队), 成功与否。队伍成员的变化另外走 S 消息的 N

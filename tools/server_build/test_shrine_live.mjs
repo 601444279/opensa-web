@@ -40,7 +40,22 @@ async function setup(trn,lv,check,item=29103,more={}){
  for(let i of [0,1,2,3,4,5,6,7]){s.turn(i);await delay(160);s.talk("hi");await delay(320);if(w||chat.some(x=>x.includes('签到成功'))) {console.log('dir',i);break}}
  console.log('menu',w?.seqno,w?.text,chat.filter(x=>x.includes('签到')))
 }
-async function reply(choice){const a=w;w=null;s.windowReply(a,choice?0:1,choice||'');await delay(300);console.log('reply',w?.seqno,w?.text);assert(w)}
+async function reply(choice){const a=w;w=null;s.windowReply(a,choice?0:1,choice||'');await delay(300);console.log('reply',w?.seqno,w?.text);assert(w)
+ if(w.seqno===28751){
+  assert(!w.text.includes('@gfx'))
+  const n=Number(w.text.match(/已抽(\d+)次/)?.[1]??(w.text.includes('使用了1张')?1:0))
+  if(!n||s.status.player.transmigration>=6) assert.equal(w.prizeArt,undefined)
+  else {
+   assert.equal(w.prizeArt?.length,n)
+   w.prizeArt.forEach((id,i)=>{
+    const line=w.text.split('\n')[i]
+    if(line.includes('宠物 · ')) assert(id<=-100000)
+    else if(line.includes(' 石币')) assert.equal(id,0)
+    else assert(id>0)
+   })
+  }
+ }
+}
 try{
  await open();await close()
  f=root+fs.readdirSync(root,{recursive:true}).find(x=>x.endsWith('/'+id+'.0.char'));assert(fs.existsSync(f))

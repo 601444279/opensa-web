@@ -57,46 +57,105 @@ function light(c: Ctx, t: number, flash: number) {
   }
 }
 
+type Paint = (c: Ctx, t: number, width: number, height: number) => void;
+
+async function picture(url: string) {
+  const im = new Image();
+  im.src = url;
+  await im.decode();
+  return im;
+}
+
+// 原版偏移按整套动作一起缩放，保证尾巴、耳朵不会被裁掉，站立时脚底不跳动。
+async function petArt(gfx: number, withLeap: boolean): Promise<Paint> {
+  const spr = await loadSpr(gfx);
+  function facing(id: number) {
+    const dirs = spr?.actions?.[id];
+    return dirs?.[1] ?? dirs?.[7] ?? Object.values(dirs ?? {})[0];
+  }
+  const stand = facing(3);
+  const idle = stand && new Set(stand.frames.map(f => f.bmp)).size>1 ? stand : facing(4) ?? stand ?? facing(0);
+  const leap = withLeap ? facing(0) : undefined;
+  const frames = [...idle?.frames ?? [], ...leap?.frames ?? []];
+  const images = new Map<number, HTMLImageElement>();
+  await Promise.allSettled([...new Set(frames.map(f => f.bmp))].map(async bmp => {
+    images.set(bmp,await picture('/api/gfx/'+bmp+'.png?orig=1'));
+  }));
+  function pose(list: Frame[], ms: number): Paint {
+    const left = Math.min(...list.map(f => f.ox)), right = Math.max(...list.map(f => f.ox+f.w));
+    const top = Math.min(...list.map(f => f.oy)), foot = Math.max(...list.map(f => f.oy+f.h));
+    return (c,t,w,h) => {
+      const f = list[Math.floor(t*1000/(ms||900)*list.length)%list.length];
+      const im = images.get(f.bmp) ?? images.values().next().value;
+      if (!im) return;
+      const scale = Math.min(w/(right-left), h/(foot-top));
+      c.imageSmoothingEnabled = scale<1;
+      c.drawImage(im,(f.ox-(left+right)/2)*scale,(f.oy-foot)*scale+h/2,f.w*scale,f.h*scale);
+    };
+  }
+  const rest = idle?.frames.length ? pose(idle.frames,idle.time) : undefined;
+  const jump = leap?.frames.length ? pose(leap.frames,700) : undefined;
+  return (c,t,w,h) => {
+    if (jump && t<.7) {
+      c.save(); c.translate(0,-25*Math.sin(pi*t/.7)); jump(c,t,w,h); c.restore();
+    } else rest?.(c,Math.max(0,t-(jump ? .7 : 0)),w,h);
+  };
+}
+
 async function portrait(word: number) {
   const pet = catalog.pets.find(p => p.no === (word >> 2));
   if (!pet) return;
-  const spr = await loadSpr(pet.gfx);
-  const facing = (id: number) => {
-    const dirs = spr?.actions?.[id];
-    return dirs?.[1] ?? dirs?.[7] ?? Object.values(dirs ?? {})[0];
-  };
-  const idle = facing(3) ?? facing(4) ?? facing(0);
-  const leap = facing(0) ?? idle;
-  const images = new Map<number, HTMLImageElement>();
-  for (const f of [...leap?.frames ?? [], ...idle?.frames ?? []]) {
-    if (images.has(f.bmp)) continue;
-    const im = new Image(); im.src = '/api/gfx/'+f.bmp+'.png?orig=1'; images.set(f.bmp,im);
-  }
-  await Promise.allSettled([...images.values()].map(im => im.decode()));
-  function pose(frames: Frame[], time: number, moving: boolean) {
-    const f = frames[Math.floor(time*frames.length)%frames.length];
-    const im = images.get(f.bmp);
-    if (!im?.naturalWidth) return;
-    const foot = Math.max(...frames.map(a => a.oy+a.h));
-    const left = Math.min(...frames.map(a => a.ox)), right = Math.max(...frames.map(a => a.ox+a.w));
-    const height = Math.max(...frames.map(a => a.oy+a.h))-Math.min(...frames.map(a => a.oy));
-    const scale = Math.min(3.1, 348/(right-left), 276/height);
-    return { im, w:f.w*scale, h:f.h*scale, x:(f.ox-(left+right)/2)*scale,
-      y: (f.oy-foot)*scale+124-(moving ? 25*Math.sin(pi*time) : 0) };
-  }
+  const paint = await petArt(pet.gfx,true);
   return (c: Ctx, t: number) => {
-    const single = Math.max(0,t-.1);
     light(c,t,Math.exp(-(((t-.47)/.14)**2)));
     c.beginPath(); c.ellipse(0,110,148,22,0,0,pi*2); c.fillStyle='#2a110774'; c.fill();
     c.strokeStyle='#ffc85d'; c.lineWidth=2; c.stroke();
-    const frame = single<.7 && leap?.frames.length ? pose(leap.frames,single/.7,true)
-      : idle?.frames.length && pose(idle.frames,Math.max(0,single-.7)*1000/(idle.time||900),false);
-    if (frame) {
-      c.imageSmoothingEnabled=false; c.drawImage(frame.im,frame.x,frame.y,frame.w,frame.h);
-    }
+    c.save(); c.translate(0,-14); paint(c,Math.max(0,t-.1),348,276); c.restore();
     title(c,pet.name,183,39,'#ffdf6c');
     title(c,['','已加入来吉卡奖池','已加入积分奖池','已永久加入来吉卡和积分奖池'][word&3],234,26,'#fff2c9');
   };
+}
+
+// 负数是实际宠物造型，正数是背包图号。石币没有物品记录，使用游戏内钱袋图标。
+async function prizeArt(id: number): Promise<Paint> {
+  if (id<0) return petArt(-id,false);
+  const im = await picture('/api/gra/'+(id || 24221)+'.png?orig=1');
+  return (c,_t,w,h) => {
+    const scale = Math.min(w/im.width,h/im.height);
+    c.imageSmoothingEnabled = scale<1;
+    c.drawImage(im,-im.width*scale/2,-im.height*scale/2,im.width*scale,im.height*scale);
+  };
+}
+
+const colors = ['#fff4ce','#ebc3ff','#ffdd55'];
+// 直接装饰原来的结算行，保留代收人、未完成原因、扣费和原按钮。
+function receipt(ids: number[], painters: Map<number,Paint>) {
+  const rows = document.querySelectorAll<HTMLElement>('#dialog > .line');
+  const grid = document.createElement('div');
+  grid.style.cssText='display:grid;grid-template-columns:repeat('+ (ids.length>1 ? 2 : 1) +',minmax(0,1fr));gap:4px;margin-bottom:6px';
+  grid.style.width=ids.length>1 ? 'min(80vw,510px)' : 'min(78vw,365px)';
+  rows[0].before(grid);
+  ids.forEach((id,i) => {
+    const row = rows[i], canvas = document.createElement('canvas');
+    const multi = ids.length>1;
+    row.style.cssText='display:flex;align-items:center;gap:5px;background:#301e1280;padding:3px;line-height:1.25;min-width:0;';
+    if (multi) row.style.fontSize='clamp(12px,1.7vw,16px)';
+    if (row.textContent?.startsWith('【')) row.style.color=colors[row.textContent.startsWith('【极品')?2:1];
+    canvas.width=canvas.height=112;
+    canvas.style.cssText='flex:none;aspect-ratio:1;width:'+(multi?'clamp(30px,9vw,56px)':'clamp(70px,20vw,116px)');
+    row.prepend(canvas); grid.append(row);
+    const c = canvas.getContext('2d')!;
+    c.translate(56,56);
+    const start=performance.now();
+    function tick(now:number) {
+      if (!canvas.isConnected || !canvas.offsetWidth) return;
+      const paint=painters.get(id);
+      c.clearRect(-56,-56,112,112);
+      paint?.(c,(now-start)/1000,108,108);
+      if (id<0 || !paint) requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  });
 }
 
 export class ShrineFX {
@@ -146,33 +205,66 @@ export class ShrineFX {
     });
   }
   closeDraw() { if (this.drawing) this.stop?.(); }
-  draw(text: string) {
+  draw(text: string, ids?: number[]) {
     const result = drawResult(text);
-    if (!result || document.hidden) return;
-    this.stop?.();
+    if (!result) return;
     const {card,rewards} = result;
+    const multi = rewards.length>1;
+    const painters = new Map<number,Paint>();
+    if (ids && ids.length===rewards.length) {
+      for (const id of new Set(ids)) {
+        void prizeArt(id).then(paint=>painters.set(id,paint)).catch(()=>painters.set(id,()=>{}));
+      }
+      receipt(ids,painters);
+    }
+    if (document.hidden) return;
+    this.stop?.();
     prepareShrine();
     this.drawing = true;
-    this.show(card?'来吉卡盲盒':'神 社 羽 签',card?'shrine_box':'shrine_lot',rewards.length>1?3:2.15,(c,t)=>{
-      const reveal = smooth((t-.72)/.24);
+    this.show(card?'来吉卡盲盒':'神 社 羽 签',card?'shrine_box':'shrine_lot',multi?4.6:3.15,(c,t)=>{
+      const reveal = smooth((t-1.08)/.34);
       c.save(); c.translate(0,-36);
       light(c,t,Math.exp(-(((t-.81)/.12)**2)));
-      if (card) paintBox(c,t); else paintLots(c,t,rewards);
+      if (reveal<1) {
+        c.scale(1-.85*reveal,1-.85*reveal);
+        if (card) paintBox(c,t); else paintLots(c,t,rewards);
+      }
       c.restore();
+      if (!reveal) return;
       c.globalAlpha = reveal;
-      if (rewards.length>1) {
-        const shade=c.createLinearGradient(0,-20,0,161);
-        shade.addColorStop(0,'#32190a00'); shade.addColorStop(.28,'#32190add'); shade.addColorStop(1,'#32190a00');
-        c.fillStyle=shade; c.fillRect(-232,-20,464,181);
+      if (multi) {
+        c.fillStyle='#301b10ec'; c.fillRect(-228,-237,456,474);
       }
       rewards.forEach(({grade,name},i) => {
+        const id=ids?.[i], pet=id!==undefined && id<0;
+        const appear = smooth((t-1.08-i*.045)/.26);
+        if (!appear) return;
         c.save();
-        const multi = rewards.length>1;
-        if (multi) c.translate(i%2?113:-113,38+Math.floor(i/2)*42);
-        const tag = ['','稀有 · ','极品 · '][grade];
-        if (grade) { c.shadowBlur=12; c.shadowColor=grade===2?'#ff8d20':'#cb8aff'; }
-        const label=multi ? name.replace(/^(宠物|装备) · /,'') : name;
-        title(c,(multi ? (i+1)+'. ' : '')+tag+label,multi?0:179,multi?22:34,['#fff4ce','#ebc3ff','#ffdd55'][grade],multi?211:425);
+        c.globalAlpha=appear;
+        c.translate(multi ? (i%2?111:-111) : 0,multi ? -164+Math.floor(i/2)*86 : -30);
+        const color=colors[grade], label=name.replace(/^(宠物|装备) · /,'');
+        if (multi) {
+          c.beginPath(); c.roundRect(-108,-40,216,80,7);
+          c.fillStyle=['#513624','#50304b','#764417'][grade]; c.fill();
+          c.lineWidth=grade?2:1; c.strokeStyle=grade?color:'#946439'; c.stroke();
+          c.translate(-64,0);
+        }
+        c.save();
+        c.scale(appear,appear);
+        c.shadowBlur=grade?15:6; c.shadowColor=grade===2?'#ffa320':grade?'#b073ff':'#1b0d08';
+        if (id!==undefined) painters.get(id)?.(c,t-1.08,multi?78:pet?334:184,multi?72:pet?276:184);
+        c.restore();
+        const tag=['','稀有','极品'][grade];
+        if (multi) {
+          c.translate(38,-10);
+          c.textAlign='left'; c.fillStyle=color; c.font='bold 16px sans-serif';
+          c.fillText((i+1)+'  '+tag,0,0);
+          c.translate(63,0);
+          title(c,label,26,21,color,123);
+        } else {
+          if (tag) title(c,tag,172,25,color);
+          title(c,label,215,34,color,418);
+        }
         c.restore();
       });
     });
@@ -181,6 +273,7 @@ export class ShrineFX {
     const layer = document.createElement('div'), panel = document.createElement('div');
     const canvas = document.createElement('canvas'), plaque = document.createElement('div');
     layer.className = 'shrine-fx';
+    layer.dataset.popup = 'shrine';
     layer.style.cssText='position:fixed;inset:0;z-index:49;display:grid;place-items:center;background:#100904a8;cursor:pointer';
     panel.style.cssText='position:relative;width:min(520px,91vw,78vh);aspect-ratio:520/552;border-image:url(/api/ui/game/frame_stone.png) 64 fill / 9% stretch;container-type:inline-size';
     plaque.style.cssText='position:absolute;left:23%;top:-5%;width:54%;height:13%;display:grid;place-items:center;background:url(/api/ui/game/blank_plank.png) center/100% 100%;font-size:6.25cqw;font-weight:bold;color:#fff2b5;text-shadow:1px 2px 2px #321a0c,-1px -1px #45200a';
@@ -199,6 +292,7 @@ export class ShrineFX {
       layer.remove(); if (dialog) dialog.style.visibility='';
       this.stop=undefined; this.drawing=false; this.schedule();
     };
+    layer.addEventListener('dismiss',finish,{once:true});
     this.stop=finish;
     layer.onpointerdown=e=>e.stopPropagation();
     layer.onclick=e=>{ e.stopPropagation(); finish(); };

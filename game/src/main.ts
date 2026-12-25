@@ -263,7 +263,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       // 带路时找传送员说话，弹「要不要去」：替老板答是（只认带「是」按钮的窗，world.navTalk 走法 2）
       if (![263, 264, 266, 268].includes(w.seqno) && (w.buttons & BTN.YES) && world.navAutoYes()) { session.windowReply(w, BTN.YES, ''); return; }
       dialog.show(w);
-      if (w.seqno === 28751 && (session.status.player.transmigration ?? 6) < 6) shrine.draw(w.text);
+      if (w.seqno === 28751 && (session.status.player.transmigration ?? 6) < 6) shrine.draw(w.text, w.prizeArt);
     },
     onLearningPoints: gain => learningTip('你', gain),
     onSkillProgress: (name, level) => {

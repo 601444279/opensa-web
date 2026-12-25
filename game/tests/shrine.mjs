@@ -1,3 +1,4 @@
+import { shrineWindow } from '../src/net/session.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ShrineSeen, drawResult } from '../src/ui/shrine.ts';
@@ -17,4 +18,22 @@ test('神社只为已扣除的卡或积分播动画，保留实际品质、代�
   assert.deepEqual(drawResult('【稀有】宠物 · 葛雷洛比 · 代收 队友\n小白使用了1张来吉卡（通用）。\n全队还可使用1张来吉卡。'),{card:true,rewards:[{name:'宠物 · 葛雷洛比',grade:1}]});
   assert.deepEqual(drawResult('【极品】替身娃娃 Lv3\n已抽1次，扣20积分，剩余180积分。全队背包已满，剩余次数不扣分。'),{card:false,rewards:[{name:'替身娃娃 Lv3',grade:2}]});
   assert.equal(drawResult('装备 · 手环\n'.repeat(10)+'已抽10次，扣200积分，剩余0积分。').rewards.length,10);
+});
+
+
+test('神社结果图号跟随发奖行，保留代收、重复改领和实际抽数', () => {
+  const rows = [
+    '@gfx-100330:宠物 · 金格萨贝鲁 · 代收 小白',
+    '@gfx24309:【稀有】重复换补给 · 物品',
+    '@gfx0:1000 石币',
+    '@gfx24309:物品',
+    '已抽4次，扣80积分，剩余120积分。全队宠位已满，剩余次数不扣分。',
+  ];
+  const w = shrineWindow(rows.join('\n'));
+  assert.deepEqual(w.prizeArt, [-100330,24309,0,24309]);
+  assert.equal(drawResult(w.text).rewards.length,4);
+  assert.ok(!w.text.includes('@gfx'));
+  assert.ok(w.text.includes('代收 小白'));
+  assert.ok(w.text.includes('重复换补给'));
+  assert.deepEqual(shrineWindow('积分不足'),{text:'积分不足'});
 });
