@@ -1,4 +1,5 @@
 import { petElements } from './pet_elements.ts';
+import { openCraft, type Skill } from './craft.ts';
 import { hasSet, setInfo } from './equipment_sets.ts';
 // 状态条、道具栏、宠物栏的临时界面（只求能用，正式界面以后由设计岗位做）。
 import type { StatusStore, Item } from '../net/status.ts';
@@ -295,6 +296,7 @@ export class Panels {
     if (!st) id = 'self';
     if (id === this.viewing && st === this.status) { this.renderMembers(); return; }
     this.closePopup();
+    this.closeCraft();
     this.viewing = id;
     this.status = st ?? this.selfStatus;
     this.onProfessionUpdate(this.status);
@@ -395,6 +397,7 @@ export class Panels {
       if (kind === 'P' && !this.memberBar.hidden) this.renderMembers();
       return;
     }
+    if (['I','K','W','DISH'].includes(kind)) this.craft?.refresh();
     if (kind === 'P' && !this.memberBar.hidden) this.renderMembers();
     if (kind === 'S' || kind === 'R' || kind === 'P' || kind === 'C') this.onProfessionUpdate(this.status);
     if (kind === 'P') { this.afterEquip(); this.renderBar(); if (!this.charBox.hidden) this.renderChar(); if (!this.petBox.hidden) this.renderPets(); }
@@ -456,7 +459,7 @@ export class Panels {
     }
     const p = this.status.player;
     const sum = el('div', 'eqsum', `现在：攻击 ${p.atk ?? '—'}　防御 ${p.def ?? '—'}　敏捷 ${p.quick ?? '—'}　魅力 ${p.charm ?? '—'}（已算上装备）`);
-    box.append(eq, sum);
+    box.append(eq, sum, ...this.craftButtons());
     if (this.equipNote) box.append(el('div', 'bonus', this.equipNote));
     box.append(grid, detail);
   }
@@ -668,6 +671,7 @@ export class Panels {
       }
     } else {
       for (let i = 0; i < EQUIP_SLOTS; i++) cell(i, EQUIP_XY[i][0], EQUIP_XY[i][1]);
+      box.append(...this.craftButtons());
       txt(this.selfStatus.player.gold ?? 0, 198, 88, 74, 'right').classList.add('bag-gold');
     }
     for (let k = 0; k < BAG_PAGE; k++) {
@@ -1435,7 +1439,10 @@ export class Panels {
       const t = k.txt(sk.name, 57, 59 + sk.slot * 25, 190, 'left', sk.field === 1 ? FONT_PAL[7] : FONT_PAL[0]);
       t.classList.add('link');
       t.onmouseenter = () => { memo.textContent = sk.memo; };
-      if (isCraftSkill(sk)) t.onclick = () => { this.merge = { pet: this.petNo, skill: sk.slot, name: sk.name, mode: craftMode(sk), picked: [] }; this.mergeNote = ''; this.renderPets(); };
+      if (sk.field === 2 && (sk.id === 200 || sk.id === 201)) {
+        const id = sk.id;
+        t.onclick = () => this.showCraft(id, this.petNo);
+      } else if (isCraftSkill(sk)) t.onclick = () => { this.merge = { pet: this.petNo, skill: sk.slot, name: sk.name, mode: craftMode(sk), picked: [] }; this.mergeNote = ''; this.renderPets(); };
     });
     k.btn(26180, 26181, 40, 322, '上一只', '上一只宠物', () => this.stepPet(-1));
     k.btn(26182, 26183, 84, 322, '下一只', '下一只宠物', () => this.stepPet(1));
@@ -1484,7 +1491,9 @@ export class Panels {
         // 加工、料理、镶宝石这类平时用的技能（场合 2）：点了选道具合成/镶嵌
         if (isCraftSkill(k)) {
           const b = el('button', 'use', `用${k.name}`);
-          b.onclick = () => { this.merge = { pet: no, skill: k.slot, name: k.name, mode: craftMode(k), picked: [] }; this.mergeNote = ''; this.renderPets(); };
+          b.onclick = () => {
+            if (k.id === 200 || k.id === 201) return this.showCraft(k.id, no);
+            this.merge = { pet: no, skill: k.slot, name: k.name, mode: craftMode(k), picked: [] }; this.mergeNote = ''; this.renderPets(); };
           sk.append(b);
         }
       }
@@ -1588,7 +1597,37 @@ export class Panels {
     setTimeout(() => { input.focus(); input.select(); });
   }
 
-  /** 宠物加工/料理/镶宝石：加工选 2 样以上道具合成；镶宝石选 1 件精工装备和 1~3 颗宝石（pet_skill.c PETSKILL_Inslay） */
+  private craft?: ReturnType<typeof openCraft>;
+  craftFloor = (fl:number) => String(fl);
+  craftGo = (_fl:number, _x:number, _y:number, _label:string) => {};
+  canCraft = (_owner:StatusStore) => false;
+  closeCraft() { this.craft?.close(); this.craft = undefined; }
+  private craftButtons() {
+    return ([200,201] as const).map(id => {
+      const b = el('button', 'noskin craft-open', id === 200 ? '加工' : '料理');
+      b.onclick = () => this.showCraft(id);
+      return b;
+    });
+  }
+  private showCraft(skill:Skill, pet = -1) {
+    this.closeCraft();
+    const owner = this.status;
+    this.craft = openCraft(owner, skill, pet, {
+      icon:iconUrl, floor:this.craftFloor,
+      go:(fl,x,y,label) => {
+        if (this.inventoryOpen) this.toggleItems();
+        if (!this.petBox.hidden) this.togglePets();
+        this.craftGo(fl,x,y,label);
+      },
+      send:(no,slot,data) => {
+        if (owner !== this.status || !this.canCraft(owner)) return false;
+        this.onPetSkill(no,slot,data);
+        return true;
+      },
+    });
+  }
+
+  /** 修复和镶嵌保留技能窗的专用选料规则。 */
   onPetSkill: (pet: number, skill: number, data: string) => void = () => {};
   private merge: { pet: number; skill: number; name: string; mode: CraftMode; picked: number[] } | null = null;
   private mergeNote = '';
@@ -1645,7 +1684,9 @@ export class Panels {
     return wrap;
   }
   /** 服务端回了 PS：成功就对比道具栏，说出用掉了什么、做出了什么/镶嵌了哪件装备 */
-  petSkillResult(ok: number) {
+  petSkillResult(ok: number, no: number, slot: number, from = 'self') {
+    if (from !== this.viewing) return;
+    if (this.craft?.win.open) this.craft.result(ok,no,slot);
     const before = this.mergeBefore;
     this.mergeBefore = null;
     if (!before) return;

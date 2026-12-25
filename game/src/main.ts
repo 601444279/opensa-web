@@ -5,6 +5,7 @@ import { loadPetBase } from './ui/petgrowth.ts';
 import { selectRole, skey } from './store.ts';
 import { linkProfile, watchProfile } from './profile_sync.ts';
 import './ui/errors.ts';   // 最先装上：页面报错只写进浏览器控制台（M4-7）
+import './ui/craft.css';
 import './ui/skin.css';    // 方向 D 正式界面（M6）
 import './ui/quest.css';
 import './ui/mobile.css';  // 手机触屏（12-17）
@@ -314,7 +315,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       if (skillShop?.isOpen) skillShop.onStatus(k);
       if (tradeUI?.isOpen && (k === 'I' || k === 'K' || k === 'P')) tradeUI.render();
     },
-    onPetSkillResult: (ok) => { battleLog.push(`PS< ${ok}`); panels?.petSkillResult(ok); },
+    onPetSkillResult: (ok,no,slot) => { battleLog.push(`PS< ${ok}`); panels?.petSkillResult(ok,no,slot); },
     onEncounterResult: (r, field) => {
       // 连续挂机只保留最近的调试报文，游戏内战斗记录、聊天和存档各自独立。
       if (battleLog.length > 2000) battleLog.splice(0, battleLog.length - 1000);
@@ -323,7 +324,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       battleKind.fromOwner(r);
       if (r > 0) {
         returning = new Set(companionMgrs.filter(m => m.state.inParty));
-        autoCatch.resetTries(); market.close(); world.frozen = true; world.stopWalking(); world.clearOthers(); battle.start(field, world.miniInfo()?.floor); eachCm((m) => m.setOwnerInBattle(true)); } else world.frozen = false;
+        autoCatch.resetTries(); panels?.closeCraft(); market.close(); world.frozen = true; world.stopWalking(); world.clearOthers(); battle.start(field, world.miniInfo()?.floor); eachCm((m) => m.setOwnerInBattle(true)); } else world.frozen = false;
     },
     onBattle: (line) => {
       battleLog.push(line);
@@ -507,6 +508,14 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   panels.onPetState = (no, st) => act().petState(no, st);
   panels.onRenamePet = (no, name) => act().renamePet(no, name);
   panels.onSetTitle = (title) => session.setOwnTitle(title);
+  panels.craftFloor = fl => world.floorName(fl);
+  panels.craftGo = (fl,x,y,label) => {
+    pendingAutoIdle = false;
+    if (idle.on) idle.stop('');
+    void world.navigateTo(fl,x,y,label);
+  };
+  panels.canCraft = owner => active() && act().status === owner &&
+    (owner === session.status || !cmOf(panels!.viewing)?.state.inBattle);
   panels.onPetSkill = (pet, skill, data) => { battleLog.push(`PS> ${pet}|${skill}|${data}`); act().petSkill(pet, skill, data); };
   panels.battleMount = s => {
     if (!battle.active) return undefined;
@@ -997,6 +1006,7 @@ async function enterGame(charName: string, face = 0) {
         panels?.renderMembers();
         checkReturning(cm);
       },
+      onCompCraft: (ok,no,slot) => panels?.petSkillResult(ok,no,slot,cm.id),
       onCompStatus: (k) => { skillShop?.onStatus(k, cm.id); panels?.render(k, cm.id); if (k === 'I' || k === 'N' || k === 'K') questUI?.refresh(); if (k === 'K' && cm.session) pokedexWin?.recordPets(cm.session.status.pets); },   // 伙伴的宠物也记进图鉴
       onTip: (msg) => showBottomLine(msg),
     }, idx);
@@ -1023,6 +1033,7 @@ const disconnectBox = $('disconnect');
  *  field.cpp disconnectServer）：背景音乐淡出，画面往下掉走（越掉越快），正中一个无标题小窗
  *  “与服务器切断连线 / 回到开头画面 / 确定”，点“确定”回到输账号密码的画面。原版没有自动重连。 */
 function onDisconnect() {
+  panels?.closeCraft();
   shrine.reset();
   travel.close();
   idle.stop('');

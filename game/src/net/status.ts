@@ -84,6 +84,7 @@ export const GOLD_MAX = 100_000_000;
 
 export class StatusStore {
   player: Partial<PlayerStatus> = {};
+  dishes = new Set<number>();
   items: (Item | null)[] = [];
   petGear: (Item | null)[][] = [[], [], [], [], []];
   pets: (Pet | null)[] = [null, null, null, null, null];
@@ -116,6 +117,10 @@ export class StatusStore {
 
   /** 处理一条 S 消息，返回变化的种类（'P' / 'I' / 'K'），不认识的返回 '' */
   apply(s: string): string {
+    if (s === 'DISH' || s.startsWith('DISH|')) {
+      this.dishes = new Set(s.split('|').slice(1).map(Number));
+      return 'DISH';
+    }
     const kind = s[0];
     const body = s.slice(1);
     if (kind === 'P') {
