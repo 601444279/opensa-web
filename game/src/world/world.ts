@@ -889,13 +889,17 @@ export class World {
     });
     window.addEventListener('pointerup', e => this.endHoldWalk(e.pointerId));
     window.addEventListener('pointercancel', e => this.endHoldWalk(e.pointerId));
+    this.app.canvas.addEventListener('contextmenu', e => e.preventDefault());
     this.app.stage.on('pointerdown', e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) {
+        if (e.button === 2) this.turnToGround(e.global);
+        return;
+      }
       if (phone.matches && e.pointerType === 'touch') {
         fingers.set(e.pointerId, e.global.clone());
         if (fingers.size === 2) pinch = distance() / factor;
         return;
       }
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
       this.endHoldWalk();
       if (this.handleTap(e.global) && e.pointerType !== 'touch' && e.button === 0) {
         this.beginHoldWalk(e.pointerId, e.global.x, e.global.y);
@@ -1168,6 +1172,35 @@ export class World {
   private resetPartySpread() {
     this.partyTail = [];
     for (const id of this.party) this.actors.get(id)?.spread(0, 0, Infinity);
+  }
+
+  private groundAt(point: { x: number; y: number }) {
+    if (!this.self || this.switching || this.frozen) return false;
+    const { cx, cy } = this.tileAt(point);
+    return this.hasGround(cx, cy) && !this.actorAt(point.x, point.y);
+  }
+
+  isGroundDrop(e: DragEvent) {
+    const canvas = this.app.canvas;
+    if (e.target !== canvas) return false;
+    const r = canvas.getBoundingClientRect();
+    return this.groundAt({ x: (e.clientX - r.left) * this.app.screen.width / r.width,
+      y: (e.clientY - r.top) * this.app.screen.height / r.height });
+  }
+
+  private turnToGround(point: { x: number; y: number }) {
+    const me = this.self;
+    if (!me || !this.groundAt(point)) return;
+    const p = this.scene.toLocal(point), origin = iso(me.gx, me.gy);
+    const dx = p.x - origin.x, dy = p.y - origin.y;
+    if (!dx && !dy) return;
+    // 屏幕正右对应 3，每 45 度一个方向。
+    const dir = (Math.round(Math.atan2(dy, dx) * 4 / Math.PI) + 3) & 7;
+    this.onUserMove();
+    this.navCancel();
+    this.stopWalking();
+    me.face(dir);
+    this.onTurn(dir);
   }
 
   private hasGround(x: number, y: number) {

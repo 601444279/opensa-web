@@ -541,7 +541,11 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   panels.onDropPet = (member, no) => {
     (member === 'self' ? session : cmOf(member)?.session)?.dropPet(no);
   };
-  panels.onDropItem = (slot) => { act().dropItem(slot); };
+  panels.isGroundDrop = e => active() && world.isGroundDrop(e);
+  panels.onDropItem = (slot, owner) => {
+    const source = act();
+    if (active() && source.status === owner) source.dropItem(slot);
+  };
   // 12-16 老板：一键整理背包，连伙伴身上的一起（ui/bag_clean.ts）
   panels.onPileBag = () => {
     session.talk('@bagpile');

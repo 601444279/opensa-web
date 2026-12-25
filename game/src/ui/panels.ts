@@ -592,6 +592,10 @@ export class Panels {
         });
         if (it.pile > 1) c.append(pos(el('span', 'sv pile', String(it.pile)), 34, 18, 20));
         c.title = it.name;
+        if (slot >= EQUIP_SLOTS) {
+          c.draggable = true;
+          c.ondragstart = e => this.dragItem(e, c, it);
+        }
         const petItem = worn || petGearSlot(it) >= 0;
         c.onclick = e => {
           // 选中后格子会重建，Firefox 不会在新节点上派发 dblclick。
@@ -827,25 +831,51 @@ export class Panels {
     };
     box.append(b);
   }
-  /** 道具窗的「丢弃」：丢在脚下（原版把道具拖出窗口丢），先问一句；装备着的先卸下才能丢 */
+  /** 道具窗的「丢弃」：丢在附近（原版把道具拖出窗口丢），先问一句；装备着的先卸下才能丢 */
   private dropItemBtn(box: HTMLElement, slot: number, name: string) {
     const b = imgButton(99111, null, 136, 421, 'abs', '丢弃', '', () => {}) as HTMLButtonElement;
     const item = this.status.items[slot];
     const vanish = vanishesOnDrop(name);
-    b.title = vanish ? '丢弃后会消失' : `把「${name}」丢在脚下（丢了别人也能捡）`;
+    b.title = vanish ? '丢弃后会消失' : `把「${name}」丢在附近（丢了别人也能捡）`;
     if (slot < EQUIP_SLOTS) { b.disabled = true; b.title = '装备着的先双击卸下才能丢'; }
     b.onclick = (e) => {
       e.stopPropagation();
       if (b.disabled) return;
-      this.lastXY = [e.clientX, e.clientY];
-      const question = vanish ? `丢弃 1 个「${name}」？丢弃后会消失。` : `把「${name}」丢在地上？`;
-      this.popPick(question, [['丢掉', () => {
-        if (item && this.status.items[slot] === item) this.onDropItem(slot);
-      }], ['算了', () => {}]]);
+      if (item) this.confirmDrop(item, e);
     };
     box.append(b);
   }
-  onDropItem: (slot: number) => void = () => {};
+  isGroundDrop: (e: DragEvent) => boolean = () => false;
+  private dragItem(e: DragEvent, cell: HTMLElement, item: Item) {
+    if (!e.dataTransfer || e.button !== 0) { e.preventDefault(); return; }
+    this.lastItemClick = undefined;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('application/x-bag-slot', String(item.slot));
+    const drag = new AbortController();
+    const { signal } = drag;
+    cell.addEventListener('dragend', () => drag.abort(), { signal });
+    window.addEventListener('dragover', ev => {
+      if (this.isGroundDrop(ev)) ev.preventDefault();
+    }, { signal });
+    window.addEventListener('drop', ev => {
+      drag.abort();
+      if (!cell.isConnected || !this.isGroundDrop(ev)) return;
+      ev.preventDefault();
+      this.confirmDrop(item, ev);
+    }, { signal });
+  }
+  private confirmDrop(item: Item, e: MouseEvent) {
+    const owner = this.status, { slot, name } = item;
+    const valid = () => this.inventoryOpen && slot >= EQUIP_SLOTS && this.status === owner && owner.items[slot] === item;
+    if (!valid()) return;
+    this.lastXY = [e.clientX, e.clientY];
+    const question = vanishesOnDrop(name) ? `丢弃 1 个「${name}」？丢弃后会消失。` : `把「${name}」丢在附近？`;
+    const pop = this.popPick(question, [['丢掉', () => {
+      if (valid()) this.onDropItem(slot, owner);
+    }], ['算了', () => {}]]);
+    pop.dataset.dropConfirm = '1';
+  }
+  onDropItem: (slot: number, owner: StatusStore) => void = () => {};
   onCleanBag: () => void = () => {};
   /** 鼠标旁边弹一列名字选（跟选道具使用对象同一种小窗） */
   private popPick(title: string, opts: [string, () => void][]) {
@@ -898,7 +928,11 @@ export class Panels {
   private dismissTarget?: () => void;
   private refreshBag?: () => void;
   private mountPopup(pop: HTMLDivElement) {
-    const outside = (e: PointerEvent) => { if (!pop.contains(e.target as Node)) this.closePopup(); };
+    const outside = (e: PointerEvent) => {
+      if (pop.contains(e.target as Node)) return;
+      if (pop.dataset.dropConfirm && e.target instanceof HTMLCanvasElement) e.stopPropagation();
+      this.closePopup();
+    };
     pop.dataset.popup = '1';
     pop.addEventListener('dismiss', () => this.closePopup());
     window.addEventListener('pointerdown', outside, true);
