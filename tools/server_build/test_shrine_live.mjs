@@ -1,0 +1,55 @@
+// python3 tools/server_build/test_session.py node --experimental-strip-types tools/server_build/test_shrine_live.mjs
+// Only change the fresh test character between sessions. Remove prizes before the next case.
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+if(process.env.SA_GATEWAY_PORT!=='5275'||process.env.SA_RUN_DIR!==process.cwd()+'/upstream/_run_test')throw Error('test only');
+globalThis.window=globalThis;globalThis.location={port:'5280',hostname:'127.0.0.1'};
+const {Session}=await import(process.cwd()+'/game/src/net/session.ts');
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+const root=process.env.SA_RUN_DIR+'/saac/char/';
+const id='s'+String(Date.now()).slice(-9),pwd=crypto.randomUUID().slice(0,10);
+let s,w,chat=[],f;
+async function open(){
+ chat=[];w=null;s=new Session({onChat:c=>chat.push(c.text),onWindow:m=>{if(m.seqno>0)w=m}});
+ await s.enter('ws://127.0.0.1:5275',id,pwd,id);await delay(480)
+}
+async function close(){s.close();await delay(1250)}
+function get(k){return fs.readFileSync(f,'latin1').split('\\n').find(v=>v.startsWith(k+'='))?.split('=')[1]}
+async function setup(trn,lv,check,item=29103,more={}){
+ let a=fs.readFileSync(f,'latin1').split('\\n').filter(v=>!/^(item\d+|pet[1-4])=/.test(v))
+ for(let [k,v] of Object.entries({fl:1000,x:check?110:62,y:check?29:93,lv,trn,circuitday:0,gamblenums:200,shrinecard:0,shrinepoints:0,shrinetasks:0,...more})){
+  let j=a.findIndex(u=>u.startsWith(k+'='));assert(j>0,k);a[j]=k+'='+v
+ }
+ if(more.fl===32021){
+  a=a.map(v=>v.startsWith('pet0=')?v.replace(/\\zdmswc:\d+/,'\\zdmswc:693'):v)
+ }
+ if(item===-1){for(let k=9;k<53;k++)a.splice(a.findIndex(v=>v.startsWith('pet0=')),0,'item'+k+'=id=1514');}
+ else if(item)a.splice(a.findIndex(v=>v.startsWith('pet0=')),0,'item9=id='+item+'\\zupin=5')
+ fs.writeFileSync(f,a.join('\\n'),'latin1');
+ await open(); console.log('login',trn,lv,s.pos, s.status.items.filter(Boolean).map(x=>[x.name,x.pile]).slice(0,3))
+ for(let i of [0,1,2,3,4,5,6,7]){s.turn(i);await delay(160);s.talk("hi");await delay(320);if(w||chat.some(x=>x.includes('签到成功'))) {console.log('dir',i);break}}
+ console.log('menu',w?.seqno,w?.text,chat.filter(x=>x.includes('签到')))
+}
+async function reply(choice){const a=w;w=null;s.windowReply(a,choice?0:1,choice||'');await delay(300);console.log('reply',w?.seqno,w?.text);assert(w)}
+try{
+ await open();await close()
+ f=root+fs.readdirSync(root,{recursive:true}).find(x=>x.endsWith('/'+id+'.0.char'));assert(fs.existsSync(f))
+ await setup(0,100,false,0,{fl:32021,x:31,y:29,evt2:17792,evt3:1,skup:0,slt:-1,shrinecard:22021,shrinepoints:34032})
+ await reply('1');assert.equal(w.buttons,32)
+ s.windowReply(w,32,'');await delay(350);console.log('confirm',w.text);assert.match(w.text,/确定转生/)
+ s.windowReply(w,1,'');await delay(700);console.log('rebirth',w.text,chat.filter(x=>x.includes('积分')));await close()
+ assert.equal(+get('trn'),1);assert.equal(+get('gamblenums'),400);assert(+get('shrinetasks')&1);assert.equal(+get('shrinecard'),22021);assert.equal(+get('shrinepoints'),34032)
+ await setup(1,50,false,-1,{shrinepoints:299499})
+ await reply('2');assert.match(w.text,/已抽1次，扣20积分/);await close();assert.equal(+get('gamblenums'),180)
+ await setup(1,49,false,29101)
+ assert(w?.seqno===28750);await reply('3');assert.match(w.text,/没有当前转数/);await close()
+ await setup(1,50,false,29101);await reply('3');assert.match(w.text,/使用了1张/);await close()
+ await setup(2,100,false,29103,{shrinecard:299499,shrinepoints:490})
+ await reply('3');assert.match(w.text,/极品/);await reply();await reply('4');assert.match(w.text,/换高级补给/);await reply('1');assert.match(w.text,/稀有|极品/);await reply();await reply('2');assert.match(w.text,/积分不足/);await close()
+ assert.equal(+get('shrinecard'),0);assert.equal(+get('gamblenums'),180)
+ await setup(0,30,false,29103);await reply('2');assert.match(w.text,/已抽/);await close()
+ await setup(6,120,false,29103);assert.match(w.text,/40%/);await reply('3');assert.match(w.text,/使用了1张/);await close()
+ for(const [t,v] of [[0,60],[1,80],[2,80],[3,100],[4,100],[5,120],[6,80]]){
+ await setup(t,99,true,0);assert(chat.some(x=>x.includes('获得'+v+'积分')));s.turn(0);await delay(250);s.talk("hi");await delay(320);assert(chat.some(x=>x.includes('今天已签到')));await close();assert.equal(+get('gamblenums'),200+v)}
+ console.log('PASS')
+}finally{s?.close()}

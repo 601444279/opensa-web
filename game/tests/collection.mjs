@@ -28,7 +28,7 @@ test('统一积分池调整转数并保留收集位，不混入图鉴奖励', ()
   const ids = patch.match(/static const int ids\[\] = \{([^}]+)\}/)[1].match(/\d+/g).map(Number);
   assert.deepEqual(circuitIds, ids);
   assert.deepEqual(new Set(group(empty(6), '神社积分抽奖').pets.map(p => p.no)), new Set(ids));
-  assert.deepEqual([0,1,2,3,4,5,6].map(t => group(empty(t), '神社积分抽奖').pets.length), [8,15,18,20,25,29,31]);
+  assert.deepEqual([0,1,2,3,4,5,6].map(t => group(empty(t), '神社积分抽奖').pets.length), [7,15,18,20,25,29,31]);
   const rewards = group(empty(6), '图鉴奖励').pets;
   for (const n of [1182,1177,150]) assert.ok(!rewards.some(p => p.no === n));
   for (const n of [119,117,120]) assert.ok(rewards.some(p => p.no === n && p.zones.length));

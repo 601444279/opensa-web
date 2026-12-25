@@ -587,7 +587,8 @@ export class PokedexWindow {
     detail.replaceChildren(el('b', 'px-sec-t', current.name + ' · ' + (current.missing.length ? '还缺 ' + current.missing.length + ' 种' : current.status)));
     if (current.name === '来吉卡') {
       const state = this.circuit?.cardState;
-      detail.append(el('div', 'px-grow', '普通抽取七成宠物、三成装备，各留一个空位。装备不重置宠物保底。' + (this.getTrans() ? '抽到宠物时，通用卡本转 70%、往转 30%。' : '零转宠物只抽本转。') +
+      if (this.getTrans() < 6) detail.append(el('div', 'px-grow', '通用卡含补给、宠物和装备。按转数与等级开放，10抽至少非日用、50抽至少稀有、300抽极品。各留一个空宠位和背包位。'));
+      else detail.append(el('div', 'px-grow', '普通抽取七成宠物、三成装备，各留一个空位。装备不重置宠物保底。' + (this.getTrans() ? '抽到宠物时，通用卡本转 70%、往转 30%。' : '零转宠物只抽本转。') +
         '本角色连重 4 次，有缺宠时下张优先补本转。' +
         (state == null ? '' : '已连重 ' + ((state >> 9) & 7) + ' 次。')));
       if (this.getTrans() >= 6 && state != null && !(state & 4096))
@@ -597,7 +598,7 @@ export class PokedexWindow {
       detail.append(el('div', 'px-grow', '按转数统计，同种只算一次。任务、道具和等级条件见各途径。'));
       if (!this.circuit?.village) detail.append(el('div', 'px-muted', '出生村未同步，前四转轮换赠宠暂不计入。'));
     }
-    if (pointsPool) detail.append(el('div', 'px-grow', '萨村签到领积分，到神社（62,92）20分一抽。按本角色记录补缺，最多5抽获得新宠或新装备，直到当前转数集齐。'));
+    if (pointsPool) detail.append(el('div', 'px-grow', this.getTrans() < 6 ? '神社（62,92）20积分一抽，和通用卡分开保底。进度见神社。' : '萨村签到领积分，到神社（62,92）20分一抽。按本角色记录补缺，最多5抽获得新宠或新装备，直到当前转数集齐。'));
     const added = new Set(current.added);
     for (const p of [...added, ...current.missing.filter(p => !added.has(p))]) {
       const routes = current.open.filter(r => r.pet === p);

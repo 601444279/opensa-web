@@ -177,7 +177,7 @@ def add_items(data: Path, rid):
 
     new = []
     for s, ts in CARDS:
-        new.append(item(plain, CARD[s], f'来吉卡（{s}）', '萨姆吉尔村神社抽宠或装备。宠物连重四次保底。', gfx=card_icon))
+        new.append(item(plain, CARD[s], f'来吉卡（{s}）', '萨村神社兑换。旧系列卡按转数与等级抽本系列宠或装备。', gfx=card_icon))
     for iid, name, _, ps in LOTS:
         new.append(item(plain, iid, name, '拿到萨姆吉尔村神社交换所换一只宠', gfx=sign[17]))
     new.append(item(plain, LOT0, '长毛象签·没中', '没中，这张没用，直接丢掉就行。下次运气会更好', gfx=sign[17]))
@@ -201,6 +201,9 @@ def add_enemies(data: Path, rid, info):
     lines = rd(p)
     existing = {c[3].strip() for c in (line.split(',') for line in lines) if len(c) > 3}
     new = [enemy_line(info[t][0], e, t, 1, 1, True) for t, e in rid.items()]
+    # 飞龙蛋原任务仍给20级布洛多多，神社补抽固定1级。
+    if 1042 in info:
+        new.append(enemy_line(info[1042][0], 15484, 1042, 1, 1, True))
     for k, (t, n, _, lv) in enumerate(TRIALS):
         new.append(enemy_line(f'试炼的{n}', BOSS0 + k, t, lv, lv, False, boss=True))
     new = [line for line in new if line.split(',')[3] not in existing]
@@ -224,7 +227,7 @@ def add_drops(data: Path):
     # 旧卡沿用各自宠池，装备池共用。覆盖旧运行目录已有的卡面说明。
     items = data / 'itemset6.txt'
     lines = rd(items)
-    description = '萨姆吉尔村神社抽宠或装备。宠物连重四次保底。'
+    description = '萨村神社兑换。旧系列卡按转数与等级抽本系列宠或装备。'
     legacy = {str(v) for v in CARD.values()}
     for i, line in enumerate(lines):
         c = line.split(',')
@@ -244,7 +247,7 @@ def add_drops(data: Path):
             lines.pop()
         i = len(lines)
         lines.extend(['', ''])
-    c[2] = description
+    c[2] = '萨村神社抽补给、宠物或装备。零至五转保底10、50、300抽。'
     lines[i] = ','.join(c)
     wr(items, lines)
     p = data / 'enemy1.txt'
@@ -399,7 +402,7 @@ EXCHANGE_HEAD = '''###########################################################
 # 长毛象神社交换所：签换宠、来吉卡混抽（12-17，tools/server_build/official_gifts.py 生成）
 ###########################################################
 
-NomalMainMsg:来吉卡七成宠、三成装备。同类卡宠物连重四次保底补缺。二等签一转、一等签四转起，五转起可换部分狗年兽，布鲁多基六转起。
+NomalMainMsg:零至五转通用卡抽补给、宠物或装备，六转七成宠三成装备。二等签一转、一等签四转起，五转起可换部分狗年兽，布鲁多基六转起。
 '''
 
 EXCHANGE_ONE = '''
@@ -427,7 +430,7 @@ EXCHANGE_NONE = '''
 EventNo:-1
 TYPE:MESSAGE
 EVENT:LV>0
-NomalWindowMsg:\\n\\n　　来吉卡七成宠、三成装备。同类卡宠物连重四次保底补缺。二等签一转、一等签四转起，五转起可换部分狗年兽，布鲁多基六转起。\\n萨村（110,28）签到领积分，神社20分一抽。同等签连续重复两次，下次必出未集齐的宠。野外怪偶尔掉通用卡。
+NomalWindowMsg:\\n\\n　　零至五转通用卡抽补给、宠物或装备，六转七成宠三成装备。二等签一转、一等签四转起，五转起可换部分狗年兽，布鲁多基六转起。\\n萨村（110,28）签到领积分，神社20分一抽。同等签连续重复两次，下次必出未集齐的宠。野外怪偶尔掉通用卡。
 EventEnd
 '''
 
@@ -508,7 +511,7 @@ def add_npcs(data: Path, rid, info):
                 older = sum(w for t, w in available if unlock(t) < level)
                 draw = f'CardDraw:{item - CARD["初代"]},{level},{older}\n'
             blocks.append(EXCHANGE_ONE.format(item=item, name=name, gate=gate, pets=pets(available),
-                                              draw=draw, action='换一只宠物' if tier else '抽宠物（七成）或装备（三成）',
+                                              draw=draw, action='换一只宠物' if tier else '抽奖',
                                               space='请留一个空宠位' if tier else '请各留一格背包和宠位'))
         return ''.join(blocks)
 
