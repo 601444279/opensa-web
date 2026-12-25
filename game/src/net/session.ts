@@ -613,6 +613,10 @@ export class Session {
     return this.moveReply(`@${pet ? 'passpet' : 'passitem'} ${from} ${to} ${slot}`);
   }
 
+  sortPets(from: number, slot: number, pet: number, to: number, dest: number, other: number) {
+    return this.moveReply(`@petsort ${from} ${slot} ${pet} ${to} ${dest} ${other}`);
+  }
+
   private moveReply(command: string): Promise<string> {
     if (this.gvWait) return Promise.resolve('no busy');
     return new Promise((res) => {

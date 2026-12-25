@@ -546,6 +546,21 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     if (!sender || !recipient) return;
     void (kind === 'pet' ? sender.takePet(slot, recipient) : sender.takeItem(slot, false, recipient)).then(say);
   };
+  panels.onSortPets = async (from, slot, pet, to, dest, other) => {
+    if (!active()) return '战斗结束后才能整理宠物。';
+    const objectId = (id: string) => id === 'self' ? -1 :
+      ownerSession.status.party.find(m => m && m.name === cmOf(id)?.state.charName)?.id;
+    const a = objectId(from), b = objectId(to);
+    if (a == null || b == null) return '请让伙伴先入队。';
+    const reply = await ownerSession.sortPets(a, slot, pet, b, dest, other);
+    if (reply === 'ok sort') return '';
+    const errors: Record<string, string> = {
+      'no ride': '请先下骑。', 'no mail': '邮件中的宠物不能移动。',
+      'no battle': '跨角色转交前，请先换下出战宠物。',
+      'no busy': '正在转交，请稍候。', 'no timeout': '未收到结果，请先检查宠物位置。',
+    };
+    return errors[reply] ?? '队伍或宠物状态已变化，请重新选择。';
+  };
   panels.onGivePet = (no, to) => { void cmOf(to)?.givePet(no).then(say); };
   panels.onDropPet = (member, no) => {
     (member === 'self' ? session : cmOf(member)?.session)?.dropPet(no);

@@ -1,0 +1,66 @@
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -980,6 +980,63 @@
+     return;
+   }
+ 
++  // Validate both ends before changing either slot. -1 denotes the caller.
++  if (!strncmp(messageeraseescape, "@petsort ", 9)) {
++    int obj[2], slot[2], expected[2], owner[2], pet[2], state[2], battle = -1;
++    const char *reply = "@GV no changed";
++    if (sscanf(messageeraseescape + 9, "%d %d %d %d %d %d",
++               &obj[0], &slot[0], &expected[0], &obj[1], &slot[1], &expected[1]) != 6 ||
++        CHAR_getWorkInt(index, CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_NONE ||
++        CHAR_getWorkInt(index, CHAR_WORKTRADEMODE) != CHAR_TRADE_FREE) goto sortDone;
++    for (int i = 0; i < 2; i++) {
++      if (slot[i] < 0 || slot[i] >= CHAR_MAXPETHAVE) goto sortDone;
++      owner[i] = obj[i] == -1 ? index : -1;
++      for (int j = 1; owner[i] < 0 && j < CHAR_PARTYMAX; j++) {
++        int p = questOwner(index, j * CHAR_MAXPETHAVE);
++        if (p >= 0 && CHAR_getWorkInt(p, CHAR_WORKOBJINDEX) == obj[i]) owner[i] = p;
++      }
++      int p = owner[i], s = slot[i];
++      if (p < 0) goto sortDone;
++      pet[i] = CHAR_getCharPet(p, s);
++      if (!CHAR_CHECKINDEX(pet[i])) {
++        if (!i || pet[i] != -1 || expected[i] != -1) goto sortDone;
++      } else if (CHAR_getInt(pet[i], CHAR_PETID) != expected[i] ||
++                 CHAR_getWorkInt(pet[i], CHAR_WORKPLAYERINDEX) != p ||
++                 CHAR_getInt(pet[i], CHAR_MAILMODE) != CHAR_PETMAIL_NONE) goto sortDone;
++      state[i] = CHAR_getWorkInt(p, CHAR_WORK_PET0_STAT + s);
++      if (CHAR_getInt(p, CHAR_RIDEPET) == s) { reply = "@GV no ride"; goto sortDone; }
++      if (state[i] == PET_STAT_MAIL) { reply = "@GV no mail"; goto sortDone; }
++      if (CHAR_getInt(p, CHAR_DEFAULTPET) == s) battle = i;
++    }
++    if (pet[0] == pet[1]) goto sortDone;
++    int transfer = owner[0] != owner[1];
++    if (transfer && battle >= 0) { reply = "@GV no battle"; goto sortDone; }
++    for (int i = 0; i < 2; i++) {
++      int p = owner[i], s = slot[i], incoming = pet[1-i];
++      CHAR_setCharPet(p, s, incoming);
++      CHAR_setWorkInt(p, CHAR_WORK_PET0_STAT + s, transfer ? PET_STAT_NONE : state[1-i]);
++      if (transfer && incoming >= 0) {
++        CHAR_setWorkInt(incoming, CHAR_WORKPLAYERINDEX, p);
++        CHAR_setChar(incoming, CHAR_OWNERCDKEY, CHAR_getChar(p, CHAR_CDKEY));
++        CHAR_setChar(incoming, CHAR_OWNERCHARANAME, CHAR_getChar(p, CHAR_NAME));
++        CHAR_complianceParameter(incoming);
++      }
++    }
++    if (battle >= 0) CHAR_setInt(owner[0], CHAR_DEFAULTPET, slot[1-battle]);
++    for (int i = 0; i < 2; i++) {
++      int p = owner[i], s = slot[i];
++      char buf[16];
++      snprintf(buf, sizeof buf, "K%d", s); CHAR_sendStatusString(p, buf);
++      snprintf(buf, sizeof buf, "W%d", s); CHAR_sendStatusString(p, buf);
++      GmsvServer_PETS_send(getfdFromCharaIndex(p), s, CHAR_getWorkInt(p, CHAR_WORK_PET0_STAT + s));
++    }
++    if (battle >= 0) GmsvServer_KS_send(getfdFromCharaIndex(owner[0]), slot[1-battle], 1);
++    reply = "@GV ok sort";
++sortDone:
++    CHAR_talkToCli(index, -1, reply, CHAR_COLORWHITE);
++    return;
++  }
++
+   // Resolve both AI partners by live object ID, never via the leader's bag.
+   int passingPet = strncmp(messageeraseescape, "@passpet ", 9) == 0;
+   int passingItem = strncmp(messageeraseescape, "@passitem ", 10) == 0;

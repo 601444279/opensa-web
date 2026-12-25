@@ -193,6 +193,7 @@ export class Panels {
   /** 把自己身上的道具/宠物交给某个伙伴，从伙伴身上收回 */
   onGiveItem: (slot: number, to: string) => void = () => {};
   onTakeItem: (from: string, slot: number) => void = () => {};
+  onSortPets: (from: string, slot: number, pet: number, to: string, dest: number, other: number) => Promise<string> = async () => '当前不能整理宠物。';
   onGivePet: (no: number, to: string) => void = () => {};
   onTakePet: (from: string, no: number) => void = () => {};
   companionPetTransHint: (id: string) => string = () => '';
@@ -1247,6 +1248,8 @@ export class Panels {
     if (key === this.teamKey) return;
     this.teamKey = key;
     const grid = this.petTeam;
+    let drag: { id: string; slot: number; pet: number } | undefined;
+    const clearTarget = () => grid.querySelector('.pt-target')?.classList.remove('pt-target');
     grid.style.setProperty('--owners', String(owners.length));
     grid.replaceChildren();
     for (const { id, name, status } of owners) {
@@ -1263,8 +1266,28 @@ export class Panels {
         const pet = status?.pets[slot];
         const cell = el('button', 'noskin pt-pet');
         grid.append(cell);
+        const expected = pet?.petId ?? -1;
+        cell.ondragover = e => {
+          if (!drag || !status || (drag.id === id && drag.slot === slot)) return;
+          e.preventDefault();
+          if (!cell.classList.contains('pt-target')) {
+            clearTarget();
+            cell.classList.add('pt-target');
+          }
+        };
+        cell.ondragleave = () => cell.classList.remove('pt-target');
+        cell.ondrop = async e => {
+          if (!drag || !status || (drag.id === id && drag.slot === slot)) return;
+          e.preventDefault();
+          const source = drag;
+          drag = undefined;
+          clearTarget();
+          const error = await this.onSortPets(source.id, source.slot, source.pet, id, slot, expected);
+          if (error) return showBottomLine(error);
+          if (!this.petBox.hidden) this.pickPet(id, slot);
+        };
         if (!pet) {
-          cell.disabled = true;
+          cell.tabIndex = -1;
           cell.setAttribute('aria-label', `${owner} 第${slot + 1}格 空`);
           continue;
         }
@@ -1276,6 +1299,15 @@ export class Panels {
         cell.title = `${owner} · ${title} Lv${pet.level} · ${grade?.name ?? '未评级'}`;
         cell.setAttribute('aria-label', cell.title);
         cell.setAttribute('aria-pressed', String(id === this.viewing && selected === slot));
+        cell.title += ' · 拖到空格移动，拖到另一只宠物上交换';
+        cell.draggable = expected >= 0;
+        cell.ondragstart = e => {
+          if (!e.dataTransfer || !grid.contains(cell)) return e.preventDefault();
+          drag = { id, slot, pet: expected };
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('application/x-pet-slot', String(slot));
+        };
+        cell.ondragend = () => { drag = undefined; clearTarget(); };
         cell.onclick = () => this.pickPet(id, slot);
       }
     }
