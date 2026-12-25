@@ -1,0 +1,45 @@
+--- a/server/gmsv/battle/battle_item.c
++++ b/server/gmsv/battle/battle_item.c
+@@ -52,7 +52,8 @@
+     int intfun;
+   };
+   struct tagImprecate ImList[3] = {
+-      {"咒", BD_KIND_CURSE}, {"恩", BD_KIND_BESTOW}, {"祝", BD_KIND_WISHES}};
++      {"\xD6\xE4", BD_KIND_CURSE}, {"\xB6\xF7", BD_KIND_BESTOW},
++      {"\xD7\xA3", BD_KIND_WISHES}}; // GBK: 咒、恩、祝
+ 
+   if (!CHAR_CHECKINDEX(char_index))
+     return;
+@@ -90,9 +91,7 @@
+       HealedEffect = SPR_hoshi;
+       BATTLE_ImprecateRecovery(battleindex, attackNo, toNo, kind, powers,
+                                rounds, SPR_item3, HealedEffect);
+-      CHAR_setItemIndex(char_index, haveitem_index, -1);
+-      CHAR_sendItemDataOne(char_index, haveitem_index);
+-      ITEM_endExistItemsOne(item_index);
++      BATTLE_ItemUseDelete(char_index, haveitem_index);
+       break;
+     }
+   }
+@@ -290,6 +289,13 @@
+     return;
+   BATTLE_MultiRecovery(battleindex, attackNo, toNo, kind, power, per, SPR_item3,
+                        HealedEffect);
++  // 双回复料理的气力和耐久独立结算，共用下方的一次扣物。
++  if (kind == BD_KIND_HP && (p = strstr(arg, "\xC6\xF8")) != NULL) {
++    int mp;
++    if (sscanf(p + 2, "%d", &mp) == 1 && mp > 0)
++      BATTLE_MultiRecovery(battleindex, attackNo, toNo, BD_KIND_MP, mp, 0,
++                           SPR_item3, SPR_heal);
++  }
+   {
+     LogItem(
+         CHAR_getChar(char_index, CHAR_NAME),
+@@ -370,6 +376,7 @@
+   // 由仿丢□正毛潸
+   arg = ITEM_getChar(item_index, ITEM_ARGUMENT);
+ 
++  if (!strcmp(arg, "\xC8\xAB")) status = 0; // 全：沿用净化精灵的异常清除范围
+   pszP = arg;
+   // 躲绊毛潸
+   for (; status == -1 && pszP[0] != 0; pszP++) {

@@ -753,6 +753,8 @@ def main(data_dir: str) -> None:
     print(f'任务对白修正：改了 {fix_quest_dialogue(data_dir)} 行')
 
     fix_delivery_quests(Path(data_dir))
+    import numeric_claims
+    numeric_claims.apply(data_dir)
 
 
 def fix_delivery_quests(data):

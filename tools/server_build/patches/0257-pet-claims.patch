@@ -1,0 +1,31 @@
+--- a/server/gmsv/battle/pet_skill.c
++++ b/server/gmsv/battle/pet_skill.c
+@@ -1585,7 +1585,7 @@
+     return FALSE;
+ 
+   strdef = CHAR_getWorkInt(char_index, CHAR_WORKFIXSTR);
+-  def = (atoi(buf1) / 100);
++  def = atoi(buf1) / 100.0f;
+   strdef = strdef - (int)(strdef * def);
+   CHAR_setWorkInt(char_index, CHAR_WORKATTACKPOWER, strdef);
+ 
+@@ -1612,7 +1612,7 @@
+       FALSE)
+     return FALSE;
+ 
+-  def = (float)(atoi(buf1) / 100);
++  def = atoi(buf1) / 100.0f;
+   strdef = CHAR_getWorkInt(char_index, CHAR_WORKFIXSTR);
+   strdef = strdef - (int)(strdef * def);
+   CHAR_setWorkInt(char_index, CHAR_WORKATTACKPOWER, strdef);
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -9303,7 +9303,7 @@
+           if (Battle_Attack_ReturnData_x.Battle_Attack_ReturnData ==
+                   BATTLE_RET_DODGE &&
+               COM == BATTLE_COM_S_RETRACE) {
+-            if (RAND(1, 100) < 80) { // 80%机率发动2次攻击
++            if (RAND(1, 100) <= 80) { // 80%机率发动2次攻击
+               // 攻+20%
+               CHAR_setWorkInt(
+                   BATTLE_No2Index(battle_index, attackNo), CHAR_WORKATTACKPOWER,
