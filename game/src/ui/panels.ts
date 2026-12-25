@@ -108,6 +108,10 @@ export function equipSlotOf(type: number, items: (Item | null)[]): number {
   return ({ 24: 5, 25: 6, 26: 7, 27: 8 } as Record<number, number>)[type] ?? -1;
 }
 
+/** 装备职业限制名（服务端 CHAR_gearProfession：1白狼 2法师 3追猎，0无限制） */
+export const GEAR_PROF_NAME = ['', '白狼勇士', '暗灵法师', '追猎者'];
+export const gearProfSuffix = (it: Item) => it.needProfession ? `（${GEAR_PROF_NAME[it.needProfession]}专属）` : '';
+
 /** 道具/宠物图标：图号先按"地图图素编号"换成图片编号（和静态 NPC 一样），再取图 */
 export async function iconUrl(no: number): Promise<string | null> {
   return (await iconInfo(no))?.url ?? null;
@@ -464,7 +468,7 @@ export class Panels {
     const suit = setInfo(it.name, this.status.items);
     if (!suit) return;
     const panel = el('aside', 'sk-win suit-info');
-    panel.append(el('b', 'suit-title', suit.title));
+    panel.append(el('b', 'suit-title', suit.title + gearProfSuffix(it)));
     for (const { part, gfx, owned } of suit.parts) {
       const row = el('div', owned ? 'owned' : 'missing');
       const icon = el('img');
@@ -489,10 +493,11 @@ export class Panels {
     info.push(`种类：${TYPE_NAMES[it.type] ?? `其他（${it.type}）`}${eqSlot >= 0 ? `，装在「${EQUIP_NAMES[eqSlot]}」` : ''}`);
     if (it.name2) info.push(`效果：${it.name2}`);
     if (it.level > 0) info.push(`${eqSlot >= 0 ? '装备' : '使用'}等级：${it.level} 级${(p.level ?? 0) < it.level ? `（你现在 ${p.level} 级，还不够）` : ''}`);
+    if (it.needProfession) info.push(`职业限制：${GEAR_PROF_NAME[it.needProfession]}专属${this.status.prof.cls === it.needProfession ? '' : '（你的职业装不上）'}`);
     if (eqSlot < 0 && FIELD_NAMES[it.field]) info.push(FIELD_NAMES[it.field]);
     if (it.durability) info.push(`耐久：${it.durability}`);
     if (it.pile > 1) info.push(`叠了 ${it.pile} 个`);
-    detail.replaceChildren(el('b', '', it.name), el('div', 'memo', it.memo || '（没有说明）'), el('div', 'facts', info.join('\n')));
+    detail.replaceChildren(el('b', '', it.name + gearProfSuffix(it)), el('div', 'memo', it.memo || '（没有说明）'), el('div', 'facts', info.join('\n')));
     const suit = this.suitPanel(it);
     if (suit) detail.append(suit);
     if (this.equipNote) detail.append(el('div', 'bonus', this.equipNote));
@@ -510,12 +515,13 @@ export class Panels {
     }
     if (eqSlot >= 0) {
       const tooLow = (p.level ?? 0) < it.level;
+      const wrongProf = !!it.needProfession && this.status.prof.cls !== it.needProfession;
       const cur = items[eqSlot];
       // 按钮上只写“装备”（固定字是图），装到哪、换下什么写在旁边
       const on = el('button', '', '装备');
-      on.disabled = tooLow;
+      on.disabled = tooLow || wrongProf;
       on.onclick = () => { this.beforeEquip(`装上「${it.name}」`); this.onMoveItem(it.slot, eqSlot); };
-      detail.append(on, el('span', 'sk-note', tooLow ? `　要 ${it.level} 级才能装` : `　装到「${EQUIP_NAMES[eqSlot]}」${cur ? `，换下${cur.name}` : ''}`));
+      detail.append(on, el('span', 'sk-note', wrongProf ? `　职业不符，要${GEAR_PROF_NAME[it.needProfession!]}才能装` : tooLow ? `　要 ${it.level} 级才能装` : `　装到「${EQUIP_NAMES[eqSlot]}」${cur ? `，换下${cur.name}` : ''}`));
     } else {
       const tg = this.useTargets(it);
       if (tg) {
@@ -590,7 +596,7 @@ export class Panels {
           c.prepend(im);
         });
         if (it.pile > 1) c.append(pos(el('span', 'sv pile', String(it.pile)), 34, 18, 20));
-        c.title = it.name;
+        c.title = it.name + gearProfSuffix(it);
         const petItem = worn || petGearSlot(it) >= 0;
         c.onclick = () => {
           if (petItem && this.invSel === slot && this.gearPet !== null && !blocked(it)) {
@@ -669,7 +675,7 @@ export class Panels {
     if (it) {
       const level = this.gearPet !== null && (worn || petGearSlot(it) >= 0) ? this.status.pets[this.gearPet]?.level : p.level;
       const low = (level ?? 0) < it.level;
-      txt(it.name, 35, 330, 132, 'left', hasSet(it.name) ? '#70ff58' : low ? FONT_PAL[6] : FONT_PAL[it.color] ?? '#fff');
+      txt(it.name + gearProfSuffix(it), 35, 330, 132, 'left', hasSet(it.name) ? '#70ff58' : low ? FONT_PAL[6] : FONT_PAL[it.color] ?? '#fff');
       if (it.durability) txt(`耐久度(${it.durability})`, 160, 330, 106, 'right', low ? FONT_PAL[6] : FONT_PAL[it.color] ?? '#fff');
       const text = petGearSlot(it) >= 0 ? it.memo.replace('HP', '血').replace('ATK', '攻').replace('DEF', '防').replace('SPD', '敏') : it.memo;
       const memo = pos(el('div', 'sv memo', text || ''), 35, 357, 238, 34);
@@ -692,6 +698,7 @@ export class Panels {
       if (worn || petGearSlot(it) >= 0) hint = blocked(it) || (worn ? '再点一次卸下' : '再点一次给当前宠物穿戴');
       else if (it.type >= 31 && it.type <= 37) hint = '这件宠装暂未开放穿戴';
       else if (it.slot < EQUIP_SLOTS) hint = '双击卸下';
+      else if (eqSlot >= 0 && it.needProfession && this.status.prof.cls !== it.needProfession) hint = `职业不符：${GEAR_PROF_NAME[it.needProfession]}专属，你装不上`;
       else if (eqSlot >= 0) hint = (p.level ?? 0) < it.level ? `要 ${it.level} 级才能装` : `双击装到「${EQUIP_NAMES[eqSlot]}」${items[eqSlot] ? `，换下${items[eqSlot]!.name}` : ''}`;
       // 12-17 实测：签、来吉卡这类是拿去给 NPC 的，双击没反应，别写「双击使用」
       else if (it.name === '阿斯玛鲁矿石') hint = this.mineComplete() ? '采掘权任务已完成，余矿可清理' : '采掘权任务用，先保留';
