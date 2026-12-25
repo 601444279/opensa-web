@@ -195,7 +195,7 @@ export class ProfessionUI {
     toggle.onclick = () => { this.editingBlocks = false; plan.enabled = !plan.enabled; save(); };
     w.box.append(toggle);
     txt(w.box, (st.player.name ?? '') + '  Lv.' + p.level, 16, 51, 230, '#ffd681');
-    const block = abs(el('button', 'pf-train noskin', this.editingBlocks ? '点技能禁用或恢复 · 点此完成' : '日常自动禁用 · ' + (plan.blocked?.length ?? 0) + ' 招 ▸'), 14, 398, 250, 22);
+    const block = abs(el('button', 'pf-train noskin', this.editingBlocks ? '点技能禁用或恢复 · 点此完成' : '日常自动禁用 · ' + st.proSkills.filter(k => k && plan.blocked?.includes(k.id)).length + ' 招 ▸'), 14, 398, 250, 22);
     block.setAttribute('aria-pressed', String(this.editingBlocks));
     block.onclick = () => { this.editingBlocks = !this.editingBlocks; this.render(); };
     w.box.append(block);
