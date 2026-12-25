@@ -12,13 +12,18 @@
 }
 #inventory.sk-full button.craft-open {
   position: absolute;
-  left: calc(193 * var(--u));
+  left: calc(190 * var(--u));
+  white-space: nowrap;
+  font-size: calc(11 * var(--u));
   top: calc(30 * var(--u));
-  width: calc(43 * var(--u));
+  width: calc(31 * var(--u));
   height: calc(25 * var(--u));
 }
 #inventory.sk-full button.craft-open + .craft-open {
-  left: calc(237 * var(--u));
+  left: calc(222 * var(--u));
+}
+#inventory.sk-full button.craft-open + .craft-open + .craft-open {
+  left: calc(254 * var(--u));
 }
 #inventory button.craft-open:hover {
   filter: brightness(1.2);
@@ -326,4 +331,12 @@ html.skin #craftWin button.sk-plain {
     grid-template-rows: 1fr;
     grid-template-columns: 42% 1fr;
   }
+}
+#craftWin .craft-appraisal {
+  font-size: 0.95em;
+  line-height: 1.6;
+}
+#craftWin .craft-appraisal summary {
+  margin-top: var(--gap);
+  color: var(--gold);
 }

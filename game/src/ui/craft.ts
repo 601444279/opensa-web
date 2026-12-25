@@ -1,7 +1,9 @@
 import { EQUIP_SLOTS, type Item, type StatusStore } from '../net/status.ts';
 import { sfx } from '../sfx.ts';
+import { baseGrade, isAppraisalBook, isRefineBook, refinement, refineHint, type Refinement } from './refine.ts';
 
-export type Skill = 200 | 201;
+export const skillNames = { 200: '加工', 201: '料理', 202: '精炼' } as const;
+export type Skill = keyof typeof skillNames;
 type Place = [floor: number, x: number, y: number, name: string, kind?: number];
 type Recipe = [id: number, name: string, gfx: number, type: number, memo: string, requirements: number[]];
 export interface Book {
@@ -14,7 +16,8 @@ const petGear = (id: number) => id >= 27001 && id <= 27090;
 const itemId = (it: Item) => (it.flags >>> 11) - 1;
 const quantity = (it: Item) => it.pile || 1;
 export function eligible(it: Item, skill: Skill) {
-  return it.slot >= EQUIP_SLOTS && !!(it.flags & 2) && (it.type === 20) === (skill === 201);
+  if (it.slot < EQUIP_SLOTS || !(it.flags & 2) || isRefineBook(it) || isAppraisalBook(it)) return false;
+  return skill === 202 ? it.type === 16 : (it.type === 20) === (skill === 201);
 }
 
 export function artisans(s: StatusStore, skill: Skill) {
@@ -65,7 +68,7 @@ export function plans(book: Book, skill: Skill, bag: Item[], dishes = new Set<nu
       // 普通宠物的非料理匹配上限为 2500。宠装另走专用判定。
       const limited = !petGear(id) && skill === 200 && lines.some((l) => l.value > 2500);
       const reference = limited || lines.some((l) => !l.ids.length);
-      const known = skill === 200 || dishes.has(id);
+      const known = skill !== 201 || dishes.has(id);
       return {
         id,
         name,
@@ -73,7 +76,7 @@ export function plans(book: Book, skill: Skill, bag: Item[], dishes = new Set<nu
         known,
         memo: known ? memo : '',
         lines,
-        category: skill === 201 ? (known ? '已点亮' : '未点亮') : category(r),
+        category: skill === 201 ? (known ? '已点亮' : '未点亮') : skill === 202 ? lines[0].atom : category(r),
         missing,
         reference,
         limited,
@@ -87,11 +90,12 @@ export function plans(book: Book, skill: Skill, bag: Item[], dishes = new Set<nu
         Number(a.reference) - Number(b.reference) ||
         a.missing - b.missing ||
         Number(petGear(b.id)) - Number(petGear(a.id)) ||
+        (skill === 202 ? a.lines[0].value - b.lines[0].value : 0) ||
         a.id - b.id
     );
 }
 
-export function craftOutcome(before: (Item | null)[], picked: Item[], after: (Item | null)[], ok: number) {
+export function craftOutcome(before: (Item | null)[], picked: Item[], after: (Item | null)[], ok: number, index?: Refinement) {
   const diff = new Map<number, number>(),
     names = new Map<number, string>();
   const add = (it: Item, n: number) => {
@@ -109,6 +113,14 @@ export function craftOutcome(before: (Item | null)[], picked: Item[], after: (It
     return [...diff.values()].some((n) => n < 0) ? '未做成，已消耗材料。' : '未做成，材料未扣除。请查看聊天提示。';
   picked.forEach((it) => add(it, 1));
   const got = [...diff].filter(([, n]) => n > 0);
+  if (index && got.length === 1) {
+    const id = got[0][0];
+    const grade = index.byId.get(id)?.[4];
+    if (grade !== undefined) {
+      const upgraded = grade > baseGrade(index, picked.map(itemId));
+      return (upgraded ? '精炼成功，获得' : '未升阶，返还') + '「' + names.get(id) + '」';
+    }
+  }
   return got.length === 1 ? '做成了「' + names.get(got[0][0]) + '」' : '制作完成，请查看背包。';
 }
 
@@ -135,11 +147,14 @@ interface Host {
   icon: (id: number) => Promise<string | null>;
   floor: (fl: number) => string;
   go: (fl: number, x: number, y: number, label: string) => void;
+  refine: (id: number) => void;
   send: (pet: number, slot: number, data: string) => boolean;
 }
-let library: Book | undefined;
-export function openCraft(s: StatusStore, skill: Skill, preferred: number, host: Host) {
-  const title = skill === 201 ? '料理' : '加工';
+let crafts: Book | undefined;
+let refining: Refinement | undefined;
+export function openCraft(s: StatusStore, skill: Skill, preferred: number, host: Host, target = -1) {
+  const title = skillNames[skill];
+  let library: Book | undefined;
   const win = el('dialog', 'sk-win');
   win.id = 'craftWin';
   win.dataset.popup = '1';
@@ -167,7 +182,7 @@ export function openCraft(s: StatusStore, skill: Skill, preferred: number, host:
   };
   let pet = preferred,
     free = false,
-    chosen = -1,
+    chosen = target,
     page = 0;
   let manual: Item[] = [],
     bag: Item[] = [],
@@ -222,6 +237,7 @@ export function openCraft(s: StatusStore, skill: Skill, preferred: number, host:
   win.append(head, body);
   document.body.append(win);
   win.showModal();
+  if (target >= 0) win.classList.add('detail');
 
   function refresh() {
     if (!win.open || !library || pending) return;
@@ -231,7 +247,9 @@ export function openCraft(s: StatusStore, skill: Skill, preferred: number, host:
     if (!tools.length) pets.add(new Option('没有会' + title + '的宠物', '-1'));
     pets.value = String(pet);
     pets.disabled = tools.length < 2;
-    bag = s.items.filter((x): x is Item => !!x && eligible(x, skill));
+    bag = s.items.filter(
+      (x): x is Item => !!x && eligible(x, skill) && (skill !== 202 || refining!.byId.has(itemId(x)))
+    );
     manual = manual.filter((it) => bag.includes(it));
     all = free ? [] : plans(library, skill, bag, s.dishes);
     if (!free && group.options.length === 1)
@@ -243,9 +261,20 @@ export function openCraft(s: StatusStore, skill: Skill, preferred: number, host:
   function sources(id: number) {
     const mat = library!.materials[id];
     const box = el('div', 'craft-sources');
-    if (!mat?.[2].length) box.textContent = '尚未核实获取地点';
-    for (const [fl, x, y, who, kind] of mat?.[2] ?? []) {
+    if (mat?.[2].some((p) => p[4] === 4) || (skill === 202 && refining!.targets.has(id))) {
       const row = el('div', 'craft-place');
+      row.append(el('span', '', '宠物精炼 · ' + mat[0]), button('去精炼', () => host.refine(id)));
+      box.append(row);
+    }
+    if (!box.childElementCount && !mat?.[2].length) box.textContent = '尚未核实获取地点';
+    for (const [fl, x, y, who, kind] of mat?.[2] ?? []) {
+      if (kind === 4) continue;
+      const row = el('div', 'craft-place');
+      if (kind === 3) {
+        row.append(el('span', '', who));
+        box.append(row);
+        continue;
+      }
       const label = (kind === 1 ? '掉落 · ' : kind === 2 ? '任务 · ' : '购买 · ') + who;
       row.append(
         el('span', '', label + '　' + host.floor(fl) + ' (' + x + ', ' + y + ')'),
@@ -257,6 +286,33 @@ export function openCraft(s: StatusStore, skill: Skill, preferred: number, host:
       box.append(row);
     }
     return box;
+  }
+
+  function appraisal(atom: string, grade: number) {
+    const level = s.appraisal[atom] ?? -1;
+    const chance = Math.min(100, 70 + (free ? 8 * (manual.length - 2) : 0) + Math.floor(Math.max(0, level) / 5));
+    const box = el('div', 'craft-appraisal');
+    const row = el('div', 'craft-place');
+    row.append(
+      el('b', '', atom + '鉴定 · ' + (level < 0 ? '未学习' : '熟练度 ' + level + ' / 100')),
+      button('找杉卓', () => {
+        close();
+        host.go(7511, 24, 9, '杉卓');
+      })
+    );
+    box.append(
+      row,
+      el('div', '', '升阶率 ' + chance + '% · 成功得 ' + (grade + 1) + ' 级，失败返 1 件 ' + grade + ' 级'),
+      el('small', '', level < 0 ? '未学鉴定也能精炼。增加投料可提高成功率。' : '投相同材料可练熟练度。增加投料或熟练度可提高成功率。')
+    );
+    const guide = el('details');
+    guide.append(
+      el('summary', '', '技能书与鉴定指引 ▾'),
+      el('div', '', '完成「贝克的愿望」后再次对话领书，双击选择有空技能格的宠物学习。'),
+      el('div', '', '完成「搜捕窃贼贝特汉」后可向杉卓补领精炼书或学习牙鉴定。每次投入完全相同的材料可练熟练度，达到 60 再领下一种。')
+    );
+    box.append(guide);
+    detail.append(box);
   }
 
   function render() {
@@ -276,11 +332,13 @@ export function openCraft(s: StatusStore, skill: Skill, preferred: number, host:
       ? '点击材料加入 · 点已选项移除'
       : skill === 201
         ? '料理图鉴　' + all.filter((p) => p.known).length + ' / ' + all.length
-        : '加工配方　' + all.length + ' 条';
+        : title + '配方　' + all.length + ' 条';
     let hint = '';
     if (free) {
       for (const it of bag.filter((i) => i.name.toLowerCase().includes(q))) {
         const n = manual.filter((x) => x === it).length;
+        const material = skill === 202 ? refining!.byId.get(itemId(it)) : undefined;
+        const mixed = material && manual.length && refining!.byId.get(itemId(manual[0]))?.[3] !== material[3];
         const b = button(
           '',
           () => {
@@ -291,10 +349,10 @@ export function openCraft(s: StatusStore, skill: Skill, preferred: number, host:
         );
         b.append(
           icon(it.gfx),
-          el('span', 'craft-name', it.name),
-          el('small', '', n === quantity(it) ? '已选完' : '余 ' + (quantity(it) - n) + ' ＋')
+          el('span', 'craft-name', it.name + (material ? ' · ' + material[4] + '级' : '')),
+          el('small', '', mixed ? '不同成分' : n === quantity(it) ? '已选完' : '余 ' + (quantity(it) - n) + ' ＋')
         );
-        b.disabled = n >= quantity(it);
+        b.disabled = n >= quantity(it) || !!mixed || (skill === 202 && manual.length >= 5);
         list.append(b);
       }
       if (!list.childElementCount) list.append(el('p', '', '没有符合条件的' + (skill === 201 ? '食材' : '材料')));
@@ -315,7 +373,11 @@ export function openCraft(s: StatusStore, skill: Skill, preferred: number, host:
         );
         detail.append(b);
       }
-      if (manual.length < 2) hint = '请至少选两件' + (skill === 201 ? '食材' : '材料');
+      if (skill === 202) {
+        const ids = manual.map(itemId);
+        hint = refineHint(refining!, ids);
+        if (!hint) appraisal(refining!.byId.get(ids[0])![3], baseGrade(refining!, ids));
+      } else if (manual.length < 2) hint = '请至少选两件' + (skill === 201 ? '食材' : '材料');
       else if (manual.length > s.items.length - EQUIP_SLOTS) hint = '所选数量超出背包格数';
     } else {
       const rows = all.filter(
@@ -392,7 +454,11 @@ export function openCraft(s: StatusStore, skill: Skill, preferred: number, host:
           if (m) lab.append(icon(m[1]));
           const label = el('span', 'craft-name', m?.[0] ?? l.atom);
           const first = m?.[2][0];
-          const origin = first ? (first[4] === 1 ? first[3] + '掉落' : host.floor(first[0])) : '来源待核实';
+          let origin = '来源待核实';
+          if (first?.[4] === 4) origin = '宠物精炼';
+          else if (first?.[4] === 3) origin = '村镇集市';
+          else if (first?.[4] === 1) origin = first[3] + '掉落';
+          else if (first) origin = host.floor(first[0]);
           label.append(el('small', 'craft-origin', origin));
           lab.append(
             label,
@@ -402,7 +468,7 @@ export function openCraft(s: StatusStore, skill: Skill, preferred: number, host:
           line.append(lab);
           line.ontoggle = () => {
             if (!line.open || line.children.length > 1) return;
-            line.append(el('small', '', l.atom + ' · 目标成分值 ' + l.value));
+            line.append(el('small', '', l.atom + (skill === 202 ? ' · ' + l.value + ' 级' : ' · 目标成分值 ' + l.value)));
             if (m) line.append(sources(id));
             if (l.ids.length > 1) {
               const other = l.ids.filter((x) => x !== id);
@@ -418,6 +484,7 @@ export function openCraft(s: StatusStore, skill: Skill, preferred: number, host:
           };
           detail.append(line);
         }
+        if (skill === 202) appraisal(p.lines[0].atom, p.lines[0].value);
         if (p.reference) hint = p.limited ? '超过普通宠物的匹配上限，仅供查阅' : '缺少同类原料记录，仅供查阅';
         else if (!p.ready) hint = '还缺 ' + p.missing + ' 种材料';
       }
@@ -425,10 +492,14 @@ export function openCraft(s: StatusStore, skill: Skill, preferred: number, host:
     list.scrollTop = scroll;
     if (!artisans(s, skill).length) {
       hint = '需学会' + title + '的宠物';
+      if (skill === 202) {
+        hint = s.items.some((it) => it && isRefineBook(it)) ? '请双击背包里的精炼书教宠物' : '完成任务 184 后再找贝克领书';
+      }
       foot.append(
-        button('去学技能', () => {
+        button(skill === 202 ? '找贝克' : '去学技能', () => {
           close();
-          host.go(1003, 18, 13, '宠物技能店');
+          if (skill === 202) host.go(8007, 7, 12, '贝克');
+          else host.go(1003, 18, 13, '宠物技能店');
         })
       );
     } else if (!s.items.slice(EQUIP_SLOTS).includes(null)) hint = '请先腾出一格背包';
@@ -437,7 +508,7 @@ export function openCraft(s: StatusStore, skill: Skill, preferred: number, host:
       el(
         'span',
         '',
-        hint || (petGear(chosen) && !free ? '宠装约千分之一，可能得到其他物品' : '随机产出，失败也可能耗材')
+        hint || (skill === 202 ? '投料会消耗所选材料' : petGear(chosen) && !free ? '宠装约千分之一，可能得到其他物品' : '随机产出，失败也可能耗材')
       )
     );
     foot.append(action);
@@ -451,6 +522,7 @@ export function openCraft(s: StatusStore, skill: Skill, preferred: number, host:
       !tool ||
       !picked ||
       picked.length < 2 ||
+      (skill === 202 && refineHint(refining!, picked.map(itemId))) ||
       !s.items.slice(EQUIP_SLOTS).includes(null) ||
       picked.some(
         (it) => s.items[it.slot] !== it || !eligible(it, skill) || picked.filter((x) => x === it).length > quantity(it)
@@ -478,7 +550,7 @@ export function openCraft(s: StatusStore, skill: Skill, preferred: number, host:
     if (!run || run.pet !== no || run.slot !== slot) return;
     setTimeout(() => {
       if (!win.open || pending !== run) return;
-      note.textContent = craftOutcome(run.before, run.picked, s.items, ok);
+      note.textContent = craftOutcome(run.before, run.picked, s.items, ok, skill === 202 ? refining : undefined);
       const unlocked = skill === 201 && ok ? [...s.dishes].find((id) => !run.learned.has(id)) : undefined;
       if (unlocked !== undefined) {
         const dish = library?.recipes.find((r) => r[0] === unlocked);
@@ -501,19 +573,23 @@ export function openCraft(s: StatusStore, skill: Skill, preferred: number, host:
       if (unlocked !== undefined && !free) list.querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
     }, 1000);
   }
-  if (library) refresh();
-  else {
-    note.textContent = '正在查阅配方…';
-    fetch(new URL('../data/craft.json', import.meta.url))
-      .then((r) => r.json())
-      .then((data) => {
-        library = data;
-        note.textContent = '';
-        refresh();
-      })
-      .catch(() => {
-        note.textContent = '配方读取失败，请重新打开';
-      });
+  async function load() {
+    if (skill !== 202 && !crafts) {
+      const response = await fetch(new URL('../data/craft.json', import.meta.url));
+      crafts = await response.json();
+    }
+    if (skill === 202 && !refining) {
+      const response = await fetch(new URL('../data/refine.json', import.meta.url));
+      refining = refinement(await response.json());
+    }
+    library = skill === 202 ? refining!.book : crafts;
+    note.textContent = '';
+    refresh();
+    if (target >= 0) list.querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
   }
+  note.textContent = '正在查阅配方…';
+  load().catch(() => {
+    note.textContent = '配方读取失败，请重新打开';
+  });
   return { win, close, refresh, result };
 }

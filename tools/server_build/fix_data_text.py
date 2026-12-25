@@ -755,6 +755,10 @@ def main(data_dir: str) -> None:
     fix_delivery_quests(Path(data_dir))
     import numeric_claims
     numeric_claims.apply(data_dir)
+    import refine_data, refine_drops, craft_ingredients
+    refine_data.apply(Path(data_dir))
+    refine_drops.apply(Path(data_dir))
+    craft_ingredients.apply(Path(data_dir))
 
 
 def fix_delivery_quests(data):

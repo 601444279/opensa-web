@@ -63,5 +63,46 @@ test('材料引用和地点有效，料理图鉴位覆盖所有配方', () => {
     for (const k of keys) for (const m of book.needs[k][2]) assert(book.materials[m]);
   }
   for (const [, , places] of Object.values(book.materials))
-    for (const [fl, x, y, name] of places) assert(fl > 0 && x >= 0 && y >= 0 && name);
+    for (const [fl, x, y, name, kind] of places) {
+      if (kind === 4) assert(fl === 0 && name === '宠物精炼');
+      else if (kind === 3) assert(fl === 0 && x === 0 && y === 0 && name.includes('集市'));
+      else assert(fl > 0 && x >= 0 && y >= 0 && name);
+    }
+});
+
+test('肉类食谱优先用普通肉，原有特殊肉仍能投料', () => {
+  for (const [id, meat, rare] of [[12732, 1234, 13103], [12738, 1235, 13105], [12834, 1236, 13107]]) {
+    const keys = book.recipes.find((r) => r[0] === id)[5];
+    const bag = keys.map((k, i) => item(book.needs[k][2][0], 9 + i, 20));
+    const plan = (items) => plans(book, 201, items).find((r) => r.id === id);
+    const special = item(rare, 16, 20);
+    assert.deepEqual(plan([special, ...bag]).picked, bag);
+    const rest = bag.filter((it) => it.flags >>> 11 !== meat + 1);
+    assert.equal(plan(rest).missing, 1);
+    assert(plan([...rest, special]).ready);
+  }
+});
+test('酩酊草和水龙的皮有可导航来源，集市只提示随机出售', () => {
+  assert.deepEqual(book.materials[11968][2][0].slice(0, 3), [1000, 117, 101]);
+  assert(book.materials[3190][2].some(([fl, , , , kind]) => fl === 20801 && kind === 1));
+  for (const id of [1240, 1241, 1242]) assert.equal(book.materials[id][2][0][4], 3);
+});
+test('烤贝和过滤水按食材成分配炭，不混用加工用的贝壳和属性水', () => {
+  for (const [id, ingredient, coal, value] of [
+    [12824, 12194, 12210, 12],
+    [12825, 12195, 12211, 29],
+    [12826, 12196, 12212, 79],
+    [12851, 12206, 12210, 7],
+  ]) {
+    const bag = [item(ingredient, 9, 20), item(coal, 10, 20)];
+    const recipe = plans(book, 201, bag).find((r) => r.id === id);
+    assert.deepEqual(recipe.lines.map((l) => [l.atom, l.value]), [
+      [id === 12851 ? '饮用水' : '贝', value],
+      ['碳火', value],
+    ]);
+    assert(recipe.ready);
+    assert.deepEqual(recipe.picked, bag);
+    assert(book.materials[ingredient][2].length && book.materials[coal][2].length);
+    assert(!plans(book, 201, [item(ingredient, 9, 16), bag[1]]).find((r) => r.id === id).ready);
+  }
 });

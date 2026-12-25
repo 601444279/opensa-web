@@ -56,10 +56,16 @@ def sources():
                 e = enemies.get(eid)
                 if not e or e[4] not in names:
                     continue
+                # 0227 在龙巢一楼生成敌人时补上空置的第四掉落格。
+                dragon_hide = (fl==20801 and 540<=int(eid)<=545 and 331<=int(e[4])<=333
+                               and not int(e[27] or 0))
                 for k in range(14,24):
-                    if not e[k].isdigit() or int(e[k+10] or 0)<=0:
+                    if k==17 and dragon_hide:
+                        i = 3190
+                    elif not e[k].isdigit() or int(e[k+10] or 0)<=0:
                         continue
-                    i = int(e[k])
+                    else:
+                        i = int(e[k])
                     key = (i,fl,names[e[4]])
                     if key not in seen:
                         found[i].append([fl,(x+x2)//2,(y+y2)//2,names[e[4]],1])
@@ -67,6 +73,20 @@ def sources():
     # 184 号任务交惩戒令，npc/sa60/hidao2/hidao2.arg。
     found[20826].append([8007,7,12,'贝克（任务 184 领取或补粉）',2])
     found[2506].append([31205,12,12,'加洛（需满足任务条件）',2])
+    found[11968].append([1000,117,101,'阿喇吉（交高级烧酒）',2])
+    # 集市随机刷新，没有固定摊位坐标。
+    for i in (1240,1241,1242):
+        found[i].append([0,0,0,'村镇集市 · 随机出售'+('（15级起）' if i==1242 else ''),3])
+    # 大范围遇敌框的中心可能落在水面。优先显示已经实战掉落的站位。
+    for m,fl,x,y in [(11938,21007,55,51),(11948,21007,55,51),(11958,21007,55,51),
+                     (11978,8000,27,34),(11988,8000,27,34),(12018,701,290,217),
+                     (12028,701,290,217),(12038,706,102,291),(12048,705,137,223),
+                     (20665,500,400,400)]:
+        for place in found[m]:
+            # 塔斯夫也在 701，但仅出现在东侧窄带，不能套用史凯鲁的坐标。
+            if place[0]==fl and place[-1]==1 and (m!=12028 or place[3]=='史凯鲁'):
+                place[1:3]=[x,y]
+        found[m].sort(key=lambda p:p[:3]!=[fl,x,y])
     return found
 
 
@@ -76,6 +96,20 @@ def generate():
         gear_stats = {int(r['编号']): ' '.join(k+'+'+r[k] for k in ('生命','攻击','防御','敏捷')
                       if int(r[k])) for r in csv.DictReader(f)}
     items = {int(r[16]): r for r in rows('itemset6.txt') if len(r)>=94 and r[16].isdigit()}
+    # 与 0260 refineId 对照。每经过 24 个精炼编号，跳过 6 件装备。
+    refine = []
+    for f in range(14):
+        for level in range(1,21):
+            n = f*9+level-12
+            m = ((12000 if f==13 else 11800+10*f)+level-1 if level<=10 else
+                 13074+f if level==11 else 3006+n+6*(n//24))
+            row = items[m]
+            if row[84]!=items[13074+f][84] or row[86] or row[82]!='1':
+                raise ValueError(f'精炼成分不匹配 {m}')
+            if level>1:
+                places[m].append([0,0,0,'宠物精炼',4])
+            refine.append([m,row[0],int(row[17]),row[84],level,places[m][:6]])
+    OUT.with_name('refine.json').write_text(json.dumps(refine,ensure_ascii=False,separators=(',',':'))+'\n')
     atoms = {r[0] for r in rows('itematom.txt')}
     def parts(r):
         return [(r[j],int(r[j+1] or 0)) for j in range(84,94,2) if r[j] in atoms]
@@ -110,15 +144,19 @@ def generate():
                 # 近似档位只作投料建议，不能保证随机合成结果。
                 grades = {min((s for _,s in candidates), key=lambda s:abs(s-value))}
             ids = [m for m,s in candidates if s in grades and m!=i]
+            # 部分肉料理的最近档只有朵洛将恩的肉，优先按食谱使用肉 1～3。
+            if cook and atom=='肉' and ids and all(13103<=m<=13107 for m in ids):
+                meat = min(((m,s) for m,s in candidates if 1234<=m<=1236), key=lambda ms:abs(ms[1]-value))
+                ids.append(meat[0])
             ids.sort(key=lambda m:(not places[m],not (11800<=m<12300 or 3000<=m<=3699),m))
             key = (atom,value,tuple(ids))
             if key not in needs:
                 needs[key]=len(needs)
                 book['needs'].append([atom,value,ids])
                 for m in ids:
-                    shops=sorted((p for p in places[m] if len(p)==4 or p[4]==2),key=lambda p:p[0])
+                    shops=sorted((p for p in places[m] if len(p)==4 or p[4] in (2,3)),key=lambda p:p[0])
                     wild=[p for p in places[m] if len(p)==5 and p[4]==1]
-                    book['materials'][m]=[items[m][0],int(items[m][17]),shops[:6]+wild[:4]]
+                    book['materials'][m]=[items[m][0],int(items[m][17]),shops[:6]+wild[:4]+[p for p in places[m] if p[-1]==4]]
             required.append(needs[key])
         if len(required)==1:
             required *= 2

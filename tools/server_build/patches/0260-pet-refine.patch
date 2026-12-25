@@ -1,0 +1,271 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -855,10 +855,13 @@
+   CHAR_PET_FIRST_TURN, /* Only set on newly obtained quest pets. */
+   CHAR_SHRINE_CARD, CHAR_SHRINE_POINTS, CHAR_SHRINE_TASKS, CHAR_SHRINE_SWAP,
+   CHAR_DISH_FIRST, CHAR_DISH_LAST = CHAR_DISH_FIRST + 14,
++  CHAR_APPRAISE, CHAR_APPRAISE_LAST = CHAR_APPRAISE + 13, /* 0 unlearned, 1..101 */
+   CHAR_DATAINTNUM,
+ 
+ } CHAR_DATAINT;
+ 
++void CHAR_sendAppraisal(int ch);
++int CHAR_nextAppraisal(int ch);
+ void CHAR_recordDish(int ch, int id);
+ 
+ void CHAR_recordTraining(int leader, int joined);
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -1104,6 +1104,7 @@
+     "petfirstturn",
+     "shrinecard", "shrinepoints", "shrinetasks", "shrineswap",
+     "dish0","dish1","dish2","dish3","dish4","dish5","dish6","dish7","dish8","dish9","dish10","dish11","dish12","dish13","dish14",
++    "appr0","appr1","appr2","appr3","appr4","appr5","appr6","appr7","appr8","appr9","appr10","appr11","appr12","appr13",
+ };
+ 
+ char *CHAR_setchardata[CHAR_DATACHARNUM] = {
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -3735,6 +3735,26 @@
+ static const int dishExtras[] = {1230,1293,1294,2174,2175,2387,2851,
+     13109,13110,13111,13112,13113,20666,20667,21115,21116,21117,21174};
+ 
++int CHAR_nextAppraisal(int ch) {
++  static const int order[] = {3,0,1,2,4,5,6,7,8,9,10,11,12,13};
++  for (int i=0; i<14; ++i) {
++    int value = CHAR_getInt(ch, CHAR_APPRAISE + order[i]);
++    if (value <= 0) return order[i];
++    if (value < 61) return -1;
++  }
++  return -1;
++}
++
++void CHAR_sendAppraisal(int ch) {
++  int fd = getfdFromCharaIndex(ch);
++  if (fd < 0) return;
++  char msg[128] = "REFINE";
++  int pos = 6;
++  for (int i=0; i<14; ++i)
++    pos += snprintf(msg+pos, sizeof(msg)-pos, "|%d", min(101,max(0,CHAR_getInt(ch,CHAR_APPRAISE+i)))-1);
++  GmsvServer_S_send(fd, msg);
++}
++
+ static void sendDishBook(int ch, int fd) {
+   char msg[3200] = "DISH";
+   int pos = 4;
+@@ -3779,7 +3799,7 @@
+     fd = getfdFromCharaIndex(char_index);
+     if (fd != -1) {
+       GmsvServer_S_send(fd, string);
+-      if (string[0] == 'I') sendDishBook(char_index,fd);
++      if (string[0] == 'I') { sendDishBook(char_index,fd); CHAR_sendAppraisal(char_index); }
+       return TRUE;
+     }
+   }
+--- a/server/gmsv/npc/npc_exchangeman.c
++++ b/server/gmsv/npc/npc_exchangeman.c
+@@ -847,6 +847,50 @@
+   pointWindow(npc,p,28751,msg);
+ }
+ 
++// Claim after the original quest has settled, including on pre-update saves.
++static int refinementBooks(int npc, int ch) {
++  int floor = CHAR_getInt(npc,CHAR_FLOOR), x = CHAR_getInt(npc,CHAR_X), y = CHAR_getInt(npc,CHAR_Y);
++  int teacher = floor == 7511 && x == 24 && y == 9;
++  if (!teacher && !(floor == 8007 && x == 7 && y == 12)) return 0;
++  if (!NPC_EventCheckFlg(ch,184) || (teacher && !NPC_EventCheckFlg(ch,186))) return 0;
++  if (CHAR_getWorkInt(ch, CHAR_WORKTRADEMODE) != CHAR_TRADE_FREE ||
++      CHAR_getWorkInt(ch, CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_NONE) return 1;
++  int skill = 0, appraisal = 0;
++  for (int i=CHAR_STARTITEMARRAY; i<CheckCharMaxItem(ch); ++i) {
++    int it = CHAR_getItemIndex(ch,i);
++    if (!ITEM_CHECKINDEX(it)) continue;
++    int id = ITEM_getInt(it,ITEM_ID);
++    if (id == 27101) skill = 1;
++    if (id == 27102) appraisal = 1;
++  }
++  for (int i=0; i<CHAR_MAXPETHAVE; ++i) {
++    int pet = CHAR_getCharPet(ch,i);
++    if (!CHAR_CHECKINDEX(pet)) continue;
++    for (int j=0; j<CHAR_MAXPETSKILLHAVE; ++j)
++      if (CHAR_getPetSkill(pet,j)==202) skill = 1;
++  }
++  int id = !skill ? 27101 : teacher && !appraisal && CHAR_nextAppraisal(ch)>=0 ? 27102 : 0;
++  if (!id) {
++    if (!teacher) return 0;
++    CHAR_talkToCli(ch,-1,appraisal ? "请先使用背包里的鉴定学习书。" : "用相同素材精炼，当前鉴定熟练度达到60后再来领取下一本。",CHAR_COLORWHITE);
++    return 1;
++  }
++  if (CHAR_findEmptyItemBox(ch)<0) {
++    CHAR_talkToCli(ch,-1,"空出一格背包再来领书。",CHAR_COLORYELLOW);
++    return 1;
++  }
++  int it = ITEM_makeItemAndRegist(id);
++  if (!ITEM_CHECKINDEX(it)) return 1;
++  int slot = CHAR_addItemSpecificItemIndex(ch,it);
++  if (slot < 0 || slot >= CheckCharMaxItem(ch)) {
++    ITEM_endExistItemsOne(it);
++    return 1;
++  }
++  CHAR_sendItemDataOne(ch,slot);
++  CHAR_talkToCli(ch,-1,id==27101 ? "获得宠物精炼技能书。请对有空技能栏的宠物使用。" : "获得鉴定学习书。请在背包使用，从牙开始学习。",CHAR_COLORYELLOW);
++  return 1;
++}
++
+ void NPC_ExChangeManTalked(int meindex, int talkerindex, char *szMes,
+                            int color) {
+   /* 皿伊奶乩□卞覆仄化分仃  杀允月 */
+@@ -862,6 +906,7 @@
+   CHAR_setWorkInt(talkerindex, CHAR_WORKSHOPRELEVANTTRD, 0);
+   /*--正奶皿  卞坌仃月--*/
+   if (circuitBlocked(meindex, talkerindex)) return;
++  if (refinementBooks(meindex,talkerindex)) return;
+   if(shrine(meindex)) {
+     deliverTurnCards(meindex,talkerindex);
+     pointHome(meindex,talkerindex);
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -1332,6 +1332,7 @@
+     return;
+   }
+ 
++  if (ITEM_getInt(item_index,ITEM_ID)==27101 || ITEM_getInt(item_index,ITEM_ID)==27102) return;
+   skillarg = ITEM_getChar(item_index, ITEM_ARGUMENT);
+ 
+ #ifdef _PETSKILL_NEW_PASSIVE
+@@ -2867,6 +2868,43 @@
+     return;
+   if (!CHAR_CHECKINDEX(toindex))
+     return;
++  int book = ITEM_getInt(item_index,ITEM_ID);
++  if (book==27101 || book==27102) {
++    if (!NPC_EventCheckFlg(char_index,184) ||
++        CHAR_getWorkInt(char_index,CHAR_WORKTRADEMODE)!=CHAR_TRADE_FREE ||
++        CHAR_getWorkInt(char_index,CHAR_WORKBATTLEMODE)!=BATTLE_CHARMODE_NONE) return;
++    if (book==27102) {
++      int next = CHAR_nextAppraisal(char_index);
++      if (toindex!=char_index || !NPC_EventCheckFlg(char_index,186) || next<0) return;
++      if (!CHAR_DelItem(char_index,itemNo)) return;
++      CHAR_setInt(char_index,CHAR_APPRAISE+next,1);
++      CHAR_sendAppraisal(char_index);
++      const char *names[] = {"石","木","骨","牙","皮","爪","贝壳","壳","线","花","黏土","鳞","叶","水晶"};
++      snprintf(buf1,sizeof(buf1),"学会了%s的鉴定。",names[next]);
++      CHAR_talkToCli(char_index,-1,buf1,CHAR_COLORYELLOW);
++      return;
++    }
++    for (int p=0;p<CHAR_MAXPETHAVE;++p) {
++      if (CHAR_getCharPet(char_index,p)!=toindex) continue;
++      int slot=-1;
++      for (int j=0;j<min(CHAR_MAXPETSKILLHAVE,CHAR_getInt(toindex,CHAR_SLOT));++j) {
++        int old=CHAR_getPetSkill(toindex,j);
++        if (old==202) return;
++        if (old==-1 && slot<0) slot=j;
++      }
++      if (slot<0 || PETSKILL_getPetskillArray(202)<0) {
++        CHAR_talkToCli(char_index,-1,"需要一个空的宠物技能栏。",CHAR_COLORYELLOW);
++        return;
++      }
++      if (!CHAR_DelItem(char_index,itemNo)) return;
++      CHAR_setPetSkill(toindex,slot,202);
++      snprintf(buf1,sizeof(buf1),"W%d",p);
++      CHAR_sendStatusString(char_index,buf1);
++      CHAR_talkToCli(char_index,-1,"宠物学会了精炼。",CHAR_COLORYELLOW);
++      return;
++    }
++    return;
++  }
+   if (CHAR_getInt(toindex, CHAR_WHICHTYPE) == CHAR_TYPEPET) {
+     int i, petNo = -1;
+     for (i = 0; i < CHAR_MAXPETHAVE; i++) {
+--- a/server/gmsv/item/item_gen.c
++++ b/server/gmsv/item/item_gen.c
+@@ -10,6 +10,7 @@
+ #include <strings.h>
+ #endif
+ #include "char.h"
++#include "battle.h"
+ #include "enemy.h"
+ #include "family.h"
+ #include "item.h"
+@@ -1142,6 +1143,73 @@
+   return 0;
+ }
+ 
++// Original tables have equipment interleaved every 30 IDs. Only these
++// fourteen single-component families may be refined, never quest objects.
++static int refineId(int family, int level) {
++  if (level<=10) return (family==13 ? 12000 : 11800+10*family)+level-1;
++  if (level==11) return 13074+family;
++  int n=9*family+level-12;
++  return 3006+n+6*(n/24);
++}
++
++static int refineMaterials(int ch, int pet, const char *data) {
++  if (!CHAR_CHECKINDEX(pet) || CHAR_getWorkInt(pet,CHAR_WORKPLAYERINDEX)!=ch ||
++      CHAR_getWorkInt(ch,CHAR_WORKTRADEMODE)!=CHAR_TRADE_FREE ||
++      CHAR_getWorkInt(ch,CHAR_WORKBATTLEMODE)!=BATTLE_CHARMODE_NONE ||
++      CHAR_findEmptyItemBox(ch)<0) return FALSE;
++  int count=0, slots[5], family=-1, total=0, same=1, first=-1;
++  while (*data) {
++    if (count>=5 || !isdigit((unsigned char)*data)) return FALSE;
++    int slot=0;
++    while (isdigit((unsigned char)*data)) {
++      slot=slot*10+(*data++-'0');
++      if (slot>=CheckCharMaxItem(ch)) return FALSE;
++    }
++    if (slot<CHAR_STARTITEMARRAY || (*data && (*data++!='|' || !*data))) return FALSE;
++    int it=CHAR_getItemIndex(ch,slot);
++    if (!ITEM_CHECKINDEX(it)) return FALSE;
++    int needed=1;
++    for (int j=0;j<count;++j) if (slots[j]==slot) ++needed;
++    if (ITEM_getInt(it,ITEM_USEPILENUMS)<needed) return FALSE;
++    int id=ITEM_getInt(it,ITEM_ID), level=0;
++    for (int f=0;f<14 && !level;++f)
++      for (int l=1;l<=20;++l)
++        if (refineId(f,l)==id) {
++          if (family!=-1 && family!=f) return FALSE;
++          family=f;
++          level=l;
++          break;
++        }
++    if (!level || !ITEM_getmergeItemFromFromITEMtabl(id)) return FALSE;
++    if (!count) first=id;
++    else if (first!=id) same=0;
++    total+=level;
++    slots[count++]=slot;
++  }
++  if (count<2 || total/count>=20) return FALSE;
++  int key=CHAR_APPRAISE+family, xp=CHAR_getInt(ch,key);
++  // Local reconstruction: no historical probability table survives.
++  int chance=min(100,70+8*(count-2)+max(0,xp-1)/5);
++  int up=RAND(1,100)<=chance;
++  int id=refineId(family,total/count+up);
++  int result=ITEM_makeItemAndRegist(id);
++  if (!ITEM_CHECKINDEX(result)) return FALSE;
++  int dst=CHAR_addItemSpecificItemIndex(ch,result);
++  if (dst<0 || dst>=CheckCharMaxItem(ch)) {
++    ITEM_endExistItemsOne(result);
++    return FALSE;
++  }
++  for (int j=0;j<count;++j) CHAR_DelItem(ch,slots[j]);
++  if (same && xp>0 && xp<101) {
++    CHAR_setInt(ch,key,xp+1);
++    CHAR_sendAppraisal(ch);
++  }
++  char message[128];
++  snprintf(message,sizeof(message),"%s%s",up?"精炼成功，获得":"未升档，回收",ITEM_getChar(result,ITEM_NAME));
++  CHAR_talkToCli(ch,-1,message,CHAR_COLORYELLOW);
++  return TRUE;
++}
++
+ int ITEM_mergeItem_merge(int char_index, int petid, char *data, int petindex,
+                          int alchemist, int skill) {
+   BOOL result = FALSE;
+@@ -1161,6 +1229,7 @@
+   memset(itemflag, 0, sizeof(itemflag));
+ 
+   if (!data || !*data) return FALSE;
++  if (skill==202) return refineMaterials(char_index,petindex,data);
+   {
+     int emptyindex = CHAR_findEmptyItemBox(char_index);
+     if (emptyindex == -1) {

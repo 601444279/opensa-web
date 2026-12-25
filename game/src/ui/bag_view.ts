@@ -1,4 +1,5 @@
 import { EQUIP_SLOTS, type Item } from '../net/status.ts';
+import { isAppraisalBook, isRefineBook } from './refine.ts';
 import QUEST from '../data/quest_items.json' with { type: 'json' };
 import JUNK from '../data/junk.json' with { type: 'json' };
 import MATERIALS from '../data/bag_materials.json' with { type: 'json' };
@@ -7,7 +8,7 @@ const quest = new Set([...QUEST, ...Object.keys(JUNK).filter(n => (JUNK as Recor
 const materials = new Set<string>(Object.values(MATERIALS));
 export const groups = ['任务', '装备', '补给', '素材', '其他'];
 export function category(it: Item) {
-  if (quest.has(it.name) || /火难的戒指|证明|通行证|任务|交换券|宠物签/.test(it.name)) return 0;
+  if (isRefineBook(it) || isAppraisalBook(it) || quest.has(it.name) || /火难的戒指|证明|通行证|任务|交换券|宠物签/.test(it.name)) return 0;
   const t = it.type;
   if ((t >= 31 && t <= 37 && (it.flags >> 6 & 7)) || (t >= 0 && t <= 15) || (t >= 17 && t <= 19) || (t >= 24 && t <= 27)) return 1;
   if (t === 20 || it.name === '耐久力回复药' || /回复耐久力|回复气力/.test(it.memo)) return 2;
