@@ -1,7 +1,7 @@
 // 0252 的 @QS 只读快照。低两位为来吉卡、积分，余下为宠物模板号。
 import catalog from '../data/encounter.json' with { type: 'json' };
 import { loadSpr, type Frame } from '../sprites.ts';
-import { paintBox, paintLots, prepareShrine } from './shrine_draw.ts';
+import { goldFeather, paintBox, paintLots, prepareShrine } from './shrine_draw.ts';
 
 export class ShrineSeen {
   private known?: Set<number>;
@@ -117,14 +117,51 @@ async function portrait(word: number) {
 }
 
 // 负数是实际宠物造型，正数是背包图号。石币没有物品记录，使用游戏内钱袋图标。
-async function prizeArt(id: number): Promise<Paint> {
-  if (id<0) return petArt(-id,false);
+async function prizeArt(id: number, leap: boolean): Promise<Paint> {
+  if (id<0) return petArt(-id,leap);
   const im = await picture('/api/gra/'+(id || 24221)+'.png?orig=1');
   return (c,_t,w,h) => {
     const scale = Math.min(w/im.width,h/im.height);
     c.imageSmoothingEnabled = scale<1;
     c.drawImage(im,-im.width*scale/2,-im.height*scale/2,im.width*scale,im.height*scale);
   };
+}
+
+// 用服务端结算顺序区分同名、同图的奖品。旧版和六转没有逐行图号。
+export function highlights(rewards: {grade:number}[], ids?: number[]) {
+  if (!ids || ids.length!==rewards.length || ids.length<2) return [];
+  let end=0;
+  return rewards.flatMap(({grade},i)=>{
+    if (grade!==2) return [];
+    const start=end;
+    end+=ids[i]<0 ? 2.55 : 1.95;
+    return [{i,start,end}];
+  });
+}
+
+function spotlight(c:Ctx,t:number,left:number,i:number,count:number,name:string,pet:boolean,paint?:Paint) {
+  const burst=Math.exp(-(((t-.29)/.1)**2)), enter=smooth((t-.18)/.27);
+  c.globalAlpha=smooth(left/.22);
+  c.translate(0,-24);
+  light(c,t*2,burst);
+  if (t<.38) goldFeather(c,i,count,t);
+  if (!enter) return;
+  c.globalAlpha*=enter;
+  c.save();
+  c.scale(1,.23);
+  for (const r of [155,166]) {
+    c.beginPath(); c.arc(0,530,r,0,2*pi);
+    c.shadowBlur=14; c.shadowColor='#ff9100'; c.strokeStyle='#ffe286'; c.lineWidth=4; c.stroke();
+  }
+  c.restore();
+  c.save();
+  const scale=.36+.64*enter+.09*Math.sin(pi*enter)+.1*burst;
+  c.scale(scale,scale);
+  c.shadowColor='#ffac16'; c.shadowBlur=16;
+  paint?.(c,Math.max(0,t-.2),pet?344:185,pet?250:185);
+  c.restore();
+  title(c,'第 '+(i+1)+' 抽  ·  极品'+(pet?'宠物':''),-175,28,'#ffdf65');
+  title(c,name.replace(/^(宠物|装备) · /,''),211,36,'#fff1a5',404);
 }
 
 const colors = ['#fff4ce','#ebc3ff','#ffdd55'];
@@ -210,10 +247,13 @@ export class ShrineFX {
     if (!result) return;
     const {card,rewards} = result;
     const multi = rewards.length>1;
+    const spots=highlights(rewards,ids);
+    const extra=spots.at(-1)?.end ?? 0;
+    let played=-1;
     const painters = new Map<number,Paint>();
     if (ids && ids.length===rewards.length) {
       for (const id of new Set(ids)) {
-        void prizeArt(id).then(paint=>painters.set(id,paint)).catch(()=>painters.set(id,()=>{}));
+        void prizeArt(id,spots.some(s=>ids[s.i]===id)).then(paint=>painters.set(id,paint)).catch(()=>painters.set(id,()=>{}));
       }
       receipt(ids,painters);
     }
@@ -221,11 +261,22 @@ export class ShrineFX {
     this.stop?.();
     prepareShrine();
     this.drawing = true;
-    this.show(card?'来吉卡盲盒':'神 社 羽 签',card?'shrine_box':'shrine_lot',multi?4.6:3.15,(c,t)=>{
-      const reveal = smooth((t-1.08)/.34);
+    this.show(card?'来吉卡盲盒':'神 社 羽 签',card?'shrine_box':'shrine_lot',multi?4.6+extra:3.15,(c,t)=>{
+      if (extra && t>=1.16) {
+        const elapsed=t-1.16;
+        const spot=spots.find(s=>elapsed<s.end);
+        if (spot) {
+          const {i,start,end}=spot, id=ids![i];
+          if (played!==i) { this.play('shrine_jackpot'); played=i; }
+          spotlight(c,elapsed-start,end-elapsed,i,rewards.length,rewards[i].name,id<0,painters.get(id));
+          return;
+        }
+        t-=extra;
+      }
+      const reveal = extra && t<1.16 ? 0 : smooth((t-1.08)/.34);
       c.save(); c.translate(0,-36);
       light(c,t,Math.exp(-(((t-.81)/.12)**2)));
-      if (reveal<1) {
+      if (reveal<1 && (!extra || t<1.16)) {
         c.scale(1-.85*reveal,1-.85*reveal);
         if (card) paintBox(c,t); else paintLots(c,t,rewards);
       }
@@ -267,9 +318,9 @@ export class ShrineFX {
         }
         c.restore();
       });
-    });
+    }, extra ? () => spots.every(s=>painters.has(ids![s.i])) : undefined);
   }
-  private show(heading: string, se: string, duration: number, paint: (c:Ctx,t:number)=>void) {
+  private show(heading: string, se: string, duration: number, paint: (c:Ctx,t:number)=>void, ready?:()=>boolean) {
     const layer = document.createElement('div'), panel = document.createElement('div');
     const canvas = document.createElement('canvas'), plaque = document.createElement('div');
     layer.className = 'shrine-fx';
@@ -297,7 +348,13 @@ export class ShrineFX {
     layer.onpointerdown=e=>e.stopPropagation();
     layer.onclick=e=>{ e.stopPropagation(); finish(); };
     window.addEventListener('keydown',key,true);
+    // 慢连接下短暂停在羽签展开处，加载失败也能继续看结算。
+    let held=0;
     const tick=(now:number)=>{
+      if (ready && now-start>=1150 && held<1200 && !ready()) {
+        const delay=Math.min(now-start-1150,1200-held);
+        start+=delay; held+=delay;
+      }
       const t=Math.max(0,(now-start)/1000);
       if (t>=duration) { finish(); return; }
       if (!this.drawing && this.busy()) { finish(); return; }

@@ -1,7 +1,7 @@
 import { shrineWindow } from '../src/net/session.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ShrineSeen, drawResult } from '../src/ui/shrine.ts';
+import { ShrineSeen, drawResult, highlights } from '../src/ui/shrine.ts';
 
 test('神社旧档静默，任务宠两池一次，升级、转生同时开放多只，后续快照不重复', () => {
   const seen=new ShrineSeen();
@@ -36,4 +36,12 @@ test('神社结果图号跟随发奖行，保留代收、重复改领和实际�
   assert.ok(w.text.includes('代收 小白'));
   assert.ok(w.text.includes('重复换补给'));
   assert.deepEqual(shrineWindow('积分不足'),{text:'积分不足'});
+});
+
+test('十连仅逐个放大实际极品，重复图号按抽次保留，单抽和旧结算不变',()=>{
+  const rewards=[0,2,1,2,2].map(grade=>({grade}));
+  assert.deepEqual(highlights(rewards,[0,21064,-100330,-104058,21064]).map(s=>s.i),[1,3,4]);
+  assert.deepEqual(highlights(rewards),[]);
+  assert.deepEqual(highlights([{grade:2}],[-104058]),[]);
+  assert.deepEqual(highlights([{grade:1},{grade:0}],[-100330,0]),[]);
 });

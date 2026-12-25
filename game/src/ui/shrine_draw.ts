@@ -52,6 +52,14 @@ function featherId(r:Reward) {
   if (r.grade===1) return FIRE;
   return /^(宠物|装备)/.test(r.name) ? BLUE : GREEN;
 }
+export function goldFeather(c:Ctx,slot:number,count:number,t:number) {
+  const d=2*slot/(count-1)-1, f=ease(t/.32);
+  c.save();
+  c.globalAlpha=1-ease((t-.22)/.16);
+  c.shadowColor='#ffbc19'; c.shadowBlur=26;
+  feather(c,GOLD,d*168*(1-f),(-82+47*d*d)*(1-f),101+125*f,d*.92*(1-f)+.45*f);
+  c.restore();
+}
 export function paintLots(c:Ctx,t:number,rewards:Reward[]) {
   const jump=ease((t-.64)/.52), many=rewards.length>1;
   c.save();
