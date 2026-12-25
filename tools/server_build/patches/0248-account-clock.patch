@@ -1,0 +1,12 @@
+--- a/server/gmsv/msignal.c
++++ b/server/gmsv/msignal.c
+@@ -95,8 +95,7 @@
+ #endif
+ extern int player_online;
+ extern int player_maxonline;
+-static char saacrecvfunc_buf[255] = "";
+-char *saacrecvfunc = saacrecvfunc_buf;
++char saacrecvfunc[255] = "";
+ static char saacsendfunc_buf[255] = "";
+ char *saacsendfunc = saacsendfunc_buf;
+ int cliretfunc = 0;
