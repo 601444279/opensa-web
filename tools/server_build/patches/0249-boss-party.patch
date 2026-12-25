@@ -1,0 +1,110 @@
+--- a/server/gmsv/include/battle.h
++++ b/server/gmsv/include/battle.h
+@@ -459,6 +459,7 @@
+ typedef struct {
+   int char_index;
+   int spiritSpent, spiritHeals;
++  int bossRole;
+   int tacticSkill, tacticCommand;
+   unsigned long long practiced; /* one credit per trigger type per turn */
+   int bid;
+@@ -686,6 +687,7 @@
+ int BATTLE_EnemyBoost(int ci);
+ int BATTLE_EnemyScale(int ci, int value);
+ void BATTLE_EnemyStart(int battle, int leader, int mode);
++void BATTLE_BossStats(int ci);
+ void BATTLE_EnemyStats(BATTLE *battle, int ci);
+ int BATTLE_CreateBattle(void);
+ int BATTLE_DeleteBattle(int battle_index);
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -4020,6 +4020,7 @@
+ #endif
+ 
+   Other_DefcharWorkInt(index);
++  BATTLE_BossStats(index);
+   CHAR_setInt(
+       index, CHAR_HP,
+       min(CHAR_getInt(index, CHAR_HP), CHAR_getWorkInt(index, CHAR_WORKMAXHP)));
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -650,6 +650,7 @@
+   int i;
+   pEntry->char_index = -1;
+   pEntry->spiritSpent = pEntry->spiritHeals = 0;
++  pEntry->bossRole = 0;
+   pEntry->bid = -1;
+   pEntry->escape = 0;
+   for (i = 0; i < GETITEM_MAX; i++) {
+@@ -3508,6 +3509,63 @@
+   // 全員を待機モードにする (全员进入待机模式)
+   BATTLE_AllCharaWatchWaitSet(battle_index);
+ }
++enum { BOSS_GUARD = 1, CORE_GUARD, BOSS_LEADER };
++
++/* Reapply to freshly computed work values before current HP is clamped. */
++void BATTLE_BossStats(int ci) {
++  if (CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEENEMY) return;
++  int bi = CHAR_getWorkInt(ci, CHAR_WORKBATTLEINDEX);
++  if (!BATTLE_CHECKINDEX(bi) || !BattleArray[bi].bossActor) return;
++  int no = BATTLE_Index2No(bi, ci) - SIDE_OFFSET;
++  if (no < 0 || no >= BATTLE_ENTRY_MAX) return;
++  int role = BattleArray[bi].Side[1].Entry[no].bossRole;
++  if (!role) return;
++  static const int rates[][4] = {
++    {180,110,110,100}, {250,115,120,110}, {600,125,130,115}
++  };
++  const int keys[] = {CHAR_WORKMAXHP, CHAR_WORKFIXSTR, CHAR_WORKFIXTOUGH, CHAR_WORKFIXDEX,
++                      CHAR_WORKATTACKPOWER, CHAR_WORKDEFENCEPOWER, CHAR_WORKQUICK};
++  for (int i = 0; i < 7; i++) {
++    int pct = rates[role-1][i > 3 ? i-3 : i];
++    CHAR_setWorkInt(ci, keys[i], (int)(1LL * CHAR_getWorkInt(ci, keys[i]) * pct / 100));
++  }
++}
++
++static void BattleBossParty(BATTLE *b) {
++  if (b->type != BATTLE_TYPE_P_vs_E || !b->bossActor) return;
++  BATTLE_ENTRY *entries = b->Side[1].Entry;
++  int guards = 0, leader = -1;
++  for (int i = 0; i < BATTLE_ENTRY_MAX; i++) {
++    int ci = entries[i].char_index;
++    if (!CHAR_CHECKINDEX(ci) || CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEENEMY) continue;
++    int id = CHAR_getInt(ci, CHAR_PETENEMYID);
++    if (id == 722 || id == 1117 || id == 2533) continue;
++    if (ci + 1 == b->bossActor) leader = i;
++    else { entries[i].bossRole = BOSS_GUARD; guards++; }
++  }
++  if (leader < 0) {
++    for (int i = 0; i < BATTLE_ENTRY_MAX; i++) entries[i].bossRole = 0;
++    return;
++  }
++  entries[leader].bossRole = BOSS_LEADER;
++  /* Pick the toughest third once, before any HP changes or casualties. */
++  for (int n = 0; n < (guards+1)/3; n++) {
++    int best = -1;
++    for (int i = 0; i < BATTLE_ENTRY_MAX; i++) {
++      if (entries[i].bossRole != BOSS_GUARD) continue;
++      if (best < 0 || CHAR_getWorkInt(entries[i].char_index, CHAR_WORKMAXHP) >
++                      CHAR_getWorkInt(entries[best].char_index, CHAR_WORKMAXHP)) best = i;
++    }
++    entries[best].bossRole = CORE_GUARD;
++  }
++  for (int i = 0; i < BATTLE_ENTRY_MAX; i++) {
++    if (!entries[i].bossRole) continue;
++    int ci = entries[i].char_index;
++    BATTLE_BossStats(ci);
++    CHAR_setInt(ci, CHAR_HP, CHAR_getWorkInt(ci, CHAR_WORKMAXHP));
++  }
++}
++
+ static int BATTLE_Init(int battle_index) {
+   BATTLE *pBattle;
+   int iRet = 0;
+@@ -3515,6 +3573,7 @@
+     return BATTLE_ERR_BATTLEINDEX;
+   pBattle = &BattleArray[battle_index];
+   pBattle->mode = BATTLE_MODE_BATTLE;
++  BattleBossParty(pBattle);
+   iRet = BATTLE_SurpriseCheck(battle_index);
+   if (iRet == 0) {
+   } else if (iRet == 1) {
