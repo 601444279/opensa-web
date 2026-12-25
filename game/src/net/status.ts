@@ -37,6 +37,8 @@ export interface PlayerStatus {
 export interface Item {
   slot: number; name: string; name2: string; color: number; memo: string; gfx: number;
   field: number; target: number; level: number; flags: number; durability: string; pile: number; type: number;
+  /** 职业限制 1白狼勇士 2暗灵法师 3追猎者，0无限制（服务端 flags 位14-15，补丁0246） */
+  needProfession?: number;
 }
 /** 精灵（法术）：来自装备上的道具，编号就是装备位 0~8（server char.c 的 J 状态） */
 export interface Magic { slot: number; mp: number; field: number; target: number; deadOk: boolean; name: string; memo: string }
@@ -270,6 +272,6 @@ export class StatusStore {
   private parseItem(slot: number, f: string[]): Item | null {
     if (!f[0]) return null;
     return { slot, name: this.text(f[0]), name2: this.text(f[1] ?? ''), color: +f[2], memo: this.text(f[3] ?? ''), gfx: +f[4], field: +f[5], target: +f[6],
-      level: +f[7], flags: +f[8], durability: this.text(f[9] ?? ''), pile: +f[10], type: +f[12] };
+      level: +f[7], flags: +f[8], durability: this.text(f[9] ?? ''), pile: +f[10], type: +f[12], needProfession: (+f[8] >> 14) & 3 };
   }
 }
