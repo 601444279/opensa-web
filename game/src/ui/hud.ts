@@ -14,6 +14,7 @@ export interface HudActions {
   card: () => void;
   quests: () => void; menu: () => void; party: () => void; trade: () => void;
   travel: () => void;
+  refreshClock: () => void;
   setTime: (phase: 'day' | 'night') => void;
   /** 左上「家族」钮：没家族说“请先加入家族。”，有家族开家族菜单（原版 field.cpp FIELD_FUNC_CHANNEL） */
   family: () => void;
@@ -130,7 +131,8 @@ export class Hud {
     add(pic(26260, RX + 54, 33, 'tr', 'sk-pic hud-tr'));
     const hit = this.clockHit, menu = this.clockMenu;
     hit.className = 'noskin clock-hit hud-tr';
-    hit.disabled = true;
+    // 首次任务回包有时晚于 HUD，按钮始终可打开，时间只认服务端确认。
+    hit.type = 'button';
     hit.title = '切换昼夜（同服玩家一起生效）';
     hit.setAttribute('aria-label', hit.title);
     hit.setAttribute('aria-haspopup', 'dialog');
@@ -147,7 +149,14 @@ export class Hud {
       const option = document.createElement('button');
       option.className = 'noskin';
       option.textContent = phase === 'day' ? '白天' : '夜晚';
-      option.onclick = () => { menu.close(); a.setTime(phase); };
+      option.onclick = () => {
+        menu.close();
+        if (hit.dataset.allowed === 'false') {
+          showBottomLine('服务端尚未开放昼夜切换，请确认已更新并重启游戏服务。');
+          return;
+        }
+        a.setTime(phase);
+      };
       touchTap(option);
       menu.append(option);
     }
@@ -155,6 +164,8 @@ export class Hud {
     notice.textContent = '同服玩家一起生效';
     menu.append(notice);
     hit.onclick = () => {
+      if (menu.open) return;
+      a.refreshClock();
       menu.style.top = hit.getBoundingClientRect().bottom + 4 + 'px';
       menu.showModal();
       this.drawClock();
@@ -206,7 +217,7 @@ export class Hud {
   }
 
   syncClock(seconds: number, canSet?: boolean) {
-    if (canSet !== undefined) this.clockHit.disabled = !canSet;
+    if (canSet !== undefined) this.clockHit.dataset.allowed = String(canSet);
     syncGameTime(seconds);
     this.drawClock();
   }

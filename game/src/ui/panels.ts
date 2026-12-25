@@ -426,6 +426,7 @@ export class Panels {
 
   /** 道具窗选中的格子、背包第几页 */
   private invSel = -1;
+  private lastItemClick?: { item: Item; at: number; x: number; y: number };
   private invPage = 0;
   private gearPet: number | null = null;
   private renderInventory() {
@@ -592,7 +593,19 @@ export class Panels {
         if (it.pile > 1) c.append(pos(el('span', 'sv pile', String(it.pile)), 34, 18, 20));
         c.title = it.name;
         const petItem = worn || petGearSlot(it) >= 0;
-        c.onclick = () => {
+        c.onclick = e => {
+          // 选中后格子会重建，Firefox 不会在新节点上派发 dblclick。
+          const last = this.lastItemClick;
+          this.lastItemClick = undefined;
+          if (!petItem) {
+            if (last?.item === it && this.invSel === slot && e.timeStamp - last.at <= 450 &&
+                Math.hypot(e.clientX - last.x, e.clientY - last.y) <= 12) {
+              this.lastXY = [e.clientX, e.clientY];
+              this.invAct(it);
+              return;
+            }
+            this.lastItemClick = { item: it, at: e.timeStamp, x: e.clientX, y: e.clientY };
+          }
           if (petItem && this.invSel === slot && this.gearPet !== null && !blocked(it)) {
             this.invSel = -1;
             this.onMovePetItem(this.gearPet, slot);
@@ -601,7 +614,6 @@ export class Panels {
           }
           this.equipNote = ''; this.renderInventory();
         };
-        if (!petItem) c.ondblclick = (e) => { this.lastXY = [e.clientX, e.clientY]; this.invAct(it); };
       }
       if (slot === this.invSel) c.classList.add('sel');
       box.append(c);

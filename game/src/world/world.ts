@@ -6,7 +6,7 @@ import { sfx } from '../sfx.ts';
 import { loadSpr, type GfxMeta, type Frame, type SprData } from '../sprites.ts';
 import { RETRY_MS, WorldTextures } from './textures.ts';
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
-import type { ActionEvent, MapEvents, SelfPos, WorldObject } from '../net/session.ts';
+import { isGroundObj, type ActionEvent, type MapEvents, type SelfPos, type WorldObject } from '../net/session.ts';
 import { FONT_PAL } from '../ui/panels.ts';
 
 interface MapData { floor: number; w: number; h: number; tiles: number[]; objs: number[]; block: number[]; events?: [number, number, number][]; gfx: Record<string, GfxMeta> }
@@ -233,7 +233,7 @@ class Actor {
     this.label.anchor.set(0.5, 1);
     this.root.addChild(this.body, this.label);
     this.place(p.x, p.y);
-    this.root.visible = !hiddenGfx(data.gfx);
+    this.root.visible = isGroundObj(data.kind) || !hiddenGfx(data.gfx);
     if (!hiddenGfx(data.gfx)) this.requestSpr();
   }
 
@@ -406,7 +406,7 @@ class Actor {
     if (gfx === this.data.gfx) return;
     this.data.gfx = gfx;
     this.invalidate();
-    this.root.visible = !hiddenGfx(gfx);   // 图号 0 / 9999：服务端让这个 NPC 暂时消失，看不见也不挡路
+    this.root.visible = isGroundObj(this.data.kind) || !hiddenGfx(gfx);   // 图号 0 / 9999：服务端让这个 NPC 暂时消失，看不见也不挡路
     this.spr = null;
     this.sprRetry = 0;
     if (!hiddenGfx(gfx)) this.requestSpr();
@@ -435,7 +435,7 @@ class Actor {
   private offsetY = 0;
   private place(x: number, y: number) {
     this.root.position.set(x + this.offsetX, y + this.offsetY);
-    this.root.zIndex = this.root.y;
+    this.root.zIndex = isGroundObj(this.data.kind) ? this.root.y - 0.5 : this.root.y;
     this.invalidate();
   }
 
@@ -1416,7 +1416,7 @@ export class World {
       if (a === this.self || !a.root.visible || mates.has(id)) continue;
       const body = a.hitBody(sx, sy), label = a.hitLabel(sx, sy);
       if (!body && !label) continue;
-      const npc = a.data.kind !== 1 ? 1 : 0;
+      const npc = a.data.kind !== 1 && !isGroundObj(a.data.kind) ? 1 : 0;
       const key = body === 2 ? [3, a.root.zIndex] : label ? [2, a.root.zIndex] : [1, npc, -a.distTo(sx, sy)];
       let better = !best;
       for (let i = 0; !better && i < key.length; i++) {
@@ -1437,10 +1437,11 @@ export class World {
     if (dist <= 1) { this.path = []; this.finishTalk(); return true; }
     // 先在对方周围 8 格里挑一个能走到、路最短的（有的 NPC 只认挨着的，比如骑乘训练师）；
     // 走不到再用正对着隔一格（服务端 CHAR_Look 能看到面前 1~2 格，柜台后面的 NPC 就是这样说话的）；玩家要挨着
-    const straight2 = a.data.kind !== 1 && dist === 2 && (ddx === 0 || ddy === 0 || Math.abs(ddx) === Math.abs(ddy));
+    const pickable = a.data.kind === 3 || isGroundObj(a.data.kind);
+    const straight2 = a.data.kind !== 1 && !pickable && dist === 2 && (ddx === 0 || ddy === 0 || Math.abs(ddx) === Math.abs(ddy));
     let best: number[] | null = null;
     const find = this.pathsFrom(me.gx, me.gy);
-    for (const reach of a.data.kind === 1 || a.data.kind === 3 ? [1] : [1, 2]) {
+    for (const reach of a.data.kind === 1 || pickable ? [1] : [1, 2]) {
       if (reach === 2 && straight2) { this.path = []; this.finishTalk(); return true; }
       for (const [dx, dy] of DIRS) {
         const p = find(a.gx + dx * reach, a.gy + dy * reach);
@@ -1460,8 +1461,8 @@ export class World {
     if (!a || !me) return;
     const dx = Math.sign(a.gx - me.gx), dy = Math.sign(a.gy - me.gy);
     const dir = DIRS.findIndex(([x, y]) => x === dx && y === dy);
-    if (a.data.kind === 3) {
-      // PI 查面前一格，也能用 -1 拾取脚下。宠物可能已在走近时消失。
+    if (a.data.kind === 3 || isGroundObj(a.data.kind)) {
+      // PI 查面前一格，也能用 -1 拾取脚下。宠物或地面物品可能已在走近时消失。
       if (this.actors.get(a.data.id) !== a || Math.max(Math.abs(a.gx - me.gx), Math.abs(a.gy - me.gy)) > 1) return;
       if (dir >= 0) me.face(dir);
       this.onPickPet(dir);
@@ -1489,7 +1490,7 @@ export class World {
   private npcActorAt(x: number, y: number): Actor | null {
     for (const [id, a] of this.actors) {
       const k = a.data.kind;
-      if (a !== this.self && a.root.visible && k !== 1 && k !== 3 && k !== 7 && !id.startsWith('crowd') && a.gx === x && a.gy === y) return a;
+      if (a !== this.self && a.root.visible && k !== 1 && k !== 3 && k !== 7 && !isGroundObj(k) && !id.startsWith('crowd') && a.gx === x && a.gy === y) return a;
     }
     return null;
   }
@@ -1610,7 +1611,7 @@ export class World {
     const mates = new Set(this.party);
     // 绕不过去时再找一次只放开别的玩家（服务端让玩家叠在一起），看得见的 NPC 一律当墙（见 npcAt）；路人只是画面，不挡路
     for (const [id, a] of this.actors) {
-      if (a === this.self || !a.root.visible || mates.has(id) || id.startsWith('crowd')) continue;
+      if (a === this.self || !a.root.visible || mates.has(id) || isGroundObj(a.data.kind) || id.startsWith('crowd')) continue;
       if (ignoreActors && !this.npcAt(a.gx, a.gy)) continue;
       if (!ignoreActors && !canRetry && !this.npcAt(a.gx, a.gy)) canRetry = true;
       blocked.add(key(a.gx, a.gy));
@@ -1991,8 +1992,16 @@ export class World {
   // 去伊拉：福村步行出口和两个航班都到 300，只有北吉鲁航班直接到北山入口那一片。
   // 巴那姆一楼的四个楼梯通往同一张图的不同区域，只有 (45,30) 接着通往地下二楼。
   private fireExit(from: number, to: number) {
-    if (to !== 30016) return;
+    if (to !== 30016 && to !== 30504) return;
     return this.warpsFrom(from).find(e => {
+      if (to === 30504) {
+        // 从深红守门人所在楼层先经吉鲁岛湖畔，避免进入深红绕行。
+        if (from === 30502) return e[3] === 30501;
+        if (from === 30501) return e[3] === 300;
+        if (from === 300 && e[3] === 30504) return true;
+        if (from === 30509) return e[3] === 30510 && e[1] === 10;
+        if (from === 30510) return e[3] === 30509 && e[1] === 46;
+      }
       if (from === 5000) return e[3] === 300 && e[4] === 166 && e[5] === 94;
       if (from === 30401 || from === 30402) return e[3] === from + 1;
       if (from === 30505) return e[3] === 30506 && e[4] === 42 && e[5] === 32;
@@ -2013,6 +2022,8 @@ export class World {
     const from = m.floor, to = g.floor;
     if (this.doors?.from === from && this.doors.to === to) return this.doors.value;
     if (from === 60066 && !this.self) return null;
+    const potExit = to === 30504 && ![300, 30509, 30510].includes(from) && this.fireExit(from, to);
+    if (potExit) return { next: potExit[3], tiles: [[potExit[1], potExit[2]]] };
     const next = this.needsMazeExit(from, to) ? null : this.nextFloor(from, this.danaPass(from, to) ?? to);
     const tiles: [number, number][] = [];
     if (next != null) for (const e of this.warpsFrom(from)) if (e[3] === next) tiles.push([e[1], e[2]]);
@@ -2379,7 +2390,8 @@ export class World {
     const returnSouth = n.floor === 21214 && (m.floor === 30305 || m.floor === 30306)
       ? this.routeStep(30304, region) : null;
     const pass = this.danaPass(m.floor, n.floor);
-    const fire = this.fireExit(m.floor, n.floor);
+    const fire = n.floor === 30504 && m.floor === 30509 && region.has('97,12')
+      ? this.warpsFrom(30509).find(e => e[3] === 30511) : this.fireExit(m.floor, n.floor);
     // 漆黑九楼选守护兽一侧，十一楼选通往十三楼的区域，其他楼梯会落到隔间。
     const darkExit = m.floor === 32009 && ((n.floor === 32010 && n.x === 54 && n.y === 30) ||
       (n.floor >= 32011 && n.floor <= 32021)) ? '22,5'
@@ -2400,7 +2412,7 @@ export class World {
     }
     const next = step[3];
     // 去伊拉途中多次进同一张图，或当前要过同图守门人时，标出实际选中的出口/守门人。
-    if ((summit || next === m.floor || (this.doors?.from === m.floor && this.doors.value?.next === m.floor) || n.floor === 30016 || (n.floor >= 32001 && n.floor <= 32021)) && m.floor !== n.floor)
+    if ((summit || next === m.floor || (this.doors?.from === m.floor && this.doors.value?.next === m.floor) || n.floor === 30016 || n.floor === 30504 || (n.floor >= 32001 && n.floor <= 32021)) && m.floor !== n.floor)
       this.doors = { from: m.floor, to: n.floor, value: { next, tiles: [[step[1], step[2]]] } };
     if (step[6] === 1) { this.navSay(step); return; }   // 守卫：走到旁边说暗号
     if (step[6] === 2 || step[6] === 3) { this.navTalk(step); return; }   // 传送员、飞机、守门的：走过去跟他说话
@@ -2429,7 +2441,7 @@ export class World {
     return {
       floor: m.floor, w: m.w, h: m.h, tiles: m.tiles, objs: m.objs, block: m.block,
       self: this.self ? { x: this.self.gx, y: this.self.gy, gfx: this.self.data.gfx } : this.selfPos ? { x: this.selfPos.x, y: this.selfPos.y } : null,
-      actors: [...this.actors.values()].filter((a) => a !== this.self).map((a) => ({ x: a.gx, y: a.gy, kind: a.data.kind, name: a.data.name })),
+      actors: [...this.actors.values()].filter((a) => a !== this.self && !isGroundObj(a.data.kind)).map((a) => ({ x: a.gx, y: a.gy, kind: a.data.kind, name: a.data.name })),
       warps: [...this.eventAt].filter(([, ev]) => WARP_EVENTS.has(ev)).map(([k]) => [k % m.w, Math.floor(k / m.w)]),
       nav: this.nav, pathLeft: this.path.length,
       goal: this.goal, goalDoors: this.goalDoors(),

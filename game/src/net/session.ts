@@ -4,10 +4,14 @@ import { MSG, DEFAULT_PKEY, RUNNING_KEY, encodeClientMessage, decodeServerLine, 
 import type { Field, ServerMessage } from './saproto.ts';
 import { StatusStore, a62toi } from './status.ts';
 
+export const OBJ_ITEM = -2;
+export const OBJ_GOLD = -3;
+export const isGroundObj = (kind: number) => kind === OBJ_ITEM || kind === OBJ_GOLD;
+
 export interface SelfPos { floor: number; mapW: number; mapH: number; x: number; y: number }
 export interface WorldObject {
   id: string;        // 服务端给的对象编号（62 进制文本，原样当 key 用）
-  kind: number;      // 1=玩家，其余是各种 NPC
+  kind: number;      // 1=玩家，3=宠物，OBJ_ITEM/OBJ_GOLD=地面道具/石币，其余是各种 NPC
   x: number; y: number; dir: number;
   gfx: number;       // 造型编号
   level: number;
@@ -117,6 +121,34 @@ export function gfxFromFace(face: number): number {
 
 /** 协议里的字符串是"一个字符一个字节"的 GBK，这里去掉转义、转成正常文字 */
 const readable = (s: string): string => fromGbk(unescapeStr(s));
+
+/** 解析 C 包对象列表：1=角色/NPC/宠物，2=地面道具（OBJTYPE_ITEM），3=地面石币（OBJTYPE_GOLD）。 */
+export function parseWorldObjects(s: string): WorldObject[] {
+  const out: WorldObject[] = [];
+  for (const item of s.split(',')) {
+    const p = item.split('|');
+    if (p[0] === '1' && p.length >= 10) {
+      out.push({
+        kind: +p[1], id: p[2], x: +p[3], y: +p[4], dir: +p[5], gfx: +p[6], level: +p[7],
+        nameColor: +(p[8] ?? 0) || 0, name: readable(p[9]),
+        title: readable(p[10] ?? ''), family: readable(p[14] ?? ''),
+        prof: +(p[17] ?? 0) || 0, profLv: +(p[18] ?? 0) || 0, profPt: +(p[19] ?? 0) || 0,
+      });
+    } else if (p[0] === '2' && p.length >= 7) {
+      out.push({
+        kind: OBJ_ITEM, id: p[1], x: +p[2], y: +p[3], dir: 0, gfx: +p[4], level: 0,
+        nameColor: +p[5] || 0, name: readable(p[6]),
+      });
+    } else if (p[0] === '3' && p.length >= 5) {
+      const amount = +p[4] || 0;
+      out.push({
+        kind: OBJ_GOLD, id: p[1], x: +p[2], y: +p[3], dir: 0, gfx: 0, level: 0,
+        nameColor: 4, name: `${amount} 石币`,
+      });
+    }
+  }
+  return out;
+}
 
 /** 名片表的一格：从 t[i] 开始 7 段（使用中|名字|等级|DP|在线|脸图|转生），使用中是空或 0 就是空格 */
 function parseCard(t: string[], i: number): AddressCard | null {
@@ -360,18 +392,16 @@ export class Session {
     this.events.onSelf?.({ floor, mapW, mapH, x, y });
   }
 
-  // 每个对象：1|种类|编号|x|y|朝向|造型|等级|名字颜色|名字|称号|能否穿越|高度|弹出名字颜色|家族名|骑宠名|骑宠等级|职业|职业等级|学习点数|…
+  // 每个对象：
+  //   1|种类|编号|x|y|朝向|造型|等级|名字颜色|名字|称号|能否穿越|高度|弹出名字颜色|家族名|骑宠名|骑宠等级|职业|职业等级|学习点数|…
+  //   2|编号|x|y|图号|名字颜色|名字（地面道具，服务端 char.c OBJTYPE_ITEM）
+  //   3|编号|x|y|数量（地面石币，服务端 char.c OBJTYPE_GOLD）
   // 多个对象用逗号隔开（服务端 char.c CHAR_makeCStringFromCharIndex；原版 netproc.cpp lssproto_C_recv）。
   // 职业三栏原版只从自己那条拿（pc.cpp setPcParam），这里也一样：是自己就记进 status.prof
   private onObjects(s: string) {
-    const out: WorldObject[] = [];
+    const out = parseWorldObjects(s);
     let me = false;
-    for (const item of s.split(',')) {
-      const p = item.split('|');
-      if (p[0] !== '1' || p.length < 10) continue;
-      const o: WorldObject = { kind: +p[1], id: p[2], x: +p[3], y: +p[4], dir: +p[5], gfx: +p[6], level: +p[7], nameColor: +(p[8] ?? 0) || 0, name: readable(p[9]),
-        title: readable(p[10] ?? ''), family: readable(p[14] ?? ''), prof: +(p[17] ?? 0) || 0, profLv: +(p[18] ?? 0) || 0, profPt: +(p[19] ?? 0) || 0 };
-      out.push(o);
+    for (const o of out) {
       if (o.kind === 1 && this.selfName && o.name === this.selfName) {
         const previous = this.status.prof;
         this.status.prof = { cls: o.prof ?? 0, level: o.profLv ?? 0, point: o.profPt ?? 0 };

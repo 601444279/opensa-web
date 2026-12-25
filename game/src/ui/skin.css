@@ -780,7 +780,7 @@ html.skin body #mailWin[data-page="select"] button.sk-ib { position: absolute; b
   position: fixed; right: 0; top: calc(var(--u) * 4.75); width: calc(var(--u) * 55);
   height: calc(var(--u) * 33.5); background: transparent; padding: 0; border: none; cursor: pointer;
 }
-#hudLayer .clock-hit:disabled { visibility: hidden; }
+#hudLayer .clock-hit { z-index: 1; touch-action: manipulation; }
 .clock-menu {
   position: fixed; inset: auto 4px auto auto; margin: 0; padding: .24em;
   font-size: clamp(16px, calc(var(--u) * 12), 24px); background: #36291f;

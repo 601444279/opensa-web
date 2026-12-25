@@ -217,9 +217,12 @@ const travel = travelMenu(t => session.talk(t), () => {
 async function connect(user: string, pass: string): Promise<CharSlot[]> {
   expRate = null;
   session = new Session({
-    onTravel: travel.reply,
-    onGameTime: (seconds, canSet) => hudBar?.syncClock(seconds, canSet),
     onNoEnemy: noEnemy.confirm,
+    onGameTime: (seconds, canSet) => {
+      hudBar?.syncClock(seconds, canSet);
+      if (canSet === undefined) chat.add(seconds === 1620 ? '已切换到夜晚。' : '已切换到白天。');
+    },
+    onTravel: travel.reply,
     onExpRate: (percent, accepted) => {
       const changed = expRate !== percent / 100;
       expRate = percent / 100;
@@ -750,6 +753,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     party: () => session.party(partyUI?.inParty ? 0 : 1),
     trade: () => session.trade('D|D'),
     travel: travel.open,
+    refreshClock: () => session.requestQuestFlags(),
     setTime: phase => session.talk('@clock ' + phase),
     family: () => fam.toggleMenu(),
     angel: () => session.angelCall(),

@@ -148,22 +148,41 @@ test('补血期间归队会排队，部分回血不报已补完，保留备用�
   assert.deepEqual(calls,['归队']);
 });
 
-test('手动清理全队合留十张通用券，44 号完成才清空，鱼具每种留一件', async () => {
+test('手动清理全队合留十张通用券，44 号完成才清空，鱼具可整组或单件清空且保留重要道具', async () => {
   const holder = (...items) => ({
-    items: [...Array(9).fill(null), ...items.map(([name, pile]) => ({ name, pile }))],
+    items: [...Array(9).fill(null), ...items.map(([name, pile, gfx = 24104]) => ({ name, pile, gfx }))],
     drop(i) {
       const x = this.items[i];
       this.items[i] = x.pile > 1 ? { ...x, pile: x.pile - 1 } : null;
     },
   });
-  const me = holder(['猜拳的参加券', 6], ['超级海主人', 1], ['来吉卡（通用）', 5]);
-  const mate = holder(['猜谜的参加票', 8], ['超级海主人', 3], ['曼模竿', 2],
+  const me = holder(['猜拳的参加券', 6], ['超级海主人', 4], ['超级姆依', 1], ['来吉卡（通用）', 5]);
+  const mate = holder(['猜谜的参加票', 8], ['超级海主人', 2], ['曼模竿', 2],
     ['猜谜专家的会员证', 1], ['道具交换卷', 1], ['入场卷 A', 1]);
   const team = [me, mate];
+  // 自动腾格不传任务状态，不动鱼具和参加券
   assert.deepEqual(planClean(team).drops, []);
-  const { drops } = planClean(team, false, false);
-  assert.deepEqual(drops.map(d => [d.h === mate, d.slot, d.count]), [[true, 9, 4], [true, 10, 3], [true, 11, 1]]);
+  const { lines, drops } = planClean(team, false, false);
+  assert.deepEqual(lines.map(l => [l.name, l.keep, l.drop]), [
+    ['猜拳券和猜谜票', 10, 4],
+    ['超级海主人', 0, 6],
+    ['超级姆依', 0, 1],
+    ['曼模竿', 0, 2],
+  ]);
+  assert.deepEqual(drops.map(d => [d.h === mate, d.slot, d.count]), [
+    [false, 10, 4],
+    [false, 11, 1],
+    [true, 9, 4],
+    [true, 10, 2],
+    [true, 11, 2],
+  ]);
   for (const d of drops) assert.ok(await dropConfirmed(d));
+  assert.equal(me.items[10], null);
+  assert.equal(me.items[11], null);
+  assert.equal(mate.items[10], null);
+  assert.equal(mate.items[11], null);
+  assert.equal(me.items[12].name, '来吉卡（通用）');
+  assert.equal(mate.items[12].name, '猜谜专家的会员证');
   assert.deepEqual(planClean(team, false, false).drops, []);
   const done = planClean(team, false, true);
   assert.equal(done.lines.length, 1);

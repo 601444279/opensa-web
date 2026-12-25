@@ -494,3 +494,13 @@ test('三楼点前往直上山顶，隔山看见不死鸟也不自动踩回洞�
   assert.deepEqual(w.path,[]);
   assert.match(msg,/再点前往/);
 });
+
+test('买巴那姆水壶从地下二楼原路回吉鲁岛，不走深红守门人', () => {
+  const w = new World();
+  w.floors = { names: {}, warps: [[30502,1,2,30001,1,1],[30502,31,30,30501,1,1],[30501,3,4,300,383,299]] };
+  w.goal = { floor: 30504 };
+  w.map = { floor: 30502 };
+  assert.deepEqual(w.goalDoors(), { next: 30501, tiles: [[31,30]] });
+  w.map = { floor: 30501 };
+  assert.deepEqual(w.goalDoors(), { next: 300, tiles: [[3,4]] });
+});

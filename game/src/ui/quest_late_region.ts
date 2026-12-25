@@ -1,4 +1,4 @@
-import { itemNeed, shellNeed } from './quest_item_need.ts';
+import { potHint, itemNeed, shellNeed } from './quest_item_need.ts';
 // 任务面板：第一岛、第二岛以外地区的事件（吉鲁岛、沙姆岛、猜谜三兄弟的家、波拉岛、伊甸大陆、泪之海、英雄战场）。
 // 内容照仓库根目录 后期事件攻略-其他地区.md 整理；数据都来自服务端运行数据 upstream/_run/gmsv/data/（GBK）：
 //   NPC 摆放 npc/**/*.create（floorid + borncorner/borncenter）、事件脚本里的 EVENT/EventNo/EndSetFlg/GetItem（npc_exchangeman.c 的读法）、
@@ -55,19 +55,29 @@ function gpStep(c: Ctx): Step {
     tip: '点守卫开战。带好钥匙和不可思议的贝壳，打赢传送后按新坐标继续。' };
 }
 
-// poru/mary02：交出第一封后按 NpcWarp 移动，重启回出生点。只按实位置更新，避免模拟取物改变导航。
-const documentSpots = [[306,316], [184,373], [184,394], [156,373], [218,297], [228,293], [163,373]]
+// poru/mary02：交出第一封后按 NpcWarp 移动，重启回出生点（poru02.create borncenter=306,316,1,1）。只按实位置更新，避免模拟取物改变导航。
+export const DOCUMENT_SPOTS = [[306,316], [184,373], [184,394], [156,373], [218,297], [228,293], [163,373]]
   .map(([x,y]) => at(500, x, y, '萨姆吉尔'));
-export function documentTarget(last: Where | undefined, second: boolean, pos: { x: number; y: number }, seen: (name: string) => boolean) {
-  const near = documentSpots.find(w => Math.max(Math.abs(pos.x - w.x), Math.abs(pos.y - w.y)) <= 4);
-  const target = last ?? documentSpots[second ? 1 : 0];
-  if (near && seen('萨姆吉尔')) return near;
+const documentSpots = DOCUMENT_SPOTS;
+const DOCUMENT_SECOND_ORDER = [documentSpots[1], documentSpots[0], ...documentSpots.slice(2)];
+function documentOrder(second: boolean) { return second ? DOCUMENT_SECOND_ORDER : documentSpots; }
+function seenSamugirAt(spot: Where, seen: (name: string, spot?: { x: number; y: number }) => boolean) {
+  if (spot === documentSpots[0]) {
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++)
+      if (seen('萨姆吉尔', { x: spot.x + dx, y: spot.y + dy })) return true;
+    return false;
+  }
+  return seen('萨姆吉尔', spot);
+}
+export function documentTarget(last: Where | undefined, second: boolean, pos: { x: number; y: number }, seen: (name: string, spot?: { x: number; y: number }) => boolean) {
+  const order = documentOrder(second);
+  const near = order.find(w => Math.max(Math.abs(pos.x - w.x), Math.abs(pos.y - w.y)) <= 4);
+  const target = last && order.includes(last) ? last : order[0];
+  const visible = order.filter(w => seenSamugirAt(w, seen));
+  if (visible.length === 1) return visible[0];
+  if (visible.length > 1 && near) return near;
   if (near !== target) return target;
-  const i = documentSpots.indexOf(target);
-  // 第二封先查首次移动点和重启原位，再查其余落点。
-  if (second && i === 1) return documentSpots[0];
-  if (second && i === 0) return documentSpots[2];
-  return documentSpots[(i + 1) % documentSpots.length];
+  return order[(order.indexOf(target) + 1) % order.length];
 }
 
 function stonePetNeed(c: Ctx, name: string, id: number): QState | null {
@@ -247,7 +257,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
     state: (c) => {
       if (c.level < 65) return { kind: 'locked', step: { text: '65 级才能进深红的洞窟' } };
       if (c.has('巴那姆的水壶')) return { kind: 'doing', step: { text: '装水 → 给多洛加喝 → 交火的使者', where: at(300, 407, 298, '巴那姆湖的老人'), tip: '多洛加在深红洞窟 1、4、5、8 楼（喝完会换地方）；喝过的壶交 9 楼火的使者 30016(29,36) 随机换装备' } };
-      return { kind: 'todo', step: { text: '买一个巴那姆的水壶', where: at(30504, 10, 11, '巴那姆湖的看守者'), tip: '巴那姆的洞窟入口 300(383,299)' } };
+      return { kind: 'todo', step: { text: '买一个巴那姆的水壶', where: at(30504, 10, 11, '巴那姆湖的看守者'), tip: potHint } };
     },
   },
   // 出处：sa70/snake/snake（蛇王守护 9355(22,4)，三条 120 级三墀大蛇）、snake_1（三墀蛇王 9356(8,9)，奖励后 CleanFlg:165 不留完成）、
@@ -436,10 +446,14 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
       if (!c.now(65)) return { kind: 'todo', step: { text: '找泰坦队队员接取公文委托', where: soldier } };
       const first = c.has('给米兰达队长的公文');
       if (first && c.has('给爱丽儿队长的公文')) return { kind: 'doing', step: { text: '两份公文交泰坦队队员换通行证', where: soldier } };
+      const spot = c.documentSpot ?? documentOrder(first)[0];
+      const idx = documentOrder(first).indexOf(spot) + 1 || 1;
       return { kind: 'doing', step: {
-        text: first ? '带米兰达公文，再找萨姆吉尔拿爱丽儿公文' : '找萨姆吉尔拿米兰达公文，他给完会换位置',
-        where: c.documentSpot ?? documentSpots[first ? 1 : 0],
-        tip: '到达后和萨姆吉尔对话。若他不在，等目标切换后再点前往。两份公文都要放在主角身上。',
+        text: first
+          ? `带米兰达公文，再找萨姆吉尔拿爱丽儿公文（${idx}/${documentSpots.length} · ${spot.x},${spot.y}）`
+          : `找萨姆吉尔拿米兰达公文（${idx}/${documentSpots.length} · ${spot.x},${spot.y}）`,
+        where: spot,
+        tip: '波拉岛共 7 处位置：' + documentSpots.map(p => p.x + ',' + p.y).join('、') + '。到达后若萨姆吉尔不在会自动切到下一处，再点前往即可。两份公文都要放在主角身上。',
       } };
     },
   },

@@ -692,7 +692,7 @@ export class QuestPanel {
     else if (floor === 500) {
       const second = items.has('给米兰达队长的公文'), last = this.documentSearch;
       const prev = last?.player === player && last.second === second ? last.spot : undefined;
-      this.documentSearch = { player, second, spot: documentTarget(prev, second, pos, name => this.seen(name)) };
+      this.documentSearch = { player, second, spot: documentTarget(prev, second, pos, (name, spot) => this.seen(name, spot)) };
     }
     if (!items.has('飞龙蛋') || bit(this.end, 125)) this.dragonSearch = undefined;
     else if (floor && pos.x && pos.y) {
@@ -894,13 +894,25 @@ export class QuestPanel {
     const { where: w } = step;
     if (!w && !step.useCrystal) return;
     const go = el('button', compact ? '' : 'noskin', '前往');
-    if (step.useCrystal) {
-      go.title = '使用精神结晶回蒙达山';
-      go.onclick = () => this.onCrystal();
-    } else if (w) {
-      go.title = w.floor === this.currentFloor() ? '在这张图上，直接走过去' : '跨地图：按传送门一段段走过去（中间有要道具或等级的关卡会停下来提示）';
-      go.onclick = () => this.onGuide(w.floor, w.x, w.y, `${w.who}（${this.floorName(w.floor)}）`, id);
-    }
+    go.title = step.useCrystal ? '使用精神结晶回蒙达山'
+      : w?.floor === this.currentFloor() ? '在这张图上，直接走过去' : '跨地图：按传送门一段段走过去（中间有要道具或等级的关卡会停下来提示）';
+    go.onclick = () => {
+      if (step.useCrystal) this.onCrystal();
+      else if (w) {
+        let dest = w;
+        if ((id === 'lb64' || id === 'lb65') && w.floor === 500 && w.who === '萨姆吉尔') {
+          const fresh = this.ctx().documentSpot;
+          if (fresh) {
+            dest = fresh;
+            if (fresh.x !== w.x || fresh.y !== w.y) {
+              this.updateTracker();
+              if (this.open) this.render();
+            }
+          }
+        }
+        this.onGuide(dest.floor, dest.x, dest.y, `${dest.who}（${this.floorName(dest.floor)}）`, id);
+      }
+    };
     row.append(go);
   }
 

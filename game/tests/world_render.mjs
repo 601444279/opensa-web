@@ -380,3 +380,31 @@ test('刚过图五人同格，静止和展开途中均避开黑边、墙和地�
     assert.ok([...w.actors.values()].some(a=>a.root.x!==w.self.root.x || a.root.y!==w.self.root.y));
   }
 });
+
+test('地面道具与石币可见、位于人物下方、不挡路、不进小地图 NPC，可点选拾取与移除', async () => {
+  const { OBJ_GOLD, OBJ_ITEM } = await import('../src/net/session.ts');
+  const w = scene(501, 20);
+  w.selfName = '主角';
+  w.map.block = Array(400).fill(0);
+  const picked = [];
+  w.onPickPet = (dir) => picked.push(dir);
+  w.setObjects([
+    { kind: 1, id: 'me', x: 5, y: 5, dir: 0, gfx: 100000, level: 10, name: '主角' },
+    { kind: OBJ_ITEM, id: 'it1', x: 6, y: 5, dir: 0, gfx: 24041, level: 0, nameColor: 0, name: '兽肉' },
+    { kind: OBJ_GOLD, id: 'g1', x: 5, y: 5, dir: 0, gfx: 0, level: 0, nameColor: 4, name: '500 石币' },
+  ]);
+  const itemActor = w.actors.get('it1');
+  const goldActor = w.actors.get('g1');
+  assert.ok(itemActor && itemActor.root.visible);
+  assert.ok(goldActor && goldActor.root.visible);
+  assert.ok(goldActor.root.zIndex < w.self.root.zIndex);
+  assert.equal(w.npcAt(6, 5), false);
+  assert.deepEqual(w.pathsFrom(5, 5)(7, 5), [2, 2]);
+  assert.deepEqual(w.miniInfo().actors, []);
+  assert.equal(w.talkTo(itemActor), true);
+  assert.equal(w.talkTo(goldActor), true);
+  assert.deepEqual(picked, [2, -1]);
+  w.removeObjects(['it1', 'g1']);
+  assert.equal(w.actors.has('it1'), false);
+  assert.equal(w.actors.has('g1'), false);
+});
