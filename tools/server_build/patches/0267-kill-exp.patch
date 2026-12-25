@@ -1,0 +1,97 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -1584,6 +1584,7 @@
+   CHAR_WORKPOINT_MENU,
+   CHAR_WORKPETSHOP_ACTION, CHAR_WORKPETSHOP_OWNER, CHAR_WORKPETSHOP_PET, CHAR_WORKPETSHOP_POS,
+   CHAR_WORKTEMPTATION,
++  CHAR_WORKPASSIVEEXP, CHAR_WORKPASSIVERIDEEXP, // non-kill portions of normal and mounted XP
+   CHAR_WORKDATAINTNUM,
+   CHAR_WORKENCOUNTPROBABILITY_MIN = CHAR_NPCWORKINT1,
+   CHAR_WORKENCOUNTPROBABILITY_MAX = CHAR_NPCWORKINT2,
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -539,12 +539,16 @@
+   }
+   CHAR_setWorkInt(char_index, CHAR_WORKGETEXP, 0);
+   CHAR_setWorkInt(char_index, CHAR_WORKRIDEEXP, 0);
++  CHAR_setWorkInt(char_index, CHAR_WORKPASSIVEEXP, 0);
++  CHAR_setWorkInt(char_index, CHAR_WORKPASSIVERIDEEXP, 0);
+   for (i = 0; i < CHAR_MAXPETHAVE; i++) {
+     pindex = CHAR_getCharPet(char_index, i);
+     if (CHAR_CHECKINDEX(pindex) == FALSE)
+       continue;
+     CHAR_setWorkInt(pindex, CHAR_WORKGETEXP, 0);
+     CHAR_setWorkInt(pindex, CHAR_WORKRIDEEXP, 0);
++    CHAR_setWorkInt(pindex, CHAR_WORKPASSIVEEXP, 0);
++    CHAR_setWorkInt(pindex, CHAR_WORKPASSIVERIDEEXP, 0);
+   }
+   return 0;
+ }
+@@ -3813,10 +3817,16 @@
+      删掉，经验恢复按实际打的敌人算。 */
+   /* 补丁 0012：单机经验倍率（人和宠物都走这里） */
+   if (baseExp > 0) {
+-    // Keep the mounted portion at 3/5 through the server multiplier.
+-    // Rounding each kill first made 1 base XP give zero even at 20x.
++    // Count in fiftieths until the final division: active 50/30, passive 5/3.
+     int mounted = min(baseExp, CHAR_getWorkInt(char_index, CHAR_WORKRIDEEXP));
+-    baseExp = (int)((5LL * baseExp - 2LL * mounted) * CHAR_adventureRate(char_index) / 500);
++    int passive = min(baseExp - mounted, CHAR_getWorkInt(char_index, CHAR_WORKPASSIVEEXP));
++    int passiveRide = min(mounted, CHAR_getWorkInt(char_index, CHAR_WORKPASSIVERIDEEXP));
++    long long units = 50LL * (baseExp - mounted - passive) + 30LL * (mounted - passiveRide)
++                    + 5LL * passive + 3LL * passiveRide;
++    int rate = CHAR_adventureRate(char_index);
++    long long gain = units * rate / 5000;
++    if (!gain && rate > 0 && (passive || passiveRide)) gain = 1;
++    baseExp = gain > 2147483647LL ? 2147483647 : (int)gain;
+   }
+   totalAddExp += baseExp; /* 基础经验作为加成基数 */
+   if (baseExp > 0 && extraExp > 0) {
+@@ -6049,7 +6059,7 @@
+ #endif
+ 
+ #ifdef _SHARE_EXP
+-int BATTLE_AddExp(int battle_index, int *pBidList) {
++int BATTLE_AddExp(int battle_index, int *pBidList, const int *attackers) {
+   int enemy_index, i, side, num, proflg = 1, j, exp, k, enemylevel,
+                                 char_index[BATTLE_ENTRY_MAX + 1];
+   BATTLE_ENTRY
+@@ -6116,12 +6126,19 @@
+           rewardProfessionKill(battle_index, side, enemy_index);
+ #endif
+         for (k = 0; char_index[k] != -1; k++) {
++          int n;
++          for (n = 0; n < BATTLE_ENTRY_MAX && attackers[n] != -1; n++)
++            if (attackers[n] == pBidList[k]) break;
++          int passive = n == BATTLE_ENTRY_MAX || attackers[n] == -1;
+           int fix_exp;
+           int char_level = CHAR_getInt(char_index[k], CHAR_LV);
+           fix_exp = BATTLE_calcExp(char_level, enemy_level, base_exp);
+           CHAR_setWorkInt(char_index[k], CHAR_WORKGETEXP,
+                           CHAR_getWorkInt(char_index[k], CHAR_WORKGETEXP) +
+                               fix_exp);
++          if (passive)
++            CHAR_setWorkInt(char_index[k], CHAR_WORKPASSIVEEXP,
++                            CHAR_getWorkInt(char_index[k], CHAR_WORKPASSIVEEXP) + fix_exp);
+           CHAR_setInt(char_index[k], CHAR_KILLPETCOUNT,
+                       CHAR_getInt(char_index[k], CHAR_KILLPETCOUNT) + 1);
+           int ridepet = BATTLE_getRidePet(char_index[k]);
+@@ -6133,6 +6150,9 @@
+                             CHAR_getWorkInt(ridepet, CHAR_WORKRIDEEXP) + fix_exp);
+             CHAR_setWorkInt(ridepet, CHAR_WORKGETEXP,
+                             CHAR_getWorkInt(ridepet, CHAR_WORKGETEXP) + fix_exp);
++            if (passive)
++              CHAR_setWorkInt(ridepet, CHAR_WORKPASSIVERIDEEXP,
++                              CHAR_getWorkInt(ridepet, CHAR_WORKPASSIVERIDEEXP) + fix_exp);
+             CHAR_setInt(ridepet, CHAR_KILLPETCOUNT,
+                         CHAR_getInt(ridepet, CHAR_KILLPETCOUNT) + 1);
+           }
+@@ -6555,7 +6575,7 @@
+         aAttackList[k++] = BattleArray[battle_index].Side[0].Entry[i].bid;
+       }
+       aAttackList[k] = -1;
+-      return BATTLE_AddExp(battle_index, aAttackList);
++      return BATTLE_AddExp(battle_index, aAttackList, pBidList);
+     } else
+       return BATTLE_AddExpItem(battle_index, pBidList); /* 补丁 0111：源码这里 else 后面漏了语句，补上 */
+ #else
