@@ -24,3 +24,34 @@ test('选中的伙伴背包和真实道具标记在存取时保留', () => {
   const draw = poolPage('1|店|提示|满|page:10:528:528:48|尖牙之靴|528@47|0|5000|21717|敏+13|1|');
   assert.equal(draw.items[0].slot, '528@47');
 });
+
+test('仓库和带容量背包按真实槽位落格，空格可拖放且越界格禁用', () => {
+  const draw = poolPage('1|店|提示|满|page:0:2:528:48|肉|3@101|0|10|21591|说明|2|尖牙之靴|12@205|0|5000|21717|敏+13|1|');
+  assert.equal(draw.pages, 11);
+  assert.equal(draw.cells.length, 48);
+  assert.equal(draw.cells[0].item, null);
+  assert.equal(draw.cells[0].slot, 1);
+  assert.equal(draw.cells[0].token, -1);
+  assert.equal(draw.cells[0].acceptsDrop, true);
+  assert.equal(draw.cells[2].item?.name, '肉');
+  assert.equal(draw.cells[2].slot, 3);
+  assert.equal(draw.cells[2].token, 101);
+  assert.equal(draw.cells[2].acceptsDrop, true);
+  assert.equal(draw.cells[11].item?.name, '尖牙之靴');
+  assert.equal(draw.cells[11].token, 205);
+
+  const deposit = poolPage('0|526|店|提示|满|bag:204:45|尖牙之靴|0|50|21717|敏+13|1|12@47|');
+  assert.equal(deposit.bag, 204);
+  assert.equal(deposit.bagCap, 45);
+  assert.equal(deposit.pages, 1);
+  assert.equal(deposit.cells[0].slot, 10);
+  assert.equal(deposit.cells[0].item, null);
+  assert.equal(deposit.cells[0].acceptsDrop, true);
+  assert.equal(deposit.cells[2].slot, 12);
+  assert.equal(deposit.cells[2].item?.name, '尖牙之靴');
+  assert.equal(deposit.cells[2].token, 47);
+  assert.equal(deposit.cells[44].slot, 54);
+  assert.equal(deposit.cells[44].acceptsDrop, true);
+  assert.equal(deposit.cells[45].slot, 55);
+  assert.equal(deposit.cells[45].acceptsDrop, false);
+});

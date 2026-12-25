@@ -470,17 +470,20 @@ export class Panels {
     const suit = setInfo(it.name, this.status.items);
     if (!suit) return;
     const panel = el('aside', 'sk-win suit-info');
-    panel.append(el('b', 'suit-title', suit.title));
-    for (const { part, gfx, owned } of suit.parts) {
-      const row = el('div', owned ? 'owned' : 'missing');
+    const active = suit.bonuses.some(b => b.active);
+    panel.append(el('b', 'suit-title', suit.title),
+      el('p', 'suit-count', `已装备 ${suit.count} 件 · ${suit.required} 件生效`),
+      el('small', active ? 'suit-status active' : 'suit-status', suit.status));
+    for (const { part, gfx, equipped, owned } of suit.parts) {
+      const row = el('div', equipped ? 'equipped' : owned ? 'owned' : 'missing');
       const icon = el('img');
       icon.alt = '';
       iconInfo(gfx).then(m => { if (m) icon.src = m.url; });
-      row.append(icon, el('span', '', part));
+      row.append(icon, el('span', '', part), el('small', 'suit-state', equipped ? '已穿戴' : owned ? '已拥有' : '未获得'));
       panel.append(row);
     }
     const effects = el('section', 'suit-effects');
-    effects.append(el('b', suit.bonuses.some(b => b.active) ? 'active' : '', '套装效果'));
+    effects.append(el('b', active ? 'active' : '', '套装效果'));
     for (const bonus of suit.bonuses) {
       effects.append(el('span', bonus.active ? 'active' : '', bonus.text));
     }

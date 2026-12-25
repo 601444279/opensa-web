@@ -34,7 +34,11 @@ export function shrineWindow(text: string) {
     art.push(Number(id));
     return '';
   });
-  return art.length ? { text: clean, prizeArt: art } : { text };
+  if (!art.length) return { text };
+  // 部分奖品行的中点被转码成“路”，只修正固定分隔符。
+  const result = clean.replace(/^((?:【稀有】|【极品】)?(?:宠物|装备)) 路 /gm, '$1 · ')
+    .replace(/ 路 代收 /g, ' · 代收 ');
+  return { text: result, prizeArt: art };
 }
 
 export interface ServerWindow { prizeArt?: number[]; type: number; buttons: number; seqno: number; objindex: number; text: string }

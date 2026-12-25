@@ -59,6 +59,18 @@ async function reply(choice){const a=w;w=null;s.windowReply(a,choice?0:1,choice|
 try{
  await open();await close()
  f=root+fs.readdirSync(root,{recursive:true}).find(x=>x.endsWith('/'+id+'.0.char'));assert(fs.existsSync(f))
+ // Existing cards must use the current template; unrelated custom descriptions survive.
+ {
+  const a=fs.readFileSync(f,'latin1').split('\\n').filter(v=>!/^item\d+=/.test(v))
+  for(const [i,k] of [29100,29101,29102,29103,1514].entries())
+   a.splice(a.findIndex(v=>v.startsWith('pet0=')),0,'item'+(9+i)+'=id='+k+'\\zen=OLD')
+  fs.writeFileSync(f,a.join('\\n'),'latin1')
+  await open()
+  for(let i=9;i<=12;i++) assert.match(s.status.items[i].memo,/神社/)
+  assert.equal(s.status.items[13].memo,'OLD')
+  await close()
+  console.log('card descriptions OK')
+ }
  await setup(0,100,false,0,{fl:32021,x:31,y:29,evt2:17792,evt3:1,skup:0,slt:-1,shrinecard:22021,shrinepoints:34032})
  await reply('1');assert.equal(w.buttons,32)
  s.windowReply(w,32,'');await delay(350);console.log('confirm',w.text);assert.match(w.text,/确定转生/)
@@ -70,7 +82,7 @@ try{
  assert(w?.seqno===28750);await reply('3');assert.match(w.text,/没有当前转数/);await close()
  await setup(1,50,false,29101);await reply('3');assert.match(w.text,/使用了1张/);await close()
  await setup(2,100,false,29103,{shrinecard:299499,shrinepoints:490})
- await reply('3');assert.match(w.text,/极品/);await reply();await reply('4');assert.match(w.text,/换高级补给/);await reply('1');assert.match(w.text,/稀有|极品/);await reply();await reply('2');assert.match(w.text,/积分不足/);await close()
+ await reply('3');assert.match(w.text,/极品/);await reply();assert.doesNotMatch(w.text,/重复装备/);await reply('1');assert.match(w.text,/稀有|极品/);await reply();await reply('2');assert.match(w.text,/积分不足/);await close()
  assert.equal(+get('shrinecard'),0);assert.equal(+get('gamblenums'),180)
  await setup(0,30,false,29103);await reply('2');assert.match(w.text,/已抽/);await close()
  await setup(5,100,false,0,{shrinetasks:2047});await close()

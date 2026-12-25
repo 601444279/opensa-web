@@ -45,3 +45,9 @@ test('十连仅逐个放大实际极品，重复图号按抽次保留，单抽�
   assert.deepEqual(highlights([{grade:2}],[-104058]),[]);
   assert.deepEqual(highlights([{grade:1},{grade:0}],[-100330,0]),[]);
 });
+
+test('神社奖品分隔符转码不改变宠物名和代收人', () => {
+  const w = shrineWindow('@gfx-100330:【稀有】宠物 路 迪加 路 代收 小路');
+  assert.equal(w.text, '【稀有】宠物 · 迪加 · 代收 小路');
+  assert.deepEqual(w.prizeArt, [-100330]);
+});

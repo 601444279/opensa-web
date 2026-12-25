@@ -224,11 +224,14 @@ html.skin body #dialog.item-pool .pool-slot {
 }
 #dialog .pool-slot img { position: absolute; width: 87%; height: 89%; object-fit: contain; }
 #dialog .pool-slot small { position: absolute; right: 3px; bottom: 1px; color: white; text-shadow: 1px 1px 2px black, -1px -1px 2px black; }
+#dialog .pool-slot > * { pointer-events: none; }
+#dialog .pool-slot[draggable=true] { cursor: grab; }
 #dialog .pool-slot.blocked img { filter: grayscale(1); opacity: .45; }
 #dialog .pool-slot.blocked::after { content: '禁'; position: absolute; right: 3px; top: 0; color: #ffab88; }
-#dialog .pool-slot:disabled { opacity: .55; cursor: default; }
-#dialog .pool-slot:hover:enabled { filter: brightness(1.23); }
+#dialog .pool-slot:disabled, #dialog .pool-slot.empty { opacity: .55; cursor: default; }
+#dialog .pool-slot:hover:enabled:not(.empty) { filter: brightness(1.23); }
 #dialog .pool-slot.selected { outline: 2px solid #58f052; outline-offset: -2px; }
+#dialog .pool-slot.pool-target { opacity: 1; outline: 2px solid gold; outline-offset: -2px; background: #efb54242; }
 #dialog .pool-info { min-height: 2.7em; padding: 5px 8px; background: #1c140da6; }
 #dialog .pool-info b { color: var(--gold); }
 #dialog .pool-info b.set { color: #70ff58; }
@@ -1411,13 +1414,18 @@ html.skin body #petSkillShop .good .memo { min-width: 0; overflow-wrap: anywhere
 }
 .pf-win .pf-hit[aria-checked=true]::after { content: '✓'; border-color: #ffdf52; }
 
-#inventory .suit-info { color: #ffdc8c; font-size: calc(var(--u)*13); line-height: 1.55; }
+#inventory .suit-info { color: #ffdc8c; font-size: calc(var(--u)*13); line-height: 1.3; text-shadow: 1px 1px 0 rgba(0, 0, 0, .75); }
 #inventory.sk-full .suit-info { position: absolute; bottom: 0; right: calc(100% + var(--u)*60); width: calc(var(--u)*260); max-height: calc(var(--u)*410); overflow-y: auto; z-index: 10; }
-#inventory .suit-info .suit-title, #inventory .suit-info .owned { color: #70ff58; }
-#inventory .suit-info > div { display: flex; align-items: center; gap: .35em; min-height: 2.2em; }
-#inventory .suit-info > div:first-of-type { border-top: 1px solid #866340; margin-top: .3em; }
+#inventory .suit-info .suit-title, #inventory .suit-info .equipped { color: #70ff58; }
+#inventory .suit-info .suit-count { margin: .12em 0 0; font-size: .92em; color: #f0dfba; font-variant-numeric: tabular-nums; }
+#inventory .suit-info .suit-status { display: block; margin-top: .08em; font-size: .88em; color: #c4b59a; }
+#inventory .suit-info .suit-status.active { color: #70ff58; font-weight: 700; }
+#inventory .suit-info .owned { color: #ffd269; }
+#inventory .suit-info > div { display: flex; align-items: center; gap: .35em; min-height: 2em; }
+#inventory .suit-info > div:first-of-type { border-top: 1px solid #866340; margin-top: .25em; padding-top: .2em; }
+#inventory .suit-info .suit-state { margin-left: auto; flex-shrink: 0; font-size: .85em; white-space: nowrap; }
 #inventory .suit-info img { width: 2em; height: 2em; object-fit: contain; }
-#inventory .suit-info .missing, #inventory .suit-effects { color: #aaa; }
+#inventory .suit-info .missing, #inventory .suit-effects { color: #b2aca2; }
 #inventory .suit-effects .active { color: #ffdc8c; }
 #inventory .suit-info .missing img { filter: grayscale(1) brightness(.65); }
 #inventory .suit-effects { border-top: 1px solid #866340; margin-top: .3em; padding-top: .3em; }
@@ -1427,7 +1435,7 @@ html.skin body #inventory.sk-full .suit-toggle, html.skin body #inventory.sk-ful
 @media (max-width: 620px) {
   html.skin body #inventory.sk-full .suit-toggle { display: block; position: absolute; }
   html.skin body #inventory.sk-full .suit-close { display: block; float: right; margin-left: .6em; width: 1.5em; font-size: calc(var(--u)*16); }
-  #inventory.sk-full .suit-info { display: none; right: calc(var(--u)*10); bottom: calc(var(--u)*112); width: calc(var(--u)*270); max-height: calc(var(--u)*314); }
+  #inventory.sk-full .suit-info { display: none; right: calc(var(--u)*10); bottom: calc(var(--u)*44); width: calc(var(--u)*270); max-height: calc(var(--u)*382); }
   #inventory.sk-full .suit-info.expanded { display: block; background: #352619; background-clip: padding-box; }
 }
 

@@ -1,0 +1,15 @@
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -971,6 +971,12 @@
+     readindex++;
+   }
+ 
++  if (item->data[ITEM_ID] >= 29100 && item->data[ITEM_ID] <= 29103 &&
++      ITEM_CHECKITEMTABLE(item->data[ITEM_ID])) {
++    strncpysafe(item->string[ITEM_EFFECTSTRING].string,
++               sizeof(item->string[ITEM_EFFECTSTRING].string),
++               ITEMTBL_getChar(item->data[ITEM_ID], ITEM_EFFECTSTRING));
++  }
+   if (item->data[ITEM_CANBEPILE] == 0) {
+     item->data[ITEM_USEPILENUMS] = 1;
+   }

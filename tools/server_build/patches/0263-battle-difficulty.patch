@@ -1,0 +1,464 @@
+--- a/server/gmsv/include/battle.h
++++ b/server/gmsv/include/battle.h
+@@ -1,5 +1,13 @@
+ #ifndef __BATTLE_H__
+ #define __BATTLE_H__
++/* Fixed encounter difficulty by tier and enemy role. */
++typedef struct {
++  /* tier / field, guard, core, leader / HP, attack, defence, speed, extra power */
++  int rates[7][4][5];
++  int chance[7][4]; /* field, escort, leader, native */
++  int low, power, extra, high, mid, last, area, control;
++} BattleTuning;
++
+ #include "net.h"
+ #ifdef _TRADE_PK
+ #include "trade.h"
+@@ -543,6 +551,7 @@
+ 
+   int iEntryBack[BATTLE_ENTRY_MAX * 2];  // 前ターンに記録されていたナンバー  (上一回合记录的编号)
+   int iEntryBack2[BATTLE_ENTRY_MAX * 2]; // 前ターンに記録されていたナンバー  (上一回合记录的编号)
++  BattleTuning tuning;
+   int enemyPolicy, enemyTier; /* 0=off, 1=field, 2=NPC */
+   int nextControl, nextArea, revived;
+   int bossSummoned;
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -658,6 +658,20 @@
+   }
+ }
+ 
++static const BattleTuning battleDifficulty = {
++  {
++    {{100,100,100,100,0}, {100,100,100,100,0}, {100,100,100,100,0}, {100,100,100,100,0}},
++    {{117,101,101,101,0}, {183,102,102,102,1}, {250,103,103,103,2}, {300,103,103,103,3}},
++    {{133,102,102,102,0}, {267,103,103,103,2}, {400,105,105,105,3}, {500,107,107,107,5}},
++    {{150,103,103,103,0}, {350,105,105,105,3}, {550,108,108,108,5}, {700,110,110,110,8}},
++    {{167,103,103,103,0}, {433,107,107,107,3}, {700,110,110,110,7}, {900,113,113,113,10}},
++    {{183,104,104,104,0}, {517,108,108,108,4}, {850,113,113,113,8}, {1100,117,117,117,13}},
++    {{200,105,105,105,0}, {600,110,110,110,5}, {1000,115,115,115,10}, {1300,120,120,120,15}},
++  },
++  {{0,0,0,0},{8,11,14,5},{15,22,28,10},{23,33,43,15},{30,43,57,20},{38,54,71,25},{45,65,85,30}},
++  35,10,5,70,40,15,2,3
++};
++
+ int BATTLE_CreateBattle(void) {
+   int i, j;
+   int battle_index = BATTLE_SearchTask();
+@@ -669,6 +683,7 @@
+   // NUKE 0701
+   if (pBattle == NULL)
+     return -1;
++  pBattle->tuning = battleDifficulty;
+   pBattle->use = TRUE;
+   pBattle->mode = BATTLE_MODE_INIT;
+   pBattle->turn = 0;
+@@ -3509,31 +3524,41 @@
+   // 全員を待機モードにする (全员进入待机模式)
+   BATTLE_AllCharaWatchWaitSet(battle_index);
+ }
+-enum { BOSS_GUARD = 1, CORE_GUARD, BOSS_LEADER };
++enum { BOSS_GUARD = 1, CORE_GUARD, BOSS_LEADER, WILD_HP };
+ 
+ /* Reapply to freshly computed work values before current HP is clamped. */
+ void BATTLE_BossStats(int ci) {
+   if (CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEENEMY) return;
+   int bi = CHAR_getWorkInt(ci, CHAR_WORKBATTLEINDEX);
+-  if (!BATTLE_CHECKINDEX(bi) || !BattleArray[bi].bossActor) return;
++  if (!BATTLE_CHECKINDEX(bi)) return;
+   int no = BATTLE_Index2No(bi, ci) - SIDE_OFFSET;
+   if (no < 0 || no >= BATTLE_ENTRY_MAX) return;
+   int role = BattleArray[bi].Side[1].Entry[no].bossRole;
+   if (!role) return;
+-  static const int rates[][4] = {
+-    {180,110,110,100}, {250,115,120,110}, {600,125,130,115}
+-  };
++  BATTLE *b = &BattleArray[bi];
++  const int *rates = b->tuning.rates[b->enemyTier][role == WILD_HP ? 0 : role];
+   const int keys[] = {CHAR_WORKMAXHP, CHAR_WORKFIXSTR, CHAR_WORKFIXTOUGH, CHAR_WORKFIXDEX,
+                       CHAR_WORKATTACKPOWER, CHAR_WORKDEFENCEPOWER, CHAR_WORKQUICK};
+-  for (int i = 0; i < 7; i++) {
+-    int pct = rates[role-1][i > 3 ? i-3 : i];
++  for (int i = 0; i < (role == WILD_HP ? 1 : 7); i++) {
++    int pct = rates[i > 3 ? i-3 : i];
+     CHAR_setWorkInt(ci, keys[i], (int)(1LL * CHAR_getWorkInt(ci, keys[i]) * pct / 100));
+   }
+ }
+ 
+ static void BattleBossParty(BATTLE *b) {
+-  if (b->type != BATTLE_TYPE_P_vs_E || !b->bossActor) return;
++  if (b->type != BATTLE_TYPE_P_vs_E) return;
+   BATTLE_ENTRY *entries = b->Side[1].Entry;
++  if (!b->bossActor) {
++    if (b->enemyPolicy != 1 || b->tuning.rates[b->enemyTier][0][0] == 100) return;
++    for (int i=0; i<BATTLE_ENTRY_MAX; i++) {
++      int ci = entries[i].char_index;
++      if (!CHAR_CHECKINDEX(ci) || CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEENEMY) continue;
++      entries[i].bossRole = WILD_HP;
++      BATTLE_BossStats(ci);
++      CHAR_setInt(ci, CHAR_HP, CHAR_getWorkInt(ci, CHAR_WORKMAXHP));
++    }
++    return;
++  }
+   int guards = 0, leader = -1;
+   for (int i = 0; i < BATTLE_ENTRY_MAX; i++) {
+     int ci = entries[i].char_index;
+--- a/server/gmsv/battle/enemy_policy.h
++++ b/server/gmsv/battle/enemy_policy.h
+@@ -2,21 +2,15 @@
+ #include "item.h"
+ 
+ enum { FIELD_MOB, ESCORT, LEADER };
+-static const int enemyRate[3][7] = {
+-  {15,20,25,30,35,40,45}, {25,30,35,40,45,50,55}, {55,60,65,70,75,80,85}
+-};
+ static int EnemyRank(BATTLE *b, int ci) {
+   if (b->enemyPolicy == 1) return FIELD_MOB;
+   return b->bossActor == ci + 1 ? LEADER : ESCORT;
+ }
+ 
+-static int EnemyPower(int rank, int tier, int low) {
+-  int base = rank == LEADER ? 30 + 3*tier : (rank == ESCORT ? 15 : 10) + 2*tier;
+-  return base + 10*low;
+-}
+-
+-static int EnemySkillTurn(int rank, int tier, int hp, int roll) {
+-  return roll < enemyRate[rank][tier] + (hp <= 35 ? 5 : 0);
++static int EnemySkillTurn(BATTLE *b, int rank, int hp, int roll) {
++  int extra = b->bossActor ? (hp <= b->tuning.low ? b->tuning.extra : 0)
++                           : (hp <= 35 ? 5 : 0);
++  return roll < b->tuning.chance[b->enemyTier][rank] + extra;
+ }
+ 
+ /* On free skill turns, reserve the first 20 tickets for situational actions. */
+@@ -24,8 +18,6 @@
+   const int share[] = {35,45,60};
+   return roll >= 20 && roll < 20 + share[rank];
+ }
+-
+-static const int enemyBonus[2][7] = {{0,2,4,6,8,10,12}, {0,3,6,10,14,18,22}};
+ 
+ void BATTLE_EnemyStart(int battle, int leader, int mode) {
+   BATTLE *b = &BattleArray[battle];
+@@ -44,9 +36,16 @@
+   if (!BATTLE_CHECKINDEX(bi) || BattleArray[bi].type != BATTLE_TYPE_P_vs_E) return 0;
+   BATTLE *b = &BattleArray[bi];
+   int full = CHAR_getWorkInt(ci, CHAR_WORKMAXHP);
+-  int low = full > 0 && 100LL * CHAR_getInt(ci, CHAR_HP) <= 35LL * full;
+-  if (b->bossActor) return low ? 10 : 0;
+-  return EnemyPower(EnemyRank(b, ci), b->enemyTier, low);
++  int threshold = b->bossActor ? b->tuning.low : 35;
++  int low = full > 0 && 100LL * CHAR_getInt(ci, CHAR_HP) <= (long long)threshold * full;
++  int tier = b->enemyTier;
++  if (b->bossActor) {
++    int slot = BATTLE_Index2No(bi,ci) - SIDE_OFFSET;
++    int role = slot >= 0 && slot < BATTLE_ENTRY_MAX ? b->Side[1].Entry[slot].bossRole : 0;
++    if (role < 1 || role > 3) role = b->bossActor == ci+1 ? 3 : 1;
++    return b->tuning.rates[tier][role][4] + low*b->tuning.power;
++  }
++  return (b->enemyPolicy == 1 ? b->tuning.rates[tier][0][4] : 15 + 2*tier) + 10*low;
+ }
+ 
+ int BATTLE_EnemyScale(int ci, int value) {
+@@ -64,15 +63,15 @@
+ /* Called immediately after complianceParameter resets the work values.
+    Virtual armor and headgear are part of the cap, never extra drops. */
+ void BATTLE_EnemyStats(BATTLE *b, int ci) {
+-  if (b->bossActor || !b->enemyPolicy || !b->enemyTier || CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEENEMY) return;
++  if (b->bossActor || !b->enemyPolicy || CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEENEMY) return;
+   const int keys[] = {CHAR_WORKFIXSTR, CHAR_WORKFIXTOUGH, CHAR_WORKFIXDEX,
+                       CHAR_WORKATTACKPOWER, CHAR_WORKDEFENCEPOWER, CHAR_WORKQUICK};
+-  int bonus = enemyBonus[EnemyRank(b,ci) == LEADER][b->enemyTier];
++  const int *rates = b->tuning.rates[b->enemyTier][0];
+   for (int i = 0; i < 6; ++i) {
++    int pct = rates[1 + i % 3];
++    if (pct == 100 || (i % 3 == 2 && b->enemyTier < 2 && EnemyHuman(ci))) continue;
+     int value = CHAR_getWorkInt(ci, keys[i]);
+-    int pct = bonus;
+-    if (EnemyHuman(ci) && i % 3 == 2 && b->enemyTier < 2) pct = 0;
+-    CHAR_setWorkInt(ci, keys[i], value + value * pct / 100);
++    CHAR_setWorkInt(ci, keys[i], (int)(1LL * value * pct / 100));
+   }
+ }
+ 
+@@ -125,8 +124,8 @@
+     e->spiritSpent += cost;
+     if (spell == 11 || spell == 22) ++e->spiritHeals;
+     if (spell == 51) b->revived = 1;
+-    if (spell == 180) b->nextControl = b->turn + 3;
+-    if (spell == 22) b->nextArea = b->turn + 2;
++    if (spell == 180) b->nextControl = b->turn + (b->bossActor ? b->tuning.control : 3);
++    if (spell == 22) b->nextArea = b->turn + (b->bossActor ? b->tuning.area : 2);
+     r->target = to;
+     r->command = BATTLE_COM_JYUJYUTU;
+     CHAR_SETWORKINT_LOW(ci, CHAR_WORKBATTLECOM3, spell);
+@@ -147,9 +146,9 @@
+   int hp = maxhp > 0 ? (int)(100LL*CHAR_getInt(ci, CHAR_HP)/maxhp) : 100;
+   int id, roll = RAND(0,99);
+   if (fire) {
+-    if (hp > 70) id = 10;
+-    else if (hp > 40) id = b->turn >= b->nextArea ? 318 : 313;
+-    else if (hp > 15) id = 40;
++    if (hp > b->tuning.high) id = 10;
++    else if (hp > b->tuning.mid) id = b->turn >= b->nextArea ? 318 : 313;
++    else if (hp > b->tuning.last) id = 40;
+     else id = 30;
+   } else {
+     if (b->enemyPolicy && roll < (tier == 6 ? 55 : 30) && EnemySpirit(b, ci, self, hp, target, r)) return TRUE;
+@@ -173,10 +172,10 @@
+   PETSKILL_CALLFUNC func = PETSKILL_getPetskillFuncPointer(PETSKILL_getChar(array, PETSKILL_FUNCNAME));
+   if (!func || !func(ci, r->target, array, NULL)) return FALSE;
+   r->command = CHAR_getWorkInt(ci, CHAR_WORKBATTLECOM1);
+-  if (id == 80 || id == 90 || id == 110 || id == 111) b->nextControl = b->turn+3;
++  if (id == 80 || id == 90 || id == 110 || id == 111) b->nextControl = b->turn + (b->bossActor ? b->tuning.control : 3);
+   if (r->command == BATTLE_COM_S_ATTACK_MAGIC) {
+     CHAR_SETWORKINT_HIGH(ci, CHAR_WORKBATTLECOM3, ENEMY_VIRTUAL_CAST);
+-    if (id % 6 == 0) b->nextArea = b->turn+2;
++    if (id % 6 == 0) b->nextArea = b->turn + (b->bossActor ? b->tuning.area : 2);
+   }
+   return TRUE;
+ }
+--- a/server/gmsv/battle/enemy_pool.h
++++ b/server/gmsv/battle/enemy_pool.h
+@@ -143,10 +143,10 @@
+     b->revived=1;
+   }
+   if (group) {
+-    b->nextArea=b->turn+2;
++    b->nextArea = b->turn + (b->bossActor ? b->tuning.area : 2);
+     to=kind==10 ? EnemyRow(to) : friendly ? TARGET_SIDE_1 : TARGET_SIDE_0;
+   }
+-  if (control) b->nextControl=b->turn+3;
++  if (control) b->nextControl = b->turn + (b->bossActor ? b->tuning.control : 3);
+   e->spiritSpent+=cost;
+   r->command=BATTLE_COM_JYUJYUTU;
+   r->target=to;
+--- a/server/gmsv/battle/boss_plans.h
++++ b/server/gmsv/battle/boss_plans.h
+@@ -71,22 +71,22 @@
+ 
+ /* A full rotation must leave room for the leader's own unrepresented moves.
+    Keep the relative slot weights. Open rotations already draw from those slots. */
+-static int BossSignature(int id, int hp, int rate, const int *skills,
++static int BossSignature(const BattleTuning *t, int id, int hp, int rate, const int *skills,
+                          const int *weights, int roll) {
+   const BossPlan *plan = NULL;
+   if (id != 1404) {
+     for (int i = 0; i < arraysizeof(bossPlans); ++i)
+       if (bossPlans[i].enemy == id) { plan = &bossPlans[i]; break; }
+-    if (!plan || !plan->cycle[1] || (hp > 35 && (!plan->cycle[0] || !plan->cycle[2]))) return 0;
++    if (!plan || !plan->cycle[1] || (hp > t->low && (!plan->cycle[0] || !plan->cycle[2]))) return 0;
+   }
+-  if (roll >= 20 + (rate - 35) / 4 + (hp <= 35 ? 5 : 0)) return 0;
++  if (roll >= rate) return 0;
+   int pick = 0, total = 0;
+   for (int i = 0; i < CHAR_MAXPETSKILLHAVE; ++i) {
+     int s = skills[i];
+     if (weights[i] <= 0 || s <= 2) continue;
+     if (id == 1404) {
+       /* Only the two missing moves, before the dragon's finishing phases. */
+-      if (hp <= 40 || (s != 31 && s != 152)) continue;
++      if (hp <= t->mid || (s != 31 && s != 152)) continue;
+     } else if (s == plan->cycle[0] || s == plan->cycle[1] ||
+                s == plan->cycle[2] || s == plan->finisher) continue;
+     if (s == 501 && hp >= 66) continue;
+@@ -96,22 +96,22 @@
+   return pick;
+ }
+ 
+-static int BossMove(int id, int hp, int turn, int *aim) {
++static int BossMove(const BattleTuning *t, int id, int hp, int turn, int *aim) {
+   int step = (turn - 1) % 3;
+   /* First Sardon encounter: only the opening, never replace the timed warp. */
+   if (id == 1874) return turn == 1 ? 503 : 0;
+   if (id == 1404) {
+-    *aim = hp <= 40 ? HURT : ANY;
+-    if (hp <= 15) return turn % 2 ? 41 : 13;
+-    if (hp <= 40) return step == 1 ? 52 : 13;
+-    if (hp <= 70) return step == 0 ? 318 : step == 1 ? (turn % 2 ? 90 : 110) : 12;
++    *aim = hp <= t->mid ? HURT : ANY;
++    if (hp <= t->last) return turn % 2 ? 41 : 13;
++    if (hp <= t->mid) return step == 1 ? 52 : 13;
++    if (hp <= t->high) return step == 0 ? 318 : step == 1 ? (turn % 2 ? 90 : 110) : 12;
+     return step == 0 ? 13 : step == 1 ? 52 : 3;
+   }
+   for (int i = 0; i < arraysizeof(bossPlans); ++i) {
+     const BossPlan *p = &bossPlans[i];
+     if (p->enemy != id) continue;
+     *aim = p->aim;
+-    if (hp <= 35 && step != 1) return p->finisher;
++    if (hp <= t->low && step != 1) return p->finisher;
+     return p->cycle[step];
+   }
+   return 0;
+--- a/server/gmsv/battle/boss_tactics.h
++++ b/server/gmsv/battle/boss_tactics.h
+@@ -23,15 +23,15 @@
+ }
+ 
+ /* The black dragon's escorts use their normal slots except for these roles. */
+-static int EscortMove(int id, int hp, int turn, int *aim) {
++static int EscortMove(const BattleTuning *t, int id, int hp, int turn, int *aim) {
+   switch (id) {
+     case 1405: return turn % 3 == 1 ? 3 : 0;
+-    case 1406: *aim = HURT; return hp <= 40 && turn % 2 ? 40 : 0;
++    case 1406: *aim = HURT; return hp <= t->mid && turn % 2 ? 40 : 0;
+     case 1407: return turn % 3 == 2 ? 12 : 0;
+     case 1408: *aim = FASTEST; return turn % 2 ? 10 : 0;
+     case 1409: case 1410: case 1411: case 1412:
+       /* Reserve the middle phase's control turn for the boss. */
+-      if (hp <= 70 && hp > 40) return 10;
++      if (hp <= t->high && hp > t->mid) return 10;
+       if ((turn-1) % 12 != (id-1409)*3) return 10;
+       *aim = FASTEST;
+       return id == 1409 ? 90 : id == 1410 ? 110 : id == 1411 ? 100 : 80;
+@@ -78,13 +78,8 @@
+ }
+ 
+ /* Keep signature insertion independent from the free-turn roll. */
+-static int SignatureBase(int tier) {
+-  const int base[] = {35,40,45,50,55,65,75};
+-  return base[tier];
+-}
+-
+ static int EnemyNativeRate(BATTLE *b, int hp) {
+-  return 20 + (SignatureBase(b->enemyTier) - 35) / 4 + (hp <= 35 ? 5 : 0);
++  return b->tuning.chance[b->enemyTier][3] + (hp <= b->tuning.low ? b->tuning.extra : 0);
+ }
+ 
+ static int BossAction(int ci, struct B_AI_RESULT *r, int basic, const int *wa, int native) {
+@@ -124,23 +119,23 @@
+   }
+   int skill;
+   if (native > 2) {
+-    if (ci == boss && !gym) BossMove(id, hp, b->turn, &aim);
++    if (ci == boss && !gym) BossMove(&b->tuning, id, hp, b->turn, &aim);
+     if (native == 200 || native == 201 || native == 540 || native == 572 ||
+         PETSKILL_getPetskillArray(native) < 0) native = 10;
+     skill = native;
+   } else if (gym) {
+     int lv = CHAR_getInt(ci, CHAR_LV);
+     if (lv < 20 && b->turn % 3) return FALSE;
+-    aim = hp <= 35 ? HURT : (id % 2 ? FASTEST : STRONGEST);
+-    skill = lv < 20 ? 3 : hp <= 35 ? (lv >= 100 ? 12 : 10) :
++    aim = hp <= b->tuning.low ? HURT : (id % 2 ? FASTEST : STRONGEST);
++    skill = lv < 20 ? 3 : hp <= b->tuning.low ? (lv >= 100 ? 12 : 10) :
+             b->turn % 2 ? 3 : (lv >= 60 ? 11 : 10);
+   } else if (ci == boss) {
+-    skill = BossMove(id, hp, b->turn, &aim);
++    skill = BossMove(&b->tuning, id, hp, b->turn, &aim);
+     if (skill && id != 1874) {
+       int slots[CHAR_MAXPETSKILLHAVE];
+       for (int j = 0; j < CHAR_MAXPETSKILLHAVE; ++j) slots[j] = CHAR_getPetSkill(ci, j);
+       int roll = RAND(0, 99);
+-      int extra = BossSignature(id, hp, SignatureBase(b->enemyTier), slots, wa, roll);
++      int extra = BossSignature(&b->tuning, id, hp, EnemyNativeRate(b,hp), slots, wa, roll);
+       if (extra) skill = extra;
+       else if (id != 1404 && roll < EnemyNativeRate(b,hp)) {
+         int original = EnemyNative(ci, wa);
+@@ -149,9 +144,9 @@
+     }
+   } else if (leader == 6006 && id == 6004 && self == SIDE_OFFSET + 5) {
+     /* Only the original lead guard supports the gate, not all five copies. */
+-    skill = BossMove(id, BossHP(ci), b->turn, &aim);
++    skill = BossMove(&b->tuning, id, BossHP(ci), b->turn, &aim);
+   } else if (leader == 1404) {
+-    skill = EscortMove(id, hp, b->turn, &aim);
++    skill = EscortMove(&b->tuning, id, hp, b->turn, &aim);
+   } else {
+     skill = PartnerMove(leader, id, b->turn, &aim);
+   }
+@@ -244,8 +239,8 @@
+     r->target=TARGET_SIDE_0;
+     r->command=BATTLE_COM_S_NOCAST;
+     CHAR_SETWORKINT_LOW(ci,CHAR_WORKBATTLECOM3,PETSKILL_getPetskillArray(skill));
+-    b->nextArea=b->turn+2;
+-    b->nextControl=b->turn+3;
++    b->nextArea = b->turn + (b->bossActor ? b->tuning.area : 2);
++    b->nextControl = b->turn + (b->bossActor ? b->tuning.control : 3);
+     return TRUE;
+   }
+   /* Equivalent three-turn 50% silence. The player pet handler is disabled. */
+@@ -254,15 +249,15 @@
+     r->command = BATTLE_COM_JYUJYUTU;
+     CHAR_SETWORKINT_LOW(ci, CHAR_WORKBATTLECOM3, 398);
+     CHAR_SETWORKINT_HIGH(ci, CHAR_WORKBATTLECOM3, ENEMY_VIRTUAL_CAST);
+-    b->nextArea = b->turn + 2;
+-    b->nextControl = b->turn + 3;
++    b->nextArea = b->turn + (b->bossActor ? b->tuning.area : 2);
++    b->nextControl = b->turn + (b->bossActor ? b->tuning.control : 3);
+     return TRUE;
+   }
+   if (skill == 633 || skill == 634 || skill == 582) {
+     r->target = target;
+     r->command = skill == 633 ? BATTLE_COM_S_BAT_FLY :
+                  skill == 634 ? BATTLE_COM_S_DIVIDE_ATTACK : BATTLE_COM_S_EXPLODE;
+-    if (area) b->nextArea = b->turn + 2;
++    if (area) b->nextArea = b->turn + (b->bossActor ? b->tuning.area : 2);
+     entry->tacticSkill = skill;
+     entry->tacticCommand = r->command;
+     return TRUE;
+@@ -295,8 +290,8 @@
+   }
+   if (r->command == BATTLE_COM_S_BATTLE_MODEL)
+     r->target = CHAR_getWorkInt(ci, CHAR_WORKBATTLECOM2); /* packed shape and count */
+-  if (control) b->nextControl = b->turn + 3;
+-  if (area) b->nextArea = b->turn + 2;
++  if (control) b->nextControl = b->turn + (b->bossActor ? b->tuning.control : 3);
++  if (area) b->nextArea = b->turn + (b->bossActor ? b->tuning.area : 2);
+   if (r->command == BATTLE_COM_S_ATTACK_MAGIC || r->command == BATTLE_COM_JYUJYUTU) {
+     int spell=CHAR_GETWORKINT_LOW(ci,CHAR_WORKBATTLECOM3);
+     if (skill==627 && spell==21) { /* mixed offensive and recovery spell */
+@@ -346,7 +341,7 @@
+   int boss = b->bossActor-1, bi = CHAR_getWorkInt(ci,CHAR_WORKBATTLEINDEX);
+   BATTLE_ENTRY *e = &b->Side[1].Entry[self-SIDE_OFFSET];
+   if (tier == 6 && job == 0 && ci != boss && CHAR_CHECKINDEX(boss) &&
+-      !CHAR_getFlg(boss,CHAR_ISDIE) && BossHP(boss) <= 60 && BossHP(ci) > 35) {
++      !CHAR_getFlg(boss,CHAR_ISDIE) && BossHP(boss) <= 60 && BossHP(ci) > b->tuning.low) {
+     int no = BATTLE_Index2No(bi,boss);
+     if (no >= SIDE_OFFSET && no < SIDE_OFFSET+BATTLE_ENTRY_MAX &&
+         b->Side[1].Entry[no-SIDE_OFFSET].guardian < 0) {
+@@ -387,7 +382,7 @@
+     if (spell<10 && ci!=ally) spell=11;
+     if (!EnemyCast(b,ci,self,spell,SIDE_OFFSET+who,revive ? 24 : 12,TRUE,r)) return FALSE;
+   }
+-  b->nextArea = b->turn+2;
++  b->nextArea = b->turn + (b->bossActor ? b->tuning.area : 2);
+   return TRUE;
+ }
+ 
+@@ -486,13 +481,13 @@
+   if (!func || func(ci,to,array,NULL,10*tier) != TRUE) return FALSE;
+   r->command = CHAR_getWorkInt(ci,CHAR_WORKBATTLECOM1);
+   r->target = to;
+-  if (to>=TARGET_SIDE_0 || id==34 || id==72) b->nextArea=b->turn+2;
++  if (to>=TARGET_SIDE_0 || id==34 || id==72) b->nextArea = b->turn + (b->bossActor ? b->tuning.area : 2);
+   if (id==67) {
+     BATTLE_ENTRY *e=&b->Side[1].Entry[self-SIDE_OFFSET];
+     ++e->spiritHeals;
+     e->spiritSpent+=12;
+   }
+-  if (id==5 || id==52 || id==62 || id == 42 || id == 46 || id == 48) b->nextControl = b->turn+3;
++  if (id==5 || id==52 || id==62 || id == 42 || id == 46 || id == 48) b->nextControl = b->turn + (b->bossActor ? b->tuning.control : 3);
+   return TRUE;
+ }
+ #endif
+@@ -603,15 +598,15 @@
+   int self = BATTLE_Index2No(bi, ci);
+   if (self < SIDE_OFFSET || self >= SIDE_OFFSET+BATTLE_ENTRY_MAX) return TRUE;
+   int job = EnemyJob(b, ci, self);
+-  int aim = hp <= 35 || (tier >= 6 && rank == ESCORT) ? HURT : ANY;
++  int aim = hp <= (b->bossActor ? b->tuning.low : 35) || (tier >= 6 && rank == ESCORT) ? HURT : ANY;
+   if (tier >= 3 && aim == ANY && job == 2) aim = b->turn % 2 ? FASTEST : STRONGEST;
+-  if (b->bossActor == ci + 1) BossMove(id, hp, b->turn, &aim);
++  if (b->bossActor == ci + 1) BossMove(&b->tuning, id, hp, b->turn, &aim);
+   int weak = BossTarget(b, HURT, FALSE, FALSE);
+   int target = weak >= 0 && BossHP(b->Side[0].Entry[weak].char_index) <= 25 ?
+                weak : BossTarget(b, aim, FALSE, FALSE);
+   if (target < 0) return TRUE;
+   r->target = target;
+-  if (EnemySkillTurn(rank, tier, hp, RAND(0,99))) {
++  if (EnemySkillTurn(b, rank, hp, RAND(0,99))) {
+     if (fire) return EnemyAction(ci, r, TRUE);
+     int roll = RAND(0,99);
+     int foe = b->Side[0].Entry[target].char_index;
