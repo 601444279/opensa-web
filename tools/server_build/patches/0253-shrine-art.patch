@@ -1,0 +1,53 @@
+--- a/server/gmsv/npc/npc_exchangeman.c
++++ b/server/gmsv/npc/npc_exchangeman.c
+@@ -221,4 +221,12 @@
+ }
+ 
++// Only successful shrine awards have artwork. Negative numbers are animated pets.
++static void shrineArt(char *result,int gfx) {
++  char tag[24];
++  int n=snprintf(tag,sizeof tag,"@gfx%d:",gfx);
++  size_t len=strlen(result)+1;
++  if(n>0 && n+len<=256) { memmove(result+n,result,len); memcpy(result,tag,n); }
++}
++
+ static BOOL giveGear(int npc,int p,int k,char *result) {
+   char id[16];
+@@ -227,4 +235,6 @@
+   if(who<0 || !NPC_EventAddItem(npc,who,id)) return FALSE;
+   if(result) snprintf(result,256,"装备 · %s（%s收取）",ITEMTBL_getChar(cardGear[k],ITEM_NAME),CHAR_getChar(who,CHAR_NAME));
++  if(result && CHAR_getInt(p,CHAR_TRANSMIGRATION)<6)
++    shrineArt(result,ITEMTBL_getInt(cardGear[k],ITEM_BASEIMAGENUMBER));
+   int key=CHAR_CARDGEAR0+k/27;
+   CHAR_setInt(p,CHAR_GEAR_REPEAT,gearSeen(p,k)?min(2,CHAR_getInt(p,CHAR_GEAR_REPEAT)+1):0);
+@@ -675,4 +685,5 @@
+   char token[32],gold[48];
+   const char *name=NULL;
++  int gfx=0; // Stone currency has no inventory record.
+   int gear=r->group==GEAR || r->group==RARE_GEAR || r->group==TOP_GEAR;
+   int mask=0,word=gear?shrineGearKey(points,r->id,&mask):-1;
+@@ -690,4 +701,5 @@
+     if(slot==CHAR_MAXPETHAVE || !NPC_EventAddPet(npc,p,token,1)) return FALSE;
+     name=CHAR_getChar(CHAR_getCharPet(who,slot),CHAR_NAME);
++    gfx=-CHAR_getInt(CHAR_getCharPet(who,slot),CHAR_BASEBASEIMAGENUMBER);
+     if(points && group!=QUEST_PET)
+       CHAR_setInt(p,CHAR_CIRCUIT_COLLECTION,CHAR_getInt(p,CHAR_CIRCUIT_COLLECTION)|circuitBit(r->pet));
+@@ -713,4 +725,5 @@
+     if(word>=0) CHAR_setInt(p,word,CHAR_getInt(p,word)|mask);
+     name=ITEMTBL_getChar(r->id,ITEM_NAME);
++    gfx=ITEMTBL_getInt(r->id,ITEM_BASEIMAGENUMBER);
+   }
+   CHAR_setInt(p,key,shrineNext(pity,grade));
+@@ -718,4 +731,5 @@
+     swap?"重复换补给 · ":r->pet?"宠物 · ":gear?"装备 · ":"",name,
+     who==p?"":" · 代收 ",who==p?"":CHAR_getChar(who,CHAR_NAME));
++  shrineArt(result,gfx);
+   return TRUE;
+ }
+@@ -3521,4 +3535,6 @@
+   if (slot==CHAR_MAXPETHAVE || !NPC_EventAddPet(npc, player, token, 1)) return FALSE;
+   if(result) snprintf(result,256,"宠物 · %s（%s收取）",CHAR_getChar(CHAR_getCharPet(who,slot),CHAR_NAME),CHAR_getChar(who,CHAR_NAME));
++  if(result && CHAR_getInt(player,CHAR_TRANSMIGRATION)<6)
++    shrineArt(result,-CHAR_getInt(CHAR_getCharPet(who,slot),CHAR_BASEBASEIMAGENUMBER));
+   seen[k >= 18] |= CARD_MASK(k);
+   repeats = need && duplicate ? repeats + 1 : 0;

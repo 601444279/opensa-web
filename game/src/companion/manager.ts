@@ -48,6 +48,7 @@ export interface CompanionHost {
   onCompanionBattleResult: (gains: CompanionBattleGain[]) => void;
   onChange: () => void;
   /** 伙伴自己的状态包（P/I/K/W…）到了：人物、宠物、道具窗正在看伙伴时跟着重画 */
+  onCompCraft?: (ok:number, pet:number, slot:number) => void;
   onCompStatus?: (kind: string) => void;
   onLearningPoints?: (name: string, gain: number) => void;
   /** 伙伴操作的结果说明（穿不上、骑不了的原因）：写在画面底下那一行 */
@@ -436,6 +437,7 @@ export class CompanionManager {
         this.brain?.onPlaceSelf();
         this.host.onChange();
       },
+      onPetSkillResult: (ok,no,slot) => this.host.onCompCraft?.(ok,no,slot),
       onStatus: (k) => {
         if (k === 'P') this.onCompPlayerStatus();
         this.host.onCompStatus?.(k);

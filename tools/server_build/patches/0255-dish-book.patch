@@ -1,0 +1,106 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -855,7 +855,10 @@
+   CHAR_PET_FIRST_TURN, /* Only set on newly obtained quest pets. */
+   CHAR_SHRINE_CARD, CHAR_SHRINE_POINTS, CHAR_SHRINE_TASKS, CHAR_SHRINE_SWAP,
++  CHAR_DISH_FIRST, CHAR_DISH_LAST = CHAR_DISH_FIRST + 14,
+   CHAR_DATAINTNUM,
+ 
+ } CHAR_DATAINT;
++
++void CHAR_recordDish(int ch, int id);
+ 
+ void CHAR_recordTraining(int leader, int joined);
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -1104,4 +1104,5 @@
+     "petfirstturn",
+     "shrinecard", "shrinepoints", "shrinetasks", "shrineswap",
++    "dish0","dish1","dish2","dish3","dish4","dish5","dish6","dish7","dish8","dish9","dish10","dish11","dish12","dish13","dish14",
+ };
+ 
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -3732,4 +3732,36 @@
+ }
+ 
++// Stable save bits: reserve the complete 12500..12929 block, append outliers only.
++static const int dishExtras[] = {1230,1293,1294,2174,2175,2387,2851,
++    13109,13110,13111,13112,13113,20666,20667,21115,21116,21117,21174};
++
++static void sendDishBook(int ch, int fd) {
++  char msg[3200] = "DISH";
++  int pos = 4;
++  for (int bit = 0; bit < 430 + (int)arraysizeof(dishExtras); ++bit) {
++    if (!(CHAR_getInt(ch, CHAR_DISH_FIRST + bit/30) & (1 << (bit%30)))) continue;
++    int id = bit < 430 ? 12500 + bit : dishExtras[bit-430];
++    pos += snprintf(msg+pos, sizeof(msg)-pos, "|%d", id);
++  }
++  GmsvServer_S_send(fd, msg);
++}
++
++void CHAR_recordDish(int ch, int id) {
++  int bit = id-12500;
++  if (bit < 0 || bit >= 430) {
++    int i = 0;
++    while (i < (int)arraysizeof(dishExtras) && dishExtras[i] != id) ++i;
++    if (i == (int)arraysizeof(dishExtras)) return;
++    bit = 430+i;
++  }
++  int key = CHAR_DISH_FIRST + bit/30;
++  int mask = 1 << (bit%30);
++  int old = CHAR_getInt(ch,key);
++  if (old & mask) return;
++  CHAR_setInt(ch,key,old | mask);
++  int fd = getfdFromCharaIndex(ch);
++  if (fd >= 0) sendDishBook(ch,fd);
++}
++
+ // BOOL CHAR_sendStatusString( int char_index, char* category )
+ BOOL _CHAR_sendStatusString(int char_index, char *category, char *file,
+@@ -3748,4 +3780,5 @@
+     if (fd != -1) {
+       GmsvServer_S_send(fd, string);
++      if (string[0] == 'I') sendDishBook(char_index,fd);
+       return TRUE;
+     }
+--- a/server/gmsv/item/item_gen.c
++++ b/server/gmsv/item/item_gen.c
+@@ -326,5 +326,5 @@
+             ItemRandTableForItem[tablenum].rate / ItemRandTableForItem[0].rate;
+         (inds + i)->data[j] +=
+-            (inds + i)->data[j - 1] * oddstable[j - 1] * rate;
++            (inds + i)->data[j - 1] * oddstable[min(j - 1, (int)arraysizeof(oddstable) - 1)] * rate;
+       }
+     }
+@@ -541,4 +541,6 @@
+         if (icache[i].use && icache[i].canmergeto) { // 如果是可合成的ITEM
+           icache[i].hitnum = 0;
++          // Retry uses hitnum too. Never let a cross-category recipe match.
++          if ((ITEMTBL_getInt(i, ITEM_TYPE) == ITEM_DISH) != (searchtable == 1)) continue;
+           // Pet equipment has one independent roll outside the retry loop.
+           if (i >= 27001 && i <= 27090) continue;
+@@ -749,6 +751,5 @@
+     CHAR_talkToCli(char_index, -1, "合成料理过于频繁，休息一下比较好哟。",
+                    CHAR_COLORRED);
+-    // print(" 合成频繁 ");
+-    return items[RAND(0, (num - 1))].data[ITEM_ID];
++    return -11;
+   }
+   // #endif
+@@ -1241,4 +1242,5 @@
+     ret = ITEM_mergeItem(char_index, items, cnt, 0, petid, randtable, petindex,
+                          alchemist);
++    if (ret == -11) return FALSE;
+     if (ret == -10) {
+       CHAR_talkToCli(char_index, -1, "非法的合成方法", CHAR_COLORWHITE);
+@@ -1342,4 +1344,9 @@
+         if (rc >= 0 && rc < CheckCharMaxItem(char_index)) {
+           CHAR_sendItemDataOne(char_index, rc);
++          // A failed roll can return an ingredient. Only actual dish outputs count.
++          if (skill == 201 && ret < icache_num && icache[ret].canmergeto &&
++              ITEMTBL_getInt(ret, ITEM_TYPE) == ITEM_DISH &&
++              ITEM_merge_checkitem(items, cnt, ret))
++            CHAR_recordDish(char_index, ret);
+           LogItem(CHAR_getChar(char_index, CHAR_NAME),
+                   CHAR_getChar(char_index, CHAR_CDKEY),

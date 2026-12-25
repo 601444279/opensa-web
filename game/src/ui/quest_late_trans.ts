@@ -1,5 +1,5 @@
 import { phoenixSpots } from '../world/phoenix.ts';
-import { itemNeed } from './quest_item_need.ts';
+import { potHint, itemNeed } from './quest_item_need.ts';
 // 任务面板（按 Q）后期部分：就职、人物转生 1~5 转及它的前置事件（四大精灵）、宠物转生，以及 50~140 级去哪练。
 // 内容照仓库根目录 后期事件攻略-就职转生练级.md 整理，那份文档写了每条数据的出处，这里只在关键处注明。
 // 数据全部来自服务端运行数据（upstream/_run/gmsv/data，GBK）和编出来的服务端源码（upstream/_build_mac_0102/work/server/gmsv）：
@@ -241,7 +241,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       // 第二段：177 → 178 → 180
       const ash = at(31201, 41, 6, '老学者（没落矿坑）');
       if (c.now(178) || c.end(178)) {
-        if (!c.has('火的守护') && !c.compHas('火的守护') && c.end(177)) { const pot = itemNeed(c, '巴那姆的水壶', at(30504, 10, 11, '巴那姆湖的看守者'), '可重复购买；带水壶给伊拉换火的守护，单机版空壶也收'); if (pot) return pot; }
+        if (!c.has('火的守护') && !c.compHas('火的守护') && c.end(177)) { const pot = itemNeed(c, '巴那姆的水壶', at(30504, 10, 11, '巴那姆湖的看守者'), potHint + '可重复购买；带水壶给伊拉换火的守护，单机版空壶也收'); if (pot) return pot; }
         const fireGuard = itemNeed(c, '火的守护', c.end(177) ? at(30016, 26, 30, '伊拉（深红地下 9 楼）') : undefined, c.end(177) ? '177 号完成时，带巴那姆的水壶找伊拉换火的守护（空壶也收）' : '178 号完成后清掉了 177 号，伊拉此时不再兑换；丢失后不确定从哪拿'); if (fireGuard) return fireGuard;
         if (!c.end(178)) return { kind: 'doing', step: { text: '找火的使者', where: at(30026, 11, 14, '火的使者（水晶洞窟）') }, reward };
         if (!c.has('绿珀石')) return { kind: 'doing', step: { text: '找琉璃洞窟的女神蒂亚特要绿珀石', where: at(21015, 10, 8, '女神蒂亚特'), tip: '要做过大地精灵任务（39 号）；绿珀石下线会消失，拿到就一口气做完' }, reward };
@@ -251,7 +251,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       }
       if (c.end(177)) {
         if (!c.has('火的守护')) {
-          const pot = itemNeed(c, '巴那姆的水壶', at(30504, 10, 11, '巴那姆湖的看守者'), '可重复购买；单机版空壶也能交伊拉换火的守护'); if (pot) return pot;
+          const pot = itemNeed(c, '巴那姆的水壶', at(30504, 10, 11, '巴那姆湖的看守者'), potHint + '可重复购买；单机版空壶也能交伊拉换火的守护'); if (pot) return pot;
           return { kind: 'doing', step: { text: '巴那姆的水壶交给伊拉换火的守护', where: at(30016, 26, 30, '伊拉（深红地下 9 楼）'), tip: '带着巴那姆的水壶；单机版空壶也收，不用调水量' }, reward };
         }
         const map = itemNeed(c, '指引地图', at(5100, 25, 31, '矿工沃夫伊'), '177 号完成后丢地图可再领；带着地图和火的守护进裂缝'); if (map) return map;

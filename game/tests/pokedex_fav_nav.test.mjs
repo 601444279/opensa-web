@@ -218,3 +218,41 @@ test('图鉴收藏按角色隔离持久化、支持收藏筛选，并保留带�
   assert.equal(win3.isFavorite(elephant), false);
   assert.equal(win3.isFavorite(goldThunder), true);
 });
+
+test('一级布伊及同遇敌区(enc=38)霍特尔村围墙内不可达落点(623,178)修正为(608,208)', () => {
+  const buyi = byNo(13); // 布伊
+  const lv1Zone = buyi.zones.find(z => z.fl === 100 && z.x === 623 && z.y === 178);
+  const otherZone = buyi.zones.find(z => z.fl === 100 && z.x === 535 && z.y === 336);
+  assert.ok(lv1Zone && otherZone);
+  assert.equal(lv1Zone.lvMin, 1);
+  assert.deepEqual([resolveZoneTarget(lv1Zone).x, resolveZoneTarget(lv1Zone).y], [608, 208]);
+  assert.deepEqual([resolveZoneTarget(otherZone).x, resolveZoneTarget(otherZone).y], [535, 336]);
+
+  // 同属 enc=38 的 1 级宠（布比 #11、火鸡 #291、奇宝 #294）一并修正
+  for (const no of [11, 291, 294]) {
+    const z = byNo(no).zones.find(x => x.fl === 100 && x.x === 623 && x.y === 178);
+    assert.ok(z, `宠物 #${no} 应有 100:(623,178) 遇敌区`);
+    assert.deepEqual([resolveZoneTarget(z).x, resolveZoneTarget(z).y], [608, 208]);
+  }
+
+  // 图鉴中点击布伊「1~12级」地区的「带路」按钮，应带路到 (608, 208)
+  localStorage.clear();
+  selectRole('acc1', '布伊测试');
+  const win = new PokedexWindow(new FakeEl('div'), '布伊测试');
+  win.recordSeen([{ name: '布伊', gfx: buyi.gfx }]);
+  win.open();
+  const goCalls = [];
+  win.onGoCatch = (pet, zone, autoIdle) => goCalls.push({ pet: pet.name, fl: zone.fl, x: zone.x, y: zone.y, autoIdle });
+  const row = win.box.querySelector('.px-list').querySelectorAll('.px-item')
+    .find(r => r.querySelector('.px-nm')?.textContent === '布伊');
+  assert.ok(row);
+  row.click();
+  const zoneRows = win.box.querySelector('.px-detail').querySelectorAll('.px-zrow');
+  const lv1Row = zoneRows.find(z => z.querySelector('.px-zlabel')?.textContent.includes('霍特尔村附近'));
+  assert.ok(lv1Row, '应展示霍特尔村附近（1~12级）遇敌区');
+  const goBtn = lv1Row.querySelector('.px-go');
+  assert.ok(goBtn);
+  goBtn.click();
+  assert.equal(goCalls.length, 1);
+  assert.deepEqual(goCalls[0], { pet: '布伊', fl: 100, x: 608, y: 208, autoIdle: false });
+});

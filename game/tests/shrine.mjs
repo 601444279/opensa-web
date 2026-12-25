@@ -1,0 +1,53 @@
+import { shrineWindow } from '../src/net/session.ts';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ShrineSeen, drawResult, highlights } from '../src/ui/shrine.ts';
+
+test('神社旧档静默，任务宠两池一次，升级、转生同时开放多只，后续快照不重复', () => {
+  const seen=new ShrineSeen();
+  const old=[4*4+2,741*4+1], tiger=194*4+3, horse=902*4+1, points=813*4+2;
+  assert.deepEqual(seen.update(old),[]);
+  assert.deepEqual(seen.update([...old,tiger]),[tiger]);
+  assert.deepEqual(seen.update([...old,tiger,horse,points]),[horse,points]);
+  assert.deepEqual(seen.update(old),[]);
+  assert.deepEqual(seen.update([points,tiger,horse,...old]),[]);
+  assert.deepEqual(new ShrineSeen().update([tiger]),[]);
+});
+test('神社只为已扣除的卡或积分播动画，保留实际品质、代收和部分十连结果',()=>{
+  for(const s of ['积分不足，本次需要200积分。','全队没有当前转数可用的来吉卡。','已抽0次，扣0积分，剩余200积分。全队背包已满。','积分 10/50/300']) assert.equal(drawResult(s),undefined);
+  assert.deepEqual(drawResult('【稀有】宠物 · 葛雷洛比 · 代收 队友\n小白使用了1张来吉卡（通用）。\n全队还可使用1张来吉卡。'),{card:true,rewards:[{name:'宠物 · 葛雷洛比',grade:1}]});
+  assert.deepEqual(drawResult('【极品】替身娃娃 Lv3\n已抽1次，扣20积分，剩余180积分。全队背包已满，剩余次数不扣分。'),{card:false,rewards:[{name:'替身娃娃 Lv3',grade:2}]});
+  assert.equal(drawResult('装备 · 手环\n'.repeat(10)+'已抽10次，扣200积分，剩余0积分。').rewards.length,10);
+});
+
+
+test('神社结果图号跟随发奖行，保留代收、重复改领和实际抽数', () => {
+  const rows = [
+    '@gfx-100330:宠物 · 金格萨贝鲁 · 代收 小白',
+    '@gfx24309:【稀有】重复换补给 · 物品',
+    '@gfx0:1000 石币',
+    '@gfx24309:物品',
+    '已抽4次，扣80积分，剩余120积分。全队宠位已满，剩余次数不扣分。',
+  ];
+  const w = shrineWindow(rows.join('\n'));
+  assert.deepEqual(w.prizeArt, [-100330,24309,0,24309]);
+  assert.equal(drawResult(w.text).rewards.length,4);
+  assert.ok(!w.text.includes('@gfx'));
+  assert.ok(w.text.includes('代收 小白'));
+  assert.ok(w.text.includes('重复换补给'));
+  assert.deepEqual(shrineWindow('积分不足'),{text:'积分不足'});
+});
+
+test('十连仅逐个放大实际极品，重复图号按抽次保留，单抽和旧结算不变',()=>{
+  const rewards=[0,2,1,2,2].map(grade=>({grade}));
+  assert.deepEqual(highlights(rewards,[0,21064,-100330,-104058,21064]).map(s=>s.i),[1,3,4]);
+  assert.deepEqual(highlights(rewards),[]);
+  assert.deepEqual(highlights([{grade:2}],[-104058]),[]);
+  assert.deepEqual(highlights([{grade:1},{grade:0}],[-100330,0]),[]);
+});
+
+test('神社奖品分隔符转码不改变宠物名和代收人', () => {
+  const w = shrineWindow('@gfx-100330:【稀有】宠物 路 迪加 路 代收 小路');
+  assert.equal(w.text, '【稀有】宠物 · 迪加 · 代收 小路');
+  assert.deepEqual(w.prizeArt, [-100330]);
+});

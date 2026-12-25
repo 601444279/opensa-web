@@ -29,23 +29,26 @@ function effect(code: string) {
   return labels[key] ?? '';
 }
 
-// 与 ITEM_CheckSuitEquip 一致，按装备槽顺序选第一套满三件的，同属性取最后一件。
+// 与 ITEM_CheckSuitEquip 一致，每套满三件独立生效，同属性取最后一件。
 export function setInfo(name: string, items: readonly ({ name: string } | null)[]) {
   const suit = byPart.get(name);
   if (!suit || !hasSet(name)) return;
   const worn = items.slice(0, EQUIP_SLOTS).map(i => i?.name ?? '');
   const codes = worn.map(n => byPart.get(n));
-  const first = codes.find(s => s && codes.filter(other => other === s).length >= 3);
+  const required = 3;
+  const count = codes.filter(s => s === suit).length;
   const active = new Map<string, string>();
-  if (first === suit) for (const n of worn) {
+  if (count >= required) for (const n of worn) {
     const code = suit.parts.find(p => p.name === n)?.code;
     if (code) active.set(code.split(':')[0], code);
   }
   const parts = suit.parts.map(({ name: part, gfx }) => ({
-    part, gfx, owned: items.some(i => i?.name === part),
+    part, gfx, equipped: worn.includes(part), owned: items.some(i => i?.name === part),
   }));
   const bonuses = [...new Set(suit.parts.map(p => p.code).filter(Boolean))].map(code => ({
     text: effect(code), active: active.get(code.split(':')[0]) === code,
   }));
-  return { title: setName(name), parts, bonuses };
+  const status = count < required ? `还差 ${required - count} 件`
+    : active.size ? '已生效' : '已达标，所穿部件无加成';
+  return { title: setName(name), count, required, status, parts, bonuses };
 }

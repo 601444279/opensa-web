@@ -5,6 +5,7 @@ import { loadPetBase } from './ui/petgrowth.ts';
 import { selectRole, skey } from './store.ts';
 import { linkProfile, watchProfile } from './profile_sync.ts';
 import './ui/errors.ts';   // 最先装上：页面报错只写进浏览器控制台（M4-7）
+import './ui/craft.css';
 import './ui/skin.css';    // 方向 D 正式界面（M6）
 import './ui/quest.css';
 import './ui/mobile.css';  // 手机触屏（12-17）
@@ -57,6 +58,7 @@ import { PERSONALITIES } from './companion/types.ts';
 import { ask } from './ui/windows.ts';
 import { noEnemy, noEnemyTip } from './ui/no_enemy.ts';
 import { VillageMarket } from './ui/market.ts';
+import { ShrineFX } from './ui/shrine.ts';
 import { crowd } from './ui/crowd.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -87,7 +89,7 @@ const openWins = new Set<string>();
 world.onSay = (t) => session.talk(t);
 world.canUnfreeze = () => inGame && !battle.active && !['dialog', 'shop', 'skillShop', 'trade'].some((k) => openWins.has(k));
 const markOpen = (k: string, open: boolean) => { if (open) openWins.add(k); else openWins.delete(k); hudBar?.setFieldVisible(openWins.size === 0); };
-dialog.onOpenChange = (open) => { markOpen('dialog', open); world.frozen = open; if (open) idle.onWindow('有人跟你说话 / 弹出了对话'); if (open) sound.play('open'); else { lastTalkNpc = null; world.navTalkTouch(); questUI?.refresh(true); eachCm((m) => m.onDialogClosed()); } };
+dialog.onOpenChange = (open) => { markOpen('dialog', open); world.frozen = open; if (open) idle.onWindow('有人跟你说话 / 弹出了对话'); if (open) sound.play('open'); else { shrine.closeDraw(); lastTalkNpc = null; world.navTalkTouch(); questUI?.refresh(true); eachCm((m) => m.onDialogClosed()); } };
 const chat = new ChatUI(document.body);
 function guideToSkills() {
   pendingAutoIdle = false;
@@ -191,6 +193,9 @@ let lastQuestFlags: [number[], number[]] | null = null;
 let questHabitats = 0;
 let companionUI: CompanionUI | null = null;
 const battle = new BattleUI(document.body);
+const shrine = new ShrineFX(kind => sound.play(kind),
+  () => !inGame || document.hidden || battle.active || dialog.isOpen || shop.isOpen || world.frozen);
+let shrineStage = '';
 battle.mapShot = () => world.mapShot();
 world.covered = () => battle.coversMap;
 battle.onSound = (k) => { if (k === 'battleStart') sound.battleStart(); else if (k === 'bgmFade') sound.stopBgm(); else sound.play(k); };
@@ -217,9 +222,12 @@ const travel = travelMenu(t => session.talk(t), () => {
 async function connect(user: string, pass: string): Promise<CharSlot[]> {
   expRate = null;
   session = new Session({
-    onTravel: travel.reply,
-    onGameTime: (seconds, canSet) => hudBar?.syncClock(seconds, canSet),
     onNoEnemy: noEnemy.confirm,
+    onGameTime: (seconds, canSet) => {
+      hudBar?.syncClock(seconds, canSet);
+      if (canSet === undefined) chat.add(seconds === 1620 ? '已切换到夜晚。' : '已切换到白天。');
+    },
+    onTravel: travel.reply,
     onExpRate: (percent, accepted) => {
       const changed = expRate !== percent / 100;
       expRate = percent / 100;
@@ -249,11 +257,14 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       chat.add(msg); showBottomLine(msg);
       if (k !== 'ok') sound.play('no');
     },
+    onShrine: pets => { if (inGame) shrine.sync(pets); },
     onWindow: (w) => {
+      shrine.closeDraw();
       lastWindowAt = performance.now(); lastTalkNpc = null;
       // 带路时找传送员说话，弹「要不要去」：替老板答是（只认带「是」按钮的窗，world.navTalk 走法 2）
       if (![263, 264, 266, 268].includes(w.seqno) && (w.buttons & BTN.YES) && world.navAutoYes()) { session.windowReply(w, BTN.YES, ''); return; }
       dialog.show(w);
+      if (w.seqno === 28751 && (session.status.player.transmigration ?? 6) < 6) shrine.draw(w.text, w.prizeArt);
     },
     onLearningPoints: gain => learningTip('你', gain),
     onSkillProgress: (name, level) => {
@@ -291,6 +302,12 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       if (k === 'I' || k === 'N' || k === 'K') questUI?.refresh();
       if (k === 'P') {
         const p = session.status.player;
+        if (inGame && p.level) {
+          const stage = p.transmigration + '/' + Math.floor(p.level / 50);
+          if ((p.transmigration ?? 0) >= 6) shrine.reset();
+          else if (stage !== shrineStage) questUI?.refresh(true);
+          shrineStage = stage;
+        }
         if (p.level) { if (!guideIn && p.name) { guideIn = true; guide.enter(p.name, p.level); } else guide.level(p.level); }
         questUI?.updateTracker();
       }
@@ -298,7 +315,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       if (skillShop?.isOpen) skillShop.onStatus(k);
       if (tradeUI?.isOpen && (k === 'I' || k === 'K' || k === 'P')) tradeUI.render();
     },
-    onPetSkillResult: (ok) => { battleLog.push(`PS< ${ok}`); panels?.petSkillResult(ok); },
+    onPetSkillResult: (ok,no,slot) => { battleLog.push(`PS< ${ok}`); panels?.petSkillResult(ok,no,slot); },
     onEncounterResult: (r, field) => {
       // 连续挂机只保留最近的调试报文，游戏内战斗记录、聊天和存档各自独立。
       if (battleLog.length > 2000) battleLog.splice(0, battleLog.length - 1000);
@@ -307,7 +324,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       battleKind.fromOwner(r);
       if (r > 0) {
         returning = new Set(companionMgrs.filter(m => m.state.inParty));
-        autoCatch.resetTries(); market.close(); world.frozen = true; world.stopWalking(); world.clearOthers(); battle.start(field, world.miniInfo()?.floor); eachCm((m) => m.setOwnerInBattle(true)); } else world.frozen = false;
+        autoCatch.resetTries(); panels?.closeCraft(); market.close(); world.frozen = true; world.stopWalking(); world.clearOthers(); battle.start(field, world.miniInfo()?.floor); eachCm((m) => m.setOwnerInBattle(true)); } else world.frozen = false;
     },
     onBattle: (line) => {
       battleLog.push(line);
@@ -491,6 +508,14 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   panels.onPetState = (no, st) => act().petState(no, st);
   panels.onRenamePet = (no, name) => act().renamePet(no, name);
   panels.onSetTitle = (title) => session.setOwnTitle(title);
+  panels.craftFloor = fl => world.floorName(fl);
+  panels.craftGo = (fl,x,y,label) => {
+    pendingAutoIdle = false;
+    if (idle.on) idle.stop('');
+    void world.navigateTo(fl,x,y,label);
+  };
+  panels.canCraft = owner => active() && act().status === owner &&
+    (owner === session.status || !cmOf(panels!.viewing)?.state.inBattle);
   panels.onPetSkill = (pet, skill, data) => { battleLog.push(`PS> ${pet}|${skill}|${data}`); act().petSkill(pet, skill, data); };
   panels.battleMount = s => {
     if (!battle.active) return undefined;
@@ -521,11 +546,36 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     if (!sender || !recipient) return;
     void (kind === 'pet' ? sender.takePet(slot, recipient) : sender.takeItem(slot, false, recipient)).then(say);
   };
+  panels.onSortPets = async (from, slot, pet, to, dest, other) => {
+    if (!active()) return '战斗结束后才能整理宠物。';
+    const objectId = (id: string) => id === 'self' ? -1 :
+      ownerSession.status.party.find(m => m && m.name === cmOf(id)?.state.charName)?.id;
+    // 同一人整理自己的格子，直接用该角色的连接，不依赖队长缓存的队伍编号。
+    const local = from === to;
+    const sender = local && from !== 'self' ? cmOf(from)?.session : ownerSession;
+    if (!sender) return '伙伴已离线。';
+    const a = local ? -1 : objectId(from), b = local ? -1 : objectId(to);
+    if (a == null || b == null) return '请让伙伴先入队。';
+    const reply = await sender.sortPets(a, slot, pet, b, dest, other);
+    if (reply === 'ok sort') return '';
+    const errors: Record<string, string> = {
+      'no ride': '跨角色转交骑乘宠前，请先下骑。', 'no mail': '邮件中的宠物不能移动。',
+      'no locked': '战斗或交易结束后才能整理宠物。',
+      'no party': '请确认伙伴已入队、在同一地图且没有战斗或交易。',
+      'no changed': '宠物格内容已变化，请重新拖动。',
+      'no busy': '正在转交，请稍候。', 'no timeout': '未收到结果，请先检查宠物位置。',
+    };
+    return errors[reply] ?? '队伍或宠物状态已变化，请重新选择。';
+  };
   panels.onGivePet = (no, to) => { void cmOf(to)?.givePet(no).then(say); };
   panels.onDropPet = (member, no) => {
     (member === 'self' ? session : cmOf(member)?.session)?.dropPet(no);
   };
-  panels.onDropItem = (slot) => { act().dropItem(slot); };
+  panels.isGroundDrop = e => active() && world.isGroundDrop(e);
+  panels.onDropItem = (slot, owner) => {
+    const source = act();
+    if (active() && source.status === owner) source.dropItem(slot);
+  };
   // 12-16 老板：一键整理背包，连伙伴身上的一起（ui/bag_clean.ts）
   panels.onPileBag = () => {
     session.talk('@bagpile');
@@ -750,6 +800,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     party: () => session.party(partyUI?.inParty ? 0 : 1),
     trade: () => session.trade('D|D'),
     travel: travel.open,
+    refreshClock: () => session.requestQuestFlags(),
     setTime: phase => session.talk('@clock ' + phase),
     family: () => fam.toggleMenu(),
     angel: () => session.angelCall(),
@@ -909,6 +960,8 @@ async function enterGame(charName: string, face = 0) {
   world.selfName = charName;
   session.status.face = face;
   mailWin?.setOwner(loggedUser, charName);   // 收到的信按账号+角色存在本机；服务端进游戏时就发名片表，所以要在登录前设好
+  shrine.reset();
+  shrineStage = '';
   await session.charLogin(charName);
   inGame = true;
   stopBackground?.();
@@ -974,6 +1027,7 @@ async function enterGame(charName: string, face = 0) {
         panels?.renderMembers();
         checkReturning(cm);
       },
+      onCompCraft: (ok,no,slot) => panels?.petSkillResult(ok,no,slot,cm.id),
       onCompStatus: (k) => { skillShop?.onStatus(k, cm.id); panels?.render(k, cm.id); if (k === 'I' || k === 'N' || k === 'K') questUI?.refresh(); if (k === 'K' && cm.session) pokedexWin?.recordPets(cm.session.status.pets); },   // 伙伴的宠物也记进图鉴
       onTip: (msg) => showBottomLine(msg),
     }, idx);
@@ -1000,6 +1054,8 @@ const disconnectBox = $('disconnect');
  *  field.cpp disconnectServer）：背景音乐淡出，画面往下掉走（越掉越快），正中一个无标题小窗
  *  “与服务器切断连线 / 回到开头画面 / 确定”，点“确定”回到输账号密码的画面。原版没有自动重连。 */
 function onDisconnect() {
+  panels?.closeCraft();
+  shrine.reset();
   travel.close();
   idle.stop('');
   market.close();

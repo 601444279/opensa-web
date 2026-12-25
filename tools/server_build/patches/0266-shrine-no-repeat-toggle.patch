@@ -1,0 +1,40 @@
+--- a/server/gmsv/npc/npc_exchangeman.c
++++ b/server/gmsv/npc/npc_exchangeman.c
+@@ -687,12 +687,7 @@
+   int gfx=0; // Stone currency has no inventory record.
+   int gear=r->group==GEAR || r->group==RARE_GEAR || r->group==TOP_GEAR;
+   int mask=0,word=gear?shrineGearKey(points,r->id,&mask):-1;
+-  int swap=gear && word>=0 && CHAR_getInt(p,CHAR_SHRINE_SWAP) &&
+-           ((CHAR_getInt(p,word)&mask) || shrineHasGear(p,r->id));
+-  if(swap) {
+-    r=shrinePick(p,points,SUPPLY);
+-    if(!r) return FALSE;
+-  }
++  int swap=0;
+   snprintf(token,sizeof token,"%d",r->id);
+   if(r->pet) {
+     if(ENEMY_getEnemyTempNoFromId(r->id)!=r->pet) return FALSE;
+@@ -741,9 +736,8 @@
+   if(CHAR_getInt(p,CHAR_TRANSMIGRATION)<6) {
+     shrineRemember(p);
+     int a=CHAR_getInt(p,CHAR_SHRINE_POINTS), b=CHAR_getInt(p,CHAR_SHRINE_CARD);
+-    snprintf(msg,sizeof msg,"3\n神社 · %d积分　保底剩余（优/稀/极）\n积分 %d/%d/%d　通用卡 %d/%d/%d\n两池极品各0.5%%，转生保留次数\n抽一次（20积分）\n十连抽（200积分）\n使用来吉卡（1张）\n重复装备：%s（切换）",
+-      CHAR_getInt(p,CHAR_GAMBLENUM),10-a%10,50-a/10%100,300-a/1000,10-b%10,50-b/10%100,300-b/1000,
+-      CHAR_getInt(p,CHAR_SHRINE_SWAP)?"换高级补给":"保留");
++    snprintf(msg,sizeof msg,"3\n神社 · %d积分　保底剩余（优/稀/极）\n积分 %d/%d/%d　通用卡 %d/%d/%d\n两池极品各0.5%%，转生保留次数\n抽一次（20积分）\n十连抽（200积分）\n使用来吉卡（1张）",
++      CHAR_getInt(p,CHAR_GAMBLENUM),10-a%10,50-a/10%100,300-a/1000,10-b%10,50-b/10%100,300-b/1000);
+   } else snprintf(msg,sizeof msg,"3\n神社交换所 · 积分 %d\n普通抽奖：宠物40%%  装备35%%  道具25%%\n还有缺件时，最多再抽%d次必得新宠或新装备\n抽一次（20积分）\n十连抽（200积分）\n使用来吉卡（1张）",
+     CHAR_getInt(p,CHAR_GAMBLENUM),5-CHAR_getInt(p,CHAR_POINT_MISS));
+   if(shrineTicket(p)) strcat(msg,"\n兑换背包里的长毛象签");
+@@ -1298,10 +1292,7 @@
+       if(select==WINDOW_BUTTONTYPE_OK) pointHome(meindex,talkerindex);
+     } else if(!select && data) {
+       if(!strcmp(data,"3")) useShrineCard(meindex,talkerindex);
+-      else if(!strcmp(data,"4") && CHAR_getInt(talkerindex,CHAR_TRANSMIGRATION)<6) {
+-        CHAR_setInt(talkerindex,CHAR_SHRINE_SWAP,!CHAR_getInt(talkerindex,CHAR_SHRINE_SWAP));
+-        pointHome(meindex,talkerindex);
+-      } else if(!strcmp(data,CHAR_getInt(talkerindex,CHAR_TRANSMIGRATION)<6?"5":"4") && shrineTicket(talkerindex))
++      else if(!strcmp(data,"4") && shrineTicket(talkerindex))
+         NPC_TypeCheck(meindex,talkerindex,"ticket");
+       else if(!strcmp(data,"1") || !strcmp(data,"2")) pointDraw(meindex,talkerindex,data[0]=='1'?1:10);
+     }

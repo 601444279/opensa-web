@@ -84,6 +84,8 @@ export const GOLD_MAX = 100_000_000;
 
 export class StatusStore {
   player: Partial<PlayerStatus> = {};
+  dishes = new Set<number>();
+  appraisal: Record<string, number> = {};
   items: (Item | null)[] = [];
   petGear: (Item | null)[][] = [[], [], [], [], []];
   pets: (Pet | null)[] = [null, null, null, null, null];
@@ -116,6 +118,17 @@ export class StatusStore {
 
   /** 处理一条 S 消息，返回变化的种类（'P' / 'I' / 'K'），不认识的返回 '' */
   apply(s: string): string {
+    if (s.startsWith('REFINE|')) {
+      // 服务端按固定成分顺序发送。-1 未学，0 到 100 为已学鉴定的熟练度。
+      const atoms = ['石','木','骨','牙','皮','爪','贝壳','壳','线','花','黏土','鳞','叶','水晶'];
+      const values = s.split('|').slice(1);
+      this.appraisal = Object.fromEntries(atoms.map((atom, i) => [atom, Number(values[i] || -1)]));
+      return 'REFINE';
+    }
+    if (s === 'DISH' || s.startsWith('DISH|')) {
+      this.dishes = new Set(s.split('|').slice(1).map(Number));
+      return 'DISH';
+    }
     const kind = s[0];
     const body = s.slice(1);
     if (kind === 'P') {

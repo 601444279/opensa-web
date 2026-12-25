@@ -26,7 +26,7 @@ import { battleSpeed } from './battle_speed.ts';
 import { petCommand } from './pet_ai.ts';
 import { plans } from './tactics_book.ts';
 import { autoSkills } from './training_store.ts';
-import { battleKind, beginSupportTurn } from './battle_support.ts';
+import { battleKind, beginSupportTurn, isReviveMagic } from './battle_support.ts';
 import { chooseAction, type AiUnit } from './battle_ai.ts';
 import { aiSetting } from './ai_setting.ts';
 import { imgButton, LH, LW, meta, pic, place, showBottomLine, U, uiUrl } from './skin.ts';
@@ -319,7 +319,7 @@ function preloadUnit(d: SprJson, dir: number) {
 }
 
 /** 等着点目标的那条指令：cmd 是 H/T/J/I/W，arg 是精灵/道具/技能编号，kind 区分三套目标规则 */
-interface Pending { cmd: 'H' | 'T' | 'J' | 'I' | 'W' | 'P'; arg?: number; target: number; kind: 'magic' | 'item' | 'skill' | 'plain'; label: string }
+interface Pending { revive?: boolean; cmd: 'H' | 'T' | 'J' | 'I' | 'W' | 'P'; arg?: number; target: number; kind: 'magic' | 'item' | 'skill' | 'plain'; label: string }
 
 export interface ManualActor {
   no: number; flags: number; mp: number; done: number; status: StatusStore;
@@ -1759,7 +1759,7 @@ export class BattleUI {
     const lp = this.partner ? this.picks.player : this.lastPlayerPick;
     if (lp && lp.kind === 'magic') {
       const m = this.s.magics.find((x) => x && x.slot === lp.arg);
-      if (m && this.actorMp >= m.mp) return lp;
+      if (m && this.actorMp >= m.mp && m.name === lp.label) return lp;
     } else if (lp) return lp;
     return { cmd: 'H', target: T.OTHER, kind: 'plain', label: '攻击' };
   }
@@ -1812,13 +1812,11 @@ export class BattleUI {
   private clickUnit(u: BattleUnit) {
     const p = this.pending;
     if (!p || this.phase === 'none') return;
-    const dead = !!(u.flags & BC_FLG_DEAD);
     if (p.cmd === 'T' && (u.flags & BC_NO_CAPTURE)) {
       showBottomLine(`这只${u.name}不可捕捉`);
       return;
     }
     if (!this.canTarget(p, u)) return;
-    if (dead && !(p.kind === 'skill' && p.target === SKILL_DEATH)) return;
     const arg = p.arg != null ? `|${X(p.arg)}` : '';
     const rowOf = (n: number) => (n < 5 ? 26 : n < 10 ? 25 : n < 15 ? 23 : 24);   // 原版：20+6/5/3/4
     const instant = this.instantTargetNo(p);
@@ -1834,6 +1832,9 @@ export class BattleUI {
   private canTarget(p: Pending, u: BattleUnit): boolean {
     const enemy = (u.no >= SIDE_OFFSET) !== (this.actorNo >= SIDE_OFFSET);
     if (p.kind === 'skill' && p.target === SKILL_DEATH) return !enemy && (!!(u.flags & BC_FLG_DEAD) || u.hp <= 0);
+    const dead = !!(u.flags & BC_FLG_DEAD) || u.hp <= 0;
+    if (p.revive) return !enemy && dead && u.no !== this.actorNo;
+    if (dead && !(p.kind === 'skill' && p.target === SKILL_DEATH)) return false;
     const self = p.cmd === 'W' ? this.myPetNo : this.actorNo;
     if (p.kind === 'item' && p.label === '神圣驱魔咒语') return this.isSardon(u);
     if (p.cmd === 'T') return enemy && !(u.flags & BC_NO_CAPTURE);
@@ -1888,7 +1889,7 @@ export class BattleUI {
     const list = this.s.magics.filter((m): m is NonNullable<typeof m> => !!m && m.field !== 2);
     this.menu('精灵', list.map((m) => ({
       label: `${m.name}（气 ${m.mp}）`, note: m.memo, disabled: this.actorMp < m.mp,
-      fn: () => this.choose({ cmd: 'J', arg: m.slot, target: m.target, kind: 'magic', label: m.name }),
+      fn: () => this.choose({ cmd: 'J', arg: m.slot, target: m.target, kind: 'magic', label: m.name, revive: isReviveMagic(m) }),
     })), true, `现在的气 ${this.actorMp}`);
   }
 
@@ -2058,7 +2059,7 @@ export class BattleUI {
       t.onpointerleave = () => show(null);
       t.onclick = () => {
         if (map || low) { this.onSeNo(220); return; }   // 原版只放错误音
-        this.choose({ cmd: 'J', arg: m.slot, target: m.target, kind: 'magic', label: m.name });
+        this.choose({ cmd: 'J', arg: m.slot, target: m.target, kind: 'magic', label: m.name, revive: isReviveMagic(m) });
       };
     });
     if (!list.length) k.txt('没有咒术', 30 + X, 35 + Y, 200, 'left');
@@ -2412,8 +2413,7 @@ export class BattleUI {
       const dead = !!(u.flags & BC_FLG_DEAD);
       ue.hp.classList.toggle('manual-turn', u.no === manualNo);
       ue.root.classList.toggle('dead', dead);
-      const targetOk = !dead || (this.pending?.kind === 'skill' && this.pending.target === SKILL_DEATH);
-      ue.root.classList.toggle('target', !!(this.pending && this.phase !== 'none' && this.canTarget(this.pending, u) && targetOk));
+      ue.root.classList.toggle('target', !!(this.pending && this.phase !== 'none' && this.canTarget(this.pending, u)));
       this.drawMeters(u, ue);
       const t0 = this.nix.get(u.no);
       if (t0 != null && ue.no.hidden) {

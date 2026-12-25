@@ -1,4 +1,6 @@
 import { petElements } from './pet_elements.ts';
+import { openCraft, skillNames, type Skill } from './craft.ts';
+import { isAppraisalBook, isRefineBook, learners } from './refine.ts';
 import { hasSet, setInfo } from './equipment_sets.ts';
 // 状态条、道具栏、宠物栏的临时界面（只求能用，正式界面以后由设计岗位做）。
 import type { StatusStore, Item } from '../net/status.ts';
@@ -38,7 +40,7 @@ export function isInslaySkill(sk: { id?: number; name: string; field: number }):
   return sk.field === 2 && (sk.id === INSLAY_SKILL_ID || INSLAY_SKILLS.test(sk.name));
 }
 export function isCraftSkill(sk: { id?: number; name: string; field: number }): boolean {
-  return sk.field === 2 && (sk.id === 540 || MERGE_SKILLS.test(sk.name) || isInslaySkill(sk));
+  return sk.field === 2 && (sk.id === 540 || sk.id === 202 || MERGE_SKILLS.test(sk.name) || isInslaySkill(sk));
 }
 function craftLimit(mode: CraftMode, item: Item) {
   const count = item.pile || 1;
@@ -191,6 +193,7 @@ export class Panels {
   /** 把自己身上的道具/宠物交给某个伙伴，从伙伴身上收回 */
   onGiveItem: (slot: number, to: string) => void = () => {};
   onTakeItem: (from: string, slot: number) => void = () => {};
+  onSortPets: (from: string, slot: number, pet: number, to: string, dest: number, other: number) => Promise<string> = async () => '当前不能整理宠物。';
   onGivePet: (no: number, to: string) => void = () => {};
   onTakePet: (from: string, no: number) => void = () => {};
   companionPetTransHint: (id: string) => string = () => '';
@@ -295,6 +298,7 @@ export class Panels {
     if (!st) id = 'self';
     if (id === this.viewing && st === this.status) { this.renderMembers(); return; }
     this.closePopup();
+    this.closeCraft();
     this.viewing = id;
     this.status = st ?? this.selfStatus;
     this.onProfessionUpdate(this.status);
@@ -395,6 +399,7 @@ export class Panels {
       if (kind === 'P' && !this.memberBar.hidden) this.renderMembers();
       return;
     }
+    if (['I','K','W','DISH','REFINE'].includes(kind)) this.craft?.refresh();
     if (kind === 'P' && !this.memberBar.hidden) this.renderMembers();
     if (kind === 'S' || kind === 'R' || kind === 'P' || kind === 'C') this.onProfessionUpdate(this.status);
     if (kind === 'P') { this.afterEquip(); this.renderBar(); if (!this.charBox.hidden) this.renderChar(); if (!this.petBox.hidden) this.renderPets(); }
@@ -426,6 +431,7 @@ export class Panels {
 
   /** 道具窗选中的格子、背包第几页 */
   private invSel = -1;
+  private lastItemClick?: { item: Item; at: number; x: number; y: number };
   private invPage = 0;
   private gearPet: number | null = null;
   private renderInventory() {
@@ -455,7 +461,7 @@ export class Panels {
     }
     const p = this.status.player;
     const sum = el('div', 'eqsum', `现在：攻击 ${p.atk ?? '—'}　防御 ${p.def ?? '—'}　敏捷 ${p.quick ?? '—'}　魅力 ${p.charm ?? '—'}（已算上装备）`);
-    box.append(eq, sum);
+    box.append(eq, sum, ...this.craftButtons());
     if (this.equipNote) box.append(el('div', 'bonus', this.equipNote));
     box.append(grid, detail);
   }
@@ -464,17 +470,20 @@ export class Panels {
     const suit = setInfo(it.name, this.status.items);
     if (!suit) return;
     const panel = el('aside', 'sk-win suit-info');
-    panel.append(el('b', 'suit-title', suit.title));
-    for (const { part, gfx, owned } of suit.parts) {
-      const row = el('div', owned ? 'owned' : 'missing');
+    const active = suit.bonuses.some(b => b.active);
+    panel.append(el('b', 'suit-title', suit.title),
+      el('p', 'suit-count', `已装备 ${suit.count} 件 · ${suit.required} 件生效`),
+      el('small', active ? 'suit-status active' : 'suit-status', suit.status));
+    for (const { part, gfx, equipped, owned } of suit.parts) {
+      const row = el('div', equipped ? 'equipped' : owned ? 'owned' : 'missing');
       const icon = el('img');
       icon.alt = '';
       iconInfo(gfx).then(m => { if (m) icon.src = m.url; });
-      row.append(icon, el('span', '', part));
+      row.append(icon, el('span', '', part), el('small', 'suit-state', equipped ? '已穿戴' : owned ? '已拥有' : '未获得'));
       panel.append(row);
     }
     const effects = el('section', 'suit-effects');
-    effects.append(el('b', suit.bonuses.some(b => b.active) ? 'active' : '', '套装效果'));
+    effects.append(el('b', active ? 'active' : '', '套装效果'));
     for (const bonus of suit.bonuses) {
       effects.append(el('span', bonus.active ? 'active' : '', bonus.text));
     }
@@ -486,7 +495,7 @@ export class Panels {
     const items = this.status.items, p = this.status.player;
     const eqSlot = it.slot < EQUIP_SLOTS ? it.slot : equipSlotOf(it.type, items);
     const info: string[] = [];
-    info.push(`种类：${TYPE_NAMES[it.type] ?? `其他（${it.type}）`}${eqSlot >= 0 ? `，装在「${EQUIP_NAMES[eqSlot]}」` : ''}`);
+    info.push(`种类：${isRefineBook(it) || isAppraisalBook(it) ? '技能书' : TYPE_NAMES[it.type] ?? `其他（${it.type}）`}${eqSlot >= 0 ? `，装在「${EQUIP_NAMES[eqSlot]}」` : ''}`);
     if (it.name2) info.push(`效果：${it.name2}`);
     if (it.level > 0) info.push(`${eqSlot >= 0 ? '装备' : '使用'}等级：${it.level} 级${(p.level ?? 0) < it.level ? `（你现在 ${p.level} 级，还不够）` : ''}`);
     if (eqSlot < 0 && FIELD_NAMES[it.field]) info.push(FIELD_NAMES[it.field]);
@@ -591,8 +600,24 @@ export class Panels {
         });
         if (it.pile > 1) c.append(pos(el('span', 'sv pile', String(it.pile)), 34, 18, 20));
         c.title = it.name;
+        if (slot >= EQUIP_SLOTS) {
+          c.draggable = true;
+          c.ondragstart = e => this.dragItem(e, c, it);
+        }
         const petItem = worn || petGearSlot(it) >= 0;
-        c.onclick = () => {
+        c.onclick = e => {
+          // 选中后格子会重建，Firefox 不会在新节点上派发 dblclick。
+          const last = this.lastItemClick;
+          this.lastItemClick = undefined;
+          if (!petItem) {
+            if (last?.item === it && this.invSel === slot && e.timeStamp - last.at <= 450 &&
+                Math.hypot(e.clientX - last.x, e.clientY - last.y) <= 12) {
+              this.lastXY = [e.clientX, e.clientY];
+              this.invAct(it);
+              return;
+            }
+            this.lastItemClick = { item: it, at: e.timeStamp, x: e.clientX, y: e.clientY };
+          }
           if (petItem && this.invSel === slot && this.gearPet !== null && !blocked(it)) {
             this.invSel = -1;
             this.onMovePetItem(this.gearPet, slot);
@@ -601,7 +626,6 @@ export class Panels {
           }
           this.equipNote = ''; this.renderInventory();
         };
-        if (!petItem) c.ondblclick = (e) => { this.lastXY = [e.clientX, e.clientY]; this.invAct(it); };
       }
       if (slot === this.invSel) c.classList.add('sel');
       box.append(c);
@@ -652,6 +676,7 @@ export class Panels {
       }
     } else {
       for (let i = 0; i < EQUIP_SLOTS; i++) cell(i, EQUIP_XY[i][0], EQUIP_XY[i][1]);
+      box.append(...this.craftButtons());
       txt(this.selfStatus.player.gold ?? 0, 198, 88, 74, 'right').classList.add('bag-gold');
     }
     for (let k = 0; k < BAG_PAGE; k++) {
@@ -696,6 +721,8 @@ export class Panels {
       // 12-17 实测：签、来吉卡这类是拿去给 NPC 的，双击没反应，别写「双击使用」
       else if (it.name === '阿斯玛鲁矿石') hint = this.mineComplete() ? '采掘权任务已完成，余矿可清理' : '采掘权任务用，先保留';
       else if (/长毛象签|来吉卡/.test(it.name)) hint = '不能直接用，拿去找对应的 NPC';
+      else if (isRefineBook(it)) hint = '双击选择有空技能格的宠物学习精炼';
+      else if (isAppraisalBook(it)) hint = '双击学习鉴定';
       else hint = this.useTargets(it) ? '双击选给谁用（自己、宠物、队友）' : `双击使用（${FIELD_NAMES[it.field] ?? ''}）`;
     }
     txt(hint || gearHint, 35, 391, 238, 'left').classList.add('hint');
@@ -815,25 +842,51 @@ export class Panels {
     };
     box.append(b);
   }
-  /** 道具窗的「丢弃」：丢在脚下（原版把道具拖出窗口丢），先问一句；装备着的先卸下才能丢 */
+  /** 道具窗的「丢弃」：丢在附近（原版把道具拖出窗口丢），先问一句；装备着的先卸下才能丢 */
   private dropItemBtn(box: HTMLElement, slot: number, name: string) {
     const b = imgButton(99111, null, 136, 421, 'abs', '丢弃', '', () => {}) as HTMLButtonElement;
     const item = this.status.items[slot];
     const vanish = vanishesOnDrop(name);
-    b.title = vanish ? '丢弃后会消失' : `把「${name}」丢在脚下（丢了别人也能捡）`;
+    b.title = vanish ? '丢弃后会消失' : `把「${name}」丢在附近（丢了别人也能捡）`;
     if (slot < EQUIP_SLOTS) { b.disabled = true; b.title = '装备着的先双击卸下才能丢'; }
     b.onclick = (e) => {
       e.stopPropagation();
       if (b.disabled) return;
-      this.lastXY = [e.clientX, e.clientY];
-      const question = vanish ? `丢弃 1 个「${name}」？丢弃后会消失。` : `把「${name}」丢在地上？`;
-      this.popPick(question, [['丢掉', () => {
-        if (item && this.status.items[slot] === item) this.onDropItem(slot);
-      }], ['算了', () => {}]]);
+      if (item) this.confirmDrop(item, e);
     };
     box.append(b);
   }
-  onDropItem: (slot: number) => void = () => {};
+  isGroundDrop: (e: DragEvent) => boolean = () => false;
+  private dragItem(e: DragEvent, cell: HTMLElement, item: Item) {
+    if (!e.dataTransfer || e.button !== 0) { e.preventDefault(); return; }
+    this.lastItemClick = undefined;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('application/x-bag-slot', String(item.slot));
+    const drag = new AbortController();
+    const { signal } = drag;
+    cell.addEventListener('dragend', () => drag.abort(), { signal });
+    window.addEventListener('dragover', ev => {
+      if (this.isGroundDrop(ev)) ev.preventDefault();
+    }, { signal });
+    window.addEventListener('drop', ev => {
+      drag.abort();
+      if (!cell.isConnected || !this.isGroundDrop(ev)) return;
+      ev.preventDefault();
+      this.confirmDrop(item, ev);
+    }, { signal });
+  }
+  private confirmDrop(item: Item, e: MouseEvent) {
+    const owner = this.status, { slot, name } = item;
+    const valid = () => this.inventoryOpen && slot >= EQUIP_SLOTS && this.status === owner && owner.items[slot] === item;
+    if (!valid()) return;
+    this.lastXY = [e.clientX, e.clientY];
+    const question = vanishesOnDrop(name) ? `丢弃 1 个「${name}」？丢弃后会消失。` : `把「${name}」丢在附近？`;
+    const pop = this.popPick(question, [['丢掉', () => {
+      if (valid()) this.onDropItem(slot, owner);
+    }], ['算了', () => {}]]);
+    pop.dataset.dropConfirm = '1';
+  }
+  onDropItem: (slot: number, owner: StatusStore) => void = () => {};
   onCleanBag: () => void = () => {};
   /** 鼠标旁边弹一列名字选（跟选道具使用对象同一种小窗） */
   private popPick(title: string, opts: [string, () => void][]) {
@@ -886,7 +939,11 @@ export class Panels {
   private dismissTarget?: () => void;
   private refreshBag?: () => void;
   private mountPopup(pop: HTMLDivElement) {
-    const outside = (e: PointerEvent) => { if (!pop.contains(e.target as Node)) this.closePopup(); };
+    const outside = (e: PointerEvent) => {
+      if (pop.contains(e.target as Node)) return;
+      if (pop.dataset.dropConfirm && e.target instanceof HTMLCanvasElement) e.stopPropagation();
+      this.closePopup();
+    };
     pop.dataset.popup = '1';
     pop.addEventListener('dismiss', () => this.closePopup());
     window.addEventListener('pointerdown', outside, true);
@@ -971,19 +1028,27 @@ export class Panels {
       const ps = document.createElement('div'); ps.className = 'tg-pets'; ps.append(...pets);
       r.append(who, ps); pop.append(r);
     };
+    const teaching = isRefineBook(it);
     const withPets = it.target !== 7;
     const me = this.status.player;
     let rows = 0;
     // 自己这一行
     const myPets: HTMLButtonElement[] = [];
-    if (withPets) this.status.pets.forEach((pet, i) => { if (pet && i < 5) myPets.push(btn(pet.freeName || pet.name, hp(pet), 'tg-pet', () => this.onUseItem(it.slot, i + 1))); });
-    if (it.target === 1 || myPets.length) {
-      const who = it.target === 1 ? btn('自己', hp(me), 'tg-who', () => this.onUseItem(it.slot, 0)) : Object.assign(document.createElement('span'), { className: 'tg-who off', textContent: '自己' });
+    if (teaching) {
+      for (const [name, target] of learners(this.status)) {
+        const pet = this.status.pets[target - 1]!;
+        myPets.push(btn(name, 'Lv' + pet.level, 'tg-pet', () => {
+          if (this.status.items[it.slot] === it && this.status.pets[target - 1] === pet) this.onUseItem(it.slot, target);
+        }));
+      }
+    } else if (withPets) this.status.pets.forEach((pet, i) => { if (pet && i < 5) myPets.push(btn(pet.freeName || pet.name, hp(pet), 'tg-pet', () => this.onUseItem(it.slot, i + 1))); });
+    if ((!teaching && it.target === 1) || myPets.length) {
+      const who = !teaching && it.target === 1 ? btn('自己', hp(me), 'tg-who', () => this.onUseItem(it.slot, 0)) : Object.assign(document.createElement('span'), { className: 'tg-who off', textContent: '自己' });
       row(who, myPets); rows++;
     }
     // 队友和宠物直接使用当前背包选中的道具
     const comps = this.members().filter((m) => m.id !== 'self');
-    this.status.party.forEach((m, i) => {
+    if (!teaching) this.status.party.forEach((m, i) => {
       if (!m || m.name === me.name) return;
       const comp = comps.find((c) => (c.charName ?? c.name) === m.name || c.name === m.name);
       const pets: HTMLButtonElement[] = [];
@@ -991,7 +1056,7 @@ export class Panels {
       if (withPets && comp && st) st.pets.forEach((pet, j) => { if (pet && j < 5) pets.push(btn(pet.freeName || pet.name, hp(pet), 'tg-pet', () => this.onUseItem(it.slot, partyTarget(i, j)))); });
       row(btn(comp?.name ?? m.name, m.maxHp ? `${m.hp}/${m.maxHp}` : '', 'tg-who', () => this.onUseItem(it.slot, partyTarget(i))), pets); rows++;
     });
-    if (!rows) { const n = document.createElement('div'); n.textContent = '身边没有能用的对象'; pop.append(n); }
+    if (!rows) { const n = document.createElement('div'); n.textContent = teaching ? '需要未学精炼且有空技能格的随身宠物' : '身边没有能用的对象'; pop.append(n); }
     document.body.append(pop);
     const [x, y] = this.lastXY;
     const r = pop.getBoundingClientRect();
@@ -1001,6 +1066,8 @@ export class Panels {
   }
   /** 道具要选对象时列出能选的（原版 pc.h ITEM_TARGET_*：1 OTHER 自己/宠物/队友，6 不含自己，7 不含自己和宠物）；不用选返回 null */
   private useTargets(it: Item): [string, number][] | null {
+    if (isRefineBook(it)) return learners(this.status);
+    if (isAppraisalBook(it)) return null;
     if (it.target !== 1 && it.target !== 6 && it.target !== 7) return null;
     const out: [string, number][] = [];
     if (it.target === 1) out.push(['自己', 0]);
@@ -1184,6 +1251,8 @@ export class Panels {
     if (key === this.teamKey) return;
     this.teamKey = key;
     const grid = this.petTeam;
+    let drag: { id: string; slot: number; pet: number } | undefined;
+    const clearTarget = () => grid.querySelector('.pt-target')?.classList.remove('pt-target');
     grid.style.setProperty('--owners', String(owners.length));
     grid.replaceChildren();
     for (const { id, name, status } of owners) {
@@ -1200,8 +1269,28 @@ export class Panels {
         const pet = status?.pets[slot];
         const cell = el('button', 'noskin pt-pet');
         grid.append(cell);
+        const expected = pet?.petId ?? -1;
+        cell.ondragover = e => {
+          if (!drag || !status || (drag.id === id && drag.slot === slot)) return;
+          e.preventDefault();
+          if (!cell.classList.contains('pt-target')) {
+            clearTarget();
+            cell.classList.add('pt-target');
+          }
+        };
+        cell.ondragleave = () => cell.classList.remove('pt-target');
+        cell.ondrop = async e => {
+          if (!drag || !status || (drag.id === id && drag.slot === slot)) return;
+          e.preventDefault();
+          const source = drag;
+          drag = undefined;
+          clearTarget();
+          const error = await this.onSortPets(source.id, source.slot, source.pet, id, slot, expected);
+          if (error) return showBottomLine(error);
+          if (!this.petBox.hidden) this.pickPet(id, slot);
+        };
         if (!pet) {
-          cell.disabled = true;
+          cell.tabIndex = -1;
           cell.setAttribute('aria-label', `${owner} 第${slot + 1}格 空`);
           continue;
         }
@@ -1213,6 +1302,15 @@ export class Panels {
         cell.title = `${owner} · ${title} Lv${pet.level} · ${grade?.name ?? '未评级'}`;
         cell.setAttribute('aria-label', cell.title);
         cell.setAttribute('aria-pressed', String(id === this.viewing && selected === slot));
+        cell.title += ' · 拖到空格移动，拖到另一只宠物上交换';
+        cell.draggable = expected >= 0;
+        cell.ondragstart = e => {
+          if (!e.dataTransfer || !grid.contains(cell)) return e.preventDefault();
+          drag = { id, slot, pet: expected };
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('application/x-pet-slot', String(slot));
+        };
+        cell.ondragend = () => { drag = undefined; clearTarget(); };
         cell.onclick = () => this.pickPet(id, slot);
       }
     }
@@ -1389,7 +1487,10 @@ export class Panels {
       const t = k.txt(sk.name, 57, 59 + sk.slot * 25, 190, 'left', sk.field === 1 ? FONT_PAL[7] : FONT_PAL[0]);
       t.classList.add('link');
       t.onmouseenter = () => { memo.textContent = sk.memo; };
-      if (isCraftSkill(sk)) t.onclick = () => { this.merge = { pet: this.petNo, skill: sk.slot, name: sk.name, mode: craftMode(sk), picked: [] }; this.mergeNote = ''; this.renderPets(); };
+      if (sk.field === 2 && (sk.id === 200 || sk.id === 201 || sk.id === 202)) {
+        const id = sk.id;
+        t.onclick = () => this.showCraft(id, this.petNo);
+      } else if (isCraftSkill(sk)) t.onclick = () => { this.merge = { pet: this.petNo, skill: sk.slot, name: sk.name, mode: craftMode(sk), picked: [] }; this.mergeNote = ''; this.renderPets(); };
     });
     k.btn(26180, 26181, 40, 322, '上一只', '上一只宠物', () => this.stepPet(-1));
     k.btn(26182, 26183, 84, 322, '下一只', '下一只宠物', () => this.stepPet(1));
@@ -1438,7 +1539,9 @@ export class Panels {
         // 加工、料理、镶宝石这类平时用的技能（场合 2）：点了选道具合成/镶嵌
         if (isCraftSkill(k)) {
           const b = el('button', 'use', `用${k.name}`);
-          b.onclick = () => { this.merge = { pet: no, skill: k.slot, name: k.name, mode: craftMode(k), picked: [] }; this.mergeNote = ''; this.renderPets(); };
+          b.onclick = () => {
+            if (k.id === 200 || k.id === 201 || k.id === 202) return this.showCraft(k.id, no);
+            this.merge = { pet: no, skill: k.slot, name: k.name, mode: craftMode(k), picked: [] }; this.mergeNote = ''; this.renderPets(); };
           sk.append(b);
         }
       }
@@ -1542,7 +1645,38 @@ export class Panels {
     setTimeout(() => { input.focus(); input.select(); });
   }
 
-  /** 宠物加工/料理/镶宝石：加工选 2 样以上道具合成；镶宝石选 1 件精工装备和 1~3 颗宝石（pet_skill.c PETSKILL_Inslay） */
+  private craft?: ReturnType<typeof openCraft>;
+  craftFloor = (fl:number) => String(fl);
+  craftGo = (_fl:number, _x:number, _y:number, _label:string) => {};
+  canCraft = (_owner:StatusStore) => false;
+  closeCraft() { this.craft?.close(); this.craft = undefined; }
+  private craftButtons() {
+    return ([200,201,202] as const).map(id => {
+      const b = el('button', 'noskin craft-open', skillNames[id]);
+      b.onclick = () => this.showCraft(id);
+      return b;
+    });
+  }
+  private showCraft(skill:Skill, pet = -1, target = -1) {
+    this.closeCraft();
+    const owner = this.status;
+    this.craft = openCraft(owner, skill, pet, {
+      icon:iconUrl, floor:this.craftFloor,
+      refine:id => this.showCraft(202, -1, id),
+      go:(fl,x,y,label) => {
+        if (this.inventoryOpen) this.toggleItems();
+        if (!this.petBox.hidden) this.togglePets();
+        this.craftGo(fl,x,y,label);
+      },
+      send:(no,slot,data) => {
+        if (owner !== this.status || !this.canCraft(owner)) return false;
+        this.onPetSkill(no,slot,data);
+        return true;
+      },
+    }, target);
+  }
+
+  /** 修复和镶嵌保留技能窗的专用选料规则。 */
   onPetSkill: (pet: number, skill: number, data: string) => void = () => {};
   private merge: { pet: number; skill: number; name: string; mode: CraftMode; picked: number[] } | null = null;
   private mergeNote = '';
@@ -1599,7 +1733,9 @@ export class Panels {
     return wrap;
   }
   /** 服务端回了 PS：成功就对比道具栏，说出用掉了什么、做出了什么/镶嵌了哪件装备 */
-  petSkillResult(ok: number) {
+  petSkillResult(ok: number, no: number, slot: number, from = 'self') {
+    if (from !== this.viewing) return;
+    if (this.craft?.win.open) this.craft.result(ok,no,slot);
     const before = this.mergeBefore;
     this.mergeBefore = null;
     if (!before) return;

@@ -48,10 +48,10 @@ test('水壶按三档水量分别记录，梦幻洞窟保留两个入口', () =>
 });
 
 test('签到显示分转积分和统一抽奖价格', () => {
-  for (const [turn, score] of [20,30,40,50,60,70,80].entries()) {
+  for (const [turn, score] of [60,80,80,100,100,120,80].entries()) {
     assert.ok(questReward('checkin', turn).label.includes(`+${score} 积分`));
   }
-  assert.match(questReward('checkin', 0).label, /20 积分.*神社20分一抽/);
+  assert.match(questReward('checkin', 0).label, /60 积分.*神社20分一抽/);
   assert.match(questReward('checkin', 6).label, /80 积分.*神社20分一抽/);
 });
 

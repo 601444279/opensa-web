@@ -37,7 +37,7 @@ export function planClean(holders: BagHolder[], mineComplete = false, quizComple
       if (it.name === '醒龙奥义的片段' || (it.name === ore && !mineComplete)) return;
       const n = Math.max(1, it.pile || 1);
       const group = ticket ? tickets : it.name;
-      const keep = ticket ? (quizComplete ? 0 : 10) : gear ? 1 : it.name === ore ? 0 : KEEP[it.name];
+      const keep = ticket ? (quizComplete ? 0 : 10) : gear ? 0 : it.name === ore ? 0 : KEEP[it.name];
       const ln = lines.get(group) ?? { name: group, total: 0, keep, drop: 0 };
       lines.set(group, ln);
       ln.total += n;
@@ -73,7 +73,7 @@ export function confirmClean(holders: BagHolder[], say: (t: string) => void, min
     };
     const reason = l.name === tickets
       ? (l.keep ? '（十关共留 10 张）' : '（44 号已完成，全部丢弃）')
-      : fishing.has(l.name) ? '（钓鱼用，留 1 件）'
+      : fishing.has(l.name) ? '（钓鱼用，丢弃即消失）'
       : l.name === ore ? '（任务已完成，丢弃即消失）' : l.keep ? `，留 ${l.keep} 个给任务` : '';
     d.append(check, ` ${l.name}　丢 ${l.drop}${reason}`);
     pop.append(d);

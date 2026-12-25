@@ -109,7 +109,7 @@ export const resetClaims = () => { claims.clear(); roundSig = ''; };
 
 export const healAmount = (memo: string) => { const m = /耐久力\D{0,4}(\d+)/.exec(memo); return m ? +m[1] : 100; };
 export const isHealMagic = (m: Magic) => has(m.memo, '耐久力', '回复');
-export const isReviveMagic = (m: Magic) => has(m.memo, '气绝', '回复');
+export const isReviveMagic = (m: Magic) => /^复活(?:光|镜|守护)?精灵/.test(m.name) || has(m.memo, '气绝', '回复');
 export const isWhole = (t: number) => t === MT.WHOLEOTHERSIDE || t === MT.ALLMYSIDE;
 export const cureMatches = (memo: string, kw: string) => /全部状态/.test(memo) || (memo.includes(kw) && /状态/.test(memo) && !(kw === '毒' && memo.includes('剧毒')));
 
@@ -290,7 +290,7 @@ export function attackMagic(o: { myNo: number; units: Iterable<SupUnit>; mp: num
   const magics = o.magics.filter((m): m is Magic => !!m && m.field !== 2);
   const cheapest = (ms: Magic[]) => (ms.length ? Math.min(...ms.map(mpCost)) : 0);
   const reserve = cheapest(magics.filter(isReviveMagic)) + cheapest(magics.filter((m) => isHealMagic(m) && !isReviveMagic(m)));
-  const affordable = magics.filter(m => mpCost(m) + reserve <= o.mp);
+  const affordable = magics.filter(m => !isReviveMagic(m) && mpCost(m) + reserve <= o.mp);
   const enemyLo = o.myNo < 10 ? 10 : 0;
   const units = [...o.units];
   const alive = units.filter(u => u.no >= enemyLo && u.no < enemyLo + 10 && u.hp > 0 && !(u.flags & F.DEAD));

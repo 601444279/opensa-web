@@ -398,6 +398,66 @@ test('萨姆吉尔发完第一封移位，重启后回出生点，追踪和取�
   assert.deepEqual(dest(),[438,407]);
 });
 
+test('四圣石找萨姆吉尔覆盖 7 处落点完整闭环、精确视野防串扰且点前往即时轮换', t => {
+  const items = bag();
+  const p = panel(items, [], [64, 65], [63]);
+  p.trackedFor = ''; p.trackedId = 'lb64';
+  p.currentFloor = () => 500;
+  p.seen = () => false;
+  const step = () => p.debugTracked().step;
+  const xy = () => [step().where.x, step().where.y];
+
+  // 第一封：7 个服务端真实坐标完整轮换并闭环
+  const firstOrder = [[306,316],[184,373],[184,394],[156,373],[218,297],[228,293],[163,373]];
+  p.currentPos = () => ({ x: 438, y: 407 });
+  for (let i = 0; i < firstOrder.length; i++) {
+    assert.deepEqual(xy(), firstOrder[i]);
+    assert.match(step().text, new RegExp(`${i + 1}/7 · ${firstOrder[i][0]},${firstOrder[i][1]}`));
+    p.currentPos = () => ({ x: firstOrder[i][0], y: firstOrder[i][1] + 1 });
+    assert.deepEqual(xy(), firstOrder[(i + 1) % firstOrder.length]);
+  }
+
+  // 相邻落点 (156,373) 与 (163,373) 视野不串扰：人在 (156,373) 但萨姆吉尔在 (163,373) 时直接锁定 (163,373)
+  p.currentPos = () => ({ x: 155, y: 374 });
+  p.seen = (name, spot) => name === '萨姆吉尔' && spot?.x === 163 && spot?.y === 373;
+  assert.deepEqual(xy(), [163, 373]);
+
+  // 出生点 borncenter=306,316,1,1 偏移 1 格（如 306,317）也能识别并锁定 (306,316)
+  p.currentPos = () => ({ x: 306, y: 317 });
+  p.seen = (name, spot) => name === '萨姆吉尔' && spot?.x === 306 && spot?.y === 317;
+  assert.deepEqual(xy(), [306, 316]);
+
+  // 第二封：先查 (184,373) 和 (306,316)，再查其余 5 点并完整闭环回到 (184,373)
+  items.push(item('给米兰达队长的公文'));
+  p.seen = () => false;
+  const secondOrder = [[184,373],[306,316],[184,394],[156,373],[218,297],[228,293],[163,373]];
+  p.currentPos = () => ({ x: 438, y: 407 });
+  for (let i = 0; i < secondOrder.length; i++) {
+    assert.deepEqual(xy(), secondOrder[i]);
+    p.currentPos = () => ({ x: secondOrder[i][0] - 1, y: secondOrder[i][1] });
+    assert.deepEqual(xy(), secondOrder[(i + 1) % secondOrder.length]);
+  }
+
+  // 点击前往即时轮换：按钮持有旧坐标 (184,373)，玩家到达 (183,373) 后立刻点前往，应直接导航去下一处 (306,316)
+  const node = () => ({ children: [], classList: { add() {} }, setAttribute() {}, append(...chs) { this.children.push(...chs); } });
+  const previous = globalThis.document;
+  globalThis.document = { createElement: node };
+  t.after(() => { globalThis.document = previous; });
+  const fresh = panel(bag(item('给米兰达队长的公文')), [], [64, 65], [63]);
+  Object.assign(fresh, { trackedFor: '', trackedId: 'lb64', currentFloor: () => 500, currentPos: () => ({ x: 438, y: 407 }), seen: () => false, floorName: String, updateTracker() {}, box: { hidden: true } });
+  const initialStep = fresh.debugTracked().step;
+  assert.deepEqual([initialStep.where.x, initialStep.where.y], [184, 373]);
+  const row = node();
+  const calls = [];
+  fresh.onGuide = (fl, x, y, label, id) => calls.push({ fl, x, y, label, id });
+  fresh.appendGuide(row, initialStep, true, 'lb64');
+  // 玩家已到达 (184,373) 旁且未见萨姆吉尔，不等定时器直接再点前往
+  fresh.currentPos = () => ({ x: 183, y: 373 });
+  row.children[0].onclick();
+  assert.equal(calls.length, 1);
+  assert.deepEqual([calls[0].fl, calls[0].x, calls[0].y, calls[0].id], [500, 306, 316, 'lb64']);
+});
+
 test('伊甸寻根：有证明书先去飞龙洞，主角带任一指定飞龙才回训练师', () => {
   const p = panel(bag(item('捕捉飞龙证明书')), [], [], [4]);
   p.trackedFor = ''; p.trackedId = 'ld81';

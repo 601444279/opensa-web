@@ -1,0 +1,79 @@
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -2443,8 +2443,9 @@
+ #endif//_SUIT_TWFWENDUM
+ */
+ void ITEM_CheckSuitEquip(int char_index) {
+-  int i, j, item_index, defCode = -1, same = 0;
++  int i, j, c, item_index, same = 0, activeCount = 0;
+   int nItem[CHAR_STARTITEMARRAY];
++  int activeCodes[CHAR_STARTITEMARRAY];
+   int maxitem;
+   struct tagIntSuit {
+     char fun[256];
+@@ -2508,27 +2509,39 @@
+       continue;
+     nItem[j++] = ITEM_getInt(item_index, ITEM_SUITCODE);
+   }
+-  for (i = 0; i < j && defCode == -1; i++) {
+-    int k;
++  for (i = 0; i < j; i++) {
++    int k, seen = 0;
+     same = 0;
+     if (nItem[i] <= 0)
+       continue;
++    for (k = 0; k < activeCount; k++) {
++      if (activeCodes[k] == nItem[i]) {
++        seen = 1;
++        break;
++      }
++    }
++    if (seen)
++      continue;
+     for (k = (j - 1); k >= 0; k--) {
+       if (nItem[i] == nItem[k])
+         same++;
+     }
+     if (same >= 3 && nItem[i] != 0)
+-      defCode = nItem[i];
++      activeCodes[activeCount++] = nItem[i];
+   }
+-  if (defCode == -1)
++  if (activeCount == 0)
+     return;
+-  CHAR_setWorkInt(char_index, CHAR_WORKSUITITEM, defCode);
+-  for (i = 0; i < CHAR_STARTITEMARRAY; i++) {
+-    char *buf, buf1[256];
+-    item_index = CHAR_getItemIndex(char_index, i);
+-    if (!ITEM_CHECKINDEX(item_index))
+-      continue;
+-    if (ITEM_getInt(item_index, ITEM_SUITCODE) == defCode) {
++  CHAR_setWorkInt(char_index, CHAR_WORKSUITITEM, activeCodes[0]);
++  for (c = 0; c < activeCount; c++) {
++    int setVals[32];
++    memset(setVals, 0, sizeof(setVals));
++    for (i = 0; i < CHAR_STARTITEMARRAY; i++) {
++      char *buf, buf1[256];
++      item_index = CHAR_getItemIndex(char_index, i);
++      if (!ITEM_CHECKINDEX(item_index))
++        continue;
++      if (ITEM_getInt(item_index, ITEM_SUITCODE) != activeCodes[c])
++        continue;
+       for (j = 0; j < maxitem /*MAX_SUITTYPE*/; j++) {
+         buf = ITEM_getChar(item_index, ITEM_ARGUMENT);
+         if (strstr(buf, ListSuit[j].fun) == NULL)
+@@ -2536,8 +2549,13 @@
+         if (NPC_Util_GetStrFromStrWithDelim(buf, ListSuit[j].fun, buf1,
+                                             sizeof(buf1)) == NULL)
+           continue;
+-        CHAR_setWorkInt(char_index, ListSuit[j].intfun, atoi(buf1));
++        setVals[j] = atoi(buf1);
+       }
++    }
++    for (j = 0; j < maxitem; j++) {
++      if (setVals[j] != 0)
++        CHAR_setWorkInt(char_index, ListSuit[j].intfun,
++                        CHAR_getWorkInt(char_index, ListSuit[j].intfun) + setVals[j]);
+     }
+   }
+   CHAR_complianceParameter(char_index);

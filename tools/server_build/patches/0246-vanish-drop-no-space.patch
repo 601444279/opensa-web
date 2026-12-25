@@ -1,0 +1,12 @@
+--- a/server/gmsv/char/char_item.c
++++ b/server/gmsv/char/char_item.c
+@@ -1267,7 +1267,8 @@
+     return;
+   }
+   // 找出周围空间
+-  if (CHAR_FindAroundUsabilitySpace(char_index, item_index, &fl, &x, &y) ==
++  if (ITEM_getInt(item_index, ITEM_VANISHATDROP) != 1 &&
++      CHAR_FindAroundUsabilitySpace(char_index, item_index, &fl, &x, &y) ==
+       FALSE) {
+     CHAR_talkToCli(char_index, -1, "周围的地面已经满了。", CHAR_COLORYELLOW);
+     return;

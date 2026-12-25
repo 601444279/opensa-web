@@ -250,6 +250,7 @@ def _floors():
             if hi > 0:
                 enc.append([fl, min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)])
         break
+    names.pop(1997, None)  # 旧地下商店只保留离场通道
     return {"names": names, "warps": edges, "encount": enc}
 
 

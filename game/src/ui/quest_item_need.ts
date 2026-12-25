@@ -1,4 +1,5 @@
 // 在队伙伴已计入总数；仍缺少时提示队外伙伴或已核实的来源。
+export const potHint = '从巴那姆地下 2 楼（31,30）往回上楼，经（383,299）出洞，再走吉鲁岛（388,337）进看守者房间。在看守者面前说「授与追求火的人从此地涌出的水的润泽」，每个 1150 石币。';
 interface Where { floor: number; x: number; y: number; who: string }
 interface Ctx { has: (name: string) => boolean; count: (name: string) => number; compHas: (name: string) => string }
 export function itemNeed(c: Ctx, name: string, where?: Where, tip = '不确定从哪拿', amount = 1) {

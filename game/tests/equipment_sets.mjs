@@ -14,12 +14,14 @@ test('单件可预览，背包不计入穿戴，三件开启对应属性', () =>
   assert.ok(setInfo(names[0], gear(...names)).bonuses.every(p => p.active));
   assert.equal(setInfo('普通木棒', []), undefined);
 });
-test('撤下的套件不再显示，仅首套生效，未穿部件不加成', () => {
+test('撤下的套件不再显示，多套凑满三件同时生效，未穿部件不加成', () => {
   const items = gear('盖洛亚兜', '盖洛亚铠', '盖洛亚棍棒', '魔魂兜', '魔魂手环A', '魔魂鞋A');
   for (const name of ['褐那腰带LV4', '碧华之盾LV5', '洛炎手套LV4', '温特之靴LV5'])
     assert.equal(setInfo(name, items), undefined);
-  assert.ok(!setInfo('魔魂兜', items).bonuses.some(p => p.active));
-  const parts = setInfo('魔魂兜', items.slice(3)).bonuses;
+  assert.equal(setInfo('盖洛亚兜', items).status, '已生效');
+  assert.ok(setInfo('盖洛亚兜', items).bonuses.every(p => p.active));
+  assert.equal(setInfo('魔魂兜', items).status, '已生效');
+  const parts = setInfo('魔魂兜', items).bonuses;
   assert.equal(parts.filter(p => p.active).length, 3);
   assert.equal(parts.find(p => p.text === '每回合回血20').active, false);
 });
@@ -61,4 +63,19 @@ test('尖牙与巨石不能混穿凑数，战士盾和战士靴不属于巨石',
   }
   assert.ok(!setInfo('朱雀兜', []).parts.some(p => p.part === '龙头霸主斧'));
   assert.ok(sets.find(s => s.name === '青龙').parts.some(p => p.name === '龙头霸主斧'));
+});
+
+test('魔魂套装区分穿戴、背包与未获得，穿卸时更新件数和生效提示', () => {
+  const items = gear('魔魂铠', '魔魂手环A', ...Array(7), '魔魂兜', '魔魂枪', '魔魂铠');
+  const view = () => setInfo('魔魂枪', items);
+  const { parts, count, required, status } = view();
+  assert.deepEqual([count, required, status], [2, 3, '还差 1 件']);
+  assert.deepEqual(parts.filter(p => p.equipped).map(p => p.part), ['魔魂铠', '魔魂手环A']);
+  assert.deepEqual(parts.filter(p => p.owned && !p.equipped).map(p => p.part), ['魔魂枪', '魔魂兜']);
+  assert.equal(parts.filter(p => !p.owned).length, 5);
+  items[2] = items[9]; items[9] = null;
+  assert.equal(view().count, 3);
+  assert.equal(view().status, '已生效');
+  items[9] = items[2]; items[2] = null;
+  assert.equal(view().status, '还差 1 件');
 });

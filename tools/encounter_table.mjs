@@ -650,11 +650,13 @@ for (const [k, b] of petByKey) {
     ogCount++;
     // 交换所、使者那段事件会被上面 a) 扫成「找…做事件」，下面写得更清楚，去掉
     if (howByTemp.has(b.no)) howByTemp.set(b.no, howByTemp.get(b.no).filter((h) => !/^找(神社交换所|精灵王的使者)/.test(h.text)));
+    const shrineLv = ({"231":50,"1072":50,"311":100,"732":100,"750":100,"1082":100,"1089":100,"811":50,"148":100,"1058":100,"1059":50,"126":100,"902":50,"901":100,"903":50,"904":100,"1057":50,"1097":50,"335":100,"1060":100,"968":100,"1056":100,"768":50,"125":50,"149":100,"179":50,"129":50,"80":50,"118":50,"89":100,"1233":50,"1235":50,"1232":100,"910":50,"965":50,"1254":100,"1253":100,"1133":100,"1075":50,"1076":100,"1049":100,"813":100,"725":100,"55":100,"56":100,"1278":100,"1277":100,"135":100,"136":100,"1182":100,"1177":100,"4009":100,"4010":100,"4011":100})[b.no];
     for (const o of og) {
+      const gate = CN_TRANS[b.no === 813 ? 1 : o.trans] + '转' + (shrineLv ? shrineLv + '级' : '') + '起';
       if (o.kind === 'card') {
-        addHow(b.no, { kind: 'npc', source: '来吉卡', trans: o.trans, axe: o.axe || undefined, text: `野外可捕捉怪不限等级，有机会掉通用来吉卡。通用卡${o.series ? "或旧" + o.series + "卡" : ""}拿到${ogVillage}「神社交换所」混抽，普通抽取七成是1级宠，三成是装备（${CN_TRANS[o.trans]}转起${o.axe ? "，需曾获得「很钝的斧」，解锁后永久有效" : ""}）`, fl: OG.exchanger[0], x: OG.exchanger[1], y: OG.exchanger[2] });
+        addHow(b.no, { kind: 'npc', source: '来吉卡', trans: o.trans, axe: o.axe || undefined, text: `野外可捕捉怪不限等级，有机会掉通用来吉卡。通用卡${o.series ? "或旧" + o.series + "卡" : ""}拿到${ogVillage}「神社交换所」混抽，抽取1级宠（${gate}${o.axe ? "，需曾获得「很钝的斧」，解锁后永久有效" : ""}）`, fl: OG.exchanger[0], x: OG.exchanger[1], y: OG.exchanger[2] });
       } else if (o.kind === 'lot') {
-        addHow(b.no, { kind: 'npc', source: '神社积分抽奖', trans: o.trans, text: `萨村（110,28）签到领积分，神社（62,92）20分一抽，${CN_TRANS[o.trans]}转起可抽到这只。仍有缺项时最多5抽补一只新宠或一件新装备。${o.name ? `旧「${o.name}」仍可用。` : ""}`, fl: OG.exchanger[0], x: OG.exchanger[1], y: OG.exchanger[2] });
+        addHow(b.no, { kind: 'npc', source: '神社积分抽奖', trans: b.no === 813 ? 1 : o.trans, text: `萨村（110,28）签到领积分，神社（62,92）20分一抽，${gate}可抽到这只。${o.name ? `旧「${o.name}」仍可用。` : ""}`, fl: OG.exchanger[0], x: OG.exchanger[1], y: OG.exchanger[2] });
       } else if (b.no === 777) {
         addHow(b.no, { kind: 'npc', source: '使者赠送', trans: 5, text: '五转及以上、人物达到135级，找精灵王的使者（35,13）领取一次。留一个宠物空位，旧版已领不重复发放', fl: OG.trialFl, x: OG.messenger[0], y: OG.messenger[1] });
       } else if (o.kind === 'beast') {

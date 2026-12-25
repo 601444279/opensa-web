@@ -7,7 +7,7 @@
 
 import { recoverMp } from './profession_training.ts';
 import type { Item, Magic, PetSkill, ProSkill } from '../net/status.ts';
-import { attackMagic, healClaimed, isMirrorMagic, mpCost, supportAction, sweepTarget } from './battle_support.ts';
+import { attackMagic, healClaimed, isMirrorMagic, isReviveMagic, mpCost, supportAction, sweepTarget } from './battle_support.ts';
 import { petCommand } from './pet_ai.ts';
 
 /** 原版 AI_target 的取值（ai_setting.cpp TARGET_*） */
@@ -135,7 +135,7 @@ export function chooseAction(ctx: AiContext, set: AiSetting): AiResult {
       usedFirst = true;
       const m = magic(method[2]);
       // 回复类交给下面的辅助判断，避免开场强制给满血或倒下的目标补血。
-      if (m && !isMirrorMagic(m) && !has(m.memo, '耐久力', '回复') && !has(m.memo, '气绝', '回复')) {
+      if (m && !isMirrorMagic(m) && !has(m.memo, '耐久力', '回复') && !isReviveMagic(m)) {
         if (enoughMp(m, ctx.mp)) {
           let t = -1;
           switch (tgt[2]) {

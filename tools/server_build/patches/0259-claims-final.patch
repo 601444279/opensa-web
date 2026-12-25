@@ -1,0 +1,93 @@
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -777,6 +777,21 @@
+ }
+ #endif
+ 
++// Only the audited earrings and feather. Read rolled equipment once per
++// check, never the cumulative work field (which also includes other items).
++static int BATTLE_EquippedAvoid(int defender) {
++  if (CHAR_getInt(defender, CHAR_WHICHTYPE) != CHAR_TYPEPLAYER) return 0;
++  int total = 0;
++  for (int slot = 0; slot < CHAR_EQUIPPLACENUM; ++slot) {
++    int item = CHAR_getItemIndex(defender, slot);
++    if (!ITEM_CHECKINDEX(item)) continue;
++    int id = ITEM_getInt(item, ITEM_ID);
++    if ((id >= 18479 && id <= 18530) || id == 19315)
++      total += ITEM_getInt(item, ITEM_MODIFYAVOID);
++  }
++  return total;
++}
++
+ // 回避判定
+ static BOOL BATTLE_DuckCheck(int attackindex, int defindex) {
+   int flg = FALSE;
+@@ -870,6 +885,7 @@
+   per = (float)(sqrt((double)Work));
+   per *= wari;
+   per += Df_Luck;
++  per += BATTLE_EquippedAvoid(defindex);
+ 
+   per += gBattleDuckModyfy;
+   // 觉醒的两种表格写法，命中降低对手闪避，回避提高自身闪避。
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -607,7 +607,12 @@
+ int aHealMaxWork[] = {CHAR_WORKMAXHP, CHAR_WORKMAXMP, -1, -1, -1};
+ 
+ void SP_PetHpNotify(int petindex, int hint);   // 单机补丁 0097
+-void ITEM_useRecovery_Field(int char_index, int toindex, int haveitem_index) {
++static int ITEM_teamMeat(int item) {
++  int id = ITEM_getInt(item, ITEM_ID);
++  return id >= 21151 && id <= 21156;
++}
++
++static void ITEM_useRecovery_Field(int char_index, int toindex, int haveitem_index, int consume) {
+   int work, workmax, workmin;
+   int power[BD_KIND_END] = {0, 0, 0}, prevhp = 0, workhp = 0,
+       recovery[BD_KIND_END] = {0, 0, 0};
+@@ -1007,6 +1012,25 @@
+       CHAR_talkToCli(char_index, -1, msgbuf, CHAR_COLORWHITE);
+     }
+   }
++  if (!consume) return;
++  // A successful use on the owner expands once, before the single deduction.
++  if (ITEM_teamMeat(item_index)) {
++    int grouped = CHAR_getWorkInt(char_index, CHAR_WORKPARTYMODE) != CHAR_PARTY_NONE;
++    for (int i = -1; i < (grouped ? CHAR_PARTYMAX : 0); ++i) {
++      int member = i < 0 ? char_index : CHAR_getPartyIndex(char_index, i);
++      if (!CHAR_CHECKINDEX(member) || (i >= 0 && member == char_index) ||
++          CHAR_getInt(member, CHAR_FLOOR) != CHAR_getInt(char_index, CHAR_FLOOR) ||
++          CHAR_getWorkInt(member, CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_NONE)
++        continue;
++      if (i >= 0 && CHAR_getInt(member, CHAR_HP) > 0 && !CHAR_getFlg(member, CHAR_ISDIE))
++        ITEM_useRecovery_Field(char_index, member, haveitem_index, FALSE);
++      for (int j = 0; j < CHAR_MAXPETHAVE; ++j) {
++        int pet = CHAR_getCharPet(member, j);
++        if (CHAR_CHECKINDEX(pet) && CHAR_getInt(pet, CHAR_HP) > 0 && !CHAR_getFlg(pet, CHAR_ISDIE))
++          ITEM_useRecovery_Field(char_index, pet, haveitem_index, FALSE);
++      }
++    }
++  }
+   {
+     LogItem(CHAR_getChar(char_index, CHAR_NAME),
+             CHAR_getChar(char_index, CHAR_CDKEY),
+@@ -1048,12 +1072,17 @@
+   int battlemode;
+   if (CHAR_CHECKINDEX(char_index) == FALSE)
+     return;
++  int item = CHAR_getItemIndex(char_index, haveitem_index);
++  if (!ITEM_CHECKINDEX(item)) return;
+   battlemode = CHAR_getWorkInt(char_index, CHAR_WORKBATTLEMODE);
+   if (battlemode == BATTLE_CHARMODE_INIT) {
+   } else if (battlemode) {
++    if (ITEM_teamMeat(item))
++      toindex = CHAR_getWorkInt(char_index, CHAR_WORKBATTLESIDE) == 0 ? 20 : 21;
+     ITEM_useRecovery_Battle(char_index, toindex, haveitem_index);
+   } else {
+-    ITEM_useRecovery_Field(char_index, toindex, haveitem_index);
++    if (ITEM_teamMeat(item)) toindex = char_index;
++    ITEM_useRecovery_Field(char_index, toindex, haveitem_index, TRUE);
+   }
+ }
+ 

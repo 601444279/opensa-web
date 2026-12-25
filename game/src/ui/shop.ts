@@ -271,11 +271,25 @@ export class ShopUI {
       if (buy) center(this.msgs[1], 20, 440);
       const bf = buy ? this.buyer() : null;
       k.txt(bf && bf.idx > 0 ? `${g.name}（买给${bf.name}）` : g.name, 16, 52, 280, 'left');
-      k.txt(`${this.cnt} 个`, 290, 52, 50, 'right');
-      k.txt(`${g.price} Ｓ x ${this.cnt} = ${g.price * this.cnt} Ｓ`, buy ? 16 : 146, 82, 290, 'left');
+      const quantity = k.txt(`${this.cnt} 个`, 290, 52, 50, 'right');
+      const total = k.txt(`${g.price} Ｓ x ${this.cnt} = ${g.price * this.cnt} Ｓ`, buy ? 16 : 146, 82, 290, 'left');
       k.txt('金钱', 248, 120, 40, 'left'); k.txt(`${gold} Ｓ`, 288, 120, 128, 'right');
-      k.btn(26190, 26191, 348, 52, '减少', '少买一个', () => { if (this.cnt > 1) { this.cnt--; this.render(); } });
-      k.btn(26188, 26189, 388, 52, '增加', '多买一个', () => { if (this.cnt < this.maxCnt()) { this.cnt++; this.render(); } });
+      const adjust = (delta: number) => {
+        this.cnt = Math.max(1, Math.min(this.maxCnt(), this.cnt + delta));
+        quantity.textContent = `${this.cnt} 个`;
+        total.textContent = `${g.price} Ｓ x ${this.cnt} = ${g.price * this.cnt} Ｓ`;
+      };
+      for (const delta of [-1, 1]) {
+        const up = delta > 0 ? 26188 : 26190;
+        const label = delta > 0 ? '增加' : '减少';
+        let repeated = false;
+        const button = k.btn(up, up + 1, delta > 0 ? 388 : 348, 52, label, label + '数量（长按加速）', () => {
+          if (!repeated) adjust(delta);
+          repeated = false;
+        });
+        button.addEventListener('pointerdown', () => { repeated = false; });
+        holdQuantity(button, () => { repeated = true; adjust(delta); });
+      }
       const okY = buy ? 132 : 112;
       k.btn(26093, null, 24, okY, '确定', '确定数量', () => { this.sub = 'confirm'; this.render(); });
       k.btn(26050, null, 124, okY, '取消', '取消', () => { this.sub = 'list'; this.sel = null; this.render(); });
@@ -337,4 +351,28 @@ export class ShopUI {
   }
 
   get isOpen() { return this.win !== null; }
+}
+
+export function holdQuantity(button: HTMLButtonElement, step: () => void) {
+  let timer = 0;
+  const stop = () => {
+    window.clearTimeout(timer);
+    window.removeEventListener('blur', stop);
+  };
+  button.style.touchAction = 'none';
+  button.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    stop();
+    button.setPointerCapture(e.pointerId);
+    window.addEventListener('blur', stop);
+    let delay = 150;
+    const repeat = () => {
+      if (!button.isConnected || !button.getClientRects().length) return stop();
+      step();
+      timer = window.setTimeout(repeat, delay);
+      delay = Math.max(40, delay - 15);
+    };
+    timer = window.setTimeout(repeat, 380);
+  });
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(event, stop);
 }

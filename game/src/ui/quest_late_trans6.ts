@@ -84,10 +84,10 @@ export const LATE_TRANS6_QUESTS: QuestDef[] = [
   {
     id: 'lr184', title: '【瑞尔亚斯】贝克的愿望（184 号）', level: 140,
     state: (c) => {
-      if (c.end(184)) return { kind: 'done', reward: '随机仙丹（20795~20797）' };
+      if (c.end(184)) return { kind: 'done', reward: '随机仙丹（20795~20797）。再找贝克（7,12）领宠物精炼技能书。' };
       const lock = prerequisiteLock(c, [4, 81, 126, 133], 5); if (lock) return lock;
       const beke = at(8007, 7, 12, '贝克');
-      if (c.has('惩戒令')) return { kind: 'doing', step: { text: '惩戒令交给贝克', where: beke } };
+      if (c.has('惩戒令')) return { kind: 'doing', step: { text: '惩戒令交给贝克', where: beke, tip: '交完再对话领精炼技能书，双击书选择有空技能格的宠物。' } };
       if (c.has('研究书第二章')) return { kind: 'doing', step: { text: '第二章交给首长换惩戒令', where: chief } };
       if (c.now(184)) return { kind: 'doing', step: { text: '通过旋涡，调查远古虾的化石拿第二章', where: at(8113, 66, 15, '远古虾的化石'), tip: '贝克给炼金粉末 ×7，配地、水晶等级 5 左右素材合成欧拓首饰，准备 5 个过旋涡；不够回贝克补粉。前置贝克战 150 级' } };
       return { kind: 'todo', step: { text: '贝克想回瑞尔亚斯', where: beke } };
@@ -125,7 +125,7 @@ export const LATE_TRANS6_QUESTS: QuestDef[] = [
     state: (c) => {
       if (c.end(186)) {
         if (c.has('研究书第三章')) return { kind: 'doing', step: { text: '完整第三章交塔夫领骑乘学习同意书', where: researcher, tip: '只接受 20841 完整本，20839/20840 同名残章不行' } };
-        return { kind: 'done', reward: '骑乘学习同意书（20808，完整第三章交塔夫）' };
+        return { kind: 'done', reward: '骑乘学习同意书（20808，完整第三章交塔夫）。向杉卓（24,9）补领精炼书或学习鉴定。' };
       }
       const lock = prerequisiteLock(c, [184, 185]); if (lock) return lock;
       if (!c.now(186) || !c.has('搜捕令')) return { kind: c.now(186) ? 'doing' : 'todo', step: { text: '找涅齐领取搜捕令', where: captain } };

@@ -1,0 +1,44 @@
+<!doctype html><html class="skin"><meta charset="utf-8">
+<body><div id="inventory" class="panel"></div><div id="shop" hidden></div>
+<script type="module">
+try {
+  const home = new DOMParser().parseFromString(await (await fetch('/index.html')).text(), 'text/html');
+  document.head.append(...home.querySelectorAll('style'));
+  await import('/src/ui/skin.css');
+  const { Hud } = await import('/src/ui/hud.ts');
+  const { Panels } = await import('/src/ui/panels.ts');
+  const { ShopUI } = await import('/src/ui/shop.ts');
+  document.documentElement.style.setProperty('--u', '1px');
+  const noop = () => {};
+  window.calls = [];
+  const hud = new Hud(document.body, new Proxy({
+    refreshClock: () => hud.syncClock(0, true),
+    setTime: phase => { calls.push(phase); document.getElementById('inventory').hidden = false; },
+  }, {get: (obj, k) => obj[k] ?? noop}));
+  hud.show();
+  const items = Array(54).fill(null);
+  items[9] = { name: '羽毛', slot: 9, type: 16, field: 2, target: 0, gfx: 0 };
+  items[10] = { name: '斧头', slot: 10, type: 1, level: 0, gfx: 0 };
+  const state = { items, player: {}, pets: [] };
+  const a = Object.assign(Object.create(Panels.prototype), {
+    inv: document.getElementById('inventory'), status: state, selfStatus: state,
+    viewing:'self', gearPet:null, members:()=>[], invPage:0, invSel:-1, beforeEquip:noop,
+    onMoveItem:(i,j)=>calls.push([i,j]), onUseItem:i=>calls.push([i]), mineComplete:()=>false,
+    renderInventory(){ this.renderInvSkin(); }
+  });
+  a.renderInvSkin();
+  a.inv.hidden = true;
+  window.quantity = mode => {
+    hud.hide(); a.inv.hidden = true;
+    const box = document.getElementById('shop');
+    box.hidden = false;
+    window.store = Object.assign(Object.create(ShopUI.prototype), {
+      box, mode, sub:'qty', cnt:1, msgs:[], gold:()=>100000, freeSlots:()=>40,
+      buyer:()=>null, sel:{name:'石', price:5, count:25}
+    });
+    store.renderSkin();
+    for (const b of box.querySelectorAll('button')) {b.style.minWidth='32px';b.style.minHeight='28px';}
+  };
+  window.ready = true;
+} catch(e) {window.failure = String(e.stack || e)}
+</script></body></html>

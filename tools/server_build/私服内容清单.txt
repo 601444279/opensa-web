@@ -35,10 +35,14 @@ file npc/my/guantou      # 罐头制作
 file npc/my/zhanshen     # 月球嫦娥、远古老萨、远古精灵王、圣兽（战神）
 
 # ---- 其他目录里的私服 NPC ----
-# 天才传送师（12-10 总经理定：流出版有，按流出版恢复）：整合包在各村、机场也加了 6 个，统一用一张谁都能传、还能去机场和瑞尔亚斯的表；
-#  流出 8.0 只在伊甸 5 城各一个、各用自己的表，要完成伊甸主线（ENDEV=4、81）才能传。transfer1~4.arg、transfer.template 两边一样
-official npc/eden3/transfer.create
-official npc/eden3/transfer.arg
+# 天才传送师全部移除（村庄和机场 6 处、伊甸五城 5 处）
+file npc/eden3/transfer.create
+file npc/eden3/transfer.template
+file npc/eden3/transfer.arg
+file npc/eden3/transfer1.arg
+file npc/eden3/transfer2.arg
+file npc/eden3/transfer3.arg
+file npc/eden3/transfer4.arg
 file npc/freeshop                # 特殊技能饲育员、特殊训练师、蛇的训练师、奇幻训练师（免费学技能）
 file npc/777.old                 # 旧的测试用 NPC 目录（空）
 # 皓月之境 8256 上一组伪装成「尼克斯城男性居民」的私服 VIP 商店（流出的 8.0 没有这些文件；12-10 核对 M7 的 42 件会员道具时发现）：

@@ -61,6 +61,8 @@ const KEY_FAV = 'sa.pokedexFav';
  * 映射表基于服务端真实地图与 encount.txt 校验，替换为同遇敌区且可走可遇敌的连通点。
  */
 const SAFE_ZONE_TARGETS = new Map<string, readonly [number, number]>([
+  // 布伊（含 1 级）及同区宠物：萨伊那斯（fl=100）霍特尔村附近
+  ['100:623,178', [608, 208]], // enc=38 (547,115)-(699,241), 原 (623,178) 落在霍特尔村外景围墙内（唯一缺口 622,190~197 全为进村传送门）不可达 -> (608,208) 开阔陆地且仍在 enc=38 内
   // 大象系：吉鲁岛（fl=300）
   ['300:137,56', [143, 58]],   // enc=378 (112,37)-(162,74), 原 tile=69 礁石 -> tile=4506 开阔陆地
   ['300:123,232', [100, 232]], // enc=607 (55,197)-(190,267), 原 tile=60 山体正中 -> tile=4591 开阔陆地
@@ -585,7 +587,8 @@ export class PokedexWindow {
     detail.replaceChildren(el('b', 'px-sec-t', current.name + ' · ' + (current.missing.length ? '还缺 ' + current.missing.length + ' 种' : current.status)));
     if (current.name === '来吉卡') {
       const state = this.circuit?.cardState;
-      detail.append(el('div', 'px-grow', '普通抽取七成宠物、三成装备，各留一个空位。装备不重置宠物保底。' + (this.getTrans() ? '抽到宠物时，通用卡本转 70%、往转 30%。' : '零转宠物只抽本转。') +
+      if (this.getTrans() < 6) detail.append(el('div', 'px-grow', '通用卡含补给、宠物和装备。按转数与等级开放，10抽至少非日用、50抽至少稀有、300抽极品。各留一个空宠位和背包位。'));
+      else detail.append(el('div', 'px-grow', '普通抽取七成宠物、三成装备，各留一个空位。装备不重置宠物保底。' + (this.getTrans() ? '抽到宠物时，通用卡本转 70%、往转 30%。' : '零转宠物只抽本转。') +
         '本角色连重 4 次，有缺宠时下张优先补本转。' +
         (state == null ? '' : '已连重 ' + ((state >> 9) & 7) + ' 次。')));
       if (this.getTrans() >= 6 && state != null && !(state & 4096))
@@ -595,7 +598,7 @@ export class PokedexWindow {
       detail.append(el('div', 'px-grow', '按转数统计，同种只算一次。任务、道具和等级条件见各途径。'));
       if (!this.circuit?.village) detail.append(el('div', 'px-muted', '出生村未同步，前四转轮换赠宠暂不计入。'));
     }
-    if (pointsPool) detail.append(el('div', 'px-grow', '萨村签到领积分，到神社（62,92）20分一抽。按本角色记录补缺，最多5抽获得新宠或新装备，直到当前转数集齐。'));
+    if (pointsPool) detail.append(el('div', 'px-grow', this.getTrans() < 6 ? '神社（62,92）20积分一抽，和通用卡分开保底。进度见神社。' : '萨村签到领积分，到神社（62,92）20分一抽。按本角色记录补缺，最多5抽获得新宠或新装备，直到当前转数集齐。'));
     const added = new Set(current.added);
     for (const p of [...added, ...current.missing.filter(p => !added.has(p))]) {
       const routes = current.open.filter(r => r.pet === p);

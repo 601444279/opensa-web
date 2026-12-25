@@ -4,10 +4,14 @@ import { MSG, DEFAULT_PKEY, RUNNING_KEY, encodeClientMessage, decodeServerLine, 
 import type { Field, ServerMessage } from './saproto.ts';
 import { StatusStore, a62toi } from './status.ts';
 
+export const OBJ_ITEM = -2;
+export const OBJ_GOLD = -3;
+export const isGroundObj = (kind: number) => kind === OBJ_ITEM || kind === OBJ_GOLD;
+
 export interface SelfPos { floor: number; mapW: number; mapH: number; x: number; y: number }
 export interface WorldObject {
   id: string;        // 服务端给的对象编号（62 进制文本，原样当 key 用）
-  kind: number;      // 1=玩家，其余是各种 NPC
+  kind: number;      // 1=玩家，3=宠物，OBJ_ITEM/OBJ_GOLD=地面道具/石币，其余是各种 NPC
   x: number; y: number; dir: number;
   gfx: number;       // 造型编号
   level: number;
@@ -23,7 +27,21 @@ export interface WorldObject {
 }
 export interface ActionEvent { id: string; x: number; y: number; action: number; dir: number }
 /** 服务端弹出的窗口（NPC 对话、选项、商店等）。text 已去掉转义并转成正常文字 */
-export interface ServerWindow { type: number; buttons: number; seqno: number; objindex: number; text: string }
+// 0253：图号跟随每一行发奖结果，不根据背包位置或名称猜测。
+export function shrineWindow(text: string) {
+  const art: number[] = [];
+  const clean = text.replace(/^@gfx(-?\d+):/gm, (_, id) => {
+    art.push(Number(id));
+    return '';
+  });
+  if (!art.length) return { text };
+  // 部分奖品行的中点被转码成“路”，只修正固定分隔符。
+  const result = clean.replace(/^((?:【稀有】|【极品】)?(?:宠物|装备)) 路 /gm, '$1 · ')
+    .replace(/ 路 代收 /g, ' · 代收 ');
+  return { text: result, prizeArt: art };
+}
+
+export interface ServerWindow { prizeArt?: number[]; type: number; buttons: number; seqno: number; objindex: number; text: string }
 // 窗口种类（client/stoneage/systeminc/login.h）和按钮（server/gmsv/include/char.h）
 export const WIN = { MESSAGE: 0, LINEINPUT: 1, SELECT: 2, PETSELECT: 3, SHOPMENU: 6, SHOPMAIN: 7, LIMITSHOPMAIN: 8, WIDEMESSAGE: 10, WIDELINEINPUT: 11, POOLMAIN: 13, SHOWRIDEPET: 30, PETFUSION: 40 } as const;
 /** 一块矩形区域的事件层：events 按行排列，宽 x2-x1（服务端 map/readmap.c MAP_getdataFromRECT） */
@@ -54,6 +72,7 @@ export interface SessionEvents {
   onGameTime?: (seconds: number, canSet?: boolean) => void;
   onNoEnemy?: (enabled: boolean) => void;
   onExpRate?: (percent: number, accepted?: boolean) => void;
+  onShrine?: (pets: number[]) => void;
   onQuestFlags?: (end: number[], now: number[], habitats?: number, circuit?: Circuit) => void;
   onAction?: (ev: ActionEvent) => void;       // 某个对象做了动作（走路、转身等）
   onRemove?: (ids: string[]) => void;         // 对象离开视野
@@ -117,6 +136,34 @@ export function gfxFromFace(face: number): number {
 
 /** 协议里的字符串是"一个字符一个字节"的 GBK，这里去掉转义、转成正常文字 */
 const readable = (s: string): string => fromGbk(unescapeStr(s));
+
+/** 解析 C 包对象列表：1=角色/NPC/宠物，2=地面道具（OBJTYPE_ITEM），3=地面石币（OBJTYPE_GOLD）。 */
+export function parseWorldObjects(s: string): WorldObject[] {
+  const out: WorldObject[] = [];
+  for (const item of s.split(',')) {
+    const p = item.split('|');
+    if (p[0] === '1' && p.length >= 10) {
+      out.push({
+        kind: +p[1], id: p[2], x: +p[3], y: +p[4], dir: +p[5], gfx: +p[6], level: +p[7],
+        nameColor: +(p[8] ?? 0) || 0, name: readable(p[9]),
+        title: readable(p[10] ?? ''), family: readable(p[14] ?? ''),
+        prof: +(p[17] ?? 0) || 0, profLv: +(p[18] ?? 0) || 0, profPt: +(p[19] ?? 0) || 0,
+      });
+    } else if (p[0] === '2' && p.length >= 7) {
+      out.push({
+        kind: OBJ_ITEM, id: p[1], x: +p[2], y: +p[3], dir: 0, gfx: +p[4], level: 0,
+        nameColor: +p[5] || 0, name: readable(p[6]),
+      });
+    } else if (p[0] === '3' && p.length >= 5) {
+      const amount = +p[4] || 0;
+      out.push({
+        kind: OBJ_GOLD, id: p[1], x: +p[2], y: +p[3], dir: 0, gfx: 0, level: 0,
+        nameColor: 4, name: `${amount} 石币`,
+      });
+    }
+  }
+  return out;
+}
 
 /** 名片表的一格：从 t[i] 开始 7 段（使用中|名字|等级|DP|在线|脸图|转生），使用中是空或 0 就是空格 */
 function parseCard(t: string[], i: number): AddressCard | null {
@@ -248,9 +295,12 @@ export class Session {
       case MSG.SKUP_R: this.status.skillUpPoints = this.int(m, 0); this.events.onStatus?.('P'); break;
       case MSG.SI_R: this.status.swapItems(this.int(m, 0), this.int(m, 1)); this.events.onStatus?.('I'); break;
       case MSG.TK_R: this.onTalk(this.int(m, 0), this.str(m, 1), this.int(m, 2)); break;
-      case MSG.WN_R:
-        this.events.onWindow?.({ type: this.int(m, 0), buttons: this.int(m, 1), seqno: this.int(m, 2), objindex: this.int(m, 3), text: readable(this.str(m, 4)) });
+      case MSG.WN_R: {
+        const seqno = this.int(m, 2), text = readable(this.str(m, 4));
+        this.events.onWindow?.({ type: this.int(m, 0), buttons: this.int(m, 1), seqno, objindex: this.int(m, 3),
+          ...(seqno === 28751 ? shrineWindow(text) : { text }) });
         break;
+      }
       case MSG.S_R: this.onStatus(this.str(m, 0)); break;
       case MSG.FS_R: this.status.flags = this.int(m, 0); this.events.onStatus?.('F'); break;
       // 组队的回复：request(1 加入 0 离队), 成功与否。队伍成员的变化另外走 S 消息的 N
@@ -309,6 +359,7 @@ export class Session {
       if (rate) this.events.onExpRate?.(Number(rate[1]));
       const word = (k: string) => (unescapeStr(text).match(new RegExp(` ${k}=([0-9a-f,]+)`))?.[1] ?? '').split(',').map((h) => parseInt(h, 16) >>> 0);
       const habitats = unescapeStr(text).match(/ h=([0-9a-f]+)/)?.[1];
+      if (unescapeStr(text).includes(' z=')) this.events.onShrine?.(word('z'));
       const c = word('c');
       const circuit = c.length === 4 ? { rebirth: unescapeStr(text).includes(' b=') ? word('b')[0] : undefined, seen: c[0], pity: c[1], points: c[2], village: c[3], cardState: word('a')[0], dexAwards: word('d')[0] & 0xffff, dexSeen: this.dexSeen, daily: word('r')[0], gear: word('u')[0], circuitGear: word('j')[0], guildGear: word('k')[0], angel: word('m') } : undefined;
       this.dexSeen = undefined;
@@ -360,18 +411,16 @@ export class Session {
     this.events.onSelf?.({ floor, mapW, mapH, x, y });
   }
 
-  // 每个对象：1|种类|编号|x|y|朝向|造型|等级|名字颜色|名字|称号|能否穿越|高度|弹出名字颜色|家族名|骑宠名|骑宠等级|职业|职业等级|学习点数|…
+  // 每个对象：
+  //   1|种类|编号|x|y|朝向|造型|等级|名字颜色|名字|称号|能否穿越|高度|弹出名字颜色|家族名|骑宠名|骑宠等级|职业|职业等级|学习点数|…
+  //   2|编号|x|y|图号|名字颜色|名字（地面道具，服务端 char.c OBJTYPE_ITEM）
+  //   3|编号|x|y|数量（地面石币，服务端 char.c OBJTYPE_GOLD）
   // 多个对象用逗号隔开（服务端 char.c CHAR_makeCStringFromCharIndex；原版 netproc.cpp lssproto_C_recv）。
   // 职业三栏原版只从自己那条拿（pc.cpp setPcParam），这里也一样：是自己就记进 status.prof
   private onObjects(s: string) {
-    const out: WorldObject[] = [];
+    const out = parseWorldObjects(s);
     let me = false;
-    for (const item of s.split(',')) {
-      const p = item.split('|');
-      if (p[0] !== '1' || p.length < 10) continue;
-      const o: WorldObject = { kind: +p[1], id: p[2], x: +p[3], y: +p[4], dir: +p[5], gfx: +p[6], level: +p[7], nameColor: +(p[8] ?? 0) || 0, name: readable(p[9]),
-        title: readable(p[10] ?? ''), family: readable(p[14] ?? ''), prof: +(p[17] ?? 0) || 0, profLv: +(p[18] ?? 0) || 0, profPt: +(p[19] ?? 0) || 0 };
-      out.push(o);
+    for (const o of out) {
       if (o.kind === 1 && this.selfName && o.name === this.selfName) {
         const previous = this.status.prof;
         this.status.prof = { cls: o.prof ?? 0, level: o.profLv ?? 0, point: o.profPt ?? 0 };
@@ -566,6 +615,10 @@ export class Session {
 
   passBetween(pet: boolean, from: number, to: number, slot: number) {
     return this.moveReply(`@${pet ? 'passpet' : 'passitem'} ${from} ${to} ${slot}`);
+  }
+
+  sortPets(from: number, slot: number, pet: number, to: number, dest: number, other: number) {
+    return this.moveReply(`@petsort ${from} ${slot} ${pet} ${to} ${dest} ${other}`);
   }
 
   private moveReply(command: string): Promise<string> {

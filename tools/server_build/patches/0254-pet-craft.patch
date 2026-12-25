@@ -1,0 +1,106 @@
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -1462,12 +1462,13 @@
+     itemcolor = CHAR_COLORGREEN;
+-  } else
++  }
+ #endif
+ #ifdef _ITEM_COLOER_DIFFER
+     else if (ITEM_getInt(item_index, ITEM_VANISHATDROP) > 0) {
+       itemcolor = CHAR_COLORCYAN;
+     }
+ #endif
+-  flg = 0;
++  // Keep the 13-field record. Bits 0..10 are existing flags and pet gear.
++  flg = (ITEM_getInt(item_index, ITEM_ID) + 1) << 11;
+   /* Bits 6..8 carry slot + 1; species -1 asks about the item alone. */
+   int petSlot = CHAR_petGearSlot(-1, ITEM_getInt(item_index, ITEM_ID));
+   if (petSlot >= 0 && petSlot < CHAR_PETITEMNUM) {
+--- a/server/gmsv/battle/pet_skill.c
++++ b/server/gmsv/battle/pet_skill.c
+@@ -1383,7 +1383,7 @@
+   }
+   ret = ITEM_mergeItem_merge(CHAR_getWorkInt(char_index, CHAR_WORKPLAYERINDEX),
+                              CHAR_getInt(char_index, CHAR_PETID), data,
+-                             char_index, 0);
++                             char_index, 0, PETSKILL_getInt(array, PETSKILL_ID));
+ #ifdef _MO_LUA_MERGE_CALLBACK
+   MergeCallBack(CHAR_getWorkInt(char_index, CHAR_WORKPLAYERINDEX), char_index,
+                 data, ret);
+@@ -1404,7 +1404,7 @@
+   }
+   ret = ITEM_mergeItem_merge(CHAR_getWorkInt(char_index, CHAR_WORKPLAYERINDEX),
+                              CHAR_getInt(char_index, CHAR_PETID), data,
+-                             char_index, 1);
++                             char_index, 1, 0);
+   return ret;
+ }
+ #endif
+--- a/server/gmsv/include/item_gen.h
++++ b/server/gmsv/include/item_gen.h
+@@ -8,7 +8,7 @@
+                    int petid, int searchtable, int petindex, int alchemist);
+ int ITEM_canDigest(ITEM_Item *t);
+ int ITEM_mergeItem_merge(int char_index, int petid, char *data, int petindex,
+-                         int alchemist);
++                         int alchemist, int skill);
+ 
+ #ifdef _ITEM_INSLAY
+ #ifdef _EXPANSION_ITEM_INSLAY
+--- a/server/gmsv/item/item_gen.c
++++ b/server/gmsv/item/item_gen.c
+@@ -1142,7 +1142,7 @@
+ }
+ 
+ int ITEM_mergeItem_merge(int char_index, int petid, char *data, int petindex,
+-                         int alchemist) {
++                         int alchemist, int skill) {
+   BOOL result = FALSE;
+   int i;
+   int ret;
+@@ -1159,12 +1159,13 @@
+   // Nuke +1 1026
+   memset(itemflag, 0, sizeof(itemflag));
+ 
++  if (!data || !*data) return FALSE;
+   {
+     int emptyindex = CHAR_findEmptyItemBox(char_index);
+     if (emptyindex == -1) {
+       CHAR_talkToCli(char_index, -1, "合成时，最少需要一格空物品栏位。",
+                      CHAR_COLORYELLOW);
+-      return -1;
++      return FALSE;
+     }
+   }
+ 
+@@ -1175,8 +1176,15 @@
+     if (ret == FALSE)
+       break;
+     haveitem_index = atoi(buff);
++    if (haveitem_index < CHAR_STARTITEMARRAY || haveitem_index >= CheckCharMaxItem(char_index) ||
++        !ITEM_CHECKINDEX(CHAR_getItemIndex(char_index, haveitem_index))) return FALSE;
+     if (CHAR_CHECKITEMINDEX(char_index, haveitem_index)) {
+       int item_index = CHAR_getItemIndex(char_index, haveitem_index);
++      if ((skill == 200 || skill == 201) &&
++          ((ITEM_getInt(item_index, ITEM_TYPE) == ITEM_DISH) != (skill == 201))) {
++        CHAR_talkToCli(char_index, -1, skill == 201 ? "料理只能选择食材。" : "加工不能选择食材。", CHAR_COLORWHITE);
++        return FALSE;
++      }
+       if (ITEM_CHECKINDEX(item_index)) {
+ #ifdef _ITEM_INSLAY
+         char *code;
+@@ -1215,12 +1223,13 @@
+           snprintf(msgbuf, sizeof(msgbuf), "似乎对%s没有兴趣。",
+                    ITEM_getChar(item_index, ITEM_NAME));
+           CHAR_talkToCli(char_index, -1, msgbuf, CHAR_COLORWHITE);
++          return FALSE;
+         }
+       }
+     }
+   }
+   // Nuke start 1026
+-  if (collision) {
++  if (collision || getStringFromIndexWithDelim(data, "|", cnt + 1, buff, sizeof(buff))) {
+     return FALSE;
+   }
+   // Nuke end

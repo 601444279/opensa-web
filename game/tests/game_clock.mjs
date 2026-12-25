@@ -12,7 +12,7 @@ test('任务回包校准昼夜钟，与夕姬任务的服务端夜间起止时�
   const hud = Object.create(Hud.prototype);
   hud.clockImgs = [{ src: '', style: {} }, { src: '', style: {} }];
   hud.clockMenu = { open: false };
-  hud.clockHit = { disabled: true };
+  hud.clockHit = { dataset: {} };
   const session = new Session({ onGameTime: (seconds, canSet) => hud.syncClock(seconds, canSet) });
   const clock = () => hud.clockImgs.map(i => i.src);
   const sun = ['/api/ui/26117.png', '/api/ui/26118.png'];
@@ -24,17 +24,17 @@ test('任务回包校准昼夜钟，与夕姬任务的服务端夜间起止时�
     hud.drawClock();
     assert.deepEqual(clock(), image);
   }
-  assert.equal(hud.clockHit.disabled, true);
+  assert.equal(hud.clockHit.dataset.allowed, 'false');
   session.onTalk(-1, 'P|@QS e=0 n=0 x=100 t=500 g=1', 0);
-  assert.equal(hud.clockHit.disabled, false);
+  assert.equal(hud.clockHit.dataset.allowed, 'true');
   assert.deepEqual(clock(), sun);
   session.onTalk(12, 'P|@CLOCK 1620', 0);
   assert.deepEqual(clock(), sun);
   session.onTalk(-1, 'P|@CLOCK 1620', 0);
-  assert.equal(hud.clockHit.disabled, false);
+  assert.equal(hud.clockHit.dataset.allowed, 'true');
   assert.deepEqual(clock(), moon);
   session.onTalk(-1, 'P|@QS e=0 n=0 x=100 t=1620 g=0', 0);
-  assert.equal(hud.clockHit.disabled, true);
+  assert.equal(hud.clockHit.dataset.allowed, 'false');
   session.onTalk(-1, 'P|@CLOCK 0', 0);
   assert.deepEqual(clock(), sun);
 });

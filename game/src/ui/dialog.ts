@@ -363,7 +363,7 @@ export class DialogUI {
     const box = this.box;
     box.classList.add('item-pool');
     const render = (requested: number) => {
-      const { draw, remote, bag, total, size, page, pages, capacity, free, items } = poolPage(w.text, requested);
+      const { draw, remote, bag, total, size, page, pages, capacity, free, cells } = poolPage(w.text, requested);
       const verb = draw ? '领取' : '寄放';
       box.innerHTML = `<div class="pool-head"><b class="sk-title-plain">${verb}道具</b>
         <span>${draw ? '已寄放 ' + total + (capacity ? ' / ' + capacity : '') + ' 件' : '还能寄放 ' + free + ' 件'}</span></div>
@@ -375,8 +375,9 @@ export class DialogUI {
       const title = box.querySelector<HTMLElement>('.pool-info b')!;
       const detail = box.querySelector<HTMLElement>('.pool-info div')!;
       const [prev, next, confirm, back] = box.querySelectorAll('button');
+      const sortable = cells.some(c => c.acceptsDrop && c.item);
       title.textContent = total ? '选择道具查看详情' : draw ? '还没有寄放道具' : '背包里没有道具';
-      detail.textContent = !draw && !free ? '寄放处已满，请先领取道具。' : '';
+      detail.textContent = !draw && !free ? '寄放处已满，请先领取道具。' : sortable ? '可拖到空格移动，或拖到另一件道具上互换位置。' : '';
       const rows = this.shopRows();
       let owner = draw ? this.poolRecipient : bag;
       const current = () => rows.find(row => row.obj === owner);
@@ -403,7 +404,7 @@ export class DialogUI {
           button.title = draw ? '领取到' + name + '的背包' : '从' + name + '的背包寄放';
           button.setAttribute('aria-label', button.title);
           const img = new Image(), label = document.createElement('span');
-          img.alt = ''; label.textContent = name;
+          img.alt = ''; img.draggable = false; label.textContent = name;
           button.append(img, label);
           const fallback = () => {
             const b = document.createElement('b');
@@ -428,21 +429,73 @@ export class DialogUI {
       prev.disabled = page === 0; next.disabled = page + 1 >= pages;
       prev.onclick = () => flip(page - 1); next.onclick = () => flip(page + 1);
       back.onclick = () => this.reply(0, '0');
+      let drag: { slot: number; token: number } | undefined;
+      const clearTarget = () => grid.querySelector('.pool-target')?.classList.remove('pool-target');
       for (let i = 0; i < size; i++) {
-        const item = items[i];
+        const slotInfo = cells[i];
+        const item = slotInfo?.item ?? null;
         const cell = document.createElement('button');
+        cell.type = 'button';
         cell.className = 'pool-slot noskin';
         grid.append(cell);
-        if (!item) { cell.disabled = true; continue; }
+        if (slotInfo?.acceptsDrop && slotInfo.slot > 0) {
+          cell.ondragover = e => {
+            if (!drag || drag.slot === slotInfo.slot) return;
+            e.preventDefault();
+            if (!cell.classList.contains('pool-target')) {
+              clearTarget();
+              cell.classList.add('pool-target');
+            }
+          };
+          cell.ondragleave = () => cell.classList.remove('pool-target');
+          cell.ondrop = e => {
+            if (!drag || drag.slot === slotInfo.slot) return;
+            e.preventDefault();
+            const src = drag;
+            drag = undefined;
+            clearTarget();
+            if (!draw) {
+              const selected = current();
+              if (!selected || !this.shopRows().some(row => row.obj === owner && row.name === selected.name)) {
+                detail.textContent = '队伍已变化，请返回重新选择。';
+                return;
+              }
+              this.depositPage = page;
+            }
+            const dstToken = slotInfo.token ?? -1;
+            this.reply(0, `sort:${src.slot}@${src.token}:${slotInfo.slot}@${dstToken}:${draw ? 0 : owner}`);
+          };
+        }
+        if (!item) {
+          if (slotInfo?.acceptsDrop) {
+            cell.classList.add('empty');
+            cell.tabIndex = -1;
+            cell.setAttribute('aria-label', '空位');
+          } else {
+            cell.disabled = true;
+          }
+          continue;
+        }
         const suit = setName(item.name);
         const label = item.name + (item.qty > 1 ? ' ×' + item.qty : '');
         const state = item.blocked ? '不能寄放' : draw ? '' : item.price + ' 石币';
-        cell.title = [label, suit, state, item.detail].filter(Boolean).join('　');
+        const canDrag = !!(slotInfo?.acceptsDrop && slotInfo.token !== null && slotInfo.slot > 0);
+        cell.title = [label, suit, state, item.detail, canDrag ? '拖到空格移动，拖到另一件道具上互换' : ''].filter(Boolean).join('　');
         cell.setAttribute('aria-label', cell.title);
         cell.classList.add('option');
         cell.classList.toggle('blocked', item.blocked);
+        if (canDrag) {
+          cell.draggable = true;
+          cell.ondragstart = e => {
+            if (!e.dataTransfer || !grid.contains(cell)) return e.preventDefault();
+            drag = { slot: slotInfo.slot, token: slotInfo.token! };
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('application/x-pool-slot', String(slotInfo.slot));
+          };
+          cell.ondragend = () => { drag = undefined; clearTarget(); };
+        }
         const img = new Image();
-        img.alt = item.name; cell.append(img);
+        img.alt = item.name; img.draggable = false; cell.append(img);
         void iconUrl(item.gfx).then(url => { if (url) img.src = url; });
         if (item.qty > 1) {
           const qty = document.createElement('small');

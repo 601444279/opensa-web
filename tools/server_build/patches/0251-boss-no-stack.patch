@@ -1,0 +1,19 @@
+--- a/server/gmsv/battle/enemy_policy.h
++++ b/server/gmsv/battle/enemy_policy.h
+@@ -45,6 +45,7 @@
+   BATTLE *b = &BattleArray[bi];
+   int full = CHAR_getWorkInt(ci, CHAR_WORKMAXHP);
+   int low = full > 0 && 100LL * CHAR_getInt(ci, CHAR_HP) <= 35LL * full;
++  if (b->bossActor) return low ? 10 : 0;
+   return EnemyPower(EnemyRank(b, ci), b->enemyTier, low);
+ }
+ 
+@@ -63,7 +64,7 @@
+ /* Called immediately after complianceParameter resets the work values.
+    Virtual armor and headgear are part of the cap, never extra drops. */
+ void BATTLE_EnemyStats(BATTLE *b, int ci) {
+-  if (!b->enemyPolicy || !b->enemyTier || CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEENEMY) return;
++  if (b->bossActor || !b->enemyPolicy || !b->enemyTier || CHAR_getInt(ci, CHAR_WHICHTYPE) != CHAR_TYPEENEMY) return;
+   const int keys[] = {CHAR_WORKFIXSTR, CHAR_WORKFIXTOUGH, CHAR_WORKFIXDEX,
+                       CHAR_WORKATTACKPOWER, CHAR_WORKDEFENCEPOWER, CHAR_WORKQUICK};
+   int bonus = enemyBonus[EnemyRank(b,ci) == LEADER][b->enemyTier];

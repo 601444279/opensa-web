@@ -34,6 +34,9 @@ html.skin body .pet-layout:has(#pets.sk-full:not([hidden])) .pet-team {
 .pt-pet b { font-weight: 400; }
 .pet-team .pt-pet:is(:hover,:focus-visible):enabled { background: #efb54224; color: var(--gold); }
 .pet-team .pt-pet[aria-pressed=true] { color: var(--gold); outline: var(--u) solid cyan; outline-offset: calc(-1 * var(--u)); background: #efb54224; }
+.pet-team .pt-pet > * { pointer-events: none; }
+.pet-team .pt-pet[draggable=true] { cursor: grab; }
+.pet-team .pt-pet.pt-target:enabled { outline: var(--u) solid gold; outline-offset: calc(-1 * var(--u)); background: #efb54242; }
 .pt-pet::before, .pg-seal::before {
   content: ''; position: absolute; z-index: -1; width: calc(48 * var(--u)); aspect-ratio: 48/38;
   background: url(/api/ui/26455.png) 11.67% 45.26% / 635.42% 1210.53% no-repeat;

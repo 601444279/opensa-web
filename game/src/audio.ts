@@ -1,6 +1,6 @@
 import { SE_TABLE } from './se_table.ts';
 import { skey } from './store.ts';
-// 声音：背景音乐和音效，都是原版客户端 data/bgm、data/se 里的 WAV，由素材服务原样给。
+// 声音：原版背景音乐和音效由素材服务提供，神社短音效随网页打包。
 // 哪段音乐、哪个音效对应什么，照原版客户端源码（system/t_music.cpp 的 bgm_tbl、systeminc/sndcnf.h、oft/oft.cpp）。
 
 // 原版 bgm_tbl：编号 -> 文件名、音量（0~127）
@@ -18,6 +18,10 @@ const MAP_TONE: Record<number, number> = {
 // 音效：用途 -> [文件名, 音量]（编号见 sndcnf.h）
 const SE: Record<string, [string, number]> = {
   click: ['sas_17', 85],     // 217 按钮（原版用得最多的一声）
+  shrine_unlock: ['shrine_unlock', 113],
+  shrine_box: ['shrine_box', 100],
+  shrine_jackpot: ['shrine_jackpot', 106],
+  shrine_lot: ['shrine_lot', 104],
   open: ['sas_02', 80],      // 202 开窗口
   ok: ['sas_03', 75],        // 203 确定
   no: ['sas_20', 60],        // 220 不行、点不了
@@ -142,7 +146,7 @@ export class Sound {
     let p = this.buffers.get(key);
     if (!p) {
       const ctx = this.ensure();
-      p = fetch(`/api/sound/${key}.wav`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      p = fetch(name.startsWith('shrine_') ? `/${name}.wav` : `/api/sound/${key}.wav`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
         .then((b) => ctx.decodeAudioData(b)).catch(() => { this.buffers.delete(key); return null; });   // 失败不缓存，下次再取
       this.buffers.set(key, p);
     }

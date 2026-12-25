@@ -1,0 +1,612 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -855,2 +855,3 @@
+   CHAR_PET_FIRST_TURN, /* Only set on newly obtained quest pets. */
++  CHAR_SHRINE_CARD, CHAR_SHRINE_POINTS, CHAR_SHRINE_TASKS, CHAR_SHRINE_SWAP,
+   CHAR_DATAINTNUM,
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -1104,2 +1104,3 @@
+     "petfirstturn",
++    "shrinecard", "shrinepoints", "shrinetasks", "shrineswap",
+ };
+--- a/server/gmsv/npc/npc_gamblebank.c
++++ b/server/gmsv/npc/npc_gamblebank.c
+@@ -195,7 +195,8 @@
+     if (work_type == 3 && NPC_Util_CharDistance(talkerindex,meindex)<=2) {
+       int day=CHAR_circuitToday(talkerindex);
+       int score=CHAR_getInt(talkerindex,CHAR_GAMBLENUM);
+-      int gain=20+10*min(6,max(0,CHAR_getInt(talkerindex,CHAR_TRANSMIGRATION)));
++      static const int scores[]={60,80,80,100,100,120,80};
++      int gain=scores[min(6,max(0,CHAR_getInt(talkerindex,CHAR_TRANSMIGRATION)))];
+       char notice[160];
+       if (!(day&7) && score>=0 && score<=2147483647-gain) {
+         CHAR_setInt(talkerindex,CHAR_CIRCUIT_DAILY,day|7);
+--- a/server/gmsv/npc/npc_transmigration.c
++++ b/server/gmsv/npc/npc_transmigration.c
+@@ -925,10 +925,18 @@
+   }
+ }
+ 
++extern void shrineRemember(int p);
+ static void finishRebirth(int meindex, int toindex, int item, int pet, int score) {
+   int work[10];
+   int fd = getfdFromCharaIndex(toindex);
+-  CHAR_setInt(toindex, CHAR_TRANSMIGRATION, CHAR_getInt(toindex, CHAR_TRANSMIGRATION) + 1);
++  int next=CHAR_getInt(toindex,CHAR_TRANSMIGRATION)+1;
++  if(next>=1 && next<=5) {
++    shrineRemember(toindex);
++    int points=CHAR_getInt(toindex,CHAR_GAMBLENUM);
++    CHAR_setInt(toindex,CHAR_GAMBLENUM,min(points,2147483447)+200);
++    CHAR_talkToCli(toindex,-1,"转生成功，获得200神社积分。",CHAR_COLORYELLOW);
++  }
++  CHAR_setInt(toindex, CHAR_TRANSMIGRATION, next);
+   NPC_TransmigrationStatus(meindex, toindex, work, score);
+   CHAR_logPace(toindex, "rebirth", work[1], work[0], 0);
+   clearQuestItems(toindex, 0);
+--- a/server/gmsv/npc/npc_exchangeman.c
++++ b/server/gmsv/npc/npc_exchangeman.c
+@@ -263,11 +263,454 @@
+     CHAR_getWorkInt(npc,CHAR_WORKOBJINDEX),makeEscapeString(msg,escaped,sizeof escaped));
+ }
+ 
++enum PrizeGroup { DAILY, SUPPLY, NORMAL_PET, GEAR, QUEST_PET, RARE_PET, RARE_GEAR, RARE_ITEM, TOP_PET, TOP_GEAR, TOP_ITEM, GROUPS };
++enum { CARDS, POINTS, BOTH };
++typedef struct {
++  int pool,group,id,pet,turn,level,weight,event,bit;
++} ShrinePrize;
++static const ShrinePrize prizes[]={
++  {CARDS,NORMAL_PET,15452,741,0,1,2,0,0}, // 贝洛贝
++  {CARDS,NORMAL_PET,15453,781,0,1,2,0,0}, // 加耶布斯
++  {CARDS,NORMAL_PET,15455,1085,0,1,2,0,0}, // 那提拉
++  {CARDS,NORMAL_PET,15457,1112,0,1,2,0,0}, // 洛斯克
++  {CARDS,NORMAL_PET,15476,733,0,1,2,0,0}, // 加格雷依
++  {CARDS,NORMAL_PET,15400,231,0,50,2,0,0}, // 奇卡洛斯
++  {CARDS,NORMAL_PET,15402,1072,0,50,2,0,0}, // 西考
++  {CARDS,NORMAL_PET,15401,311,0,100,2,0,0}, // 布伊德
++  {CARDS,NORMAL_PET,15451,732,0,100,2,0,0}, // 加斯奥
++  {CARDS,NORMAL_PET,15456,750,0,100,2,0,0}, // 呼波波
++  {CARDS,NORMAL_PET,15454,1082,0,100,2,0,0}, // 多尔克
++  {CARDS,NORMAL_PET,15458,789,1,1,2,0,0}, // 裘里蛙
++  {CARDS,NORMAL_PET,15460,1089,1,100,2,0,0}, // 史比特
++  {CARDS,NORMAL_PET,15459,811,2,50,2,0,0}, // 朵巴奈特
++  {CARDS,NORMAL_PET,15464,148,3,100,2,0,0}, // 弗丽雅
++  {CARDS,NORMAL_PET,15410,1058,3,100,2,0,0}, // 查洛毕尔
++  {CARDS,NORMAL_PET,15411,1059,3,50,2,0,0}, // 查洛比克
++  {CARDS,NORMAL_PET,15463,126,4,100,2,0,0}, // 西斯达
++  {CARDS,RARE_PET,15404,902,1,50,2,0,0}, // 葛雷洛比
++  {CARDS,RARE_PET,15403,901,1,100,2,0,0}, // 葛雷基欧
++  {CARDS,RARE_PET,15405,903,2,50,2,0,0}, // 葛雷吉鲁
++  {CARDS,RARE_PET,15406,904,2,100,2,0,0}, // 葛雷马恩
++  {CARDS,RARE_PET,15409,1057,2,50,2,0,0}, // 查洛可利
++  {CARDS,RARE_PET,15477,1097,2,50,2,0,0}, // 伊古雷
++  {CARDS,RARE_PET,15412,335,2,100,1,0,0}, // 雷帝斯洛
++  {CARDS,RARE_PET,15413,1060,2,100,1,0,0}, // 雷帝斯洛
++  {CARDS,RARE_PET,15407,968,3,100,2,0,0}, // 艾迪希洛
++  {CARDS,RARE_PET,15408,1056,3,100,2,0,0}, // 查洛奇斯
++  {CARDS,RARE_PET,15461,768,3,50,2,0,0}, // 戈登尔顿
++  {CARDS,RARE_PET,15462,125,3,50,2,0,0}, // 斯达克
++  {CARDS,RARE_PET,15465,149,3,100,2,0,0}, // 弗丽露
++  {CARDS,RARE_PET,15469,179,4,50,2,0,0}, // 莱恩洛克
++  {CARDS,RARE_PET,15468,129,4,50,2,0,0}, // 贝路卡
++  {CARDS,TOP_PET,15466,80,5,50,2,0,0}, // 克雷多
++  {CARDS,TOP_PET,15470,118,5,50,2,0,0}, // 萨法莱欧
++  {CARDS,TOP_PET,15467,89,5,100,2,0,0}, // 培罗多
++  {POINTS,NORMAL_PET,361,324,0,1,2,0,0}, // 达伊诺洛斯
++  {POINTS,NORMAL_PET,1617,784,0,1,2,0,0}, // 迪加
++  {POINTS,NORMAL_PET,15414,4,0,1,2,0,0}, // 乌力布鲁
++  {POINTS,NORMAL_PET,15418,1234,0,1,2,0,0}, // 塔拉古德
++  {POINTS,NORMAL_PET,15417,1233,0,50,2,0,0}, // 奇斯古德
++  {POINTS,NORMAL_PET,15416,1235,0,50,2,0,0}, // 赫古德
++  {POINTS,NORMAL_PET,15415,1232,0,100,2,0,0}, // 德古德贝特
++  {POINTS,NORMAL_PET,15422,800,1,1,2,0,0}, // 摩吉摩吉
++  {POINTS,NORMAL_PET,15419,910,1,50,2,0,0}, // 吉比
++  {POINTS,NORMAL_PET,15420,965,1,50,2,0,0}, // 鲁比
++  {POINTS,NORMAL_PET,15427,1254,1,100,2,0,0}, // 夏基
++  {POINTS,NORMAL_PET,15426,1253,1,100,2,0,0}, // 夏克
++  {POINTS,NORMAL_PET,15421,1133,1,100,2,0,0}, // 波比
++  {POINTS,NORMAL_PET,15423,1075,2,50,2,0,0}, // 贝沃特
++  {POINTS,NORMAL_PET,15425,1076,2,100,2,0,0}, // 贝恩斯
++  {POINTS,NORMAL_PET,15447,1049,3,100,2,0,0}, // 米鲁多
++  {POINTS,RARE_PET,1646,813,1,100,2,0,0}, // 阿米朵
++  {POINTS,RARE_PET,15424,725,1,100,2,0,0}, // 扑满乌力
++  {POINTS,RARE_PET,15445,55,2,100,2,0,0}, // 巴罗多
++  {POINTS,RARE_PET,15446,56,3,100,2,0,0}, // 巴罗特
++  {POINTS,RARE_PET,15428,1278,4,100,2,0,0}, // 卡萝丽
++  {POINTS,RARE_PET,15429,1277,4,100,2,0,0}, // 卡芙丽
++  {POINTS,RARE_PET,15436,135,4,100,2,0,0}, // 史奈克特
++  {POINTS,RARE_PET,15437,136,4,100,2,0,0}, // 葛利斯奈
++  {POINTS,RARE_PET,15448,1182,4,100,2,0,0}, // 布伊酷
++  {POINTS,RARE_PET,15449,1177,5,100,2,0,0}, // 布里萨尔
++  {POINTS,TOP_PET,15431,4009,5,100,2,0,0}, // 哈斯多基
++  {POINTS,TOP_PET,15432,4010,5,100,2,0,0}, // 毕格多基
++  {POINTS,TOP_PET,15433,4011,5,100,2,0,0}, // 普德多基
++  {BOTH,QUEST_PET,310,194,0,1,16,64,1}, // 金格萨贝鲁
++  {BOTH,QUEST_PET,351,302,0,1,12,47,2}, // 左迪洛斯
++  {BOTH,QUEST_PET,352,303,1,1,12,63,4}, // 巴朵兰恩
++  {BOTH,QUEST_PET,14,12,0,1,10,44,8}, // 金布伊
++  {BOTH,QUEST_PET,93,171,0,1,10,35,16}, // 修宝
++  {BOTH,QUEST_PET,95,173,0,1,10,16,32}, // 布克布克
++  {BOTH,QUEST_PET,355,312,0,1,8,54,64}, // 摩娜西普
++  {BOTH,QUEST_PET,484,315,0,1,7,72,128}, // 邦达霍恩
++  {BOTH,QUEST_PET,15484,1042,1,1,6,125,256}, // 布洛多多
++  {BOTH,QUEST_PET,2492,170,3,1,5,170,512}, // 乌力王
++  {BOTH,QUEST_PET,2515,1164,5,1,4,176,1024}, // 哈利恩斯
++  {CARDS,GEAR,1397,0,0,100,1,0,0}, // 盖洛亚兜
++  {CARDS,GEAR,1398,0,0,100,1,0,0}, // 盖洛亚铠
++  {CARDS,GEAR,1399,0,0,100,1,0,0}, // 盖洛亚棍棒
++  {CARDS,GEAR,1470,0,0,50,1,0,0}, // 拉伊贝兜
++  {CARDS,GEAR,1471,0,0,50,1,0,0}, // 拉伊贝铠
++  {CARDS,GEAR,1472,0,0,50,1,0,0}, // 拉伊贝弓箭
++  {CARDS,GEAR,1473,0,0,1,1,0,0}, // 威姆防具
++  {CARDS,GEAR,1474,0,0,1,1,0,0}, // 威姆服
++  {CARDS,GEAR,1475,0,0,1,1,0,0}, // 威姆棍棒
++  {CARDS,RARE_GEAR,1476,0,1,100,1,0,0}, // 洛克亚首饰 A4
++  {CARDS,GEAR,1477,0,0,50,1,0,0}, // 洛克亚防具
++  {CARDS,GEAR,1478,0,0,50,1,0,0}, // 洛克亚服
++  {CARDS,GEAR,1479,0,0,50,1,0,0}, // 洛克亚棍棒
++  {CARDS,GEAR,1610,0,0,100,1,0,0}, // 鲁基斧
++  {CARDS,GEAR,1611,0,0,1,1,0,0}, // 鲁基兜
++  {CARDS,GEAR,1618,0,0,50,1,0,0}, // 鲁基服
++  {CARDS,GEAR,1619,0,0,100,1,0,0}, // 奇普爪
++  {CARDS,GEAR,1620,0,0,1,1,0,0}, // 奇普防具
++  {CARDS,GEAR,1621,0,0,50,1,0,0}, // 奇普铠
++  {CARDS,GEAR,1690,0,0,100,1,0,0}, // 海蓝之棒
++  {CARDS,GEAR,1691,0,0,100,1,0,0}, // 海蓝之兜
++  {CARDS,GEAR,1692,0,0,100,1,0,0}, // 海蓝之铠
++  {CARDS,GEAR,1822,0,1,50,1,0,0}, // 莫奇爪
++  {CARDS,GEAR,1823,0,1,50,1,0,0}, // 莫奇服
++  {CARDS,GEAR,1824,0,1,50,1,0,0}, // 莫奇防具
++  {CARDS,GEAR,1825,0,1,50,1,0,0}, // 凯亚枪
++  {CARDS,GEAR,1826,0,1,50,1,0,0}, // 凯亚铠
++  {CARDS,GEAR,1827,0,1,50,1,0,0}, // 凯亚兜
++  {CARDS,GEAR,2070,0,0,50,1,0,0}, // 迪克盾牌
++  {CARDS,GEAR,2071,0,0,50,1,0,0}, // 迪克腰带
++  {CARDS,GEAR,2072,0,0,100,1,0,0}, // 迪克鞋
++  {CARDS,GEAR,2334,0,2,50,1,0,0}, // 枯骨之帽
++  {CARDS,GEAR,2335,0,2,50,1,0,0}, // 枯骨之服
++  {CARDS,GEAR,2336,0,2,50,1,0,0}, // 枯骨腰带
++  {CARDS,GEAR,2337,0,2,50,1,0,0}, // 枯骨之靴
++  {CARDS,GEAR,2338,0,2,50,1,0,0}, // 枯骨之杖
++  {CARDS,GEAR,2339,0,2,50,1,0,0}, // 龙鳞头盔
++  {CARDS,GEAR,2340,0,2,50,1,0,0}, // 龙鳞  甲
++  {CARDS,GEAR,2341,0,2,50,1,0,0}, // 龙鳞腰带
++  {CARDS,GEAR,2342,0,2,50,1,0,0}, // 龙鳞之靴
++  {CARDS,GEAR,2343,0,2,50,1,0,0}, // 龙鳞战弓
++  {CARDS,GEAR,2349,0,2,50,1,0,0}, // 尖牙头盔
++  {CARDS,GEAR,2350,0,2,50,1,0,0}, // 尖牙之铠
++  {CARDS,GEAR,2351,0,2,50,1,0,0}, // 尖牙腰带
++  {CARDS,GEAR,2352,0,2,50,1,0,0}, // 尖牙之靴
++  {CARDS,GEAR,2353,0,2,50,1,0,0}, // 尖牙之斧
++  {CARDS,GEAR,2354,0,2,50,1,0,0}, // 尖牙石盾
++  {CARDS,GEAR,2358,0,1,50,1,0,0}, // 洛德棍
++  {CARDS,GEAR,2359,0,1,50,1,0,0}, // 洛德铠
++  {CARDS,GEAR,2360,0,1,50,1,0,0}, // 洛德盔
++  {CARDS,GEAR,2361,0,1,50,1,0,0}, // 洛德腰带
++  {CARDS,RARE_GEAR,2859,0,3,50,1,0,0}, // 雷甲头盔
++  {CARDS,RARE_GEAR,2860,0,3,50,1,0,0}, // 雷甲之铠
++  {CARDS,RARE_GEAR,2861,0,3,50,1,0,0}, // 雷甲腰带
++  {CARDS,RARE_GEAR,2862,0,3,50,1,0,0}, // 雷甲之靴
++  {CARDS,RARE_GEAR,2863,0,3,50,1,0,0}, // 雷甲之斧
++  {CARDS,RARE_GEAR,2864,0,3,50,1,0,0}, // 雷甲匕首
++  {CARDS,RARE_GEAR,2865,0,3,50,1,0,0}, // 飞翔之帽
++  {CARDS,RARE_GEAR,2866,0,3,50,1,0,0}, // 飞翔之服
++  {CARDS,RARE_GEAR,2867,0,3,50,1,0,0}, // 飞翔腰带
++  {CARDS,RARE_GEAR,2868,0,3,50,1,0,0}, // 飞翔之靴
++  {CARDS,RARE_GEAR,2869,0,3,50,1,0,0}, // 飞翔之杖
++  {CARDS,RARE_GEAR,2870,0,3,50,1,0,0}, // 苍贝头盔
++  {CARDS,RARE_GEAR,2871,0,3,50,1,0,0}, // 苍贝之甲
++  {CARDS,RARE_GEAR,2872,0,3,50,1,0,0}, // 苍贝腰带
++  {CARDS,RARE_GEAR,2873,0,3,50,1,0,0}, // 苍贝之靴
++  {CARDS,RARE_GEAR,2874,0,3,50,1,0,0}, // 苍贝回旋标
++  {CARDS,GEAR,2875,0,1,50,1,0,0}, // 玛拉兜
++  {CARDS,GEAR,2876,0,1,50,1,0,0}, // 玛拉服
++  {CARDS,GEAR,2877,0,1,50,1,0,0}, // 玛拉腰带
++  {CARDS,GEAR,2878,0,1,50,1,0,0}, // 玛拉靴
++  {CARDS,GEAR,2879,0,1,50,1,0,0}, // 玛拉枪
++  {CARDS,RARE_GEAR,19739,0,4,50,1,0,0}, // 龙骨头盔
++  {CARDS,RARE_GEAR,19740,0,4,50,1,0,0}, // 龙骨铠
++  {CARDS,RARE_GEAR,19741,0,4,50,1,0,0}, // 龙骨腰带
++  {CARDS,RARE_GEAR,19742,0,4,50,1,0,0}, // 龙骨棍
++  {CARDS,RARE_GEAR,19743,0,4,50,1,0,0}, // 龙骨靴
++  {CARDS,RARE_GEAR,19749,0,4,50,1,0,0}, // 冰炼头盔
++  {CARDS,RARE_GEAR,19750,0,4,50,1,0,0}, // 冰炼甲
++  {CARDS,RARE_GEAR,19751,0,4,50,1,0,0}, // 冰炼腰带
++  {CARDS,RARE_GEAR,19752,0,4,50,1,0,0}, // 冰炼枪
++  {CARDS,RARE_GEAR,19753,0,4,50,1,0,0}, // 冰炼靴
++  {CARDS,GEAR,19754,0,1,50,1,0,0}, // 萨美头盔
++  {CARDS,GEAR,19755,0,1,50,1,0,0}, // 萨美硬皮甲
++  {CARDS,GEAR,19756,0,1,50,1,0,0}, // 萨美皮带
++  {CARDS,GEAR,19757,0,1,50,1,0,0}, // 萨美枪
++  {CARDS,GEAR,19758,0,1,50,1,0,0}, // 萨美靴
++  {CARDS,GEAR,1330,0,0,1,1,0,0}, // 龙之兜
++  {CARDS,GEAR,1331,0,0,50,1,0,0}, // 空想的棍棒
++  {CARDS,RARE_GEAR,1332,0,1,100,1,0,0}, // 大地的耳饰  [地]
++  {CARDS,RARE_GEAR,1333,0,1,100,1,0,0}, // 水的首饰 [水] B4
++  {CARDS,RARE_GEAR,1334,0,1,100,1,0,0}, // 风之戒指 [风]
++  {CARDS,TOP_GEAR,1335,0,3,100,1,0,0}, // 火之手环 [火]
++  {CARDS,GEAR,1336,0,0,50,1,0,0}, // 里拉拉的爪
++  {CARDS,TOP_GEAR,1337,0,4,100,1,0,0}, // 英雄手环
++  {CARDS,RARE_GEAR,1595,0,1,100,1,0,0}, // 盗贼的石笛
++  {CARDS,GEAR,1976,0,0,100,1,0,0}, // 华义之兜
++  {CARDS,GEAR,1977,0,0,100,1,0,0}, // 华义之铠
++  {CARDS,GEAR,1978,0,0,100,1,0,0}, // 华义之斧
++  {CARDS,GEAR,2162,0,0,1,1,0,0}, // 挚爱之盾
++  {CARDS,GEAR,2163,0,0,1,1,0,0}, // 传情腰带
++  {CARDS,GEAR,2164,0,0,1,1,0,0}, // 真爱之靴
++  {CARDS,GEAR,2165,0,0,50,1,0,0}, // 情人铠
++  {CARDS,RARE_GEAR,19744,0,4,50,1,0,0}, // 夜魂帽
++  {CARDS,RARE_GEAR,19745,0,4,50,1,0,0}, // 夜魂服
++  {CARDS,RARE_GEAR,19746,0,4,50,1,0,0}, // 夜魂皮带
++  {CARDS,RARE_GEAR,19747,0,4,50,1,0,0}, // 夜魂杖
++  {CARDS,RARE_GEAR,19748,0,4,50,1,0,0}, // 夜魂鞋
++  {BOTH,DAILY,0,0,0,1,30,0,0}, // 石币
++  {BOTH,DAILY,1514,0,0,1,20,0,0}, // 气力回复药
++  {BOTH,DAILY,1532,0,0,1,15,0,0}, // 复活药(500)
++  {BOTH,DAILY,1596,0,0,1,20,0,0}, // 气力大补丸
++  {BOTH,DAILY,2435,0,0,1,15,0,0}, // 有气势的鱼
++  {BOTH,SUPPLY,1597,0,0,1,24,0,0}, // 气力大补汤
++  {BOTH,SUPPLY,1790,0,0,1,12,0,0}, // 忠诚罐头
++  {BOTH,SUPPLY,1232,0,0,1,16,0,0}, // 结婚蛋糕
++  {BOTH,SUPPLY,1785,0,0,1,12,0,0}, // 围炉火锅
++  {BOTH,SUPPLY,1683,0,0,1,8,0,0}, // 纯净的海水
++  {BOTH,SUPPLY,1724,0,0,1,7,0,0}, // 红色珊瑚
++  {BOTH,SUPPLY,1725,0,0,1,7,0,0}, // 绿色珊瑚
++  {BOTH,SUPPLY,1726,0,0,1,7,0,0}, // 蓝色珊瑚
++  {BOTH,SUPPLY,1727,0,0,1,7,0,0}, // 火山岩
++  {BOTH,RARE_ITEM,20176,0,0,1,25,0,0}, // 忠诚之心
++  {BOTH,RARE_ITEM,1974,0,0,1,35,0,0}, // 天使之光
++  {BOTH,RARE_ITEM,20132,0,0,1,40,0,0}, // 替身娃娃 Lv2
++  {BOTH,TOP_ITEM,20133,0,0,1,1,0,0}, // 替身娃娃 Lv3
++  {POINTS,GEAR,20571,0,0,50,1,0,0}, // 星光帽
++  {POINTS,GEAR,20572,0,0,50,1,0,0}, // 星光爪
++  {POINTS,GEAR,20570,0,0,50,1,0,0}, // 星光服
++  {POINTS,GEAR,20595,0,0,100,1,0,0}, // 月光帽
++  {POINTS,GEAR,20596,0,0,100,1,0,0}, // 月光服
++  {POINTS,GEAR,20597,0,0,100,1,0,0}, // 月光枪
++  {POINTS,TOP_GEAR,2122,0,4,100,1,0,0}, // 白虎兜
++  {POINTS,TOP_GEAR,2123,0,4,100,1,0,0}, // 白虎铠
++  {POINTS,TOP_GEAR,2119,0,4,100,1,0,0}, // 白虎斧
++  {POINTS,TOP_GEAR,2120,0,4,100,1,0,0}, // 白虎枪
++  {POINTS,TOP_GEAR,2121,0,4,100,1,0,0}, // 白虎棍
++  {POINTS,RARE_GEAR,20720,0,3,100,1,0,0}, // 萨贝多头盔
++  {POINTS,RARE_GEAR,20721,0,3,100,1,0,0}, // 萨贝多之铠
++  {POINTS,RARE_GEAR,20722,0,3,100,1,0,0}, // 萨贝多腰带
++  {POINTS,RARE_GEAR,20723,0,3,100,1,0,0}, // 萨贝多之靴
++  {POINTS,RARE_GEAR,20724,0,3,100,1,0,0}, // 萨贝多右手爪
++  {POINTS,RARE_GEAR,20725,0,3,100,1,0,0}, // 萨贝多左手爪
++  {POINTS,RARE_GEAR,20726,0,3,100,1,0,0}, // 宝斯之帽
++  {POINTS,RARE_GEAR,20727,0,3,100,1,0,0}, // 宝斯之服
++  {POINTS,RARE_GEAR,20728,0,3,100,1,0,0}, // 宝斯腰带
++  {POINTS,RARE_GEAR,20729,0,3,100,1,0,0}, // 宝斯之靴
++  {POINTS,RARE_GEAR,20730,0,3,100,1,0,0}, // 宝斯之杖
++  {POINTS,RARE_GEAR,20731,0,3,100,1,0,0}, // 宝斯之盾
++  {POINTS,RARE_GEAR,20732,0,3,100,1,0,0}, // 伊斯卡轻兜
++  {POINTS,RARE_GEAR,20733,0,3,100,1,0,0}, // 伊斯卡服
++  {POINTS,RARE_GEAR,20734,0,3,100,1,0,0}, // 伊斯卡轻斧-右
++  {POINTS,RARE_GEAR,20735,0,3,100,1,0,0}, // 伊斯卡轻斧-左
++  {POINTS,RARE_GEAR,20736,0,3,100,1,0,0}, // 伊斯卡腰带
++  {POINTS,RARE_GEAR,20737,0,3,100,1,0,0}, // 伊斯卡之靴
++  {POINTS,GEAR,20738,0,2,100,1,0,0}, // 拉佛之兜
++  {POINTS,GEAR,20739,0,2,100,1,0,0}, // 拉佛之铠
++  {POINTS,GEAR,20740,0,2,100,1,0,0}, // 拉佛腰带
++  {POINTS,GEAR,20741,0,2,100,1,0,0}, // 拉佛之石
++  {POINTS,GEAR,20742,0,2,100,1,0,0}, // 拉佛之靴
++  {POINTS,GEAR,10076,0,0,1,1,0,0}, // 合成手环 4
++  {POINTS,GEAR,1452,0,0,100,1,0,0}, // 柯雅拉Lv3护身符
++  {POINTS,GEAR,8998,0,0,1,1,0,0}, // 合成铠 10
++  {POINTS,GEAR,10092,0,0,1,1,0,0}, // 合成手环 5
++  {POINTS,GEAR,18312,0,0,50,1,0,0}, // 合成首饰 B3
++  {POINTS,GEAR,18364,0,0,100,1,0,0}, // 合成首饰 B4
++  {POINTS,RARE_GEAR,18547,0,1,100,1,0,0}, // 太阳神的首饰 Lv 2
++  {POINTS,GEAR,15206,0,0,50,1,0,0}, // 合成弓箭 11
++  {POINTS,GEAR,14634,0,0,50,1,0,0}, // 合成枪 12
++  {POINTS,GEAR,14933,0,0,50,1,0,0}, // 合成爪 12
++  {POINTS,GEAR,17559,0,0,50,1,0,0}, // 合成服 12
++  {POINTS,GEAR,17060,0,0,50,1,0,0}, // 合成铠 12
++};
++
++// One counter per currency. Decimal fields are misses since useful / rare / jackpot.
++static int shrineGrade(int group) {
++  return group>=TOP_PET?3:group>=RARE_PET?2:group!=DAILY;
++}
++
++static int shrineCategory(int points,int pity) {
++  // Basis points, in the same order as PrizeGroup.
++  static const int odds[2][GROUPS]={
++    {5000,2000,1200,1000,500,150,50,50,15,15,20},
++    {3500,2000,1500,2000,600,200,100,50,25,15,10}
++  };
++  int floor=pity/1000>=299?3:pity/10%100>=49?2:pity%10>=9?1:0;
++  int roll=rand()%10000;
++  for(int g=0;g<GROUPS;g++) {
++    roll-=odds[points][g];
++    if(roll>=0) continue;
++    if(shrineGrade(g)>=floor) return g;
++    if(floor==1) return SUPPLY;
++    int first=floor==2?RARE_PET:TOP_PET;
++    const int *w=odds[points]+first;
++    int n=rand()%(w[0]+w[1]+w[2]);
++    return first+(n>=w[0])+(n>=w[0]+w[1]);
++  }
++  return DAILY;
++}
++
++static int shrineNext(int pity,int grade) {
++  return (grade<1?pity%10+1:0) + (grade<2?(pity/10%100+1)*10:0)
++      + (grade<3?(pity/1000+1)*1000:0);
++}
++
++static int shrineOpen(int turn,int lv,const ShrinePrize *r) {
++  return turn>r->turn || (turn==r->turn && lv>=r->level);
++}
++
++// Old tickets and series cards use the same pet gates, including the level.
++static int shrinePetOpen(int player,int id) {
++  int turn=CHAR_getInt(player,CHAR_TRANSMIGRATION);
++  if(turn>=6) return 1;
++  for(int i=0;i<arraysizeof(prizes);i++) {
++    const ShrinePrize *r=&prizes[i];
++    if(r->pet && r->id==id && r->group!=QUEST_PET)
++      return shrineOpen(turn,CHAR_getInt(player,CHAR_LV),r);
++  }
++  return 0;
++}
++
++// Only completed reward events qualify. Snapshot before rebirth can erase them.
++void shrineRemember(int p) {
++  int flags=CHAR_getInt(p,CHAR_SHRINE_TASKS);
++  int history=CHAR_getInt(p,CHAR_QUEST_HABITATS);
++  for(int i=0;i<arraysizeof(prizes);i++) {
++    const ShrinePrize *r=&prizes[i];
++    if(r->group!=QUEST_PET || (flags&r->bit)) continue;
++    int earned=NPC_EventCheckFlg(p,r->event);
++    if(r->event==54) continue; // Alternate hand-in completes 54 without a pet.
++    if(r->event==63) earned |= history & (1<<12);
++    if(r->event==125) earned |= history & (1<<25);
++    if(r->event==72) earned |= history & (1<<26);
++    if(r->event==170)
++      earned=NPC_EventCheckFlg(p,203) || (earned && !NPC_EventCheckFlg(p,202));
++    if(earned) flags|=r->bit;
++  }
++  CHAR_setInt(p,CHAR_SHRINE_TASKS,flags);
++}
++
++static const ShrinePrize *shrinePick(int p,int points,int group) {
++  int turn=CHAR_getInt(p,CHAR_TRANSMIGRATION),lv=CHAR_getInt(p,CHAR_LV);
++  int flags=CHAR_getInt(p,CHAR_SHRINE_TASKS),total=0;
++  const ShrinePrize *pick=NULL;
++  for(int i=0;i<arraysizeof(prizes);i++) {
++    const ShrinePrize *r=&prizes[i];
++    if(r->group!=group || (r->pool!=BOTH && r->pool!=points) || !shrineOpen(turn,lv,r)) continue;
++    if(r->bit && !(flags&r->bit)) continue;
++    if(group==GEAR || group==RARE_GEAR || group==TOP_GEAR) {
++      int job=ITEMTBL_getInt(r->id,ITEM_NEEDPROFESSION);
++      if(job) {
++        int ok=0;
++        for(int j=0;j<QUEST_SLOTS;j+=CHAR_MAXPETHAVE) {
++          int who=questOwner(p,j);
++          if(who>=0 && CHAR_getInt(who,PROFESSION_CLASS)==job) { ok=1; break; }
++        }
++        if(!ok) continue;
++      }
++    }
++    int w=r->weight;
++    if(group==NORMAL_PET && turn==r->turn) w*=2;
++    total+=w;
++    if(rand()%total<w) pick=r;
++  }
++  // Pet weights use half units. Locked task shares never accrue to another pet.
++  int minimum=group==QUEST_PET?100:group==RARE_PET?12:group==TOP_PET?6:0;
++  if(total<minimum && rand()%minimum>=total) pick=NULL;
++  if(pick || group==DAILY || group==SUPPLY || group==RARE_ITEM || group==TOP_ITEM) return pick;
++  return shrinePick(p,points,shrineGrade(group)==3?TOP_ITEM:shrineGrade(group)==2?RARE_ITEM:SUPPLY);
++}
++
++static int shrineGearKey(int points,int id,int *mask) {
++  if(points) {
++    for(int i=0;i<arraysizeof(GB_ITEMS);i++) {
++      GAMBLEBANK_ITEMS *r=&GB_ITEMS[i];
++      if(r->type==POINT_GEAR && r->ItemId==id) {
++        *mask=1<<(r->Gnum%27);
++        return CHAR_POINT_GEAR0+r->Gnum/27;
++      }
++    }
++  } else {
++    for(int i=0;i<arraysizeof(cardGear);i++) if(cardGear[i]==id) {
++      *mask=1<<(i%27);
++      return CHAR_CARDGEAR0+i/27;
++    }
++  }
++  return -1;
++}
++
++static int shrineHasGear(int p,int id) {
++  int end=CheckCharMaxItem(p);
++  for(int i=0;i<end+CHAR_MAXPOOLITEMHAVE;i++) {
++    int it=i<end?CHAR_getItemIndex(p,i):CHAR_getPoolItemIndex(p,i-end);
++    if(ITEM_CHECKINDEX(it) && ITEM_getInt(it,ITEM_ID)==id) return 1;
++  }
++  return 0;
++}
++
++// Check both kinds of space before rolling so a full inventory cannot force a pet.
++static BOOL shrineDraw(int npc,int p,int points,char *result) {
++  int bag=shrineBag(p),who=questRecipient(p);
++  if(bag<0 || CHAR_findSurplusPetBox(who)<=0) return FALSE;
++  int key=points?CHAR_SHRINE_POINTS:CHAR_SHRINE_CARD;
++  int pity=CHAR_getInt(p,key);
++  int group=shrineCategory(points,pity),grade=shrineGrade(group);
++  const ShrinePrize *r=shrinePick(p,points,group);
++  if(!r) return FALSE;
++  char token[32],gold[48];
++  const char *name=NULL;
++  int gear=r->group==GEAR || r->group==RARE_GEAR || r->group==TOP_GEAR;
++  int mask=0,word=gear?shrineGearKey(points,r->id,&mask):-1;
++  int swap=gear && word>=0 && CHAR_getInt(p,CHAR_SHRINE_SWAP) &&
++           ((CHAR_getInt(p,word)&mask) || shrineHasGear(p,r->id));
++  if(swap) {
++    r=shrinePick(p,points,SUPPLY);
++    if(!r) return FALSE;
++  }
++  snprintf(token,sizeof token,"%d",r->id);
++  if(r->pet) {
++    if(ENEMY_getEnemyTempNoFromId(r->id)!=r->pet) return FALSE;
++    int slot=0;
++    while(slot<CHAR_MAXPETHAVE && CHAR_getCharPet(who,slot)!=-1) slot++;
++    if(slot==CHAR_MAXPETHAVE || !NPC_EventAddPet(npc,p,token,1)) return FALSE;
++    name=CHAR_getChar(CHAR_getCharPet(who,slot),CHAR_NAME);
++    if(points && group!=QUEST_PET)
++      CHAR_setInt(p,CHAR_CIRCUIT_COLLECTION,CHAR_getInt(p,CHAR_CIRCUIT_COLLECTION)|circuitBit(r->pet));
++    if(!points && group!=QUEST_PET) {
++      int k=cardIndex(r->pet);
++      if(k>=0) {
++        int bitKey=k<18?CHAR_CARD_LOW:CHAR_CARD_HIGH;
++        CHAR_setInt(p,bitKey,CHAR_getInt(p,bitKey)|CARD_MASK(k));
++      }
++    }
++  } else if(!r->id) {
++    int amount=800+200*CHAR_getInt(p,CHAR_TRANSMIGRATION);
++    int have=CHAR_getInt(p,CHAR_GOLD);
++    if(have>CHAR_getMaxHaveGold(p)-amount) return FALSE;
++    CHAR_setInt(p,CHAR_GOLD,have+amount);
++    CHAR_send_P_StatusString(p,CHAR_P_STRING_GOLD);
++    snprintf(gold,sizeof gold,"%d 石币",amount);
++    name=gold;
++    who=p;
++  } else {
++    who=bag;
++    if(!NPC_EventAddItem(npc,who,token)) return FALSE;
++    if(word>=0) CHAR_setInt(p,word,CHAR_getInt(p,word)|mask);
++    name=ITEMTBL_getChar(r->id,ITEM_NAME);
++  }
++  CHAR_setInt(p,key,shrineNext(pity,grade));
++  snprintf(result,256,"%s%s%s%s%s",grade==3?"【极品】":grade==2?"【稀有】":"",
++    swap?"重复换补给 · ":r->pet?"宠物 · ":gear?"装备 · ":"",name,
++    who==p?"":" · 代收 ",who==p?"":CHAR_getChar(who,CHAR_NAME));
++  return TRUE;
++}
++
+ static void useShrineCard(int npc,int p);
+ 
+ static void pointHome(int npc,int p) {
+   char msg[512];
+-  snprintf(msg,sizeof msg,"3\n神社交换所 · 积分 %d\n普通抽奖：宠物40%%  装备35%%  道具25%%\n还有缺件时，最多再抽%d次必得新宠或新装备\n抽一次（20积分）\n十连抽（200积分）\n使用来吉卡（1张）",
++  if(CHAR_getInt(p,CHAR_TRANSMIGRATION)<6) {
++    shrineRemember(p);
++    int a=CHAR_getInt(p,CHAR_SHRINE_POINTS), b=CHAR_getInt(p,CHAR_SHRINE_CARD);
++    snprintf(msg,sizeof msg,"3\n神社 · %d积分　保底剩余（优/稀/极）\n积分 %d/%d/%d　通用卡 %d/%d/%d\n两池极品各0.5%%，转生保留次数\n抽一次（20积分）\n十连抽（200积分）\n使用来吉卡（1张）\n重复装备：%s（切换）",
++      CHAR_getInt(p,CHAR_GAMBLENUM),10-a%10,50-a/10%100,300-a/1000,10-b%10,50-b/10%100,300-b/1000,
++      CHAR_getInt(p,CHAR_SHRINE_SWAP)?"换高级补给":"保留");
++  } else snprintf(msg,sizeof msg,"3\n神社交换所 · 积分 %d\n普通抽奖：宠物40%%  装备35%%  道具25%%\n还有缺件时，最多再抽%d次必得新宠或新装备\n抽一次（20积分）\n十连抽（200积分）\n使用来吉卡（1张）",
+     CHAR_getInt(p,CHAR_GAMBLENUM),5-CHAR_getInt(p,CHAR_POINT_MISS));
+   if(shrineTicket(p)) strcat(msg,"\n兑换背包里的长毛象签");
+   pointWindow(npc,p,28750,msg);
+@@ -335,6 +778,16 @@
+     if(bag<0 || CHAR_findSurplusPetBox(pet)<=0) {
+       strcpy(reason,bag<0?"全队背包已满，剩余次数不扣分。":"全队宠位已满，剩余次数不扣分。");
+       break;
++    }
++    if(CHAR_getInt(p,CHAR_TRANSMIGRATION)<6) {
++      char result[256];
++      if(!shrineDraw(npc,p,1,result)) {
++        strcpy(reason,"请检查石币余量及背包，未发奖不扣分。");
++        break;
++      }
++      CHAR_setInt(p,CHAR_GAMBLENUM,CHAR_getInt(p,CHAR_GAMBLENUM)-POINT_COST);
++      snprintf(msg+strlen(msg),sizeof(msg)-strlen(msg),"%s\n",result);
++      continue;
+     }
+     int miss=CHAR_getInt(p,CHAR_POINT_MISS);
+     GAMBLEBANK_ITEMS *r=pointPick(p,miss>=4);
+@@ -766,7 +1219,11 @@
+       if(select==WINDOW_BUTTONTYPE_OK) pointHome(meindex,talkerindex);
+     } else if(!select && data) {
+       if(!strcmp(data,"3")) useShrineCard(meindex,talkerindex);
+-      else if(!strcmp(data,"4") && shrineTicket(talkerindex)) NPC_TypeCheck(meindex,talkerindex,"ticket");
++      else if(!strcmp(data,"4") && CHAR_getInt(talkerindex,CHAR_TRANSMIGRATION)<6) {
++        CHAR_setInt(talkerindex,CHAR_SHRINE_SWAP,!CHAR_getInt(talkerindex,CHAR_SHRINE_SWAP));
++        pointHome(meindex,talkerindex);
++      } else if(!strcmp(data,CHAR_getInt(talkerindex,CHAR_TRANSMIGRATION)<6?"5":"4") && shrineTicket(talkerindex))
++        NPC_TypeCheck(meindex,talkerindex,"ticket");
+       else if(!strcmp(data,"1") || !strcmp(data,"2")) pointDraw(meindex,talkerindex,data[0]=='1'?1:10);
+     }
+     return;
+@@ -2988,6 +3445,11 @@
+   int series, turn, older;
+   if (sscanf(rule, "%d,%d,%d", &series, &turn, &older) != 3 || series < 0 || series > 3)
+     return FALSE;
++  if(series==3 && CHAR_getInt(player,CHAR_TRANSMIGRATION)<6) {
++    char scratch[256];
++    shrineRemember(player);
++    return shrineDraw(npc,player,0,result?result:scratch);
++  }
+   int axe = cardHasAxe(player);
+   int state = CHAR_getInt(player, CHAR_CARD_STATE);
+   int shift = 3 * series, repeats = (state >> shift) & 7;
+@@ -3004,6 +3466,7 @@
+   for (int i = 1; getStringFromIndexWithDelim(pool, ",", i, token, sizeof(token)); i++) {
+     int id = atoi(token), pet = ENEMY_getEnemyTempNoFromId(id), k = cardIndex(pet);
+     if (k < 0) return FALSE;
++    if (!shrinePetOpen(player,id)) continue;
+     if (!axe && (pet == 145 || pet == 146)) continue;
+     int now = i > older && turn == CHAR_getInt(player, CHAR_TRANSMIGRATION);
+     if (rand() % (++count[now]) == 0) pick[now] = id;
+@@ -3018,6 +3481,13 @@
+   if (!guaranteed) {
+     if (shrineBag(player)<0 || CHAR_findSurplusPetBox(questRecipient(player))<=0) return FALSE;
+     if (rand()%100 < 30) {
++      if(CHAR_getInt(player,CHAR_TRANSMIGRATION)<6) {
++        const ShrinePrize *r=shrinePick(player,0,GEAR);
++        if(!r) return FALSE;
++        for(int i=0;i<arraysizeof(cardGear);i++)
++          if(cardGear[i]==r->id) return giveGear(npc,player,i,result);
++        return FALSE;
++      }
+       return rollGear(npc,player,result);
+     }
+   }
+@@ -3056,6 +3526,10 @@
+       if(!ITEM_CHECKINDEX(it)) continue;
+       int id=ITEM_getInt(it,ITEM_ID);
+       if(id<29100 || id>29103 || (id!=29103 && turn<id-29100)) continue;
++      if(turn<6 && id!=29103) {
++        const int first[]={15400,15404,15409};
++        if(!shrinePetOpen(p,first[id-29100])) continue;
++      }
+       total+=max(1,ITEM_getInt(it,ITEM_USEPILENUMS));
+       if(holder<0 || (holder==who && id<card)) { holder=who; card=id; }
+     }
+@@ -3073,7 +3547,7 @@
+        !NPC_Util_GetStrFromStrWithDelim(block,"GetPet",pool,sizeof pool)) continue;
+     if(!cardDraw(npc,p,pool,rule,result)) {
+       pointWindow(npc,p,28751,shrineBag(p)<0?"全队背包已满，未扣卡。":
+-        CHAR_findSurplusPetBox(questRecipient(p))<=0?"全队宠位已满，未扣卡。":"发奖失败，未扣卡。");
++        CHAR_findSurplusPetBox(questRecipient(p))<=0?"全队宠位已满，未扣卡。":"检查等级与石币余量，未扣卡。");
+       return;
+     }
+     NPC_ActionDoPileDelItem(holder,card,1);
+@@ -3103,6 +3577,7 @@
+   for (i = 1; getStringFromIndexWithDelim(pool, ",", i, token, sizeof(token)); i++) {
+     int id = atoi(token), bit = circuitBit(ENEMY_getEnemyTempNoFromId(id));
+     if (!bit) return FALSE;
++    if (!shrinePetOpen(player,id)) continue;
+     if (rand() % (++count) == 0) chosen = id;
+     if (!(seen & bit) && rand() % (++missing) == 0) fresh = id;
+   }
+@@ -3667,6 +4142,15 @@
+   ret = ENEMY_createPetFromEnemyIndex(talker, i);
+   if (!CHAR_CHECKINDEX(ret)) return FALSE;
+   questNotice(leader, talker, ret, 1);
++  // Remember actual quest grants even if a companion took the pet.
++  if(!shrine(meindex) && CHAR_getInt(leader,CHAR_TRANSMIGRATION)<6) {
++    for(int k=0;k<arraysizeof(prizes);k++) {
++      const ShrinePrize *r=&prizes[k];
++      if(r->group!=QUEST_PET || (r->id!=enemyid && !(r->pet==1042 && enemyid==2048))) continue;
++      if(r->pet==303 && !NPC_NowEventCheckFlg(leader,63)) continue;
++      CHAR_setInt(leader,CHAR_SHRINE_TASKS,CHAR_getInt(leader,CHAR_SHRINE_TASKS)|r->bit);
++    }
++  }
+ 
+   for (i = 0; i < CHAR_MAXPETHAVE; i++) {
+     if (CHAR_getCharPet(talker, i) == ret)

@@ -44,7 +44,7 @@ export function sources(s: Status, a: Action) {
     if (!m || m.field === 2) continue;
     const ok = a === 'mirror' ? isMirrorMagic(m) : a === 'revive' ? isReviveMagic(m) : a === 'cure' ? statusMagic(m)
       : a === 'ailment' ? [1,8].includes(m.target) && !!ailments[m.name.split('的精灵')[0]]
-      : a === 'magic' ? [9,10,11].includes(m.target)
+      : a === 'magic' ? !isReviveMagic(m) && [9,10,11].includes(m.target)
       : (a === 'heal' || a === 'group') && isHealMagic(m) && !isReviveMagic(m) && (a === 'group') === isWhole(m.target);
     if (ok) names.set('J'+m.name, m.name);
   }
