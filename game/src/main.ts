@@ -57,6 +57,7 @@ import { PERSONALITIES } from './companion/types.ts';
 import { ask } from './ui/windows.ts';
 import { noEnemy, noEnemyTip } from './ui/no_enemy.ts';
 import { VillageMarket } from './ui/market.ts';
+import { ShrineFX } from './ui/shrine.ts';
 import { crowd } from './ui/crowd.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -87,7 +88,7 @@ const openWins = new Set<string>();
 world.onSay = (t) => session.talk(t);
 world.canUnfreeze = () => inGame && !battle.active && !['dialog', 'shop', 'skillShop', 'trade'].some((k) => openWins.has(k));
 const markOpen = (k: string, open: boolean) => { if (open) openWins.add(k); else openWins.delete(k); hudBar?.setFieldVisible(openWins.size === 0); };
-dialog.onOpenChange = (open) => { markOpen('dialog', open); world.frozen = open; if (open) idle.onWindow('有人跟你说话 / 弹出了对话'); if (open) sound.play('open'); else { lastTalkNpc = null; world.navTalkTouch(); questUI?.refresh(true); eachCm((m) => m.onDialogClosed()); } };
+dialog.onOpenChange = (open) => { markOpen('dialog', open); world.frozen = open; if (open) idle.onWindow('有人跟你说话 / 弹出了对话'); if (open) sound.play('open'); else { shrine.closeDraw(); lastTalkNpc = null; world.navTalkTouch(); questUI?.refresh(true); eachCm((m) => m.onDialogClosed()); } };
 const chat = new ChatUI(document.body);
 function guideToSkills() {
   pendingAutoIdle = false;
@@ -191,6 +192,9 @@ let lastQuestFlags: [number[], number[]] | null = null;
 let questHabitats = 0;
 let companionUI: CompanionUI | null = null;
 const battle = new BattleUI(document.body);
+const shrine = new ShrineFX(kind => sound.play(kind),
+  () => !inGame || document.hidden || battle.active || dialog.isOpen || shop.isOpen || world.frozen);
+let shrineStage = '';
 battle.mapShot = () => world.mapShot();
 world.covered = () => battle.coversMap;
 battle.onSound = (k) => { if (k === 'battleStart') sound.battleStart(); else if (k === 'bgmFade') sound.stopBgm(); else sound.play(k); };
@@ -252,11 +256,14 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       chat.add(msg); showBottomLine(msg);
       if (k !== 'ok') sound.play('no');
     },
+    onShrine: pets => { if (inGame) shrine.sync(pets); },
     onWindow: (w) => {
+      shrine.closeDraw();
       lastWindowAt = performance.now(); lastTalkNpc = null;
       // 带路时找传送员说话，弹「要不要去」：替老板答是（只认带「是」按钮的窗，world.navTalk 走法 2）
       if (![263, 264, 266, 268].includes(w.seqno) && (w.buttons & BTN.YES) && world.navAutoYes()) { session.windowReply(w, BTN.YES, ''); return; }
       dialog.show(w);
+      if (w.seqno === 28751 && (session.status.player.transmigration ?? 6) < 6) shrine.draw(w.text);
     },
     onLearningPoints: gain => learningTip('你', gain),
     onSkillProgress: (name, level) => {
@@ -294,6 +301,12 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       if (k === 'I' || k === 'N' || k === 'K') questUI?.refresh();
       if (k === 'P') {
         const p = session.status.player;
+        if (inGame && p.level) {
+          const stage = p.transmigration + '/' + Math.floor(p.level / 50);
+          if ((p.transmigration ?? 0) >= 6) shrine.reset();
+          else if (stage !== shrineStage) questUI?.refresh(true);
+          shrineStage = stage;
+        }
         if (p.level) { if (!guideIn && p.name) { guideIn = true; guide.enter(p.name, p.level); } else guide.level(p.level); }
         questUI?.updateTracker();
       }
@@ -913,6 +926,8 @@ async function enterGame(charName: string, face = 0) {
   world.selfName = charName;
   session.status.face = face;
   mailWin?.setOwner(loggedUser, charName);   // 收到的信按账号+角色存在本机；服务端进游戏时就发名片表，所以要在登录前设好
+  shrine.reset();
+  shrineStage = '';
   await session.charLogin(charName);
   inGame = true;
   stopBackground?.();
@@ -1004,6 +1019,7 @@ const disconnectBox = $('disconnect');
  *  field.cpp disconnectServer）：背景音乐淡出，画面往下掉走（越掉越快），正中一个无标题小窗
  *  “与服务器切断连线 / 回到开头画面 / 确定”，点“确定”回到输账号密码的画面。原版没有自动重连。 */
 function onDisconnect() {
+  shrine.reset();
   travel.close();
   idle.stop('');
   market.close();

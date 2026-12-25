@@ -1,0 +1,52 @@
+--- a/server/gmsv/npc/npc_exchangeman.c
++++ b/server/gmsv/npc/npc_exchangeman.c
+@@ -568,5 +568,5 @@
+ 
+ // Only completed reward events qualify. Snapshot before rebirth can erase them.
+-void shrineRemember(int p) {
++static int shrineTaskFlags(int p) {
+   int flags=CHAR_getInt(p,CHAR_SHRINE_TASKS);
+   int history=CHAR_getInt(p,CHAR_QUEST_HABITATS);
+@@ -583,5 +583,25 @@
+     if(earned) flags|=r->bit;
+   }
+-  CHAR_setInt(p,CHAR_SHRINE_TASKS,flags);
++  return flags;
++}
++
++void shrineRemember(int p) {
++  CHAR_setInt(p,CHAR_SHRINE_TASKS,shrineTaskFlags(p));
++}
++
++// Read only. Each hex word holds the species number and its two pool bits.
++void shrineSnapshot(int p,char *out,size_t cap) {
++  int turn=CHAR_getInt(p,CHAR_TRANSMIGRATION);
++  if(turn>=6) return;
++  int lv=CHAR_getInt(p,CHAR_LV),flags=shrineTaskFlags(p);
++  size_t used=strlen(out),start=used;
++  for(int i=0;i<arraysizeof(prizes);i++) {
++    const ShrinePrize *r=&prizes[i];
++    if(!r->pet || !shrineOpen(turn,lv,r) || (r->bit && !(flags&r->bit))) continue;
++    int n=snprintf(out+used,cap-used,"%s%x",used==start?" z=":",",
++                   (unsigned)r->pet*4+(r->pool+1));
++    if(n<0 || (size_t)n>=cap-used) { out[start]=0; return; }
++    used+=n;
++  }
+ }
+ 
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -1163,5 +1163,5 @@
+   }
+   if (strcmp(messageeraseescape, "@quest") == 0) {
+-    char qbuf[384];
++    char qbuf[896];
+     int qi, qlen = snprintf(qbuf, sizeof(qbuf), "@QS e=");
+     for (qi = 0; qi < 8; qi++)
+@@ -1203,4 +1203,6 @@
+     }
+ #endif
++    extern void shrineSnapshot(int,char *,size_t);
++    shrineSnapshot(index,qbuf,sizeof qbuf);
+     CHAR_talkToCli(index, -1, qbuf, CHAR_COLORWHITE);
+     return;

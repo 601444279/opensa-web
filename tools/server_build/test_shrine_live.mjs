@@ -9,8 +9,9 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const root=process.env.SA_RUN_DIR+'/saac/char/';
 const id='s'+String(Date.now()).slice(-9),pwd=crypto.randomUUID().slice(0,10);
 let s,w,chat=[],f;
+let pool;
 async function open(){
- chat=[];w=null;s=new Session({onChat:c=>chat.push(c.text),onWindow:m=>{if(m.seqno>0)w=m}});
+ pool=undefined;chat=[];w=null;s=new Session({onShrine:p=>pool=p,onChat:c=>chat.push(c.text),onWindow:m=>{if(m.seqno>0)w=m}});
  await s.enter('ws://127.0.0.1:5275',id,pwd,id);await delay(480)
 }
 async function close(){s.close();await delay(1250)}
@@ -26,7 +27,16 @@ async function setup(trn,lv,check,item=29103,more={}){
  if(item===-1){for(let k=9;k<53;k++)a.splice(a.findIndex(v=>v.startsWith('pet0=')),0,'item'+k+'=id=1514');}
  else if(item)a.splice(a.findIndex(v=>v.startsWith('pet0=')),0,'item9=id='+item+'\\zupin=5')
  fs.writeFileSync(f,a.join('\\n'),'latin1');
- await open(); console.log('login',trn,lv,s.pos, s.status.items.filter(Boolean).map(x=>[x.name,x.pile]).slice(0,3))
+ await open();
+ s.requestQuestFlags();await delay(300);
+ if(trn===6) assert.equal(pool,undefined);
+ else {
+  assert(pool?.length && pool.every(n=>n%4!==0));
+  if(trn===1)assert.equal(pool.includes(902*4+1),lv>=50);
+  if(trn===0 && more.evt3===1)assert(pool.includes(194*4+3));
+  if(trn===5 && lv===100)assert.equal(pool.length,76);
+ }
+ console.log('login',trn,lv,s.pos, s.status.items.filter(Boolean).map(x=>[x.name,x.pile]).slice(0,3))
  for(let i of [0,1,2,3,4,5,6,7]){s.turn(i);await delay(160);s.talk("hi");await delay(320);if(w||chat.some(x=>x.includes('签到成功'))) {console.log('dir',i);break}}
  console.log('menu',w?.seqno,w?.text,chat.filter(x=>x.includes('签到')))
 }
@@ -48,6 +58,7 @@ try{
  await reply('3');assert.match(w.text,/极品/);await reply();await reply('4');assert.match(w.text,/换高级补给/);await reply('1');assert.match(w.text,/稀有|极品/);await reply();await reply('2');assert.match(w.text,/积分不足/);await close()
  assert.equal(+get('shrinecard'),0);assert.equal(+get('gamblenums'),180)
  await setup(0,30,false,29103);await reply('2');assert.match(w.text,/已抽/);await close()
+ await setup(5,100,false,0,{shrinetasks:2047});await close()
  await setup(6,120,false,29103);assert.match(w.text,/40%/);await reply('3');assert.match(w.text,/使用了1张/);await close()
  for(const [t,v] of [[0,60],[1,80],[2,80],[3,100],[4,100],[5,120],[6,80]]){
  await setup(t,99,true,0);assert(chat.some(x=>x.includes('获得'+v+'积分')));s.turn(0);await delay(250);s.talk("hi");await delay(320);assert(chat.some(x=>x.includes('今天已签到')));await close();assert.equal(+get('gamblenums'),200+v)}

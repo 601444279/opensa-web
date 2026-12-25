@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ShrineSeen, drawResult } from '../src/ui/shrine.ts';
+
+test('神社旧档静默，任务宠两池一次，升级、转生同时开放多只，后续快照不重复', () => {
+  const seen=new ShrineSeen();
+  const old=[4*4+2,741*4+1], tiger=194*4+3, horse=902*4+1, points=813*4+2;
+  assert.deepEqual(seen.update(old),[]);
+  assert.deepEqual(seen.update([...old,tiger]),[tiger]);
+  assert.deepEqual(seen.update([...old,tiger,horse,points]),[horse,points]);
+  assert.deepEqual(seen.update(old),[]);
+  assert.deepEqual(seen.update([points,tiger,horse,...old]),[]);
+  assert.deepEqual(new ShrineSeen().update([tiger]),[]);
+});
+test('神社只为已扣除的卡或积分播动画，保留实际品质、代收和部分十连结果',()=>{
+  for(const s of ['积分不足，本次需要200积分。','全队没有当前转数可用的来吉卡。','已抽0次，扣0积分，剩余200积分。全队背包已满。','积分 10/50/300']) assert.equal(drawResult(s),undefined);
+  assert.deepEqual(drawResult('【稀有】宠物 · 葛雷洛比 · 代收 队友\n小白使用了1张来吉卡（通用）。\n全队还可使用1张来吉卡。'),{card:true,rewards:[{name:'宠物 · 葛雷洛比',grade:1}]});
+  assert.deepEqual(drawResult('【极品】替身娃娃 Lv3\n已抽1次，扣20积分，剩余180积分。全队背包已满，剩余次数不扣分。'),{card:false,rewards:[{name:'替身娃娃 Lv3',grade:2}]});
+  assert.equal(drawResult('装备 · 手环\n'.repeat(10)+'已抽10次，扣200积分，剩余0积分。').rewards.length,10);
+});

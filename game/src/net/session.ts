@@ -58,6 +58,7 @@ export interface SessionEvents {
   onGameTime?: (seconds: number, canSet?: boolean) => void;
   onNoEnemy?: (enabled: boolean) => void;
   onExpRate?: (percent: number, accepted?: boolean) => void;
+  onShrine?: (pets: number[]) => void;
   onQuestFlags?: (end: number[], now: number[], habitats?: number, circuit?: Circuit) => void;
   onAction?: (ev: ActionEvent) => void;       // 某个对象做了动作（走路、转身等）
   onRemove?: (ids: string[]) => void;         // 对象离开视野
@@ -341,6 +342,7 @@ export class Session {
       if (rate) this.events.onExpRate?.(Number(rate[1]));
       const word = (k: string) => (unescapeStr(text).match(new RegExp(` ${k}=([0-9a-f,]+)`))?.[1] ?? '').split(',').map((h) => parseInt(h, 16) >>> 0);
       const habitats = unescapeStr(text).match(/ h=([0-9a-f]+)/)?.[1];
+      if (unescapeStr(text).includes(' z=')) this.events.onShrine?.(word('z'));
       const c = word('c');
       const circuit = c.length === 4 ? { rebirth: unescapeStr(text).includes(' b=') ? word('b')[0] : undefined, seen: c[0], pity: c[1], points: c[2], village: c[3], cardState: word('a')[0], dexAwards: word('d')[0] & 0xffff, dexSeen: this.dexSeen, daily: word('r')[0], gear: word('u')[0], circuitGear: word('j')[0], guildGear: word('k')[0], angel: word('m') } : undefined;
       this.dexSeen = undefined;
