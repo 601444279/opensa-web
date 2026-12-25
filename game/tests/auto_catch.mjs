@@ -228,7 +228,11 @@ test('低级宠和伙伴共同压血，合计限伤，睡眠、催眠回合和�
 
 const { CatchHistory, planCatch, parseBC } = await import('../src/ui/battle.ts');
 
+const defaultTurn = autoCatch.getTrans;
+test.afterEach(() => { autoCatch.getTrans = defaultTurn; });
+
 function encounter(rate, kind = 'dex') {
+  autoCatch.getTrans = () => 1;
   aiMode.set(true);
   autoCatch.set(true);
   autoCatch.clearTargets();
@@ -371,7 +375,7 @@ test('三维分转后，定向抓和点亮图鉴都服从新门槛', async () =>
   autoCatch.setCaughtCheck(() => false);
   autoCatch.setDex(true);
   try {
-    for (const [id, turn] of [[742,0],[969,1],[122,1],[766,2],[1117,2],[1065,2],[1052,3],[1055,3],[1096,3],[134,4]]) {
+    for (const [id, turn] of [[742,0],[969,0],[313,1],[35,5],[37,5],[38,6],[117,6],[120,6],[122,1],[766,2],[1117,2],[1065,2],[1052,3],[1055,3],[1096,3],[134,4]]) {
       const {name,gfx} = POKEDEX_PETS.find(p => p.no === id);
       for (let t = 0; t <= 6; t++) {
         autoCatch.getTrans = () => t;

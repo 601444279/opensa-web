@@ -389,7 +389,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
     id: 'lb63', title: '【波拉岛】救孙女·红暴巴朵兰恩（63 号）', level: 105,
     state: (c) => {
       if (c.end(63)) {
-        return { kind: 'done', reward: '宠物巴朵兰恩；龙王再给 2 个龙王的守护（埋炎之圣石用）' };
+        return { kind: 'done', reward: '巴朵兰恩（可提前领，新领需一转出战和骑乘）；龙王再给 2 个龙王的守护（埋炎之圣石用）' };
       }
       if (!c.now(63) && c.level < 80) return { kind: 'locked', step: { text: '80 级带不可思议的贝壳去波拉岛，找避难洞窟的老爷爷' } };
       const shell = shellNeed(c); if (shell) return { ...shell, kind: c.now(63) ? 'doing' : 'todo' };

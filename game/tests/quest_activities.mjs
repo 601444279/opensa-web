@@ -51,6 +51,7 @@ test('撤下自创装备战，保留魔王存档顺序和移除指定兑换任�
   assert.equal(state('gear-5',{gear:16}).kind,'locked');
   assert.equal(state('gear-5',{gear:16<<16}).kind,'todo');
   assert.ok(!QUESTS.some(q=>q.id==="gear-bank"));
+  assert.deepEqual(Object.values(HANDBOOK).flat().filter(t => t.checkin).map(t => t.title.split(' · ')[0]).sort(), ['每日签到', '神社积分抽奖']);
 });
 test('61～132层按分段、传入坐标和守卫位置追踪', () => {
   assert.equal(data.guards.length,72);

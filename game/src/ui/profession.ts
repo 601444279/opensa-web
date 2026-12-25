@@ -86,6 +86,10 @@ function skillGrid(box: HTMLElement, skills: ProSkill[], mp: number, battle: boo
     hit.type = 'button';
     hit.setAttribute('aria-label', k.name + (k.level >= 100 ? ' · 满级' : ''));
     if (k.level >= 100) hit.classList.add('pf-max');
+    if (plan?.blocked?.includes(k.id)) {
+      hit.classList.add('pf-blocked');
+      hit.setAttribute('aria-label', hit.getAttribute('aria-label') + ' · 日常禁用');
+    }
     if (plan?.enabled && practiceTarget(k) && k.level < 100) {
       hit.setAttribute('role', 'checkbox');
       hit.setAttribute('aria-checked', String(plan.ids.includes(k.id)));
@@ -124,6 +128,7 @@ export class ProfessionUI {
   private s: StatusStore;
   private win: SaWin | null = null;
   private tab = 1;
+  private editingBlocks = false;
   private viewed: StatusStore;
   /** 平时用技能（110） */
   onUse: (slot: number) => void = () => {};
@@ -154,6 +159,7 @@ export class ProfessionUI {
     this.onOpenChange(true);
   }
   private selectRole(status: StatusStore) {
+    this.editingBlocks = false;
     this.viewed = status;
     const first = status.proSkills.find(k => k && practiceTarget(k)) ?? status.proSkills.find(Boolean);
     this.tab = first ? Math.max(0, TAB_KIND.indexOf(first.kind)) : 1;
@@ -186,15 +192,33 @@ export class ProfessionUI {
     const count = st.proSkills.filter(k => k && practiceTarget(k) && k.level < 100 && plan.ids.includes(k.id)).length;
     const toggle = abs(el('button', 'pf-train noskin', (plan.enabled ? '☑' : '☐') + ' 练职业技能' + (plan.enabled ? ' · ' + count : '')), 12, 422, 139, 21);
     toggle.setAttribute('aria-pressed', String(plan.enabled));
-    toggle.onclick = () => { plan.enabled = !plan.enabled; save(); };
+    toggle.onclick = () => { this.editingBlocks = false; plan.enabled = !plan.enabled; save(); };
     w.box.append(toggle);
     txt(w.box, (st.player.name ?? '') + '  Lv.' + p.level, 16, 51, 230, '#ffd681');
-    txt(w.box, plan.enabled ? (count ? '日常职业攻击设为「自动选择」生效。' : '点选技能，供日常职业攻击自动选招。') : '开启练习后，可点选要练的战斗技能。', 14, 399, 250, '#ffe2a6');
+    const block = abs(el('button', 'pf-train noskin', this.editingBlocks ? '点技能禁用或恢复 · 点此完成' : '日常自动禁用 · ' + st.proSkills.filter(k => k && plan.blocked?.includes(k.id)).length + ' 招 ▸'), 14, 398, 250, 22);
+    block.setAttribute('aria-pressed', String(this.editingBlocks));
+    block.onclick = () => { this.editingBlocks = !this.editingBlocks; this.render(); };
+    w.box.append(block);
     txt(w.box, PROF_NAME[p.cls] ?? '', 76, 31, 120, FONT_PAL[1]);
     txt(w.box, String(p.point), 246, 31, 40, FONT_PAL[1]);
     tabs(w.box, this.tab, 0, (i) => { this.tab = i; this.onSe(217); this.render(); });
     skillGrid(w.box, pageSkills(st.proSkills, this.tab), st.player.mp ?? 0, false, (k) => {
+      if (this.editingBlocks) {
+        if (!k.use || (k.mp <= 0 && k.id !== 11)) { showBottomLine('只能禁用主动战斗技能。'); return; }
+        const blocked = plan.blocked ?? [];
+        if (blocked.includes(k.id)) plan.blocked = blocked.filter(id => id !== k.id);
+        else {
+          plan.blocked = [...blocked, k.id];
+          if (plan.ids.includes(k.id)) {
+            plan.ids = plan.ids.filter(id => id !== k.id);
+            if (!plan.ids.length) plan.enabled = false;
+          }
+        }
+        save();
+        return;
+      }
       if (plan.enabled) {
+        if (plan.blocked?.includes(k.id)) { showBottomLine('请先在「日常自动禁用」中恢复此技能。'); return; }
         if (k.level >= 100) { showBottomLine(k.name + '已满级。'); return; }
         if (!k.use) { showBottomLine('此技能不能在战斗中练习。'); return; }
         if (!practiceTarget(k)) {
@@ -211,7 +235,7 @@ export class ProfessionUI {
       if (k.use !== 0) { showBottomLine('这是战斗里用的技能。'); return; }
       if (!(k.mp !== 0 && (this.s.player.mp ?? 0) >= k.mp)) return;
       this.onUse(k.slot);
-    }, plan);
+    }, this.editingBlocks ? { ...plan, enabled: false } : plan);
     w.btn(26042, null, 219, 433, '关闭', '关闭职业技能窗。', () => { this.onSe(203); this.close(); });
   }
 

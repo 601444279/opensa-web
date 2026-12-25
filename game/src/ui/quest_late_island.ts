@@ -313,7 +313,7 @@ export const LATE_ISLAND_QUESTS: QuestDef[] = [
     state: (c) => {
       const yuki = at(200, 106, 1011, '夕姬');
       const door = at(817, 189, 513, '泪之海海底的洞窟入口');
-      const night = '夕姬只在晚上出来说话';
+      const night = '夕姬的灵魂封在石像里，晚上对着石像交谈';
       if (c.end(136)) return { kind: 'done', reward: '泪之石 ×5（用了能提升基本能力）' };
       if (!c.end(4)) return { kind: 'locked', step: { text: '先做完成人仪式' } };
       if (c.has('白星．男戒') && c.has('洛林的信')) return { kind: 'doing', step: { text: '晚上把男戒和信交给夕姬', where: yuki, tip: night } };
@@ -326,7 +326,7 @@ export const LATE_ISLAND_QUESTS: QuestDef[] = [
       if (c.has('克斯林首饰')) return { kind: 'doing', step: { text: '晚上把首饰拿给夕姬看', where: yuki, tip: night } };
       if (c.has('白星．女戒')) return { kind: 'doing', step: { text: '去泪之海海底的洞窟找洛林', where: c.floor === 8027 ? at(8027, 10, 7, '洛林') : door, tip: '泪之海海底从加鲁卡南岸 200(102,1021) 下去，往南一路都是 120~140 级的怪' } };
       if (c.level < 80) return { kind: 'locked', step: { text: '80 级以后晚上找夕姬' } };
-      return { kind: 'todo', step: { text: '晚上找加鲁卡南岸的夕姬', where: yuki, tip: night + '；后面要打 140 级的杰夫，先满级并准备转生强宠再做' } };
+      return { kind: 'todo', step: { text: '晚上与加鲁卡南岸的夕姬石像交谈', where: yuki, tip: night + '；后面要打 140 级的杰夫，先满级并准备转生强宠再做' } };
     },
   },
 ];

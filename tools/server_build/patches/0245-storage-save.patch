@@ -1,0 +1,19 @@
+--- a/server/gmsv/include/net.h
++++ b/server/gmsv/include/net.h
+@@ -11,5 +11,6 @@
+ #endif
+ 
+-#define LSGENWORKINGBUFFER SLICE_SIZE
++/* Match SAAC CHARDATASIZE for characters with 528 stored items. */
++#define LSGENWORKINGBUFFER (1024 * 1024)
+ 
+ // 登录状态 -> LoginStatus
+--- a/server/gmsv/net/net.c
++++ b/server/gmsv/net/net.c
+@@ -43,5 +43,5 @@
+ #endif
+ 
+-char rbmess[1024 * 256]; // 256KB
++char rbmess[LSGENWORKINGBUFFER];
+ 
+ typedef struct NetWatchState {

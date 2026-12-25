@@ -26,7 +26,7 @@ export function recoverMp(skills: (ProSkill | null)[] | undefined, items: (Item 
 }
 
 // 标记技能编号，换格和重新排序后依然跟着同一个技能。
-export interface Training { enabled: boolean; ids: number[] }
+export interface Training { enabled: boolean; ids: number[]; blocked?: number[] }
 
 // 按实际战斗效果选目标，不能只信 profession.txt 的 target（附体、破除结界等）。
 export function practiceTarget(k: ProSkill) {

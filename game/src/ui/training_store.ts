@@ -16,12 +16,16 @@ export function trainingFor(s: Pick<StatusStore, 'player' | 'prof' | 'proSkills'
       const ids = saved.ids.filter((id: number) => !s.proSkills.some(k => k?.id === id && k.level >= 100));
       if (ids.length === saved.ids.length) return saved;
       // 只有本次移除了最后一项才退出，刚打开还没勾选时保留开关。
-      const plan = { enabled: saved.enabled && ids.length > 0, ids };
+      const plan = { ...saved, enabled: saved.enabled && ids.length > 0, ids };
       saveTraining(s, plan);
       return plan;
     }
   } catch { /* 存储不可用时按普通模式战斗 */ }
   return { enabled: false, ids: [] };
+}
+export function autoSkills(s: Pick<StatusStore, 'player' | 'prof' | 'proSkills'>, plan = trainingFor(s)) {
+  const blocked = plan.blocked;
+  return blocked?.length ? s.proSkills.filter(k => k && !blocked.includes(k.id)) : s.proSkills;
 }
 export function saveTraining(s: Pick<StatusStore, 'player' | 'prof'>, plan: Training) {
   if (!s.player.name) return false;

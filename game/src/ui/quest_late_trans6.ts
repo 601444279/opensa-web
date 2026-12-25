@@ -150,11 +150,11 @@ export const LATE_TRANS6_QUESTS: QuestDef[] = [
   {
     id: 'lr188', title: '【瑞尔亚斯】十三精灵印（188 号）', level: 140,
     state: (c) => {
-      if (c.end(188)) return { kind: 'done', reward: '随机犬神御守（2964~2966）' };
+      if (c.end(188)) return { kind: 'done', reward: '妮提希思给健康手环，母亲给智慧手环' };
       const lock = prerequisiteLock(c, [184]); if (lock) return lock;
       const girl = at(7515, 11, 9, '妮提希思');
       if (!c.now(188)) return { kind: 'todo', step: { text: '妮提希思请求神奇力量', where: girl } };
-      if (c.count('精灵印') >= 13) return { kind: 'doing', step: { text: '十三种精灵印交给妮提希思或母亲', where: girl, tip: '须各有 20853~20865 一枚，同名数量无法确认种类，不确定时查看说明' } };
+      if (c.count('精灵印') >= 13) return { kind: 'doing', step: { text: '十三种精灵印交给妮提希思或母亲', where: girl, tip: '须各有 20853~20865 一枚。交妮提希思得健康手环（体力+40），交母亲（18,18）得智慧手环（气力+40），均魅力+5' } };
       if (c.has('慰灵香火')) return { kind: 'doing', step: { text: `祭拜现代波拉岛慰灵碑（精灵印 ${c.count('精灵印')}/13）`, where: at(5540, 227, 294, '慰灵碑（初始位置）'), tip: '每次收一根香火，按缺少的种类给精灵印；石碑会移动，坐标见攻略「六转相关」188 号' } };
       return { kind: 'doing', step: { text: '带神木、硬的皮、火焰草找五十年前的塔利姆换香火', where: at(500, 227, 294, '塔利姆（初始位置）'), tip: '每次各收一件，需反复换；塔利姆也会移动，坐标见攻略「六转相关」188 号' } };
     },

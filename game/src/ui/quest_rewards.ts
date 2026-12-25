@@ -19,7 +19,7 @@ export function questReward(id: string, trans: number, flags?: number) {
   }
   const all = rewards.get(id);
   if (!all) return;
-  const level = all[0].trans;
+  const level = Math.min(...all.map(p => p.trans));
   const pending = all.filter(p => !((flags ?? 0) & p.bit));
   const names = (pending.length ? pending : all).map(p => p.name).join('、');
   const progress = id === 'ljpot' && flags != null ? ` · 已开 ${all.length - pending.length}/3` : '';
@@ -28,6 +28,18 @@ export function questReward(id: string, trans: number, flags?: number) {
     : id === 'lj28' ? '交智慧的结晶后，回山寨地下五楼可反复抓齐五种 1 级人龙。'
     : id === 'ljpot' ? '装一点点解锁胖达利，一半解锁胖达多，很多解锁克利多斯。每次喂多洛加后交给火的使者，再到深红洞窟地下 1 楼（36,52）补抓。'
     : all.map(p => `${p.name} · ${p.text}`).join('\n');
+  if (all.some(p => p.trans !== level)) {
+    // 同一任务的补抓点共享完成记录，各自按转数开放。
+    const recorded = flags != null && !pending.length;
+    const open = flags != null && trans >= level;
+    const groups = [...new Set(all.map(p => p.trans))].sort((a, b) => a - b);
+    const label = groups.map(t => {
+      const pets = all.filter(p => p.trans === t).map(p => p.name).join('、');
+      return recorded && trans >= t ? '可抓 ' + pets : t + ' 转起可抓 ' + pets;
+    }).join(' · ');
+    return { style: recorded ? 'unlocked' : open ? 'ready' : 'later',
+      label: (recorded ? '已记录，无需重做 · ' : open ? (groups.includes(trans) ? '★ 本转可解锁 · ' : '★ 可补解锁 · ') : '补抓 · ') + label, detail };
+  }
   const when = `${level} 转起可抓`;
   if (flags == null) return { style: 'later', label: `补抓 · ${names}（${when}）`, detail };
   if (!pending.length) return { style: 'unlocked', label: trans >= level

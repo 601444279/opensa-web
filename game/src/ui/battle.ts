@@ -25,6 +25,7 @@ import { autoCatch, estimateCatch } from './auto_catch.ts';
 import { battleSpeed } from './battle_speed.ts';
 import { petCommand } from './pet_ai.ts';
 import { plans } from './tactics_book.ts';
+import { autoSkills } from './training_store.ts';
 import { battleKind, beginSupportTurn } from './battle_support.ts';
 import { chooseAction, type AiUnit } from './battle_ai.ts';
 import { aiSetting } from './ai_setting.ts';
@@ -1607,7 +1608,7 @@ export class BattleUI {
       actorName: this.s.player.name,
       tactic: playerOff || plan?.blocked ? undefined : tacticCommand(this.s, this.actorNo, this.units.values(), this.actorMp, !!plan, plan && !plan.helper ? this.catches : undefined),
       myNo: this.actorNo, units,
-      proSkills: this.s.proSkills, playerAtk: this.player.atk, petAtk: this.s.pets[pet]?.atk,
+      proSkills: battleKind.wild ? autoSkills(this.s) : this.s.proSkills, playerAtk: this.player.atk, petAtk: this.s.pets[pet]?.atk,
       playerMenuOff: playerOff, petMenuOff: !!(this.bpFlag & BP_PET_MENU_OFF),
       mp: this.actorMp, maxMp: this.player.maxMp ?? 100,
       items: this.s.items, magics: this.s.magics,

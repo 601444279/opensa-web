@@ -155,6 +155,10 @@ test('捕捉转数未达标只显示门槛，达标显示原难度', () => {
         assert.equal(w.catchTag(p, false).textContent, tag.textContent);
       }
       w.getTrans = () => required;
+      if ((p.deployTrans ?? 0) > required) {
+        assert.equal(w.catchTag(p, true).textContent, '新宠一转可出战、骑乘');
+        w.getTrans = () => p.deployTrans;
+      }
       assert.equal(w.catchTag(p, false), null);
       assert.equal(w.catchTag(p, true).textContent, p.get >= 5 ? '捕捉易' : p.get >= 0 ? '捕捉中' : '捕捉难', p.name);
     }

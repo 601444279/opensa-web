@@ -13,6 +13,7 @@ import { petCommand } from '../ui/pet_ai.ts';
 import { aiMode } from '../ui/ai_mode.ts';
 import { CatchHistory, planCatch, parseBC, type BattleUnit, type ManualActor } from '../ui/battle.ts';
 import { autoCatch } from '../ui/auto_catch.ts';
+import { autoSkills } from '../ui/training_store.ts';
 import { attackMagic, battleKind, beginSupportTurn, supportAction, sweepTarget } from '../ui/battle_support.ts';
 
 const BC_FLG_DEAD = 1 << 1;
@@ -202,13 +203,13 @@ export class CompanionBrain {
       if (!cmd) cmd = supportAction({ myNo: this.myNo, units: this.units.values(), mp: this.mp, magics: this.session.status.magics, items: this.session.status.items, healBelow: 0.4 })?.cmd ?? null;
       if (!cmd && !plan &&
           this.mp < (this.session.status.player.maxMp ?? 0) * aiSetting().limit[1] / 100) {
-        cmd = recoverMp(this.session.status.proSkills, this.session.status.items, me, this.mp, false, aiSetting().bloodMp) ?? null;
+        cmd = recoverMp(battleKind.wild ? autoSkills(this.session.status) : this.session.status.proSkills, this.session.status.items, me, this.mp, false, aiSetting().bloodMp) ?? null;
       }
       if (!cmd && plan?.helper?.no === this.myNo && !plan.hold && !plan.blocked) {
         cmd = `T|${X(plan.target.no)}|FIX`;
       }
       if (!cmd && lock && (me.hp <= me.maxHp * 0.4 || [4, 17, 18, 19].includes(this.session.status.items[2]?.type ?? -1))) cmd = 'G';
-      if (!cmd && !lock) cmd = attackMagic({ proSkills: this.session.status.proSkills, atk: this.session.status.player.atk, myNo: this.myNo, units: this.units.values(), mp: this.mp, magics: this.session.status.magics, pickEnemy: () => this.pickLowestEnemy() });
+      if (!cmd && !lock) cmd = attackMagic({ proSkills: battleKind.wild ? autoSkills(this.session.status) : this.session.status.proSkills, atk: this.session.status.player.atk, myNo: this.myNo, units: this.units.values(), mp: this.mp, magics: this.session.status.magics, pickEnemy: () => this.pickLowestEnemy() });
       if (!cmd) {
         const preferred = enemyFor(this.myNo);
         const enemy = lock ? preferred : sweepTarget(this.myNo, this.units.values(), this.session.status.player.atk ?? 0, preferred) ?? preferred;

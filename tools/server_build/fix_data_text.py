@@ -197,6 +197,31 @@ def fix_whole_files(data_dir: str) -> int:
     return n
 
 
+def fix_suit_codes(data_dir):
+    """按道具编号修复旧表的串套，保留装备属性和存档编号。"""
+    path = Path(data_dir) / 'itemset6.txt'
+    if not path.exists():
+        return 0
+    fixes = {i: (b'24', b'58') for i in range(2349, 2355)}  # 尖牙独立于巨石
+    fixes[2129] = (b'20', b'21')  # 青龙组的敏捷斧
+    for i in (19567, 19569):  # 战士盾、战士靴无套装
+        fixes[i] = (b'24', b'0')
+    lines = path.read_bytes().splitlines(keepends=True)
+    changed = 0
+    for i, line in enumerate(lines):
+        fields = line.split(b',')
+        if line.startswith(b'#') or len(fields) <= 35 or not fields[16].isdigit():
+            continue
+        fix = fixes.get(int(fields[16]))
+        if fix and fields[34] == fix[0]:
+            fields[34] = fix[1]
+            lines[i] = b','.join(fields)
+            changed += 1
+    if changed:
+        path.write_bytes(b''.join(lines))
+    return changed
+
+
 def restore_axe7(data_dir):
     """2.5 原表 3180～3185。石7+骨7 按 We Love SA，耐久沿用相邻等级。"""
     path = Path(data_dir) / 'itemset6.txt'
@@ -270,13 +295,14 @@ def pet_material_shops(data_dir):
 
 
 def configure_pet_recipes(data_dir):
-    """独立编号保留已穿戴的四件，旧宠装不参与加工。"""
+    """先借旧模板生成独立编号宠装，再从运行表移除旧合成宠装。"""
     path = Path(data_dir) / 'itemset6.txt'
     if not path.is_file():
         return 0
     recipes = pet_recipes()
     lines = path.read_bytes().split(b'\n')
     positions = {}
+    legacy = set()
     changed = 0
     for i, line in enumerate(lines):
         if line.startswith(b'#'):
@@ -286,10 +312,9 @@ def configure_pet_recipes(data_dir):
             continue
         iid = int(row[16])
         positions[iid] = i
-        if iid not in recipes and row[19] in (b'31', b'32', b'33', b'34', b'35', b'36', b'37') and row[83] == b'1':
-            row[83] = b'0'
-            lines[i] = b','.join(row)
-            changed += 1
+        if (3666 <= iid <= 4877 and row[19] in (b'31', b'32', b'33', b'34', b'35', b'36', b'37')
+                and row[0].startswith('合成'.encode('gbk'))):
+            legacy.add(i)
     for iid, (template, name, level, hp, atk, defense, quick, materials) in recipes.items():
         if template not in positions:
             continue
@@ -312,6 +337,9 @@ def configure_pet_recipes(data_dir):
         else:
             lines.insert(len(lines) - (lines[-1] == b''), line)
         changed += 1
+    if legacy:
+        lines = [line for i, line in enumerate(lines) if i not in legacy]
+        changed += len(legacy)
     if changed:
         path.write_bytes(b'\n'.join(lines))
     return changed
@@ -324,7 +352,7 @@ def fix_item_gaps(data_dir: str) -> int:
     want: dict[int, list] = {}
     for iid, bad, good in ITEM_GAPS:
         want.setdefault(iid, []).append((bad.encode('gbk'), good.encode('gbk')))
-    lines = open(path, 'rb').read().split(b'\n')
+    lines = Path(path).read_bytes().split(b'\n')
     n = 0
     for i, ln in enumerate(lines):
         if ln.startswith(b'#'):
@@ -342,7 +370,7 @@ def fix_item_gaps(data_dir: str) -> int:
             lines[i] = b','.join(c)
             n += 1
     if n:
-        open(path, 'wb').write(b'\n'.join(lines))
+        Path(path).write_bytes(b'\n'.join(lines))
     return n
 
 
@@ -578,6 +606,46 @@ def fix_guild_trials(data_dir):
             path.write_bytes(out)
 
 
+def fix_spirit_seal_rewards(data):
+    """巴哈 1571/3327，交给母女的奖励不同。29114、29115 是本服新编号。"""
+    folder = data / 'npc/my/ruieryasi'
+    if not folder.exists():
+        return
+    path = data / 'itemset6.txt'
+    raw = path.read_bytes()
+    rows = {c[16]: c for line in raw.splitlines() if not line.startswith(b'#')
+            and len(c := line.split(b',')) > 50}
+    additions = []
+    for npc, iid, name, stat, column in (
+        ('nitixisi', b'29114', '健康手环', '体力', 43),
+        ('mother', b'29115', '智慧手环', '气力', 45),
+    ):
+        row = rows[b'2594'].copy()  # 普通手环，无套装、精灵或附加效果
+        row[0] = row[1] = name.encode('gbk')
+        row[2] = f'{stat}+40 魅力+5'.encode('gbk')
+        row[16] = iid
+        row[column:column+2] = [b'40', b'40']
+        row[49:51] = [b'5', b'5']
+        row[78:82] = [b'0', b'0', b'1', b'1']  # 正常装备，重登保留
+        if iid not in rows:
+            additions.append(b','.join(row))
+        elif rows[iid] != row:
+            raise ValueError(f'十三精灵印奖励编号被占用 {iid}')
+        arg = folder / (npc + '.arg')
+        old = arg.read_bytes()
+        new = old.replace(b'GetRandItem:2964,2965,2966', b'GetItem:' + iid + b'*1')
+        if new != old:
+            arg.write_bytes(new)
+    if additions:
+        path.write_bytes(raw.rstrip(b'\r\n') + b'\n' + b'\n'.join(additions) + b'\n')
+    # 记录点 GetItem 是收取条件，按对白收修尼修尼的肉。
+    arg = folder / 'sp.arg'
+    old = arg.read_bytes()
+    new = old.replace(b'GetItem:20920*1', b'GetItem:2968*1')
+    if old != new:
+        arg.write_bytes(new)
+
+
 def main(data_dir: str) -> None:
     # 萨村饲育员。只追加镶宝石，服务端按技能表 Da 资格和原价校验。
     trainer = os.path.join(data_dir, 'npc/genout/psks_1003_18_13')
@@ -589,6 +657,7 @@ def main(data_dir: str) -> None:
             with open(trainer, 'wb') as f:
                 f.write(updated)
     fix_guild_trials(data_dir)
+    fix_spirit_seal_rewards(Path(data_dir))
     changed = 0
     by_file: dict[str, list] = {}
     for rel, key, new in FIXES:
@@ -628,6 +697,7 @@ def main(data_dir: str) -> None:
             open(event, 'wb').write(dialog)
             changed += 1
     changed += fix_item_gaps(data_dir)
+    changed += fix_suit_codes(data_dir)
     changed += restore_axe7(data_dir)
     changed += configure_pet_recipes(data_dir)
     changed += pet_material_shops(data_dir)

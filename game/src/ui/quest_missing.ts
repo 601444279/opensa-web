@@ -41,7 +41,7 @@ export const MISSING_QUESTS: QuestDef[] = [
       if (c.has('火难的戒指')) return dinosaurs(c, ['霍尔克', '克克洛斯'], '，换朵拉比斯');
       if (c.compHas('火难的戒指')) return itemNeed(c, '火难的戒指')!;
       const ready = ['火鸡', '奇宝'].every((n) => hasPet(c, n));
-      return { kind: ready ? 'doing' : 'todo', step: { text: ready ? '把火鸡、奇宝交卡坦拿证明' : '找卡坦了解第二轮，收集火鸡、奇宝', where: katan, tip: `${katanTip}再交霍尔克和克克洛斯可换朵拉比斯。材料克克洛斯也可以。` } };
+      return { kind: ready ? 'doing' : 'todo', step: { text: ready ? '把火鸡、奇宝交卡坦拿证明' : '找卡坦了解第二轮，收集火鸡、奇宝', where: katan, tip: `${katanTip}奇宝零转可抓来交任务，新抓需一转出战或骑乘。再交霍尔克和克克洛斯可换朵拉比斯。材料克克洛斯也可以。` } };
     },
   },
   // npc/giiru/event/sikkoku05：兑换只需 LV>0；正常入口需 80 级及四精灵任务。

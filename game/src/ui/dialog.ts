@@ -6,6 +6,8 @@
 //   - 宠物融合（windowtype 40，原版 serverWindowType9）：先点的是主体，再点 1~2 只客体；按"是"回 "主|客1|客2"（宠物格从 1 数，没选填 -1），
 //     服务端 char/enemy.c PETFUSION_getIndexForChar 照这个拆；
 //   - 关掉窗口相当于按"取消"。
+import { poolPage } from './item_pool.ts';
+import { setName } from './equipment_sets.ts';
 import { iconUrl } from './panels.ts';
 import type { Pet } from '../net/status.ts';
 import { petGrowth, gradeTip, gradeLabel, petBase, loadPetBase } from './petgrowth.ts';
@@ -32,8 +34,8 @@ export class DialogUI {
   special: (w: ServerWindow) => boolean = () => false;
   /** 选宠物窗口要列出身上的宠物：下标就是宠物格 */
   pets: () => (PetCard | null)[] = () => [];
-  shopRows: () => { idx: number; name: string; face?: number; pets: (PetCard | null)[] }[] =
-    () => [{ idx: 0, name: '主角', pets: this.pets() }];
+  shopRows: () => { idx: number; obj: number; name: string; face?: number; pets: (PetCard | null)[] }[] =
+    () => [{ idx: 0, obj: 0, name: '主角', pets: this.pets() }];
   private destination = -1;
 
   constructor(host: HTMLElement) {
@@ -85,8 +87,9 @@ export class DialogUI {
     this.windowReply = reply;
     const box = this.box;
     box.replaceChildren();
-    box.classList.remove('pet-dialog', 'pet-shop');
+    box.classList.remove('pet-dialog', 'pet-shop', 'item-pool');
     if (w.type === WIN.POOLMAIN) { this.showPool(w); return; }
+    this.poolRecipient = 0;
     if (w.type === WIN.PETFUSION) { this.showFusion(w); return; }
     const lines = w.text.split('\n');
     let start = -1;
@@ -327,7 +330,7 @@ export class DialogUI {
     this.talkLast = text;
     const box = this.box;
     box.replaceChildren();
-    box.classList.remove('pet-dialog', 'pet-shop');
+    box.classList.remove('pet-dialog', 'pet-shop', 'item-pool');
     const head = document.createElement('div');
     head.className = 'speaker';
     head.textContent = speaker;
@@ -353,45 +356,120 @@ export class DialogUI {
     if (!wasOpen) this.onOpenChange(true);
   }
 
-  /**
-   * 寄放店（12-16 老板：以前把服务端原文整串显示出来）。格式照服务端 npc/npc_poolitemshop.c：
-   *   寄放 "0|空格数|店名|提示|满了的话|确认的话|" + 每件 "名字|不能寄(1)|价钱|图号|说明|堆叠|道具格+1|"，点一件回 "道具格+1"；
-   *   领取 "1|店名|提示|包满的话|确认的话|" + 每件 "名字|0|等级|价值|图号|说明|堆叠|"，点第 i 件回 "i"（从 1 数）。回 "0" 是回到店的首页。
-   */
+  private depositPage = 0;
+  private poolRecipient = 0;
+
   private showPool(w: ServerWindow) {
-    const f = w.text.split('|');
-    const draw = f[0] === '1';
-    const head = draw ? 5 : 6;
     const box = this.box;
-    const add = (cls: string, text: string) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; box.appendChild(d); return d; };
-    add('speaker', f[draw ? 1 : 2] ?? '寄放店');
-    for (const l of (f[draw ? 2 : 3] ?? '').split('\n')) if (l) add('line', l);
-    if (!draw) add('line', `还能寄放 ${f[1] ?? '?'} 件。点一下就寄放。`);
-    else add('line', '点一下就取回身上。');
-    const list = document.createElement('div'); list.className = 'pool-list'; box.appendChild(list);
-    let n = 0;
-    for (let i = head; i + 6 < f.length; i += 7) {
-      n++;
-      const name = f[i], no = n;
-      const d = document.createElement('div'); d.className = 'line option';
-      const pile = Number(draw ? f[i + 6] : f[i + 5]) || 0;
-      d.textContent = `${name}${pile > 1 ? ` ×${pile}` : ''}`;
-      d.title = (draw ? f[i + 5] : f[i + 4]) ?? '';
-      if (!draw && f[i + 1] === '1') {
-        d.classList.remove('option'); d.classList.add('off');
-        d.textContent += '（不能寄放）';
-      } else {
-        if (!draw) { const c = document.createElement('small'); c.textContent = `　${f[i + 2]} 石币`; d.appendChild(c); }
-        const slot = draw ? String(no) : f[i + 6];
-        d.onclick = () => this.reply(0, slot);
+    box.classList.add('item-pool');
+    const render = (requested: number) => {
+      const { draw, remote, bag, total, size, page, pages, capacity, free, items } = poolPage(w.text, requested);
+      const verb = draw ? '领取' : '寄放';
+      box.innerHTML = `<div class="pool-head"><b class="sk-title-plain">${verb}道具</b>
+        <span>${draw ? '已寄放 ' + total + (capacity ? ' / ' + capacity : '') + ' 件' : '还能寄放 ' + free + ' 件'}</span></div>
+        <div class="pool-grid"></div>
+        <div class="pool-info"><b></b><div></div></div>
+        <div class="buttons"><button class="noskin sk-plain">上一页</button><span>${page + 1} / ${pages}</span><button class="noskin sk-plain">下一页</button>
+        <button class="noskin sk-plain" disabled>确认${verb}</button><button class="noskin sk-plain">返回</button></div>`;
+      const grid = box.querySelector<HTMLElement>('.pool-grid')!;
+      const title = box.querySelector<HTMLElement>('.pool-info b')!;
+      const detail = box.querySelector<HTMLElement>('.pool-info div')!;
+      const [prev, next, confirm, back] = box.querySelectorAll('button');
+      title.textContent = total ? '选择道具查看详情' : draw ? '还没有寄放道具' : '背包里没有道具';
+      detail.textContent = !draw && !free ? '寄放处已满，请先领取道具。' : '';
+      const rows = this.shopRows();
+      let owner = draw ? this.poolRecipient : bag;
+      const current = () => rows.find(row => row.obj === owner);
+      const target = document.createElement('span');
+      const faces = document.createElement('div');
+      const updateOwner = () => {
+        const row = current();
+        target.textContent = row ? (draw ? '领到 ' : '来自 ') + row.name : '请重新选择角色';
+        for (const button of faces.querySelectorAll('button')) {
+          const on = Number(button.value) === owner;
+          button.classList.toggle('on', on);
+          button.setAttribute('aria-pressed', String(on));
+        }
+      };
+      if (rows.length > 1 || owner) {
+        faces.className = 'pool-faces sk-members faces';
+        box.append(faces);
+        target.className = 'pool-target';
+        title.before(target);
+        for (const { obj, name, face } of rows) {
+          const button = document.createElement('button');
+          button.className = 'sk-member noskin';
+          button.value = String(obj);
+          button.title = draw ? '领取到' + name + '的背包' : '从' + name + '的背包寄放';
+          button.setAttribute('aria-label', button.title);
+          const img = new Image(), label = document.createElement('span');
+          img.alt = ''; label.textContent = name;
+          button.append(img, label);
+          const fallback = () => {
+            const b = document.createElement('b');
+            b.textContent = name.slice(0, 1);
+            img.replaceWith(b);
+          };
+          img.onerror = fallback;
+          if (face) void iconUrl(face).then(url => { if (url) img.src = url; else fallback(); }, fallback);
+          else fallback();
+          button.onclick = () => {
+            if (obj === owner) return;
+            if (!draw) return this.reply(0, '0@0:' + obj);
+            owner = this.poolRecipient = obj;
+            updateOwner();
+            confirm.disabled = !grid.querySelector('.selected');
+          };
+          faces.append(button);
+        }
+        updateOwner();
       }
-      list.appendChild(d);
-    }
-    if (!n) add('line', draw ? '这里没有你寄放的东西。' : '身上没有道具。');
-    const bar = document.createElement('div'); bar.className = 'buttons';
-    const back = document.createElement('button'); back.textContent = '返回'; back.onclick = () => this.reply(0, '0');
-    const close = document.createElement('button'); close.textContent = '关闭'; close.onclick = () => this.close();
-    bar.append(back, close); box.appendChild(bar);
+      const flip = (to: number) => remote ? this.reply(0, String(-to - 1)) : render(to);
+      prev.disabled = page === 0; next.disabled = page + 1 >= pages;
+      prev.onclick = () => flip(page - 1); next.onclick = () => flip(page + 1);
+      back.onclick = () => this.reply(0, '0');
+      for (let i = 0; i < size; i++) {
+        const item = items[i];
+        const cell = document.createElement('button');
+        cell.className = 'pool-slot noskin';
+        grid.append(cell);
+        if (!item) { cell.disabled = true; continue; }
+        const suit = setName(item.name);
+        const label = item.name + (item.qty > 1 ? ' ×' + item.qty : '');
+        const state = item.blocked ? '不能寄放' : draw ? '' : item.price + ' 石币';
+        cell.title = [label, suit, state, item.detail].filter(Boolean).join('　');
+        cell.setAttribute('aria-label', cell.title);
+        cell.classList.add('option');
+        cell.classList.toggle('blocked', item.blocked);
+        const img = new Image();
+        img.alt = item.name; cell.append(img);
+        void iconUrl(item.gfx).then(url => { if (url) img.src = url; });
+        if (item.qty > 1) {
+          const qty = document.createElement('small');
+          qty.textContent = '×' + item.qty; cell.append(qty);
+        }
+        cell.onclick = () => {
+          grid.querySelector('.selected')?.classList.remove('selected');
+          cell.classList.add('selected');
+          title.classList.toggle('set', !!suit);
+          title.textContent = [label, suit, state].filter(Boolean).join('　');
+          detail.textContent = item.detail;
+          confirm.disabled = !current() || item.blocked || (!draw && !free);
+          confirm.onclick = () => {
+            const selected = current();
+            if (!selected || !this.shopRows().some(row => row.obj === owner && row.name === selected.name)) {
+              detail.textContent = '队伍已变化，请返回重新选择。';
+              confirm.disabled = true;
+              return;
+            }
+            this.reply(0, owner ? item.slot + ':' + owner : item.slot);
+            if (!draw) this.depositPage = page;
+          };
+        };
+      }
+    };
+    render(this.depositPage);
+    this.depositPage = 0;
     box.hidden = false;
     this.onOpenChange(true);
   }
@@ -462,6 +540,7 @@ export class DialogUI {
       if (this.talkSpeaker !== null) this.close();
       return;
     }
+    if (w.type === WIN.POOLMAIN && select === BTN.CANCEL) return this.close();
     const reply = this.windowReply ?? this.onReply;
     this.close();
     reply(w, select, data);

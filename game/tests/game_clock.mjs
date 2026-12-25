@@ -6,7 +6,7 @@ globalThis.window = {};
 globalThis.location = { port: '5180' };
 const { Hud } = await import('../src/ui/hud.ts');
 
-test('任务回包校准昼夜钟，跨过查拉的出现和离开时间，下一轮继续走', t => {
+test('任务回包校准昼夜钟，与夕姬任务的服务端夜间起止时间一致，下一轮继续走', t => {
   let now = 1800000000000;
   t.mock.method(Date, 'now', () => now);
   const hud = Object.create(Hud.prototype);
@@ -19,7 +19,7 @@ test('任务回包校准昼夜钟，跨过查拉的出现和离开时间，下�
   const moon = ['/api/ui/26119.png', '/api/ui/26120.png'];
   session.onTalk(-1, 'P|@QS e=0 n=0 x=100 t=1582', 0);
   assert.deepEqual(clock(), sun);
-  for (const [second, image] of [[1583, moon], [3701, moon], [3702, sun], [5400, sun], [6983, moon]]) {
+  for (const [second, image] of [[1583, sun], [1587, sun], [1588, moon], [3696, moon], [3697, sun], [3701, sun], [5400, sun], [6988, moon]]) {
     now = 1800000000000 + (second - 1582) * 1000;
     hud.drawClock();
     assert.deepEqual(clock(), image);

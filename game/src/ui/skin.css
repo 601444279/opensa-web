@@ -202,7 +202,83 @@ html.skin body #dialog {
 }
 html.skin body #dialog .speaker { color: var(--gold); font-weight: 700; margin-bottom: calc(var(--u) * 3); }
 html.skin body #dialog .line { color: var(--txt); min-height: 1.4em; }
-/* 寄放店列表（dialog.ts showPool）：太长时滚动，不能寄放的灰掉 */
+/* 道具寄放和领取共用原版背包石托。 */
+html.skin body #dialog.item-pool {
+  width: min(96vw, 98vh, 1380px); max-height: 96vh; bottom: 2vh; padding: clamp(6px, 1.5vh, 18px);
+  font-size: clamp(14px, 2vh, 20px); line-height: 1.35;
+}
+#dialog.item-pool .pool-head, html.skin body #dialog.item-pool .buttons {
+  display: flex; align-items: center; justify-content: space-between; gap: 5px; color: var(--gold);
+}
+html.skin body #dialog.item-pool .sk-title-plain { margin: 0; min-height: 30px; line-height: max(30px, calc(24 * var(--u))); }
+#dialog .pool-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; margin-block: 8px; }
+html.skin body #dialog.item-pool .pool-slot {
+  position: relative; isolation: isolate; display: grid; place-items: center; box-sizing: border-box;
+  min-width: 0; aspect-ratio: 1.18; padding: 0; border: 1px solid #aa88564a; border-radius: 1px;
+  background: #2a1f1685; box-shadow: none; color: var(--txt); font: inherit;
+}
+#dialog .pool-slot::before {
+  content: ''; position: absolute; z-index: -1; width: 88%; aspect-ratio: 48 / 38;
+  background: url(/api/ui/26455.png) 11.67% 45.26% / 635.42% 1210.53% no-repeat;
+  clip-path: polygon(49% 0, 64% 3%, 100% 48%, 98% 60%, 59% 100%, 41% 100%, 0 57%, 1% 44%, 37% 3%);
+}
+#dialog .pool-slot img { position: absolute; width: 87%; height: 89%; object-fit: contain; }
+#dialog .pool-slot small { position: absolute; right: 3px; bottom: 1px; color: white; text-shadow: 1px 1px 2px black, -1px -1px 2px black; }
+#dialog .pool-slot.blocked img { filter: grayscale(1); opacity: .45; }
+#dialog .pool-slot.blocked::after { content: '禁'; position: absolute; right: 3px; top: 0; color: #ffab88; }
+#dialog .pool-slot:disabled { opacity: .55; cursor: default; }
+#dialog .pool-slot:hover:enabled { filter: brightness(1.23); }
+#dialog .pool-slot.selected { outline: 2px solid #58f052; outline-offset: -2px; }
+#dialog .pool-info { min-height: 2.7em; padding: 5px 8px; background: #1c140da6; }
+#dialog .pool-info b { color: var(--gold); }
+#dialog .pool-info b.set { color: #70ff58; }
+html.skin body #dialog.item-pool .buttons {
+  display: grid; grid-template-columns: 1fr auto 1fr 1.25fr .85fr; gap: clamp(3px, 1vw, 16px);
+  margin-top: 8px; text-align: center; white-space: nowrap; --u: clamp(1px, .16vw, 2.5px);
+}
+html.skin body #dialog.item-pool .buttons button {
+  min-width: 0; min-height: clamp(32px, 5vh, 62px); padding: 0 !important;
+  font-family: inherit; font-size: clamp(12px, min(3.6vw, 2.4vh), 26px); font-weight: 800;
+}
+@media (max-width: 560px) {
+  #dialog .pool-grid { gap: 2px; }
+  html.skin body #dialog.item-pool .buttons { font-size: 12px; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  html.skin body #dialog.item-pool { width: min(95vw, 99vh); font-size: 13px; }
+  #dialog .pool-grid { margin-block: 4px; gap: 2px; }
+  html.skin body #dialog.item-pool .pool-slot { aspect-ratio: 1.34; }
+}
+/* 和道具窗复用圆形队员栏。右侧给头像和选中箭头留出窗口外的空间。 */
+html.skin body #dialog.item-pool:has(.pool-faces) {
+  --face-unit: clamp(.86px, min(.23vh, .28vw), 2.5px);
+  --rail: calc(58 * var(--face-unit) + 10px);
+  max-width: calc(100vw - var(--rail) - 12px);
+  left: calc(50% - var(--rail) / 2);
+  overflow: visible;
+}
+html.skin body #dialog.item-pool .pool-faces {
+  --u: var(--face-unit); position: absolute; top: 4%; left: calc(100% + 20px);
+  transform: none; flex-direction: column;
+}
+html.skin body #dialog.item-pool .pool-faces button.sk-member {
+  padding: 0; background: none; box-shadow: none; border: none; line-height: 1.1;
+}
+html.skin body #dialog.item-pool .pool-faces button.sk-member span {
+  flex: none; font-size: clamp(11px, calc(9 * var(--u)), 20px); max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+}
+#dialog .pool-target { float: right; color: var(--gold); margin-left: 6px; }
+#dialog.item-pool:has(.pool-faces) .pool-info { max-height: 4.05em; overflow-y: auto; }
+@media (max-width: 480px) {
+  html.skin body #dialog.item-pool:has(.pool-faces) { padding: 4px; font-size: 12px; }
+  html.skin body #dialog.item-pool .pool-faces { left: calc(100% + 13px); }
+  html.skin body #dialog.item-pool:has(.pool-faces) .buttons { gap: 2px; --u: .75px; }
+}
+@media (max-width: 360px) {
+  html.skin body #dialog.item-pool:has(.pool-faces) .buttons button { font-size: 11px; border-width: 3px !important; }
+  html.skin body #dialog.item-pool:has(.pool-faces) .buttons { font-size: 10px; }
+}
+/* 宠物融合列表 */
 html.skin body #dialog .pool-list { max-height: 50vh; overflow-y: auto; margin: calc(var(--u) * 4) 0; }
 html.skin body #dialog .line.off { opacity: .45; }
 html.skin body #dialog .option { color: #FFF27A; padding: calc(var(--u) * 1) calc(var(--u) * 4) calc(var(--u) * 1) 1.2em; border-radius: 2px; }
@@ -760,6 +836,10 @@ html.skin body .fm-win > .sk-win.fm-frame { padding: 0; }
   text-shadow: 1px 1px 0 #000, 0 0 2px rgba(0,0,0,.6); }
 .pf-win .sv.pre { white-space: pre; }
 .pf-hit, .pf-tabhit, .pf-row { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; min-width: 0; cursor: pointer; }
+.pf-hit.pf-blocked::before {
+  content: '禁'; position: absolute; bottom: 0; right: 0; color: #ffe2ae; background: #872a18;
+  font: bold calc(var(--u) * 13)/1.15 sans-serif; padding: 0 .1em;
+}
 .pf-hit.pf-max::after {
   content: '满'; position: absolute; top: 0; left: 0; color: #ffdf52; background: #342319;
   font: bold calc(var(--u) * 13)/1.15 sans-serif; padding: 0 .1em; text-shadow: 1px 1px #000;
