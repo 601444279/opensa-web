@@ -40,6 +40,17 @@ class NumericClaimsTest(unittest.TestCase):
             self.assertEqual([item[k][3] for k in (12731,12792,12884)],['毒  turn 5 成 60','体50','体20'])
             for k in range(13103,13109):
                 self.assertEqual(item[k][10],'ITEM_useRecovery')
+            self.assertEqual(len(numeric_claims._PET_MEMOS), 16)
+            for k, (arg, _, memo) in numeric_claims._PET_MEMOS.items():
+                self.assertEqual((pet[k][3],pet[k][1]), (arg,memo))
+                self.assertLess(len(memo.encode('gbk')),128)
+            for k in range(21151,21157):
+                self.assertEqual(item[k][21],'2')
+                self.assertEqual(item[k][3],'气30体200' if k<21153 else '气20体160')
+            self.assertIn('20点',item[1625][2])
+            self.assertIn('伤+5',item[20243][2])
+            self.assertIn('武器',item[20244][2])
+            self.assertEqual(magic[329][3], 'PETSKILL_Regret;666')
             magic[255][3]='吸  turn 7'
             numeric_claims.magic(magic)
             self.assertEqual(magic[255][3],'吸  turn 7')
