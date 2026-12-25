@@ -37,7 +37,7 @@ try {
       buyer:()=>null, sel:{name:'石', price:5, count:25}
     });
     store.renderSkin();
-    for (const b of box.querySelectorAll('button')) {b.style.width='32px';b.style.height='28px';}
+    for (const b of box.querySelectorAll('button')) {b.style.minWidth='32px';b.style.minHeight='28px';}
   };
   window.ready = true;
 } catch(e) {window.failure = String(e.stack || e)}
