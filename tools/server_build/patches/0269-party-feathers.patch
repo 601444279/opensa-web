@@ -1,0 +1,18 @@
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -980,5 +980,15 @@
+   if (item->data[ITEM_CANBEPILE] == 0) {
+     item->data[ITEM_USEPILENUMS] = 1;
+   }
++  // Old feathers can carry both the solo flag and the solo description.
++  int feather = item->data[ITEM_ID];
++  if (((feather >= 13061 && feather <= 13073) ||
++       (feather >= 13088 && feather <= 13092)) && ITEM_CHECKITEMTABLE(feather)) {
++    strncpysafe(item->string[ITEM_ARGUMENT].string,
++               sizeof(item->string[ITEM_ARGUMENT].string), ITEMTBL_getChar(feather, ITEM_ARGUMENT));
++    strncpysafe(item->string[ITEM_EFFECTSTRING].string,
++               sizeof(item->string[ITEM_EFFECTSTRING].string),
++               ITEMTBL_getChar(feather, ITEM_EFFECTSTRING));
++  }
+   return TRUE;
+ }

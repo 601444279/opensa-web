@@ -197,6 +197,27 @@ def fix_whole_files(data_dir: str) -> int:
     return n
 
 
+def enable_party_feathers(data_dir):
+    path = Path(data_dir) / 'itemset6.txt'
+    if not path.exists():
+        return 0
+    lines = path.read_bytes().splitlines(keepends=True)
+    changed = 0
+    for i, line in enumerate(lines):
+        if not line.startswith('精灵的羽毛,'.encode('gbk')):
+            continue
+        fields = line.split(b',')
+        if fields[10] != b'ITEM_useWarp' or not fields[3].startswith(b'0 '):
+            continue
+        fields[3] = b'1' + fields[3][1:]
+        fields[2] = fields[2].replace('单人'.encode('gbk'), '全体'.encode('gbk'))
+        lines[i] = b','.join(fields)
+        changed += 1
+    if changed:
+        path.write_bytes(b''.join(lines))
+    return changed
+
+
 def fix_suit_codes(data_dir):
     """按道具编号修复旧表的串套，保留装备属性和存档编号。"""
     path = Path(data_dir) / 'itemset6.txt'
@@ -697,6 +718,7 @@ def main(data_dir: str) -> None:
             open(event, 'wb').write(dialog)
             changed += 1
     changed += fix_item_gaps(data_dir)
+    changed += enable_party_feathers(data_dir)
     changed += fix_suit_codes(data_dir)
     changed += restore_axe7(data_dir)
     changed += configure_pet_recipes(data_dir)
