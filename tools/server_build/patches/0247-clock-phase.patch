@@ -1,0 +1,26 @@
+--- a/server/gmsv/handletime.c
++++ b/server/gmsv/handletime.c
+@@ -12,8 +12,13 @@
+ 
+ static long era = (long)912766409 + 5400;
+ 
++static int dayPhase(long elapsed) {
++  int phase = elapsed % LSTIME_SECONDS_PER_DAY;
++  return phase < 0 ? phase + LSTIME_SECONDS_PER_DAY : phase;
++}
++
+ int gameDaySeconds(void) {
+-  return (NowTime.tv_sec - era) % LSTIME_SECONDS_PER_DAY;
++  return dayPhase(NowTime.tv_sec - era);
+ }
+ 
+ void setGameNight(int night) {
+@@ -51,7 +56,7 @@
+   lsdays = lsseconds / LSTIME_SECONDS_PER_DAY;
+   lstime->day = lsdays % LSTIME_DAYS_PER_YEAR;
+ 
+-  lstime->hour = (int)(lsseconds % LSTIME_SECONDS_PER_DAY) *
++  lstime->hour = dayPhase(lsseconds) *
+                  LSTIME_HOURS_PER_DAY / LSTIME_SECONDS_PER_DAY;
+ 
+   return;
