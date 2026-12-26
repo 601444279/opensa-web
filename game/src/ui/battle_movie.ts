@@ -606,7 +606,12 @@ export class Stage {
     for (;;) {
       const tag = c.command();
       if (!tag) { this.finishLine(); return; }
-      if (tag !== 'BK' && tag !== 'BX') { const save = c.i; this.hooks.other(tag, tag === 'BJ' && c.peek(1) === 'iBC614E' ? c.until('12345678') : tag === 'B$' ? c.until('5711438') : c.chunk()); c.i = save; }   // 写战斗记录（攻击魔法里的数可能长得像指令名，按位置读到收尾）
+      if (tag !== 'BK' && tag !== 'BX') {
+        const save = c.i;
+        const body = tag === 'BJ' && c.peek(1) === 'iBC614E' ? c.until('12345678') : tag === 'B$' ? c.until('5711438') : tag === 'BD' ? this.bdChunk(c) : c.chunk();
+        this.hooks.other(tag, body);
+        c.i = save;
+      }   // 写战斗记录（攻击魔法和 BD 里的裸十六进制数可能长得像指令名，按位置读）
       if (tag === 'Bz') { c.chunk(); continue; }   // 施放名称和下一条动作同帧显示，不增加动画等待
       if (tag === 'Bh' || tag === 'Bp') {
         if (!this.startAttack(c)) continue;
@@ -888,13 +893,24 @@ export class Stage {
     return true;
   }
 
+  /** 按位置取一条 BD 的参数段：r目标|种类|方向|数值|[p骑宠]|[m气]，避免数值 0xBA~0xBF 被误认成指令名截断 */
+  private bdChunk(c: Cmd): string[] {
+    const out: string[] = [];
+    for (let k = 0; k < 4 && !c.done; k++) out.push(c.raw());
+    if (c.next('p')) out.push(c.raw());
+    if (c.next('m')) out.push(c.raw());
+    return out;
+  }
+
   /** BD|r目标|种类(0 血 1 气)|方向(0 减 1 加)|d数值|p骑宠：原版 master case ATT_DAMAGE。紧接着同种类同方向的 BD 一起冒数字 */
   private damage(a: Actor, c: Cmd): boolean {
     const kind = c.num(), up = c.num();
     a.vct = 79; a.stimer = 0;
     this.begin(a, 1);
     for (let t = a; ;) {
-      t.damage = c.num(); t.petDamage = c.next('p') ? c.num() : 0;
+      const dmg = c.word();
+      t.damage = Number.isNaN(dmg) ? 0 : dmg;
+      t.petDamage = c.next('p') ? c.num() : 0;
       if (kind === 0 && up === 0) {         // 扣血：红字、受伤火花、受伤动作，停 60 拍；扣死了接着倒下
         this.damageHp(t, t.damage, t.petDamage);
       } else if (kind === 0 && up === 1) {  // 回血：绿字，音效 102
@@ -925,7 +941,7 @@ export class Stage {
         const s0 = c.i;
         const n = this.actors.get(c.num());
         if (n && c.num() === kind && c.num() === up) {
-          const s2 = c.i; c.i = s0; this.hooks.other('BD', c.chunk()); c.i = s2;
+          const s2 = c.i; c.i = s0; this.hooks.other('BD', this.bdChunk(c)); c.i = s2;
           t = n; continue;
         }
       }

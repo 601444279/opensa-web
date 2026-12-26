@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setInfo, hasSet } from '../src/ui/equipment_sets.ts';
+import { setInfo, hasSet, itemProfession, itemLabel, setName } from '../src/ui/equipment_sets.ts';
 import sets from '../src/data/equipment_sets.json' with { type: 'json' };
 
 const gear = (...names) => names.map(name => name ? { name } : null);
@@ -31,7 +31,7 @@ test('每个有属性的套装都能通过任一部件查看全部有效加成',
     assert.ok(gfx > 0);
     if (!hasSet(name)) continue;
     const info = setInfo(name, []);
-    assert.ok(info.parts.every(p => !('bonus' in p)));
+    assert.ok(info.parts.every(p => typeof p.bonus === 'string' && p.bonusActive === false));
     assert.equal(info.bonuses.length, new Set(parts.map(p => p.code).filter(Boolean)).size);
     assert.ok(info.bonuses.every(p => p.text));
   }
@@ -54,7 +54,7 @@ test('尖牙与巨石不能混穿凑数，战士盾和战士靴不属于巨石',
   for (const [name, count, defense] of [['尖牙', 6, 30], ['巨石', 8, 10]]) {
     const armor = name + '之铠', boots = name + '之靴', belt = name + '腰带';
     const info = setInfo(boots, gear(armor, boots, belt));
-    assert.equal(info.title, name + '套装');
+    assert.equal(info.title, name + '套装（白狼勇士专属）');
     assert.equal(info.parts.length, count);
     assert.ok(info.parts.every(p => p.part.startsWith(name)));
     assert.deepEqual(info.bonuses, [{text: '防御+' + defense, active: true}]);
@@ -78,4 +78,23 @@ test('魔魂套装区分穿戴、背包与未获得，穿卸时更新件数和�
   assert.equal(view().status, '已生效');
   items[9] = items[2]; items[2] = null;
   assert.equal(view().status, '还差 1 件');
+});
+
+test('有职业限制的装备与套装显示所属职业，无限制不显示', () => {
+  assert.equal(itemProfession('尖牙石盾'), '白狼勇士');
+  assert.equal(itemLabel('尖牙石盾'), '尖牙石盾（白狼勇士专属）');
+  assert.equal(setName('尖牙石盾'), '尖牙套装（白狼勇士专属）');
+  assert.equal(itemLabel('枯骨之杖'), '枯骨之杖（暗灵法师专属）');
+  assert.equal(setName('枯骨之杖'), '枯骨套装（暗灵法师专属）');
+  assert.equal(itemLabel('龙鳞战弓'), '龙鳞战弓（追猎者专属）');
+  assert.equal(setName('龙鳞战弓'), '龙鳞套装（追猎者专属）');
+  // 非套装职业装备同样显示所属职业
+  assert.equal(itemLabel('天狼巨斧'), '天狼巨斧（白狼勇士专属）');
+  assert.equal(itemLabel('梦魔之杖'), '梦魔之杖（暗灵法师专属）');
+  assert.equal(itemLabel('青藤炎弓'), '青藤炎弓（追猎者专属）');
+  // 无职业限制的装备与套装不加职业后缀
+  assert.equal(itemProfession('盖洛亚兜'), '');
+  assert.equal(itemLabel('盖洛亚兜'), '盖洛亚兜');
+  assert.equal(setName('盖洛亚兜'), '盖洛亚套装');
+  assert.equal(itemLabel('普通木棒'), '普通木棒');
 });

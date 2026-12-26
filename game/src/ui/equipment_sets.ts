@@ -1,5 +1,13 @@
 import sets from '../data/equipment_sets.json' with { type: 'json' };
+import professions from '../data/equipment_professions.json' with { type: 'json' };
 import { EQUIP_SLOTS } from '../net/status.ts';
+
+const PROF_LABELS: Record<string, string> = { '1': '白狼勇士', '2': '暗灵法师', '3': '追猎者' };
+const byProfession = new Map<string, string>();
+for (const [id, names] of Object.entries(professions)) {
+  const label = PROF_LABELS[id];
+  if (label) for (const name of names) byProfession.set(name, label);
+}
 
 // itemset6 的套装装备在道具包中以唯一显示名传输。空值只计件数。
 type Suit = typeof sets[number];
@@ -7,9 +15,18 @@ const byPart = new Map<string, Suit>();
 for (const suit of sets) {
   for (const part of suit.parts) byPart.set(part.name, suit);
 }
+export function itemProfession(name: string) {
+  return byProfession.get(name) ?? '';
+}
+export function itemLabel(name: string) {
+  const prof = itemProfession(name);
+  return prof ? `${name}（${prof}专属）` : name;
+}
 export function setName(name: string) {
   const suit = byPart.get(name);
-  return suit ? suit.name + '套装' : '';
+  if (!suit) return '';
+  const prof = itemProfession(name) || suit.parts.map(p => itemProfession(p.name)).find(Boolean) || '';
+  return suit.name + '套装' + (prof ? `（${prof}专属）` : '');
 }
 export function hasSet(name: string) {
   const suit = byPart.get(name);
@@ -29,7 +46,7 @@ function effect(code: string) {
   return labels[key] ?? '';
 }
 
-// 与 ITEM_CheckSuitEquip 一致，每套满三件独立生效，同属性取最后一件。
+// 与 ITEM_CheckSuitEquip 一致：每套凑满三件即独立生效，同套内同属性取最后一件。
 export function setInfo(name: string, items: readonly ({ name: string } | null)[]) {
   const suit = byPart.get(name);
   if (!suit || !hasSet(name)) return;
@@ -38,13 +55,25 @@ export function setInfo(name: string, items: readonly ({ name: string } | null)[
   const required = 3;
   const count = codes.filter(s => s === suit).length;
   const active = new Map<string, string>();
+  const activeOwner = new Map<string, string>();
   if (count >= required) for (const n of worn) {
     const code = suit.parts.find(p => p.name === n)?.code;
-    if (code) active.set(code.split(':')[0], code);
+    if (code) {
+      const key = code.split(':')[0];
+      active.set(key, code);
+      activeOwner.set(key, n);
+    }
   }
-  const parts = suit.parts.map(({ name: part, gfx }) => ({
-    part, gfx, equipped: worn.includes(part), owned: items.some(i => i?.name === part),
-  }));
+  const parts = suit.parts.map(({ name: part, gfx, code }) => {
+    const key = code ? code.split(':')[0] : '';
+    return {
+      part, gfx,
+      equipped: worn.includes(part),
+      owned: items.some(i => i?.name === part),
+      bonus: code ? effect(code) : '',
+      bonusActive: !!key && activeOwner.get(key) === part,
+    };
+  });
   const bonuses = [...new Set(suit.parts.map(p => p.code).filter(Boolean))].map(code => ({
     text: effect(code), active: active.get(code.split(':')[0]) === code,
   }));

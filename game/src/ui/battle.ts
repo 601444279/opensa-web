@@ -1501,6 +1501,7 @@ export class BattleUI {
           if (mp) changes.push(`气力 ${mp > 0 ? '+' : ''}${mp}`);
           this.log(`${this.name(tgt)} ${changes.join('，')}`);
         }
+        i += 4;
         continue;
       }
       // 换宠物：BS|s主人|f0 收回；BS|s主人|f1|g造型|l等级|h血|名字|m最大血 派出

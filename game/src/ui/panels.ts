@@ -1,7 +1,7 @@
 import { petElements } from './pet_elements.ts';
 import { openCraft, skillNames, type Skill } from './craft.ts';
 import { isAppraisalBook, isRefineBook, learners } from './refine.ts';
-import { hasSet, setInfo } from './equipment_sets.ts';
+import { hasSet, itemLabel, setInfo } from './equipment_sets.ts';
 // 状态条、道具栏、宠物栏的临时界面（只求能用，正式界面以后由设计岗位做）。
 import type { StatusStore, Item } from '../net/status.ts';
 import { FOOT_GEAR, PET_SLOTS, petFoot, petGearSlot, petSlotMask } from './pet_equipment.ts';
@@ -283,7 +283,6 @@ export class Panels {
         this.stopPetPreview();
         this.merge = this.mergeBefore = null;
         this.mergeNote = '';
-        document.querySelector<HTMLDialogElement>('dialog.pg-detail')?.close();
       }
       if (box === this.petBox && this.nameMode?.mode === 'pet') this.closeName(true);
     }
@@ -471,23 +470,19 @@ export class Panels {
     if (!suit) return;
     const panel = el('aside', 'sk-win suit-info');
     const active = suit.bonuses.some(b => b.active);
-    panel.append(el('b', 'suit-title', suit.title),
-      el('p', 'suit-count', `已装备 ${suit.count} 件 · ${suit.required} 件生效`),
-      el('small', active ? 'suit-status active' : 'suit-status', suit.status));
-    for (const { part, gfx, equipped, owned } of suit.parts) {
+    const head = el('header', 'suit-head');
+    head.append(el('b', 'suit-title', suit.title),
+      el('span', active ? 'suit-count active' : 'suit-count', `${suit.count}/${suit.required}`));
+    panel.append(head);
+    for (const { part, gfx, equipped, owned, bonus, bonusActive } of suit.parts) {
       const row = el('div', equipped ? 'equipped' : owned ? 'owned' : 'missing');
       const icon = el('img');
       icon.alt = '';
       iconInfo(gfx).then(m => { if (m) icon.src = m.url; });
-      row.append(icon, el('span', '', part), el('small', 'suit-state', equipped ? '已穿戴' : owned ? '已拥有' : '未获得'));
+      row.append(icon, el('span', '', part));
+      if (bonus) row.append(el('small', bonusActive ? 'suit-bonus active' : 'suit-bonus', bonus));
       panel.append(row);
     }
-    const effects = el('section', 'suit-effects');
-    effects.append(el('b', active ? 'active' : '', '套装效果'));
-    for (const bonus of suit.bonuses) {
-      effects.append(el('span', bonus.active ? 'active' : '', bonus.text));
-    }
-    panel.append(effects);
     return panel;
   }
 
@@ -501,7 +496,7 @@ export class Panels {
     if (eqSlot < 0 && FIELD_NAMES[it.field]) info.push(FIELD_NAMES[it.field]);
     if (it.durability) info.push(`耐久：${it.durability}`);
     if (it.pile > 1) info.push(`叠了 ${it.pile} 个`);
-    detail.replaceChildren(el('b', '', it.name), el('div', 'memo', it.memo || '（没有说明）'), el('div', 'facts', info.join('\n')));
+    detail.replaceChildren(el('b', '', itemLabel(it.name)), el('div', 'memo', it.memo || '（没有说明）'), el('div', 'facts', info.join('\n')));
     const suit = this.suitPanel(it);
     if (suit) detail.append(suit);
     if (this.equipNote) detail.append(el('div', 'bonus', this.equipNote));
@@ -599,7 +594,7 @@ export class Panels {
           c.prepend(im);
         });
         if (it.pile > 1) c.append(pos(el('span', 'sv pile', String(it.pile)), 34, 18, 20));
-        c.title = it.name;
+        c.title = itemLabel(it.name);
         if (slot >= EQUIP_SLOTS) {
           c.draggable = true;
           c.ondragstart = e => this.dragItem(e, c, it);
@@ -694,8 +689,18 @@ export class Panels {
     if (it) {
       const level = this.gearPet !== null && (worn || petGearSlot(it) >= 0) ? this.status.pets[this.gearPet]?.level : p.level;
       const low = (level ?? 0) < it.level;
-      txt(it.name, 35, 330, 132, 'left', hasSet(it.name) ? '#70ff58' : low ? FONT_PAL[6] : FONT_PAL[it.color] ?? '#fff');
-      if (it.durability) txt(`耐久度(${it.durability})`, 160, 330, 106, 'right', low ? FONT_PAL[6] : FONT_PAL[it.color] ?? '#fff');
+      const head = pos(el('div', 'sv item-head'), 35, 330, 233);
+      const label = itemLabel(it.name);
+      const nameEl = el('span', 'item-name', label);
+      nameEl.title = label;
+      nameEl.style.color = hasSet(it.name) ? '#70ff58' : low ? FONT_PAL[6] : FONT_PAL[it.color] ?? '#fff';
+      head.append(nameEl);
+      if (it.durability) {
+        const durEl = el('span', 'item-dur', `耐久度(${it.durability})`);
+        durEl.style.color = low ? FONT_PAL[6] : FONT_PAL[it.color] ?? '#fff';
+        head.append(durEl);
+      }
+      box.append(head);
       const text = petGearSlot(it) >= 0 ? it.memo.replace('HP', '血').replace('ATK', '攻').replace('DEF', '防').replace('SPD', '敏') : it.memo;
       const memo = pos(el('div', 'sv memo', text || ''), 35, 357, 238, 34);
       box.append(memo);
@@ -981,9 +986,10 @@ export class Panels {
           const it = st.items[slot];
           if (!it) continue;
           const group = category(it);
-          if (!(groups[group] + it.name + who + m.name).includes(query.value.trim())) continue;
+          const label = itemLabel(it.name);
+          if (!(groups[group] + label + who + m.name).includes(query.value.trim())) continue;
           const row = el('button', 'noskin');
-          row.append(el('span', '', it.name + ' ×' + (it.pile || 1)), el('span', '', who));
+          row.append(el('span', '', label + ' ×' + (it.pile || 1)), el('span', '', who));
           row.onclick = () => {
             if (st.items[slot] !== it) return;
             this.closePopup();
@@ -1400,7 +1406,6 @@ export class Panels {
       if (this.nameMode?.mode === 'pet') this.closeName(true);
       this.merge = this.mergeBefore = null;
       this.mergeNote = '';
-      document.querySelector<HTMLDialogElement>('dialog.pg-detail')?.close();
     }
     // 12-16 老板：正在看的那只给了伙伴 / 丢了，先退回一览再定底图（以前底图还是状况页，一览的字压在上面错位）
     if (this.petPage !== 'list' && !pets[this.petNo]) this.petPage = 'list';
@@ -1654,6 +1659,7 @@ export class Panels {
     return ([200,201,202] as const).map(id => {
       const b = el('button', 'noskin craft-open', skillNames[id]);
       b.onclick = () => this.showCraft(id);
+      b.dataset.label = skillNames[id];
       return b;
     });
   }
