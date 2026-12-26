@@ -7,6 +7,7 @@
 //   买：回复 "第几个(从1数)|数量"；卖：回复 "背包格|数量"；关窗：回复 "0"。按钮位一律填 0。
 import type { ServerWindow } from '../net/session.ts';
 import { WIN } from '../net/session.ts';
+import { itemLabel } from './equipment_sets.ts';
 import { iconUrl, kit, FONT_PAL } from './panels.ts';
 import { meta, showBottomLine } from './skin.ts';
 import type { StatusStore } from '../net/status.ts';
@@ -316,7 +317,7 @@ export class ShopUI {
       row.onpointerleave = () => { if (this.hover === it) { this.hover = null; this.renderHover(); } };
       row.onclick = () => this.pick(it);
       box.append(row);
-      k.txt(it.name, 34, y, 240, 'left', color).style.pointerEvents = 'none';
+      k.txt(itemLabel(it.name), 34, y, 240, 'left', color).style.pointerEvents = 'none';
       if (this.mode === 'sell' && it.count > 1) k.txt(`x${it.count}`, 284, y, 30, 'left', color).style.pointerEvents = 'none';
       k.txt(`${it.price} Ｓ`, 312, y, 90, 'right', color).style.pointerEvents = 'none';
     });

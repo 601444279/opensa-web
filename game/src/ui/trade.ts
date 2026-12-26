@@ -9,6 +9,7 @@
 // 每边最多 2 件（道具或石币）+ 1 只宠物，这是这份服务端老格式的上限。
 import type { StatusStore } from '../net/status.ts';
 import { EQUIP_SLOTS } from '../net/status.ts';
+import { itemLabel } from './equipment_sets.ts';
 import { meta, showBottomLine } from './skin.ts';
 import { kit, FONT_PAL } from './panels.ts';
 
@@ -99,7 +100,7 @@ export class TradeUI {
     if (!it || this.myConfirm) return;
     if (this.mine.filter((o) => o.kind !== 'P').length >= 2) return this.note('道具和石币一共只能放 2 样');
     if (this.mine.some((o) => o.kind === 'I' && o.value === slot)) return;
-    this.mine.push({ kind: 'I', value: slot, label: it.name, name: it.name, right: it.durability });
+    this.mine.push({ kind: 'I', value: slot, label: itemLabel(it.name), name: itemLabel(it.name), right: it.durability });
     this.send(`T|@|I|1|${slot}`);
     this.render();
   }
@@ -273,7 +274,7 @@ export class TradeUI {
       k.sprite(it.gfx, cx, cy);   // 图画在格子底下，格子透明、只管鼠标
       r.append(c);
       if (it.pile > 1) c.append(k.pos(Object.assign(document.createElement('span'), { className: 'sv pile', textContent: String(it.pile) }), 34, 18, 20));
-      c.onpointerenter = () => showBottomLine(`${it.name}　${it.memo ?? ''}`);
+      c.onpointerenter = () => showBottomLine(`${itemLabel(it.name)}　${it.memo ?? ''}`);
       c.onpointerleave = () => showBottomLine('');
       c.ondblclick = () => this.putItem(slot);
     }

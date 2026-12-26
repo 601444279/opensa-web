@@ -7,7 +7,7 @@
 //     服务端 char/enemy.c PETFUSION_getIndexForChar 照这个拆；
 //   - 关掉窗口相当于按"取消"。
 import { poolPage } from './item_pool.ts';
-import { setName } from './equipment_sets.ts';
+import { itemLabel, setName } from './equipment_sets.ts';
 import { iconUrl } from './panels.ts';
 import type { Pet } from '../net/status.ts';
 import { petGrowth, gradeTip, gradeLabel, petBase, loadPetBase } from './petgrowth.ts';
@@ -477,7 +477,8 @@ export class DialogUI {
           continue;
         }
         const suit = setName(item.name);
-        const label = item.name + (item.qty > 1 ? ' ×' + item.qty : '');
+        const displayName = suit ? item.name : itemLabel(item.name);
+        const label = displayName + (item.qty > 1 ? ' ×' + item.qty : '');
         const state = item.blocked ? '不能寄放' : draw ? '' : item.price + ' 石币';
         const canDrag = !!(slotInfo?.acceptsDrop && slotInfo.token !== null && slotInfo.slot > 0);
         cell.title = [label, suit, state, item.detail, canDrag ? '拖到空格移动，拖到另一件道具上互换' : ''].filter(Boolean).join('　');

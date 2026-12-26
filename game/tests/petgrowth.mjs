@@ -42,12 +42,15 @@ test('1 级按先天预估评级，2 级起按实测成长动态评级', () => {
   assert.deepEqual(first.theory, refGrowth(data.pets.find(p => p.no === 94)).avg);
   assert.equal(first.theoryScore, 4.68);
   assert.equal(first.growth, undefined);
-  assert.equal(gradeLabel(first), '优秀');
+  assert.equal(gradeLabel(first), '普通');
   assert.match(gradeTip(first), /1 级按先天/);
   const top = {allocPoint: 0x1a281216};
   assert.equal(gradeLabel(dragon(0,0,0,0,top)), '完美');
-  assert.equal(gradeLabel(dragon(1,1,1,1,top)), '普通');
+  assert.equal(gradeLabel(dragon(1,1,1,1,top)), '孱弱');
   assert.equal(gradeLabel(dragon(2,4,4,4,top)), '完美');
+  // 2 级刚升 1 级只多跳 1 点（总成长 5.0）不再虚高成完美或极品
+  assert.notEqual(gradeLabel(dragon(1,2,2,1)), '完美');
+  assert.notEqual(gradeLabel(dragon(1,2,2,1)), '极品');
   assert.equal(dragon(0,0,0,0,{allocPoint:0}).grade, undefined);
   assert.equal(dragon(1,2,1,2,{ylv:2}).grade, undefined);
   assert.equal(dragon(1,2,1,2,{yatk:undefined}).grade, undefined);
@@ -73,7 +76,7 @@ test('同转同模板实测同分同档，成长档和个体点数只影响预�
     assert.equal(a.ref, b.ref);
     refs.add(totalGrowth(a.ref.avg));
     if (transmigration) assert.match(gradeTip(a), /140 级/);
-    else assert.match(gradeTip(b), /625/);
+    else assert.match(gradeTip(b), /2000/);
   }
   assert.equal(refs.size, 3);
 });
@@ -91,24 +94,30 @@ test('旧服无成长点也按扬奇洛斯的实测成长评级', () => {
   assert.equal(b.theory, undefined);
 });
 
-test('4级格鲁西斯按实测总成长排名，5.00 高于 4.67', () => {
+test('4级格鲁西斯按实测总成长排名，5.00 高于 4.67 且低级不虚高', () => {
   const pet = {petId:193, level:4, ylv:1, yatk:8, yquick:6, quick:12, petRank:2};
   const a = petGrowth({...pet, maxHp:61, yhp:35, atk:14, def:7, ydef:4, allocPoint:0x141e0d1c});
   const b = petGrowth({...pet, maxHp:57, yhp:32, atk:13, def:8, ydef:5, allocPoint:0x151f0e1d});
   assert.equal(a.theoryScore, undefined);
   assert.deepEqual([a.score,b.score], [5,4.67]);
-  assert.deepEqual([gradeLabel(a),gradeLabel(b)], ['极品','优秀']);
+  assert.ok(a.pct > b.pct);
+  assert.notEqual(gradeLabel(a), '完美');
+  assert.notEqual(gradeLabel(a), '极品');
 });
 
-test('零转达到同种理论上限评完美，转宠最高极品', () => {
+test('零转达到同种理论上限且胜过 99.84% 同级样本评完美，转宠最高极品', () => {
   for (const turns of [0,1,2]) {
     const rate = score => dragon(100,score-200,100,100,{transmigration:turns});
     const limit = Math.round(rate(500).speciesMax*100);
     assert.notEqual(gradeLabel(rate(limit-1)), '完美');
-    for (const score of [limit,limit+1]) {
-      const r = rate(score);
-      assert.equal(gradeLabel(r), turns ? '极品' : '完美');
-      assert.match(gradeTip(r), turns ? /2000/ : /625/);
-    }
+    const peak = rate(limit + 30);
+    assert.equal(gradeLabel(peak), turns ? '极品' : '完美');
+    assert.match(gradeTip(peak), /2000/);
   }
+});
+
+test('1 级四项全 -2 评为孱弱，全档位门槛收紧', () => {
+  const low = dragon(0, 0, 0, 0, { allocPoint: 0x16240e12 });
+  assert.equal(gradeLabel(low), '孱弱');
+  assert.match(gradeTip(low), /孱弱后 30%/);
 });

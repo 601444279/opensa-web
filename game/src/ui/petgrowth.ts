@@ -67,7 +67,25 @@ export function growthTier(score: number, scores: number[]) {
 function rng(seed: number) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
 
 const samples = new Map<string, { scores: number[]; ref: ReturnType<typeof refGrowth> }>();
+const levelSamples = new Map<string, number[]>();
 const steps = new Map<number, number>();
+function rollTransPoints(b: PetBase, turns: number, roll: () => number, index?: number) {
+  let points = b.base.map((x, i) => x + (index == null ? roll() : Math.floor(index / 5 ** i) % 5 - 2));
+  let rank = b.rank;
+  for (let t = 0; t < turns; t++) {
+    // NPC_PetTransManStatus / NPC_PetTransManGetAns / GetNewPet。
+    // 统一按 140 级、玛蕾总点数 150 算，整除 150/4 得 37。
+    points = points.map(x => Math.max(1, x));
+    const total = points.reduce((x, y) => x + y);
+    const bonus = 9 + Math.floor(40 / (Math.floor((5 - rank) * 1.2) + 5));
+    const budget = Math.min(t ? 200 : 150, total + bonus);
+    points = points.map(x => Math.floor(budget * (37 + x * 4) / (150 + total * 4)) + roll());
+    const sum = points.reduce((x, y) => x + y);
+    rank = [130, 100, 95, 85, 80, 0].findIndex(limit => sum >= limit);
+  }
+  return { points, rank };
+}
+
 function benchmark(b: PetBase, turns: number, cache = true) {
   const key = `${b.no}/${turns}`;
   const hit = samples.get(key); if (hit) return hit;
@@ -77,18 +95,7 @@ function benchmark(b: PetBase, turns: number, cache = true) {
   const avg = [0, 0, 0, 0];
   const count = turns ? 2000 : 5 ** 4;
   for (let n = 0; n < count; n++) {
-    let points = b.base.map((x, i) => x + (turns ? roll() : Math.floor(n / 5 ** i) % 5 - 2)), rank = b.rank;
-    for (let t = 0; t < turns; t++) {
-      // NPC_PetTransManStatus / NPC_PetTransManGetAns / GetNewPet。
-      // 统一按 140 级、玛蕾总点数 150 算，整除 150/4 得 37。
-      points = points.map(x => Math.max(1, x));
-      const total = points.reduce((x, y) => x + y);
-      const bonus = 9 + Math.floor(40 / (Math.floor((5 - rank) * 1.2) + 5));
-      const budget = Math.min(t ? 200 : 150, total + bonus);
-      points = points.map(x => Math.floor(budget * (37 + x * 4) / (150 + total * 4)) + roll());
-      const sum = points.reduce((x, y) => x + y);
-      rank = [130, 100, 95, 85, 80, 0].findIndex(limit => sum >= limit);
-    }
+    const { points, rank } = rollTransPoints(b, turns, roll, turns ? undefined : n);
     const e = points.map(x => {
       const k = rank * 1000 + x;
       if (!steps.has(k)) steps.set(k, expectedStep([x], rank)[0]);
@@ -105,6 +112,47 @@ function benchmark(b: PetBase, turns: number, cache = true) {
   const result = { scores, ref: turns ? { min, avg, max } : refGrowth(b) };
   if (cache) samples.set(key, result);
   return result;
+}
+
+/** 2 级及以上按同转数、同起始与当前等级模拟 2000 只真实升级后的实测总成长分布，避免低等级随机波动造成高档位虚高。 */
+function levelBenchmark(b: PetBase, turns: number, fromLv: number, level: number) {
+  const key = `${b.no}/${turns}/${fromLv}/${level}`;
+  const hit = levelSamples.get(key); if (hit) return hit;
+  const random = rng((b.no * 7919 + turns * 997 + fromLv * 131 + level * 17) >>> 0);
+  const roll = () => Math.floor(random() * 5) - 2;
+  const count = 2000;
+  const levels = level - fromLv;
+  const baseScale = (fromLv - 1) * b.lvup + b.init;
+  const scores: number[] = [];
+  for (let n = 0; n < count; n++) {
+    const { points, rank } = rollTransPoints(b, turns, roll);
+    const [lo, hi] = RANK[rank] ?? RANK[0];
+    const span = hi - lo + 1;
+    const initAdd = [0, 0, 0, 0];
+    for (let j = 0; j < 10; j++) initAdd[Math.floor(random() * 4)]++;
+    let v = (points[0] + initAdd[0]) * baseScale;
+    let s = (points[1] + initAdd[1]) * baseScale;
+    let t = (points[2] + initAdd[2]) * baseScale;
+    let d = (points[3] + initAdd[3]) * baseScale;
+    const startShow = show(v, s, t, d).map(Math.floor);
+    for (let lv = 0; lv < levels; lv++) {
+      let a0 = 0, a1 = 0, a2 = 0, a3 = 0;
+      for (let j = 0; j < 10; j++) {
+        const w = Math.floor(random() * 4);
+        if (w === 0) a0++; else if (w === 1) a1++; else if (w === 2) a2++; else a3++;
+      }
+      const f = Math.fround((lo + Math.floor(random() * span)) * 0.01);
+      v += Math.max(0, Math.floor(Math.fround(Math.fround(points[0] * f) + Math.fround(a0 * f))));
+      s += Math.max(0, Math.floor(Math.fround(Math.fround(points[1] * f) + Math.fround(a1 * f))));
+      t += Math.max(0, Math.floor(Math.fround(Math.fround(points[2] * f) + Math.fround(a2 * f))));
+      d += Math.max(0, Math.floor(Math.fround(Math.fround(points[3] * f) + Math.fround(a3 * f))));
+    }
+    const nowShow = show(v, s, t, d).map(Math.floor);
+    scores.push(Math.round((totalGrowth(nowShow) - totalGrowth(startShow)) * 100 / levels + 1e-9));
+  }
+  scores.sort((a, b) => a - b);
+  levelSamples.set(key, scores);
+  return scores;
 }
 
 // 只汇总图鉴可获得的种类，每种等量采样。逐批让出主线程，不常驻保存全图鉴的个体数据。
@@ -135,13 +183,14 @@ export function gameGrowth(turns: number) {
   return comparisons.get(turns)!;
 }
 
-const PERFECT = { name: '完美', color: '#ffdf58', memo: '零转 1 级四项全满，升级后实测达到同种理论上限' };
+const PERFECT = { name: '完美', color: '#ffdf58', memo: '零转 1 级四项全满，升级后达到理论上限且胜过 99.84% 同级样本' };
 export const GRADES = [
-  { name: '极品', color: '#ff9a2e', from: 0.99, memo: '同种里前 1%' },
-  { name: '卓越', color: '#ff789a', from: 0.9, memo: '同种里前 1%~10%' },
-  { name: '稀有', color: '#c77dff', from: 0.7, memo: '同种里前 10%~30%' },
-  { name: '优秀', color: '#5fb8ff', from: 0.4, memo: '同种里前 30%~60%' },
-  { name: '普通', color: '#d8d0c0', from: 0, memo: '同种里后 40%' },
+  { name: '极品', color: '#ff9a2e', from: 0.995, memo: '同种里前 0.5%' },
+  { name: '卓越', color: '#ff789a', from: 0.97, memo: '同种里前 0.5%~3%' },
+  { name: '稀有', color: '#c77dff', from: 0.9, memo: '同种里前 3%~10%' },
+  { name: '优秀', color: '#5fb8ff', from: 0.75, memo: '同种里前 10%~25%' },
+  { name: '普通', color: '#d8d0c0', from: 0.3, memo: '同种里前 25%~70%' },
+  { name: '孱弱', color: '#8e857a', from: 0, memo: '同种里后 30%' },
 ];
 
 export interface GrowthResult {
@@ -149,6 +198,7 @@ export interface GrowthResult {
   turns: number;
   theory?: number[];
   theoryScore?: number;
+  speciesMin?: number;
   speciesMax?: number;
   score?: number;
   /** 每升一级 血/攻/防/敏；等级不够算不出来时没有 */
@@ -166,8 +216,11 @@ export function petGrowth(pet: Pet): GrowthResult {
   const turns = Math.min(2, Math.max(0, pet.transmigration ?? 0));
   const sample = b && benchmark(b, turns);
   const res: GrowthResult = { base: b, turns, ref: sample?.ref };
-  // 转宠各轴最高值未必出自同一个体，合计取实际样本最高分。
-  if (sample) res.speciesMax = sample.scores[sample.scores.length - 1] / 100;
+  // 转宠各轴最高/最低值未必出自同一个体，合计取实际样本范围。
+  if (sample) {
+    res.speciesMin = sample.scores[0] / 100;
+    res.speciesMax = sample.scores[sample.scores.length - 1] / 100;
+  }
   let score: number;
   let perfect: boolean;
   if (pet.level === 1) {
@@ -195,10 +248,12 @@ export function petGrowth(pet: Pet): GrowthResult {
     perfect = res.speciesMax != null && res.score >= res.speciesMax;
   }
   if (sample) {
+    const rankScores = pet.level === 1 ? sample.scores : levelBenchmark(b!, turns, res.fromLv!, pet.level);
     let i = 0;
-    while (i < sample.scores.length && sample.scores[i] <= score) i++;
-    res.pct = i / sample.scores.length;
-    res.grade = !turns && perfect ? PERFECT : GRADES.find(g => res.pct! >= g.from);
+    while (i < rankScores.length && rankScores[i] < score) i++;
+    res.pct = i / rankScores.length;
+    const isPerfect = !turns && (pet.level === 1 ? perfect : perfect && res.pct >= 624 / 625);
+    res.grade = isPerfect ? PERFECT : GRADES.find(g => res.pct! >= g.from);
   }
   return res;
 }
@@ -209,10 +264,12 @@ export function gradeTip(r: GrowthResult): string {
   const predicted = r.theoryScore != null;
   const lines = [
     `${gradeLabel(r)} · ${r.turns}转同种均值 ${totalGrowth(r.ref!.avg).toFixed(2)} · 排位 ${(r.pct * 100).toFixed(1)}%`,
-    '总成长为每级攻 + 防 + 敏，血量单列。总成长保留两位小数，排位为成长不高于这只的比例。',
-    predicted ? '1 级按先天资质预估，2 级起只按实际成长评级。' : `实际成长 = (当前裸属性 − 起始值) ÷ (现在等级 − ${r.fromLv} 级)`,
-    '极品前 1%，卓越前 1%～10%，稀有前 10%～30%，优秀前 30%～60%，其余普通。分界处同分取较高档。',
-    r.turns ? '转宠按同转数 2000 只模拟样本排名，最高为极品。' : '零转按同种全部 625 种组合排名。1 级四项全满评为完美，升级后以实际成长达到同种理论上限为准。',
+    '总成长为每级攻 + 防 + 敏，血量单列。总成长保留两位小数，排位为成长低于这只的比例。',
+    predicted ? '1 级按先天资质预估，2 级起按同级实测成长动态评级。' : `实际成长 = (当前裸属性 − 起始值) ÷ (现在等级 − ${r.fromLv} 级)`,
+    '极品前 0.5%，卓越前 0.5%～3%，稀有前 3%～10%，优秀前 10%～25%，普通 25%～70%，孱弱后 30%。',
+    predicted
+      ? (r.turns ? '转宠按同转数 2000 只模拟样本排名，最高为极品。' : '零转 1 级按同种全部 625 种组合排名，四项全满评为完美。')
+      : (r.turns ? '转宠升级后按同转数同等级段 2000 只模拟样本排名，最高为极品。' : '零转升级后按同等级段 2000 只模拟样本排名，达到理论上限且胜过 99.84% 评为完美。'),
   ];
   if (r.turns) lines.push('转宠样本统一按每次 140 级转生估算，最低和最高为样本范围。');
   if (r.note) lines.push(r.note);

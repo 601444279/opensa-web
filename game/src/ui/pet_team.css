@@ -43,6 +43,7 @@ html.skin body .pet-layout:has(#pets.sk-full:not([hidden])) .pet-team {
   clip-path: polygon(49% 0,64% 3%,100% 48%,98% 60%,59% 100%,41% 100%,0 57%,1% 44%,37% 3%);
 }
 .pet-paw { width: .96em; height: .96em; object-fit: contain; }
+.pet-paw[data-grade="孱弱"] { filter: grayscale(1) brightness(.72); opacity: .52; }
 .pet-paw[data-grade="普通"] { filter: grayscale(1) brightness(1.16); opacity: .75; }
 .pet-paw[data-grade="优秀"] { filter: hue-rotate(174deg) brightness(1.3); }
 .pet-paw[data-grade="稀有"] { filter: hue-rotate(227deg) brightness(1.2); }
@@ -52,50 +53,47 @@ html.skin body .pet-layout:has(#pets.sk-full:not([hidden])) .pet-team {
 
 html.skin body #pets .pg-strip {
   position: absolute; left: 0; top: calc(100% + var(--u) * 4); width: 100%; height: calc(105 * var(--u));
-  background: #392a1e padding-box; padding: 0; color: #fae5b4;
+  display: grid; grid-template-columns: calc(78 * var(--u)) minmax(0, 1fr) calc(43 * var(--u)); align-items: center;
+  gap: calc(5 * var(--u)); padding: 0 calc(2 * var(--u));
+  box-sizing: border-box; background: #392a1e padding-box; color: #fae5b4;
+  font-family: inherit; text-shadow: 1px 1px 0 #000;
 }
-html.skin body #pets .pg-open {
-  display: grid; align-items: center; grid-template-columns: 41% 34% 25%; width: 100%; height: 100%; text-align: center;
-  background: none; border: 0; box-shadow: none; padding: 0; font-size: calc(11 * var(--u)); line-height: 1.18; text-shadow: 1px 2px 1px #170c04;
+.pg-chart-slot { display: block; width: 100%; height: calc(72 * var(--u)); }
+.pg-carving { display: block; width: 100%; max-height: calc(74 * var(--u)); filter: drop-shadow(0 2px 1px #211104); }
+.pg-grade {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: calc(2 * var(--u)); font-size: calc(13.5 * var(--u)); line-height: 1.1; white-space: nowrap;
 }
-.pg-carving { display: block; width: 100%; max-height: calc(80 * var(--u)); filter: drop-shadow(0 2px 1px #211104); }
-.pg-score { color: #f7dfad; font-variant-numeric: tabular-nums; }
-.pg-meter.element-gems {
-  position: static; width: 100%; height: calc(10 * var(--u)); color: #ffbd48;
+.pg-grade.pg-unrated { color: #b9a482; font-size: calc(10.5 * var(--u)); }
+.pg-seal {
+  position: relative; isolation: isolate; display: grid; place-items: center;
+  width: calc(38 * var(--u)); height: calc(34 * var(--u)); flex: none;
 }
-.pg-pair {
-  display: flex; justify-content: center; align-items: baseline; gap: .2em;
-  margin: calc(4 * var(--u)) 0 calc(6 * var(--u)); white-space: nowrap;
-  font-size: calc(16 * var(--u)); line-height: 1.1; font-weight: 600; color: #e1c899;
-}
-.pg-pair strong { color: #fff3c8; font-weight: 800; }
-.pg-limit { color: #d8ad70; font-size: .82em; }
-.pg-grade { font-size: calc(14 * var(--u)); }
-.pg-seal { position: relative; isolation: isolate; display: grid; place-items: center; width: calc(43 * var(--u)); height: calc(39 * var(--u)); margin: 0 auto; }
 .pg-seal::before { width: 100%; }
 .pg-seal img { width: 65%; height: 70%; }
 .pg-grade:is([data-grade="极品"],[data-grade="完美"]) .pg-seal::after {
-  content: '✦'; position: absolute; right: 2%; top: 18%; color: #fff9bd; text-shadow: 0 0 5px orange;
+  content: '✦'; position: absolute; right: 2%; top: 14%; font-size: calc(10 * var(--u)); color: #fff9bd; text-shadow: 0 0 5px orange;
 }
-.pg-grade[data-grade="完美"] .pg-seal::after { text-shadow: 0 0 5px orange, calc(-32 * var(--u)) calc(5 * var(--u)) 1px #fff9bd; }
-html.skin body dialog.pg-detail {
-  --u: min(1.65px, 0.36vw); width: min(490px, 96vw); max-height: 95dvh; padding: 10px 14px; background: #38291c padding-box;
-  font-size: clamp(13px, 3.6vw, 16px);
+.pg-grade[data-grade="完美"] .pg-seal::after { text-shadow: 0 0 5px orange, calc(-28 * var(--u)) calc(4 * var(--u)) 1px #fff9bd; }
+.pg-stats { min-width: 0; width: 100%; }
+.pg-stats table {
+  width: 100%; border-collapse: collapse; table-layout: fixed;
+  font-family: inherit; font-size: calc(8.2 * var(--u)); line-height: 1.2; font-variant-numeric: tabular-nums;
 }
-@media (max-width: 510px) {
-  .pg-detail section { flex-direction: column; }
-  .pg-detail section table { width: 100%; font-size: 1em; }
-  .pg-detail section .pg-carving { width: 46%; }
+.pg-stats th, .pg-stats td { padding: calc(1.6 * var(--u)) 0; font-weight: 600; white-space: nowrap; }
+.pg-stats tr > :nth-child(1) { width: calc(20 * var(--u)); text-align: left; color: #e8cfa0; padding-right: calc(2 * var(--u)); }
+.pg-stats tr > :nth-child(2) { width: auto; vertical-align: middle; }
+.pg-stats tr > :nth-child(3) { width: calc(25 * var(--u)); text-align: right; font-weight: 700; color: var(--gold); padding-left: calc(4 * var(--u)); }
+.pg-stats tr > :nth-child(4) { width: calc(27 * var(--u)); text-align: right; font-size: calc(7.5 * var(--u)); font-weight: 500; color: #c8a06a; padding-left: calc(1.5 * var(--u)); }
+.pg-stats tbody tr:last-child th,
+.pg-stats tbody tr:last-child td { padding-top: calc(2.4 * var(--u)); }
+.pg-stats tbody tr:last-child th { font-weight: 700; color: #fff3c8; }
+.pg-stats tbody tr:last-child td:nth-child(3) { font-weight: 800; color: #fff3c8; }
+.pg-stats tbody tr:last-child td:nth-child(4) { color: #deb67c; }
+.pg-meter.element-gems {
+  position: static; width: 100%; height: calc(7.5 * var(--u)); color: #ffbd48;
 }
-.pg-detail::backdrop { background: #100904ac; }
-.pg-detail header, .pg-detail section { display: flex; align-items: center; justify-content: space-between; }
-.pg-detail header { font-size: 1.15em; color: var(--gold); overflow-wrap: anywhere; }
-.pg-detail button { font-size: 24px; color: var(--gold); background: none; border: none; cursor: pointer; }
-.pg-detail .pg-carving { width: 32%; max-height: none; }
-.pg-detail table { font-size: .9em; flex: 1; text-align: right; font-variant-numeric: tabular-nums; }
-.pg-detail td:nth-child(2) { color: var(--gold); }
-.pg-detail td:nth-child(3) { width: 43%; padding: 0 .4em; }
-.pg-detail tbody tr:last-child { font-weight: bold; color: #fff3c8; }
+.pg-note { font-size: calc(9 * var(--u)); color: #d8c29d; text-align: center; line-height: 1.4; padding: 0 calc(2 * var(--u)); }
 @media (max-width: 719px) and (max-aspect-ratio: 3/2) {
   html.skin .pet-layout:has(#pets.sk-full:not([hidden])) {
     --u: min(1.3px, calc(100vw / 478)); left: 0; top: 0; width: 100vw; margin: 0; max-height: calc(100dvh - 60px);

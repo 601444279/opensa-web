@@ -644,6 +644,9 @@ html.skin body #inventory button.sk-hit { padding: 0; min-width: 0; border: 0; b
 .sk-full .sk-cell.sel { outline: calc(var(--u) * 1) solid #00ffff; outline-offset: calc(var(--u) * -1); }
 .sk-full .sk-cell .pile { font-size: calc(var(--u) * 11); text-align: left; }
 .sk-full .sv.memo { white-space: normal; line-height: calc(var(--u) * 16); }
+.sk-full .sv.item-head { display: flex; align-items: baseline; justify-content: space-between; gap: calc(var(--u) * 4); }
+.sk-full .sv.item-head .item-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sk-full .sv.item-head .item-dur { flex-shrink: 0; }
 .sk-full .sv.hint { color: #ffea39; font-size: calc(var(--u) * 11); }
 .sk-full .sk-hit { position: absolute; cursor: pointer; }
 html.skin body .panel.sk-full button.sk-page { position: absolute; padding: 0; border: calc(var(--u) * 1) solid #6b5232; border-radius: calc(var(--u) * 3) 0 0 calc(var(--u) * 3);
@@ -1416,21 +1419,18 @@ html.skin body #petSkillShop .good .memo { min-width: 0; overflow-wrap: anywhere
 
 #inventory .suit-info { color: #ffdc8c; font-size: calc(var(--u)*13); line-height: 1.3; text-shadow: 1px 1px 0 rgba(0, 0, 0, .75); }
 #inventory.sk-full .suit-info { position: absolute; bottom: 0; right: calc(100% + var(--u)*60); width: calc(var(--u)*260); max-height: calc(var(--u)*410); overflow-y: auto; z-index: 10; }
+#inventory .suit-info .suit-head { display: flex; align-items: baseline; gap: .45em; }
 #inventory .suit-info .suit-title, #inventory .suit-info .equipped { color: #70ff58; }
-#inventory .suit-info .suit-count { margin: .12em 0 0; font-size: .92em; color: #f0dfba; font-variant-numeric: tabular-nums; }
-#inventory .suit-info .suit-status { display: block; margin-top: .08em; font-size: .88em; color: #c4b59a; }
-#inventory .suit-info .suit-status.active { color: #70ff58; font-weight: 700; }
+#inventory .suit-info .suit-count { flex-shrink: 0; font-size: .95em; font-weight: 700; color: #e2d4b7; font-variant-numeric: tabular-nums; }
+#inventory .suit-info .suit-count.active { color: #ffd85c; text-shadow: 0 0 6px rgba(255, 214, 92, .45), 1px 1px 0 rgba(0, 0, 0, .85); }
 #inventory .suit-info .owned { color: #ffd269; }
 #inventory .suit-info > div { display: flex; align-items: center; gap: .35em; min-height: 2em; }
 #inventory .suit-info > div:first-of-type { border-top: 1px solid #866340; margin-top: .25em; padding-top: .2em; }
-#inventory .suit-info .suit-state { margin-left: auto; flex-shrink: 0; font-size: .85em; white-space: nowrap; }
+#inventory .suit-info .suit-bonus { margin-left: auto; flex-shrink: 0; font-size: .88em; white-space: nowrap; color: #9a948b; }
+#inventory .suit-info .suit-bonus.active { color: #ffd85c; font-weight: 700; text-shadow: 0 0 6px rgba(255, 214, 92, .45), 1px 1px 0 rgba(0, 0, 0, .85); }
 #inventory .suit-info img { width: 2em; height: 2em; object-fit: contain; }
-#inventory .suit-info .missing, #inventory .suit-effects { color: #b2aca2; }
-#inventory .suit-effects .active { color: #ffdc8c; }
+#inventory .suit-info .missing { color: #9d978e; }
 #inventory .suit-info .missing img { filter: grayscale(1) brightness(.65); }
-#inventory .suit-effects { border-top: 1px solid #866340; margin-top: .3em; padding-top: .3em; }
-#inventory .suit-effects b { display: block; }
-#inventory .suit-effects span { display: inline-block; margin-right: .75em; }
 html.skin body #inventory.sk-full .suit-toggle, html.skin body #inventory.sk-full .suit-close { display: none; padding: 0; font-size: calc(var(--u)*12); color: #a7ff80; }
 @media (max-width: 620px) {
   html.skin body #inventory.sk-full .suit-toggle { display: block; position: absolute; }
@@ -1438,17 +1438,3 @@ html.skin body #inventory.sk-full .suit-toggle, html.skin body #inventory.sk-ful
   #inventory.sk-full .suit-info { display: none; right: calc(var(--u)*10); bottom: calc(var(--u)*44); width: calc(var(--u)*270); max-height: calc(var(--u)*382); }
   #inventory.sk-full .suit-info.expanded { display: block; background: #352619; background-clip: padding-box; }
 }
-
-/* 原版图为 1 倍，高清图为 4 倍。新增功能直接在原版底上显示文字。 */
-html.original-ui body #login #loginForm { background-color: #291f14; }
-html.original-ui body #inventory.sk-full { background-color: #231b13; background-clip: content-box; }
-html.original-ui { --stone-cut: 12; --button-cut: 4 6; }
-html.original-ui #hudLayer .task-plank { background: url('/api/ui/game/blank_plank.png') center / 100% 100% no-repeat; }
-html.original-ui .sk-ib[data-original-label]::after,
-html.original-ui .task-plank::after {
-  content: attr(aria-label); position: absolute; inset: 0;
-  display: grid; place-items: center; padding: calc(var(--u) * 2);
-  font: bold calc(var(--u) * 10)/1.05 sans-serif; color: #44220e;
-  text-shadow: 0 0 2px #fff0c0; white-space: normal; pointer-events: none;
-}
-html.original-ui .sk-ib[data-original-label]:active { filter: brightness(.75); }

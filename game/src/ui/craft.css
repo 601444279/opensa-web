@@ -1,20 +1,43 @@
-/* 原版道具窗上方空石钮，保留石币和整理按钮。 */
+/* 原版道具窗上方空石钮，保留石币和整理按钮；字效对齐 text_plates.py 的双层胖字 + 浅米色描边。 */
 #inventory button.craft-open {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
   background: url(/api/ui/game/blank_btn.png) center / 100% 100% no-repeat;
-  color: #ffdf62;
-  text-shadow:
-    1px 1px 1px #271905,
-    -1px -1px #553416;
-  font: bold max(12px, calc(12 * var(--u))) serif;
+  color: transparent;
+  text-shadow: none;
+  font: 700 max(11px, calc(9.2 * var(--u))) / 1 "Hannotate TC", "Hannotate SC", "Kaiti TC", serif;
+  letter-spacing: .04em;
   border: none;
   padding: 0;
   cursor: pointer;
 }
+#inventory button.craft-open::before,
+#inventory button.craft-open::after {
+  content: attr(data-label);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  padding-left: .04em;
+}
+#inventory button.craft-open::before {
+  color: #faeccd;
+  -webkit-text-stroke: .22em #faeccd;
+  paint-order: stroke fill;
+}
+#inventory button.craft-open::after {
+  color: #4a2816;
+  -webkit-text-stroke: .06em #4a2816;
+  paint-order: stroke fill;
+}
 #inventory.sk-full button.craft-open {
   position: absolute;
+  display: grid;
   left: calc(190 * var(--u));
   white-space: nowrap;
-  font-size: calc(11 * var(--u));
+  font-size: calc(9.2 * var(--u));
   top: calc(30 * var(--u));
   width: calc(31 * var(--u));
   height: calc(25 * var(--u));
@@ -26,7 +49,11 @@
   left: calc(254 * var(--u));
 }
 #inventory button.craft-open:hover {
-  filter: brightness(1.2);
+  filter: brightness(1.12);
+}
+#inventory button.craft-open:active {
+  filter: brightness(.85);
+  transform: translateY(1px);
 }
 #craftWin::backdrop {
   background: #130d088c;

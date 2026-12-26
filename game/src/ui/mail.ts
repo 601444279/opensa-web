@@ -10,6 +10,7 @@
 // 名片被删掉（服务端发来这一格是空的）时，这一格的往来记录一起清掉（原版 lssproto_AB_recv / ABI_recv 就是这样）。
 // 原版只记收到的信，不记自己寄出的，这里照做。
 import type { AddressCard } from '../net/session.ts';
+import { itemLabel } from './equipment_sets.ts';
 import { ADDRESS_MAX } from '../net/session.ts';
 import type { StatusStore } from '../net/status.ts';
 import { EQUIP_SLOTS } from '../net/status.ts';
@@ -348,7 +349,7 @@ export class MailWindow {
     k.sprite(p.gfx, 190, 120);
     k.txt(p.freeName || p.name, 120, 14, 144, 'center', WHITE);
     const it = this.mailItem >= 0 ? this.status.items[this.mailItem] : null;
-    if (it) { k.sprite(it.gfx, 56, 96); const h = k.pos(el('div', 'sk-hit'), 32, 72, 48, 48); h.title = it.name; this.box.append(h); }
+    if (it) { k.sprite(it.gfx, 56, 96); const h = k.pos(el('div', 'sk-hit'), 32, 72, 48, 48); h.title = itemLabel(it.name); this.box.append(h); }
     else this.mailItem = -1;
     this.recipients(k, 111, 177, true);
     k.btn(26202, null, 18, 120, '道具', '选一件让宠物带过去的道具。', () => { this.onSe(202); this.go('item'); });
@@ -373,7 +374,7 @@ export class MailWindow {
       info.replaceChildren();
       if (!it) return;
       const ik = kit(info);
-      ik.txt(it.name, 16, 173, 240, 'left', FONT_PAL[it.color] ?? WHITE);
+      ik.txt(itemLabel(it.name), 16, 173, 240, 'left', FONT_PAL[it.color] ?? WHITE);
       wrapGbk(it.memo ?? '').slice(0, 3).forEach((ln, n) => ik.txt(ln, 16, 199 + n * 24, 240, 'left'));
       if (!(it.flags & 1)) ik.txt('（这件不能随宠物寄送）', 16, 199 + 72 - 24, 240, 'left', RED);
     };
@@ -384,7 +385,7 @@ export class MailWindow {
       const s = k.sprite(it.gfx, cx, cy);
       if (!(it.flags & 1)) s.classList.add('mail-dim');
       const c = k.pos(el('div', 'sk-cell'), cx - 24, cy - 24, 49, 47);
-      c.dataset.slot = String(slot); c.title = it.name;
+      c.dataset.slot = String(slot); c.title = itemLabel(it.name);
       if (it.pile > 1) c.append(k.pos(el('span', 'sv pile', String(it.pile)), 34, 18, 20));
       c.onpointerenter = () => show(it);
       c.onpointerleave = () => show(null);

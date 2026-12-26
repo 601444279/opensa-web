@@ -215,3 +215,21 @@ test('攻击帧引用缺失的宠物叫声时改用挥动声，正常音效不�
     assert.deepEqual(a.se,[n===63?63:5]);
   }
 });
+
+test('BD 裸十六进制数值为 BE/BF/BC 等时不被误认成逃跑或钻地指令', () => {
+  const logs = [];
+  const stage = new Stage({ sound() {}, other(tag, parts) { logs.push([tag, ...parts].join('|')); } });
+  stage.spr = () => shortFx();
+  const hero = new Actor(0, 540, 352, 0, 500, 500);
+  const foe = new Actor(17, 160, 120, 3, 1000, 1000);
+  stage.actors.set(0, hero);
+  stage.actors.set(17, foe);
+  stage.play('BD|r11|0|0|BE|p0|BD|r11|0|0|BF|p0|BD|r11|0|0|BC|p0|');
+  for (let i = 0; i < 400 && !stage.idle; i++) {
+    stage.tick();
+    assert.equal(hero.vct, 0, '0 号位主角不应被触发逃跑或钻地');
+    assert.equal(hero.x, 540);
+  }
+  assert.equal(foe.life, 1000 - 0xBE - 0xBF - 0xBC);
+  assert.deepEqual(logs, ['BD|r11|0|0|BE|p0', 'BD|r11|0|0|BF|p0', 'BD|r11|0|0|BC|p0']);
+});
