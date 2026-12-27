@@ -182,3 +182,41 @@ test('已招募伙伴改名同步称号并保留原登录名和其他伙伴', ()
   assert.equal(load(1).charName,original);
   assert.equal(load(2).displayName,second.displayName);
 });
+
+test('四名旧伙伴培养回包超时仍可上线，未同步和手动方案都不花点，拒绝请求仍拦截', async t => {
+  const { Session } = await import('../src/net/session.ts');
+  const host = {ownerUser:'recall', ownerChar:'队长', ownerSession:{status:{player:{level:2}}},
+    onChange(){}, onChat(){}};
+  const team = [1,2,3,4].map(i => new CompanionManager(host,i));
+  t.mock.method(Session.prototype,'login',async function(url,user) {
+    return [{name:team.find(c=>c.save.account===user).save.charName,level:1}];
+  });
+  t.mock.method(Session.prototype,'charLogin',async function() {
+    this.status.player = {level:2,vital:5};
+    this.status.skillUpPoints = 3;
+  });
+  t.mock.method(Session.prototype,'close',()=>{});
+  const skill = t.mock.method(Session.prototype,'skillUp',()=>{});
+  const calls = team.map(()=>[]);
+  team.forEach((cm,i)=>cm.requestCompanion=async (action,args)=>{
+    if (action==='train') calls[i].push(args.plan);
+    return true;
+  });
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis,'setTimeout',(fn,ms)=>schedule(fn,ms===3000?10:ms));
+  assert.deepEqual(await Promise.all(team.map(cm=>cm.ensureOnline())),[true,true,true,true]);
+  await new Promise(r=>schedule(r,30));
+  assert.deepEqual(calls,team.map(()=>[0,0]));
+  for (const cm of team) cm.onCompPlayerStatus(true);
+  assert.equal(skill.mock.callCount(),0);
+  team[0].session.events.onBattle('TRAIN|1|1|1');
+  assert.equal(team[0].trainingPlan,1);
+  assert.equal(skill.mock.callCount(),0);
+  team[1].session.events.onBattle('TRAIN|1|0|1');
+  assert.equal(skill.mock.callCount(),1);
+  assert.equal(await team[0].train(2),false);
+  assert.deepEqual(calls[0],[0,0,2]);
+  const blocked = new CompanionManager(host,1);
+  blocked.requestCompanion = async action=>action!=='train';
+  assert.equal(await blocked.ensureOnline(),false);
+});
