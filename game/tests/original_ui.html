@@ -17,13 +17,28 @@ try {
   await new Promise(requestAnimationFrame);
   const check = (ok, label) => { if (!ok) throw new Error(label); };
   const slice = selector => getComputedStyle(document.querySelector(selector)).borderImageSlice;
-  check(slice('#loginForm') === '12 fill', '登录框切片');
-  check(slice('#loginForm button') === '4 6 fill', '登入按钮切片');
-  const buttons = document.querySelectorAll('#hudLayer .hud-name[data-original-label], #hudLayer .task-plank');
-  check(buttons.length === 11, '快捷按钮和任务木牌数量');
-  for (const button of buttons) {
-    const text = button.classList.contains('task-plank') ? '任务' : button.dataset.originalLabel;
-    check(getComputedStyle(button, '::after').content === JSON.stringify(text), text);
+  if (!document.documentElement.classList.contains('original-ui')) {
+    check(slice('#loginForm') === '48 fill', '高清登录框切片');
+    const icons = document.querySelectorAll('#hudLayer .hud-name.sk-ib:not(.hud-mute)');
+    check(icons.length >= 11, '高清工具栏');
+    for (const button of icons) {
+      const url = getComputedStyle(button).backgroundImage;
+      check(!button.dataset.originalLabel && url.includes('/api/ui/'), url);
+      const img = new Image();
+      img.src = url.split('"')[1];
+      await img.decode();
+      check(img.naturalWidth > 28, '高清按钮尺寸');
+    }
+    check(document.querySelector('#loginForm .sk-lbl'), '高清登入按钮');
+  } else {
+    check(slice('#loginForm') === '12 fill', '登录框切片');
+    check(slice('#loginForm button') === '4 6 fill', '登入按钮切片');
+    const buttons = document.querySelectorAll('#hudLayer .hud-name[data-original-label], #hudLayer .task-plank');
+    check(buttons.length === 11, '快捷按钮和任务木牌数量');
+    for (const button of buttons) {
+      const text = button.classList.contains('task-plank') ? '任务' : button.dataset.originalLabel;
+      check(getComputedStyle(button, '::after').content === JSON.stringify(text), text);
+    }
   }
   result.textContent = 'PASS';
 } catch (err) {

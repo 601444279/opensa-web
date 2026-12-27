@@ -49,7 +49,12 @@ CACHE_DIR = ROOT / "data" / "unpacked_raw" / "gfx_pal2"
 def open_hd_zip():
     # Windows 启动器把游戏目录只读挂载到 /bundle，Mac 直接在安装目录运行。
     folder = Path("/bundle") if ROOT == Path("/play") else ROOT
-    path = folder / "OpenSA-HD-8.0.39.zip"
+    path = folder / "OpenSA-HD-UI-8.0.39.zip"
+    expected = "c46338aeb43d2710ce84c6eff4df3ed633d93f37669464e372b1cd36b8c8abfe"
+    if not path.is_file():
+        # 首批 v8.0.39 只有场景和角色贴图，仍兼容已下载的文件。
+        path = folder / "OpenSA-HD-8.0.39.zip"
+        expected = "1dbe2f9ca85ce775eff4c258965f515e4eb2f1eeb864c4188d0ed2e58ca45511"
     if not path.is_file():
         return None
     try:
@@ -57,7 +62,7 @@ def open_hd_zip():
         with path.open("rb") as src:
             for block in iter(lambda: src.read(1024 * 1024), b""):
                 digest.update(block)
-        if digest.hexdigest() == "1dbe2f9ca85ce775eff4c258965f515e4eb2f1eeb864c4188d0ed2e58ca45511":
+        if digest.hexdigest() == expected:
             return zipfile.ZipFile(path)
     except (OSError, zipfile.BadZipFile) as exc:
         print(exc, flush=True)
@@ -529,6 +534,13 @@ class Handler(BaseHTTPRequestHandler):
         u = re.fullmatch(r"/api/ui/([A-Za-z0-9_/.-]+\.(png|json|svg))", self.path.split("?")[0])
         if u:
             name = u.group(1)
+            if HD_ZIP is not None and "ui/manifest.json" in HD_ZIP.NameToInfo:
+                try:
+                    data = HD_ZIP.read("ui/" + name)
+                except KeyError:
+                    return self._send(404, b"not found", "text/plain")
+                mime = "application/json" if name.endswith(".json") else "image/png"
+                return self._send(200, data, mime, {"Cache-Control": "no-cache"})
             if name == "manifest.json":
                 return self._json(UI_META)
             if name == "game/labels.json":
