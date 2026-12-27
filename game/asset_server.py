@@ -12,7 +12,7 @@
   GET /api/sound/bgm/<文件名>.wav、/api/sound/se/<文件名>.wav   原版的背景音乐和音效（客户端 data/bgm、data/se 里的 WAV，原样给）。
   GET /api/ui/<路径>              方向 D 正式界面图（design/ui-v1/d-hd/ 下的 png 和 manifest.json、game/labels.json，原样给；M6）
 
-可选高清 ZIP 直接按编号读取 WebP，缺图沿用旧高清 PNG 和原图。界面皮肤独立。
+可选高清 ZIP 直接按编号读取 WebP，缺图回到原图。界面始终使用原版。
 
 用法：python3 game/asset_server.py        默认端口 5174，只监听本机
 环境变量：SA_CLIENT_DIR 原版客户端目录；SA_ASSET_PORT 端口；SA_GMSV_DIR 运行中的服务端 gmsv 目录（默认 upstream/_run/gmsv）
@@ -39,14 +39,12 @@ import village_data  # noqa: E402
 
 import original_ui
 
-PACK_DIR = ROOT / "data" / "hd-8.0.3"
-UI_DIR = PACK_DIR / "ui"
 CLIENT_DIR = Path(os.environ.get("SA_CLIENT_DIR", str(ROOT / "data" / "orig" / "client")))
 PORT = int(os.environ.get("SA_ASSET_PORT", "5174"))
 SERVER_DATA = Path(os.environ.get("SA_SERVER_DATA", str(ROOT / "data" / "orig" / "server" / "gmsv" / "data")))
 # 原版图解出来的缓存（不进版本库）。12-09 调色板照原版改过（sa_unpack.load_palette），换了目录名，旧的 gfx/ 里是错色的图
 CACHE_DIR = ROOT / "data" / "unpacked_raw" / "gfx_pal2"
-HD_DIR = PACK_DIR / "gfx"           # 高清替换包
+
 
 def open_hd_zip():
     # Windows 启动器把游戏目录只读挂载到 /bundle，Mac 直接在安装目录运行。
@@ -63,17 +61,15 @@ def open_hd_zip():
             return zipfile.ZipFile(path)
     except (OSError, zipfile.BadZipFile) as exc:
         print(exc, flush=True)
-    print(f"{path.name} 校验失败，继续使用已有素材。请停止游戏后重新下载。", flush=True)
+    print(f"{path.name} 校验失败，继续使用原图。请停止游戏后重新下载。", flush=True)
     return None
 
 
 HD_ZIP = open_hd_zip()
 print("读取原版素材索引…", flush=True)
 ARC = StoneAgeArchive(str(CLIENT_DIR / "data"))
-ORIGINAL = not (UI_DIR / "manifest.json").is_file()
-if ORIGINAL:
-    UI_META = original_ui.manifest(ARC)
-    UI_PARTS = original_ui.parts(ARC)
+UI_META = original_ui.manifest(ARC)
+UI_PARTS = original_ui.parts(ARC)
 LOCK = threading.Lock()  # 解包器读同一个大文件，串行着用
 print(f"图片 {len(ARC.adrn_map)} 张，地图图素 {len(ARC.map_no_to_bmp)} 种，造型 {len(ARC.spr_index)} 个", flush=True)
 
@@ -345,14 +341,6 @@ def gfx_png(bmp_no: int, orig: bool = False):
             return HD_ZIP.read(f"{bmp_no}.webp"), True
         except (KeyError, OSError, zipfile.BadZipFile):
             pass
-    icon = ROOT / "data" / "hd-icons" / f"{bmp_no}.png"
-    if not orig and icon.is_file():
-        return icon.read_bytes(), True
-    hd = ROOT / "data" / "hd-8.0.4" / "gfx" / f"{bmp_no}.png"
-    if ORIGINAL or not hd.is_file():
-        hd = HD_DIR / f"{bmp_no}.png"
-    if hd.exists() and not orig:
-        return hd.read_bytes(), True
     cached = CACHE_DIR / f"{bmp_no}.png"
     if cached.exists():
         return cached.read_bytes(), False
@@ -535,36 +523,24 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, f.read_bytes(), "audio/wav")
         market = re.fullmatch(r"/api/market/(3534[345])[.]png", self.path)
         if market:
-            f = ROOT / "data" / "hd-8.0.4" / "market" / (market[1] + ".png")
-            if not ORIGINAL and f.is_file():
-                return self._send(200, f.read_bytes(), "image/png")
             bmp = ARC.map_no_to_bmp.get(int(market[1]))
             if bmp is not None:
                 return self._send(200, gfx_png(bmp, True)[0], "image/png")
         u = re.fullmatch(r"/api/ui/([A-Za-z0-9_/.-]+\.(png|json|svg))", self.path.split("?")[0])
         if u:
-            if ORIGINAL:
-                name = u.group(1)
-                if name == "manifest.json":
-                    return self._json(UI_META)
-                if name == "game/labels.json":
-                    return self._json({"btn": {}, "title": {}, "original": True, "hdGraphics": HD_ZIP is not None})
-                data = UI_PARTS.get(name)
-                if data is None and re.fullmatch(r"[0-9]+[.]png", name):
-                    g = int(name[:-4])
-                    if g in UI_META and g in ARC.map_no_to_bmp:
-                        data, _ = gfx_png(ARC.map_no_to_bmp[g], True)
-                if not data:
-                    return self._send(404, b"not found", "text/plain")
-                return self._send(200, data, "image/png", {"Cache-Control": "no-cache"})
-            f = (UI_DIR / u.group(1)).resolve()
-            if ".." in u.group(1) or not f.is_file() or UI_DIR.resolve() not in f.parents:
+            name = u.group(1)
+            if name == "manifest.json":
+                return self._json(UI_META)
+            if name == "game/labels.json":
+                return self._json({"btn": {}, "title": {}, "original": True, "hdGraphics": HD_ZIP is not None})
+            data = UI_PARTS.get(name)
+            if data is None and re.fullmatch(r"[0-9]+[.]png", name):
+                g = int(name[:-4])
+                if g in UI_META and g in ARC.map_no_to_bmp:
+                    data, _ = gfx_png(ARC.map_no_to_bmp[g], True)
+            if not data:
                 return self._send(404, b"not found", "text/plain")
-            # 界面图会重出（tools/ui_d），每次问一下有没有改（按文件修改时间）
-            tag = f'"{int(f.stat().st_mtime)}-{f.stat().st_size}"'
-            if self.headers.get("If-None-Match") == tag:
-                return self._send(304, b"", "image/png", {"ETag": tag, "Cache-Control": "no-cache"})
-            return self._send(200, f.read_bytes(), {"png": "image/png", "svg": "image/svg+xml", "json": "application/json"}[u.group(2)], {"ETag": tag, "Cache-Control": "no-cache"})
+            return self._send(200, data, "image/png", {"Cache-Control": "no-cache"})
         if self.path.split("?")[0] == "/api/floors.json":
             return self._json(FLOORS)
         if self.path.split("?")[0] == "/api/petbase.json":

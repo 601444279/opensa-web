@@ -56,6 +56,8 @@ jobs:
           '@
           mkdir api
           Set-Content index.html 'OpenSA-Web'
+          Set-Content HD-Windows.cmd 'exit /b 1'
+          Set-Content hd-8.0.3-1.zip 'unused'
           Set-Content api/floors.json ('1' * 1200)
           Start-Process python -ArgumentList '-m http.server 5180 --bind 127.0.0.1'
           Start-Sleep 2
@@ -69,7 +71,6 @@ jobs:
           foreach ($line in @('load -i opensa-linux.tar.gz','run -d','--entrypoint bash opensa-local:8.0.3 /bundle/Update838/start.sh','stop -t 60 fab123')) {
             if (!(Select-String -SimpleMatch $line calls.txt)) { throw $line }
           }
-          Set-Content hd-8.0.3-1.zip 'broken'
-          cmd /d /c 'HD-Windows.cmd <nul'
-          if ($LASTEXITCODE -ne 1) { throw "Bad checksum accepted" }
+          if (Test-Path HD-Windows.cmd) { throw 'Old installer still active' }
+          if (!(Test-Path HD-Windows.cmd.disabled) -or !(Test-Path hd-8.0.3-1.zip)) { throw 'Old files removed' }
           exit 0

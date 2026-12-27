@@ -16,10 +16,6 @@ mkdir -p /play/bin804
 cp /bundle/Update838/linux/{saac,gmsv} /play/bin804/
 chmod +x /play/bin804/{saac,gmsv}
 export SA_BIN_DIR=/play/bin804
-if [ -f /bundle/hd-8.0.3-1.zip ] && [ ! -d data/hd-8.0.3 ]; then
-  python3 tools/install_hd.py /bundle || echo "高清包不完整，继续使用原版。"
-fi
-python3 tools/update/hd.py /bundle || echo "高清更新未安装，继续使用当前画质。"
 shutdown() {
   trap - EXIT TERM INT
   bash tools/server_build/run.sh stop

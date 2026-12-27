@@ -15,6 +15,7 @@ if defined oldUpdate (
 )
 copy /y "Update838\Start-Windows.cmd" "Start-Windows.cmd" >nul
 if errorlevel 1 goto wrong
+if exist "HD-Windows.cmd" if not exist "HD-Windows.cmd.disabled" ren "HD-Windows.cmd" "HD-Windows.cmd.disabled"
 call Start-Windows.cmd
 exit /b %errorlevel%
 :wrong

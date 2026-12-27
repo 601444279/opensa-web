@@ -13,6 +13,9 @@ else
   if ! grep -q '^SP_BATTLEGOLD=' 单机数值.cf; then printf '\nSP_BATTLEGOLD=1\n' >> 单机数值.cf; fi
 fi
 cp -R Update838/app/. .
+if [ -f 安装高清.command ] && [ ! -e .安装高清.command.disabled ]; then
+  mv 安装高清.command .安装高清.command.disabled
+fi
 mkdir -p game/node_modules
 cp -R Update838/deps/@noble game/node_modules/
 cp Update838/开始游戏.command .

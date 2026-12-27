@@ -76,7 +76,6 @@ if ! .venv/bin/python3 -c 'from PIL import Image' 2>/dev/null; then
   /usr/bin/python3 -m venv .venv && .venv/bin/python3 -m pip install pillow || fail "Pillow 安装失败，请检查网络后重试。"
 fi
 export PATH="$ROOT/.venv/bin:$PATH"
-python3 tools/update/hd.py . || echo "高清更新未安装，继续使用当前画质。"
 if [ ! -d game/node_modules/@noble/ciphers ] || [ ! -x game/node_modules/.bin/vite ] || [ ! -d game/node_modules/ws ]; then
   echo "正在安装网页依赖……"
   (cd game && npm ci --no-audit --no-fund) || fail "网页依赖安装失败，请检查网络后重试。"
