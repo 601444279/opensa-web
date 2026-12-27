@@ -117,10 +117,16 @@ export async function loadSkin() {
       const link = document.createElement('a');
       link.href = 'https://github.com/ttjing218/opensa-hd-pack/releases/download/v8.0.39/OpenSA-HD-UI-8.0.39.zip';
       link.textContent = '下载高清包';
-      link.title = '将 ZIP 放在游戏启动脚本旁，不用解压，停服后重新启动';
+      link.title = '将 ZIP 放在游戏启动脚本旁，不用解压，刷新页面即可';
       link.style.pointerEvents = 'auto';
       link.style.color = 'inherit';
-      status.append(link);
+      const retry = document.createElement('a');
+      retry.href = location.href;
+      retry.textContent = '重新检测';
+      retry.style.pointerEvents = 'auto';
+      retry.style.color = 'inherit';
+      retry.onclick = (event) => { event.preventDefault(); location.reload(); };
+      status.append(retry, ' · ', link);
     }
     version.append(status);
   }
