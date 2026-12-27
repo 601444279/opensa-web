@@ -688,8 +688,8 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   dialog.pets = () => petCards(ownerSession.status);
   dialog.shopRows = () => petShopRows(ownerSession.status, companionMgrs, world.miniInfo()?.floor);
   const toggleHd = () => {
-    if (document.documentElement.classList.contains('original-ui')) {
-      alert('当前使用原版素材。需要高清时，退出游戏后运行 HD-Windows.cmd 或「安装高清.command」。');
+    if (document.documentElement.classList.contains('original-only')) {
+      alert('当前使用原版素材。请停止游戏，把可选的 OpenSA-HD-8.0.39.zip 放到游戏启动脚本旁，无需解压，然后重新启动。');
       return;
     }
     world.setHd(!world.hd); panels?.render('P');

@@ -785,7 +785,7 @@ export class World {
   }
 
   async init(host: HTMLElement) {
-    if (document.documentElement.classList.contains('original-ui')) hdMode = false;
+    if (document.documentElement.classList.contains('original-only')) hdMode = false;
     await this.app.init({ resizeTo: host, background: 0x101418, antialias: false, autoDensity: true, resolution: window.devicePixelRatio || 1 });
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     host.appendChild(this.app.canvas);
