@@ -1142,7 +1142,7 @@ html.skin body .sk-members.faces button.sk-member.on::before { top: 40%; }
 html.skin body .sk-members.faces button.sk-member.away img { filter: grayscale(.75); }
 html.skin body .sk-members.faces button.member-action {
   width: calc(var(--u) * 52); height: calc(var(--u) * 26); padding: 0; border: 0;
-  border-image: url(/api/ui/game/blank_btn.png) 16 24 fill / calc(var(--u) * 6) calc(var(--u) * 8) stretch;
+  border-image: url(/api/ui/game/blank_btn.png) var(--button-cut, 16 24) fill / calc(var(--u) * 6) calc(var(--u) * 8) stretch;
   font-weight: bold; font-size: calc(var(--u) * 11); color: var(--ink); background: none;
 }
 @media (max-width: 364px) {
@@ -1492,3 +1492,19 @@ html.skin body #inventory.sk-full .suit-toggle, html.skin body #inventory.sk-ful
   #inventory.sk-full .suit-info.expanded { display: block; background: #352619; background-clip: padding-box; }
 }
 html.skin body #character.sk-full button.sk-awaken { position: absolute; left: calc(var(--u) * 116); top: calc(var(--u) * 52); }
+
+/* 公开版两种画质共用 1 倍界面，按原图像素切分边框。 */
+html.original-ui { --stone-cut: 12; --button-cut: 4 6; }
+html.original-ui body #login #loginForm { background-color: #291f14; }
+html.original-ui body #login #loginForm button.sk-plain { justify-self: center; min-width: calc(var(--u) * 70); }
+html.original-ui body #inventory.sk-full { background-color: #231b13; background-clip: content-box; }
+html.original-ui #hudLayer .task-plank { background: url('/api/ui/game/blank_plank.png') center / 100% 100% no-repeat; }
+html.original-ui .sk-ib[data-original-label]::after,
+html.original-ui .task-plank::after {
+  content: attr(data-original-label); position: absolute; inset: 0;
+  display: grid; place-items: center; padding: calc(var(--u) * 2);
+  font: bold calc(var(--u) * 10)/1.05 sans-serif; color: #24180d;
+  text-shadow: 0 0 2px #fff0c0, 0 0 3px #fff0c0; white-space: normal; pointer-events: none;
+}
+html.original-ui .task-plank::after { content: attr(aria-label); }
+html.original-ui .sk-ib[data-original-label]:active { filter: brightness(.75); }
