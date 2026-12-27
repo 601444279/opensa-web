@@ -107,6 +107,23 @@ export async function loadSkin() {
     fetch('/api/ui/game/labels.json').then((r) => r.json()).catch(() => ({ btn: {}, title: {} })),
   ]);
   MAN = m; LABELS = l;
+  const version = document.getElementById('loginVersion');
+  if (version && !version.querySelector('[data-hd]')) {
+    const hd = !!l.btn?.['关闭'] && !l.original;
+    const status = document.createElement('span');
+    status.dataset.hd = String(hd);
+    status.textContent = hd ? ' · 高清已加载' : ' · ';
+    if (!hd) {
+      const link = document.createElement('a');
+      link.href = 'https://github.com/ttjing218/opensa-hd-pack/releases/download/v8.0.39/OpenSA-HD-UI-8.0.39.zip';
+      link.textContent = '下载高清包';
+      link.title = '将 ZIP 放在游戏启动脚本旁，不用解压，停服后重新启动';
+      link.style.pointerEvents = 'auto';
+      link.style.color = 'inherit';
+      status.append(link);
+    }
+    version.append(status);
+  }
   if (!l.original) fixWindIcons(MAN);
   document.documentElement.classList.toggle('original-ui', !!l.original);
   document.documentElement.classList.toggle('original-only', !!l.original && !l.hdGraphics);
