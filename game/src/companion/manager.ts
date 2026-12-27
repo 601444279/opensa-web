@@ -434,9 +434,14 @@ export class CompanionManager {
         if (line.startsWith('TRAIN|')) {
           if (this.destroyed || (this.comp && this.comp !== s)) return;
           const [,ok,plan,used] = line.split('|').map(Number);
+          const delayed = this.plan === -1 && this.comp === s;
           this.plan = plan;
           this.usedSlots = used;
           this.trainingReply?.(ok === 1);
+          if (delayed) {
+            this.onCompPlayerStatus();
+            this.host.onChange();
+          }
           return;
         }
         this.brain?.onBattleLine(line);
@@ -550,9 +555,21 @@ export class CompanionManager {
         return false;
       }
       if (this.destroyed) { s.close(); return false; }
-      if (location.port !== '5181' && !await this.train(0)) {
-        this.host.onChat(this.save.displayName + ' 无法读取培养方案，请检查服务端更新后再召回。');
-        s.close(); brain.destroy(); return false;
+      if (location.port !== '5181') {
+        // -1 表示还没收到方案，不能按未觉醒的性格默认值消耗旧档点数。
+        this.plan = -1;
+        this.usedSlots = 0;
+        const read = await this.train(0);
+        if (read === false || this.destroyed) {
+          if (!this.destroyed) this.host.onChat(this.save.displayName + ' 培养请求未通过，请检查服务端更新后再召回。');
+          s.close(); brain.destroy(); return false;
+        }
+        if (read === 'pending' && this.plan === -1) {
+          void this.train(0).then(() => {
+            if (!this.destroyed && this.comp === s && this.plan === -1)
+              this.host.onChat(this.save.displayName + ' 培养方案尚未同步，已暂停自动加点。请检查更新并重新登录。');
+          });
+        }
       }
       // 旧档可能只收到部分定级指令。服务端按存档等级核对，保留已分配和未用点数。
       if (location.port !== '5181' && list[0]?.level > 1) {
@@ -626,7 +643,7 @@ export class CompanionManager {
   private trainingReply?: (ok: boolean) => void;
   get awakened() { return this.plan > 0; }
   markAwakened() {
-    if (!this.plan) this.plan = 2;
+    if (this.plan <= 0) this.plan = 2;
     this.host.onChange();
   }
   get trainingPlan() { return this.plan; }
@@ -640,23 +657,25 @@ export class CompanionManager {
       args.first = points[0]*1000+points[1];
       args.last = points[2]*1000+points[3];
     }
-    return new Promise<boolean>(resolve => {
-      const finish = (ok: boolean) => {
+    return new Promise<boolean | 'pending'>(resolve => {
+      let accepted = false;
+      const finish = (ok: boolean | 'pending') => {
         if (this.trainingReply !== finish) return;
         clearTimeout(timer);
         this.trainingReply = undefined;
         resolve(ok);
       };
-      const timer = setTimeout(()=>finish(false),3000);
+      // 仅已通过网关的只读查询允许延迟返回，保存和洗点必须等明确确认。
+      const timer = setTimeout(()=>finish(accepted && plan === 0 ? 'pending' : false),3000);
       this.trainingReply = finish;
-      void this.requestCompanion('train',args).then(sent=>{ if (!sent) finish(false); });
+      void this.requestCompanion('train',args).then(sent=>{ accepted = sent; if (!sent) finish(false); });
     });
   }
 
   async configureTraining(plan: number, points?: number[]) {
     if (!this.session || this.busy || this.ownerInBattle || this.brain?.active || !this.isInOwnerParty()) return false;
     if (!this.awakened) return false;
-    if (!await this.train(plan,points)) return false;
+    if (await this.train(plan,points) !== true) return false;
     if (plan) {
       this.onCompPlayerStatus(true);
       this.host.onChange();
@@ -668,7 +687,7 @@ export class CompanionManager {
   /** 伙伴自动加点。转生时只有服务端可以重置等级和属性。 */
   private onCompPlayerStatus(afterBattle = false) {
     // 服务端忽略战斗中的加点。退出战斗后再按剩余点数发送。
-    if (!this.comp || this.brain?.active || this.plan === 1 || this.trainingReply) return;
+    if (!this.comp || this.brain?.active || this.plan === -1 || this.plan === 1 || this.trainingReply) return;
     // 建角、定级和升级沿用同一套 20 点顺序（体、腕、耐、速）。连续状态包不重复发。
     const { player, skillUpPoints } = this.comp.status;
     const compLv = player.level ?? 1;
