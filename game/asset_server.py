@@ -38,6 +38,7 @@ import map_fix  # noqa: E402
 import village_data  # noqa: E402
 
 import original_ui
+import gallery_catalog
 
 PACK_DIR = ROOT / "data" / "hd-8.0.3"
 UI_DIR = PACK_DIR / "ui"
@@ -319,14 +320,25 @@ def bmp_meta(bmp_no: int):
     return m
 
 
+def hd_layers():
+    layers = [("hd-icons", ROOT / "data" / "hd-icons")]
+    if not ORIGINAL:
+        layers.append(("hd-8.0.4/gfx", ROOT / "data" / "hd-8.0.4" / "gfx"))
+    layers.append(("hd-8.0.3/gfx", HD_DIR))
+    return layers
+
+
+def hd_path(bmp_no: int):
+    for _, layer in hd_layers():
+        path = layer / f"{bmp_no}.png"
+        if path.is_file():
+            return path
+    return None
+
+
 def gfx_png(bmp_no: int, orig: bool = False):
-    icon = ROOT / "data" / "hd-icons" / f"{bmp_no}.png"
-    if not orig and icon.is_file():
-        return icon.read_bytes(), True
-    hd = ROOT / "data" / "hd-8.0.4" / "gfx" / f"{bmp_no}.png"
-    if ORIGINAL or not hd.is_file():
-        hd = HD_DIR / f"{bmp_no}.png"
-    if hd.exists() and not orig:
+    hd = None if orig else hd_path(bmp_no)
+    if hd is not None:
         return hd.read_bytes(), True
     cached = CACHE_DIR / f"{bmp_no}.png"
     if cached.exists():
@@ -477,6 +489,25 @@ def spr_json(spr_no: int):
     return {"spr": spr_no, "actions": actions}
 
 
+@lru_cache(maxsize=4096)
+def gallery_bmps(sprite: int):
+    return gallery_catalog.sprite_bmps(spr_json(sprite))
+
+
+def gallery_data():
+    return gallery_catalog.build_catalog(
+        _petbase().get("pets", []), SERVER_DATA, GMSV_DIR, gallery_bmps, hd_layers())
+
+
+def gallery_sprite(sprite: int):
+    spr = spr_json(sprite)
+    if not spr:
+        return None
+    sources = {str(bmp): "hd" if hd_path(bmp) is not None else "orig"
+               for bmp in gallery_catalog.sprite_bmps(spr)}
+    return {"spr": spr, "sources": sources}
+
+
 class Handler(BaseHTTPRequestHandler):
     # 同一画面的数百张图复用本机连接，空闲后放掉线程。
     protocol_version = "HTTP/1.1"
@@ -544,6 +575,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(FLOORS)
         if self.path.split("?")[0] == "/api/petbase.json":
             return self._json(_petbase())
+        if self.path.split("?")[0] == "/api/gallery/catalog.json":
+            try:
+                return self._json(gallery_data())
+            except Exception as e:
+                return self._send(500, str(e).encode(), "text/plain")
+        gallery = re.fullmatch(r"/api/gallery/spr/(\d+)\.json", self.path.split("?")[0])
+        if gallery:
+            try:
+                return self._json(gallery_sprite(int(gallery.group(1))))
+            except Exception as e:
+                return self._send(500, str(e).encode(), "text/plain")
         m = re.fullmatch(r"/api/(gfx|gra|map|spr|bmap)/(\d+)\.(png|json)", self.path.split("?")[0])
         if not m:
             return self._send(404, b"not found", "text/plain")
