@@ -67,7 +67,19 @@ def open_hd_zip():
     return None
 
 
-HD_ZIP = open_hd_zip()
+HD_ZIP = None
+HD_LOCK = threading.Lock()
+
+
+def refresh_hd_zip():
+    global HD_ZIP
+    if HD_ZIP is None:
+        with HD_LOCK:
+            if HD_ZIP is None:
+                HD_ZIP = open_hd_zip()
+
+
+refresh_hd_zip()
 print("读取原版素材索引…", flush=True)
 ARC = StoneAgeArchive(str(CLIENT_DIR / "data"))
 UI_META = original_ui.manifest(ARC)
@@ -531,6 +543,9 @@ class Handler(BaseHTTPRequestHandler):
         u = re.fullmatch(r"/api/ui/([A-Za-z0-9_/.-]+\.(png|json|svg))", self.path.split("?")[0])
         if u:
             name = u.group(1)
+            # 安装程序会自动启动游戏，高清包经常在服务启动后才放进目录。
+            if name in ("manifest.json", "game/labels.json"):
+                refresh_hd_zip()
             if HD_ZIP is not None and "ui/manifest.json" in HD_ZIP.NameToInfo:
                 try:
                     data = HD_ZIP.read("ui/" + name)
