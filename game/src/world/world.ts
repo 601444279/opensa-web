@@ -2027,6 +2027,8 @@ export class World {
   private fireExit(from: number, to: number) {
     if (to !== 30016 && to !== 30504) return;
     return this.warpsFrom(from).find(e => {
+      if (to === 30016 && from === 30501) return e[3] === 30502;
+      if (to === 30016 && from === 30502) return e[3] === 30001;
       if (to === 30504) {
         // 从深红守门人所在楼层先经吉鲁岛湖畔，避免进入深红绕行。
         if (from === 30502) return e[3] === 30501;
@@ -2049,10 +2051,22 @@ export class World {
   }
   private doors: { from: number; to: number; value: { next: number; tiles: [number, number][] } | null } | null = null;
   /** 目标不在这张图：下一张该去哪张图、这张图上通往它的门 */
+  // 吉鲁岛东西两块共用楼号，西北目标不能按最近的回岛楼梯原路折返。
+  private giiruWestExit(from: number, goal: { floor: number; x: number; y: number }, region?: Set<string>) {
+    if (goal.floor !== 300 || goal.x !== 159 || goal.y !== 116) return;
+    if (from === 300) {
+      if (!region?.has('398,183') || region.has('272,134')) return;
+    } else if (from < 30201 || from > 30205) return;
+    const next = from === 300 ? 30201 : from === 30205 ? 300 : from + 1;
+    return this.warpsFrom(from).find(e => e[3] === next && (!region || region.has(`${e[1]},${e[2]}`)));
+  }
+
   private goalDoors(): { next: number; tiles: [number, number][] } | null {
     const g = this.goal, m = this.map;
     if (!g || !m || g.floor === m.floor || !this.floors) return null;
     const from = m.floor, to = g.floor;
+    const west = this.giiruWestExit(from, g);
+    if (west) return { next: west[3], tiles: [[west[1], west[2]]] };
     if (this.doors?.from === from && this.doors.to === to) return this.doors.value;
     if (from === 60066 && !this.self) return null;
     const potExit = to === 30504 && ![300, 30509, 30510].includes(from) && this.fireExit(from, to);
@@ -2434,7 +2448,7 @@ export class World {
     // 泰坦驻地的传送格在守卫身后。先走可达的通行证入口，避免绕去岛西的同图传送点。
     const titan = m.floor === 500 && n.floor === 5532
       ? this.warpsFrom(500).find(e => e[3] === 5532 && e[6] === 3 && region.has(`${e[1]},${e[2]}`)) : null;
-    const step = summit ? this.summitExit(m.floor, region) : dragon ? this.dragonExit(m.floor, region) : dark ?? titan ?? (fire && region.has(`${fire[1]},${fire[2]}`) ? fire : null)
+    const step = summit ? this.summitExit(m.floor, region) : dragon ? this.dragonExit(m.floor, region) : dark ?? titan ?? this.giiruWestExit(m.floor, n, region) ?? (fire && region.has(`${fire[1]},${fire[2]}`) ? fire : null)
       ?? returnSouth ?? (pass && this.routeStep(pass, region))
       ?? this.routeStep(n.floor, region) ?? this.routeStep(n.floor, region, false)
       ?? this.routeStep(n.floor, region, true, true) ?? this.routeStep(n.floor, region, false, true);

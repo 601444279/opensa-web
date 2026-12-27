@@ -86,7 +86,7 @@ export function openTactics(roles: Role[], aiWin: AiSettingWindow) {
     head.append(el('h3','',pet?'战宠':'人物'),
       button(pet?'↑ 人物':'↓ 战宠',()=>list.querySelectorAll('.ta-head')[pet?0:1].scrollIntoView({block:'start'})),
       button('＋ 新增',()=>{
-      const auto = rows.findIndex(t=>t.enabled && t.chance===100 && ['auto','attack','普攻','wait'].includes(t.action));
+      const auto = rows.findIndex(t=>t.enabled && t.chance===100 && ['auto','attack','普攻','petGuard','wait'].includes(t.action));
       const to = auto<0?rows.length:auto;
       rows.splice(to,0,rule(pet?'治疗':'heal',60,'all'));
       focusRow(to);
@@ -146,7 +146,7 @@ export function openTactics(roles: Role[], aiWin: AiSettingWindow) {
       if (offensive.includes(a) || a==='group') number(a==='group'?'至少伤员数':'至少敌人数',a==='group'?'伤≥':'敌≥','count',a==='群攻'?2:1,10);
       if (!cond.childNodes.length) cond.textContent=a==='revive'?'倒地':a==='mirror'?'缺镜子':friendly.includes(a)?'异常':'—';
       if (a!=='auto') number(a==='mirror'?'全队每回合只判一次，最多一人施放':'触发概率',a==='mirror'?'全队':'概率','chance',0,100);
-      if (!['auto','wait','guard','attack'].includes(a)) {
+      if (!['auto','wait','guard','petGuard','attack'].includes(a)) {
         const opts = new Map<string,string>();
         for (const {status:s} of roles) {
           if (!s) continue;

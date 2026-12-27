@@ -208,6 +208,8 @@ export function catchPress(units: Map<number, BattleUnit>, owner: BattleUnit, te
 }
 
 // 主角和伙伴共用同一个决策函数，各自从 BT 计失败次数，不按发出的指令计数。
+function fullForCatch(s?: StatusStore) { return (s?.pets?.filter(Boolean).length ?? 0) >= 5; }
+
 export function planCatch(units: Map<number, BattleUnit>, owner: BattleUnit, team: CatchTeam, history: CatchHistory,
   report?: (message: string) => void) {
   if (history.caught || !autoCatch.on || owner.hp <= 0 || owner.flags & BC_FLG_DEAD) return;
@@ -578,7 +580,7 @@ export class BattleUI {
       [26362, '攻击', '攻击：点了再点一个敌人。', () => this.pickAttack()],
       [26368, '精灵', '精灵（咒术）：花气施法。', () => this.magicMenu()],
       [26379, '职业技能', '职业技能。', () => this.proSkillMenu()],
-      [26375, '捕捉', '捕捉：点一只敌人，试着抓来当宠物。', () => { if (this.phase === 'player') this.choose({ cmd: 'T', target: T.OTHER, kind: 'plain', label: '捕捉' }); }],
+      [26375, '捕捉', '捕捉：点一只敌人，试着抓来当宠物。', () => { if (this.phase !== 'player') return; if (fullForCatch(this.s)) return showBottomLine('宠物栏已满，请先腾出空位'); this.choose({ cmd: 'T', target: T.OTHER, kind: 'plain', label: '捕捉' }); }],
       [26364, '求救', '求救：叫附近的玩家来帮忙。', todo('求救')],
       [26366, '防御', '防御：这回合挨打少掉血。', () => this.commit('G')],
       [26377, '道具', '道具：用身上的药和道具。', () => this.itemMenu()],
@@ -1318,6 +1320,7 @@ export class BattleUI {
     const old = ue?.actor;
     const root = document.createElement('div');
     root.className = 'bunit';
+    root.classList.toggle('enemy', (u.no >= SIDE_OFFSET) !== (this.myNo >= SIDE_OFFSET));
     root.dataset.no = String(u.no);
     const body = document.createElement('img'); body.className = 'body'; body.draggable = false; body.alt = '';
     const hp = document.createElement('div'); hp.className = 'hp';
@@ -1493,7 +1496,21 @@ export class BattleUI {
         else if (stat) this.log(`${this.name(tgt)} ${stat} ${v >= 0 ? '上升' : '下降'}${v}%`);
         else {
           const mount = kind === '耐久力' && p[i + 5]?.startsWith('p') ? hex(p[i + 5].slice(1)) : 0;
-          const mp = sub === 2 && p[i + 6]?.startsWith('m') ? hex(p[i + 6].slice(1)) | 0 : 0;
+          const mpPart = p[i + 5]?.startsWith('p') ? p[i + 6] : p[i + 5];
+          const mp = sub === 2 && mpPart?.startsWith('m') ? hex(mpPart.slice(1)) | 0 : 0;
+          const delta = kind === '气力' ? (sub === 0 ? -Math.abs(v) : v) : mp;
+          const unit = this.units.get(tgt);
+          if (delta && unit) {
+            const own = tgt === this.myNo;
+            const meter = own ? { mp: this.mp, maxMp: this.status?.player.maxMp } : this.mpOf?.(unit);
+            if (meter?.maxMp) {
+              const next = Math.max(0, Math.min(meter.maxMp, (unit.castMp ?? meter.mp) + delta));
+              if (own) this.mp = next;
+              else unit.castMp = next;
+              const el = this.unitEls.get(tgt);
+              if (el) this.drawMeters(unit, el);
+            }
+          }
           const sign = sub === 0 || v < 0 ? '-' : '+';
           const changes = [];
           if (v || (!mount && !mp)) changes.push(`${kind} ${sign}${Math.abs(v)}`);
@@ -1761,7 +1778,7 @@ export class BattleUI {
     if (lp && lp.kind === 'magic') {
       const m = this.s.magics.find((x) => x && x.slot === lp.arg);
       if (m && this.actorMp >= m.mp && m.name === lp.label) return lp;
-    } else if (lp) return lp;
+    } else if (lp && (lp.cmd !== 'T' || !fullForCatch(this.s))) return lp;
     return { cmd: 'H', target: T.OTHER, kind: 'plain', label: '攻击' };
   }
 
@@ -1813,6 +1830,7 @@ export class BattleUI {
   private clickUnit(u: BattleUnit) {
     const p = this.pending;
     if (!p || this.phase === 'none') return;
+    if (p.cmd === 'T' && fullForCatch(this.s)) return showBottomLine('宠物栏已满，请先腾出空位');
     if (p.cmd === 'T' && (u.flags & BC_NO_CAPTURE)) {
       showBottomLine(`这只${u.name}不可捕捉`);
       return;
@@ -1838,7 +1856,7 @@ export class BattleUI {
     if (dead && !(p.kind === 'skill' && p.target === SKILL_DEATH)) return false;
     const self = p.cmd === 'W' ? this.myPetNo : this.actorNo;
     if (p.kind === 'item' && p.label === '神圣驱魔咒语') return this.isSardon(u);
-    if (p.cmd === 'T') return enemy && !(u.flags & BC_NO_CAPTURE);
+    if (p.cmd === 'T') return enemy && !fullForCatch(this.s) && !(u.flags & BC_NO_CAPTURE);
     if (p.target === T.MYSELF && p.kind !== 'plain') return u.no === self;
     if (p.target === T.ALLMYSIDE) return !enemy;
     if (p.target === T.ALLOTHERSIDE) return enemy;

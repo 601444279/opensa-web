@@ -597,7 +597,9 @@ export class DialogUI {
     if (w.type === WIN.POOLMAIN && select === BTN.CANCEL) return this.close();
     const reply = this.windowReply ?? this.onReply;
     this.close();
-    reply(w, select, data);
+    // 强者榜会把非空的确定回复（包括 "0"）当作跳页请求。
+    const closeRank = w.type === WIN.WIDEMESSAGE && w.seqno === 251 && select === BTN.OK && data === '0';
+    reply(w, closeRank ? BTN.CANCEL : select, data);
   }
 
   close() {

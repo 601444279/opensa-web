@@ -5,7 +5,7 @@ export const actions = {
 };
 export const petActions = {
   治疗:'治疗', 净化:'净化', 防护:'防护', 吸血:'吸血', 群攻:'群攻', 单体:'单体', 强攻:'强攻',
-  蓄力:'蓄力', 魔法:'魔法', 异常:'异常', 普攻:'普攻', wait:'待机', auto:'系统自动',
+  蓄力:'蓄力', 魔法:'魔法', 异常:'异常', 普攻:'普攻', petGuard:'防御', wait:'待机', auto:'系统自动',
 };
 export type Action = keyof typeof actions | keyof typeof petActions;
 export interface Rule {

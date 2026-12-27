@@ -3,7 +3,7 @@ import { openCraft, skillNames, type Skill } from './craft.ts';
 import { isAppraisalBook, isRefineBook, learners } from './refine.ts';
 import { hasSet, itemLabel, setInfo } from './equipment_sets.ts';
 // 状态条、道具栏、宠物栏的临时界面（只求能用，正式界面以后由设计岗位做）。
-import type { StatusStore, Item } from '../net/status.ts';
+import type { StatusStore, Item, Magic } from '../net/status.ts';
 import { FOOT_GEAR, PET_SLOTS, petFoot, petGearSlot, petSlotMask } from './pet_equipment.ts';
 import { partyTarget } from './quick_heal.ts';
 import { vanishesOnDrop } from './bag_clean.ts';
@@ -96,7 +96,10 @@ const FIELD_NAMES = ['战斗中和平时都能用', '只能在战斗中用', '�
 /** 装备前后对比看的数值 */
 const BONUS_KEYS = [['atk', '攻击'], ['def', '防御'], ['quick', '敏捷'], ['charm', '魅力'], ['maxHp', '耐久力上限'], ['maxMp', '气力上限']] as const;
 /** 道具种类 -> 装备位（照服务端 item.c 的 ITEM_getEquipPlace；饰品先放饰品1，满了放饰品2） */
-export function equipSlotOf(type: number, items: (Item | null)[]): number {
+export function equipSlotOf(type: number, items: (Item | null)[], wearer?: StatusStore): number {
+  // 与 ITEM_getEquipPlace 相同，二刀流主手非弓且副手空闲时优先装副手。
+  if ([0,1,2,3,17,18,19].includes(type) && items[2] && items[2].type !== 4 && !items[6] &&
+      wearer?.prof?.cls === 1 && wearer.proSkills?.some(k => k?.id === 43)) return 6;
   if ([0, 1, 2, 3, 4, 17, 18, 19].includes(type)) return 2;   // 拳套、斧、棍、枪、弓、回旋镖、投掷物
   if (type === 6) return 0;
   if (type === 7) return 1;
@@ -108,6 +111,36 @@ export function equipSlotOf(type: number, items: (Item | null)[]): number {
     return items[3] ? (items[4] ? 3 : 4) : 3;
   }
   return ({ 24: 5, 25: 6, 26: 7, 27: 8 } as Record<number, number>)[type] ?? -1;
+}
+
+/** 背包装备拖到穿戴栏时计算目标装备位：饰品尊重拖入的饰品1/2（另一格同种时替换同种格），其余装备落到合法部位；不可穿戴返回 -1 */
+export function resolveEquipDropSlot(item: Item, targetSlot: number, items: (Item | null)[], wearer?: StatusStore): number {
+  if (item.slot < EQUIP_SLOTS || targetSlot < 0 || targetSlot >= EQUIP_SLOTS) return -1;
+  if (item.type >= 31 && item.type <= 37) return -1;
+  const fallback = equipSlotOf(item.type, items, wearer);
+  if (fallback < 0) return -1;
+  if (item.type >= 8 && item.type <= 15 && (targetSlot === 3 || targetSlot === 4)) {
+    const other = targetSlot === 3 ? 4 : 3;
+    return items[other]?.type === item.type ? other : targetSlot;
+  }
+  return fallback;
+}
+
+/** 识别非战斗可用的滋润/治愈/恩惠等回复精灵（排除仅战斗可用和气绝复活类） */
+export function isFieldHealMagic(m: Magic | null | undefined): m is Magic {
+  if (!m || m.field === 1) return false;
+  if (/气绝/.test(m.memo) || /^复活/.test(m.name)) return false;
+  return (/耐久力/.test(m.memo) && /回复|恢复/.test(m.memo)) || /滋润|治愈|恩惠/.test(m.name);
+}
+
+/** 列出当前装备位（0~8）上可在非战斗使用的回复精灵 */
+export function fieldHealMagics(magics: (Magic | null)[]): Magic[] {
+  const out: Magic[] = [];
+  for (let slot = 0; slot < EQUIP_SLOTS; slot++) {
+    const m = magics[slot];
+    if (isFieldHealMagic(m)) out.push(m);
+  }
+  return out;
 }
 
 /** 道具/宠物图标：图号先按"地图图素编号"换成图片编号（和静态 NPC 一样），再取图 */
@@ -164,6 +197,8 @@ export interface PanelMember {
   inParty: boolean;
   /** 人物窗称号那一行写的（伙伴写性格） */
   note?: string;
+  awakened?: boolean;
+  manualStats?: boolean;
   /** 伙伴在服务端的人物名（队伍名单里显示的是这个，跟 name 可能不同） */
   charName?: string;
 }
@@ -206,6 +241,10 @@ export class Panels {
   private memberKey = '';
   /** 用道具；target 照原版 ID 包：0 自己、1~5 第几只宠物（+1）、6~10 第几个队友（+6）（server gmsv_server_recv.c Callfromcli_Util_getTargetCharaindex） */
   onUseItem: (slot: number, target?: number) => void = () => {};
+  /** 非战斗从道具栏手动施放回复精灵（发 MU，需外部接线到 session.useMagic） */
+  onUseMagic?: (slot: number, target: number) => void;
+  /** 当前是否处于战斗中（需外部接线，未接时默认 false） */
+  inBattle: () => boolean = () => false;
   /** 把宠物丢在地上 */
   onDropPet: (member: string, no: number) => void = () => {};
   onMovePetItem: (pet: number, from: number) => void = () => {};
@@ -215,7 +254,8 @@ export class Panels {
   battleMount: (s: StatusStore) => { slot: number; hp: number } | undefined = () => undefined;
   private get rideSlot() { return this.battleMount(this.status)?.slot ?? this.status.player.ridePetNo ?? -1; }
   onRide: (no: number) => void = () => {};
-  onSkillUp: (stat: number) => void = () => {};
+  onTraining: (id: string) => void = () => {};
+  onSkillUp: (stat: number, id?: string) => void = () => {};
   /** 宠物改名（发 KN，空串恢复原名） */
   onRenamePet: (no: number, name: string) => void = () => {};
   /** 自己写称号（发 FT，空串清空） */
@@ -405,7 +445,7 @@ export class Panels {
     if ((kind === 'C' || kind === 'R') && !this.charBox.hidden) this.renderChar();
     if (kind === 'W' && !this.petBox.hidden) this.renderPets();
     if (kind === 'K' && this.gearPet !== null) { this.invSel = -1; this.equipNote = ''; }
-    if ((kind === 'I' || (kind === 'K' && this.gearPet !== null)) && !this.inv.hidden) this.renderInventory();
+    if ((kind === 'I' || kind === 'J' || (kind === 'K' && this.gearPet !== null)) && !this.inv.hidden) this.renderInventory();
     if (kind === 'K' && !this.petBox.hidden) this.renderPets();
   }
 
@@ -446,6 +486,8 @@ export class Panels {
       cell.dataset.slot = String(slot);
       if (it) {
         cell.append(iconImg(it.gfx), el('span', 'name', it.name + (it.pile > 1 ? ` ×${it.pile}` : '')));
+        cell.draggable = true;
+        cell.ondragstart = e => this.dragItem(e, cell, it);
         cell.onclick = () => this.showDetail(detail, it);
       }
       grid.append(cell);
@@ -453,14 +495,21 @@ export class Panels {
     const eq = el('div', 'equip');
     for (let slot = 0; slot < EQUIP_SLOTS; slot++) {
       const it = items[slot];
-      const s = el('span', it ? 'on' : '', `${EQUIP_NAMES[slot]}：${it ? it.name : '—'}`);
+      const heal = this.status.magics[slot];
+      const s = el('span', (it ? 'on' : '') + (isFieldHealMagic(heal) ? ' has-heal' : ''), `${EQUIP_NAMES[slot]}：${it ? it.name : '—'}`);
       s.dataset.slot = String(slot);
       if (it) s.onclick = () => this.showDetail(detail, it);
+      this.bindEquipDrop(s, slot, false);
       eq.append(s);
     }
     const p = this.status.player;
     const sum = el('div', 'eqsum', `现在：攻击 ${p.atk ?? '—'}　防御 ${p.def ?? '—'}　敏捷 ${p.quick ?? '—'}　魅力 ${p.charm ?? '—'}（已算上装备）`);
-    box.append(eq, sum, ...this.craftButtons());
+    const tools = el('div', 'bag-toolbar');
+    tools.append(...this.craftButtons());
+    if (!this.viewingCompanion) tools.append(this.bagActionButtons());
+    const heals = fieldHealMagics(this.status.magics);
+    if (heals.length) tools.append(this.healMagicButton(heals, '回复精灵', 'open-heal'));
+    box.append(eq, sum, tools);
     if (this.equipNote) box.append(el('div', 'bonus', this.equipNote));
     box.append(grid, detail);
   }
@@ -488,7 +537,7 @@ export class Panels {
 
   private showDetail(detail: HTMLDivElement, it: Item) {
     const items = this.status.items, p = this.status.player;
-    const eqSlot = it.slot < EQUIP_SLOTS ? it.slot : equipSlotOf(it.type, items);
+    const eqSlot = it.slot < EQUIP_SLOTS ? it.slot : equipSlotOf(it.type, items, this.status);
     const info: string[] = [];
     info.push(`种类：${isRefineBook(it) || isAppraisalBook(it) ? '技能书' : TYPE_NAMES[it.type] ?? `其他（${it.type}）`}${eqSlot >= 0 ? `，装在「${EQUIP_NAMES[eqSlot]}」` : ''}`);
     if (it.name2) info.push(`效果：${it.name2}`);
@@ -510,6 +559,11 @@ export class Panels {
         this.onMoveItem(it.slot, to);
       };
       detail.append(off);
+      const heal = this.status.magics[it.slot];
+      if (isFieldHealMagic(heal)) {
+        const cast = this.healMagicButton([heal], `用精灵（${heal.name} 耗气${heal.mp}）`, 'cast-heal');
+        detail.append(cast);
+      }
       return;
     }
     if (eqSlot >= 0) {
@@ -586,6 +640,9 @@ export class Panels {
       const it = worn ? gear[slot] : items[slot];
       const c = pos(el('div', 'sk-cell'), cx - 24, cy - 24, 48, 47);
       c.dataset.slot = String(slot);
+      const heal = !petPage && slot < EQUIP_SLOTS ? this.status.magics[slot] : null;
+      if (isFieldHealMagic(heal)) c.classList.add('has-heal');
+      if (slot < EQUIP_SLOTS) this.bindEquipDrop(c, slot, petPage, blocked);
       if (it) {
         iconInfo(it.gfx).then((m) => {
           if (!m) return;
@@ -594,7 +651,7 @@ export class Panels {
           c.prepend(im);
         });
         if (it.pile > 1) c.append(pos(el('span', 'sv pile', String(it.pile)), 34, 18, 20));
-        c.title = itemLabel(it.name);
+        c.title = isFieldHealMagic(heal) ? `${itemLabel(it.name)} · ${heal.name}（耗气 ${heal.mp}）` : itemLabel(it.name);
         if (slot >= EQUIP_SLOTS) {
           c.draggable = true;
           c.ondragstart = e => this.dragItem(e, c, it);
@@ -648,6 +705,7 @@ export class Panels {
         icon.className = 'sk-hit'; icon.draggable = false;
         icon.src = uiUrl(available ? g : g + 7);
         icon.alt = name; icon.title = name + (available ? '部' : '部未开放');
+        this.bindEquipDrop(icon, bit, true, blocked);
         icon.onclick = () => {
           this.invSel = -1;
           this.equipNote = !pet ? '没有携带宠物' : !mask ? '该宠物的装备部位尚未确认' :
@@ -716,13 +774,15 @@ export class Panels {
       }
     }
     // 最底下一条（我们加的）：装备对比结果，或者选中道具双击会做什么
+    const selHeal = !petPage && it && it.slot < EQUIP_SLOTS && isFieldHealMagic(this.status.magics[it.slot]) ? this.status.magics[it.slot]! : null;
+    const heals = !petPage ? fieldHealMagics(this.status.magics) : [];
     let hint = this.equipNote;
     if (!hint && it) {
-      const eqSlot = it.slot < EQUIP_SLOTS ? it.slot : equipSlotOf(it.type, items);
+      const eqSlot = it.slot < EQUIP_SLOTS ? it.slot : equipSlotOf(it.type, items, this.status);
       if (worn || petGearSlot(it) >= 0) hint = blocked(it) || (worn ? '再点一次卸下' : '再点一次给当前宠物穿戴');
       else if (it.type >= 31 && it.type <= 37) hint = '这件宠装暂未开放穿戴';
-      else if (it.slot < EQUIP_SLOTS) hint = '双击卸下';
-      else if (eqSlot >= 0) hint = (p.level ?? 0) < it.level ? `要 ${it.level} 级才能装` : `双击装到「${EQUIP_NAMES[eqSlot]}」${items[eqSlot] ? `，换下${items[eqSlot]!.name}` : ''}`;
+      else if (it.slot < EQUIP_SLOTS) hint = selHeal ? `双击卸下；可点「用精灵」施放「${selHeal.name}」（耗气 ${selHeal.mp}）` : '双击卸下';
+      else if (eqSlot >= 0) hint = (p.level ?? 0) < it.level ? `要 ${it.level} 级才能装` : `双击或拖到穿戴栏装到「${EQUIP_NAMES[eqSlot]}」${items[eqSlot] ? `，换下${items[eqSlot]!.name}` : ''}`;
       // 12-17 实测：签、来吉卡这类是拿去给 NPC 的，双击没反应，别写「双击使用」
       else if (it.name === '阿斯玛鲁矿石') hint = this.mineComplete() ? '采掘权任务已完成，余矿可清理' : '采掘权任务用，先保留';
       else if (/长毛象签|来吉卡/.test(it.name)) hint = '不能直接用，拿去找对应的 NPC';
@@ -733,10 +793,20 @@ export class Panels {
     txt(hint || gearHint, 35, 391, 238, 'left').classList.add('hint');
     if (it && !worn) {
       this.transferBtn(box, 'item', it.slot, it.name);
-      this.dropItemBtn(box, it.slot, it.name);
+      if (selHeal) {
+        const cast = this.healMagicButton([selHeal], '用精灵', 'cast-heal');
+        cast.classList.add('bag-heal-slot');
+        box.append(cast);
+      } else {
+        this.dropItemBtn(box, it.slot, it.name);
+      }
+    } else if (!petPage && heals.length) {
+      const openHeal = this.healMagicButton(heals, '回复精灵', 'open-heal');
+      openHeal.classList.add('bag-heal-bar');
+      box.append(openHeal);
     }
-    // 12-16 老板：一键整理（自己和伙伴身上的杂物一起丢，任务要的留够），放在石币下面那个空框里；看伙伴时不出
-    if (!petPage && !this.viewingCompanion) box.append(imgButton(99115, null, 237, 147, 'abs', '整理背包', '按类别查看全队道具，合并各自可堆叠的道具', () => this.showBags()));
+    // 堆叠与清理分两个独立木牌按钮，摆在石币下方空框；看伙伴时不出
+    if (!petPage && !this.viewingCompanion) box.append(this.bagActionButtons());
     // 最底下一条：原版右边是關閉钮（mx+60, y+422），左边那个“叠加”钮是私服加的（55246，高清包没有），不做
     box.append(imgButton(26042, null, 214, 421, 'abs', '关闭', '关闭道具窗', () => this.toggle(this.inv)));
   }
@@ -862,23 +932,105 @@ export class Panels {
     box.append(b);
   }
   isGroundDrop: (e: DragEvent) => boolean = () => false;
+  private draggingItem: { owner: StatusStore; slot: number; item: Item } | null = null;
+  private clearEquipDropHints() {
+    this.inv.querySelectorAll('.drop-ok, .drop-over').forEach(node => node.classList.remove('drop-ok', 'drop-over'));
+  }
   private dragItem(e: DragEvent, cell: HTMLElement, item: Item) {
     if (!e.dataTransfer || e.button !== 0) { e.preventDefault(); return; }
     this.lastItemClick = undefined;
+    this.draggingItem = { owner: this.status, slot: item.slot, item };
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('application/x-bag-slot', String(item.slot));
+    if (this.gearPet === null) {
+      const target = equipSlotOf(item.type, this.status.items, this.status);
+      if (target >= 0) {
+        this.inv.querySelectorAll<HTMLElement>('[data-slot]').forEach(node => {
+          const s = Number(node.dataset.slot);
+          if (s >= 0 && s < EQUIP_SLOTS && (s === target || (item.type >= 8 && item.type <= 15 && (s === 3 || s === 4)))) {
+            node.classList.add('drop-ok');
+          }
+        });
+      }
+    }
     const drag = new AbortController();
     const { signal } = drag;
-    cell.addEventListener('dragend', () => drag.abort(), { signal });
+    const cleanup = () => {
+      drag.abort();
+      this.draggingItem = null;
+      this.clearEquipDropHints();
+    };
+    cell.addEventListener('dragend', cleanup, { signal });
     window.addEventListener('dragover', ev => {
+      if (ev.defaultPrevented || this.inv.contains(ev.target as Node)) return;
       if (this.isGroundDrop(ev)) ev.preventDefault();
     }, { signal });
     window.addEventListener('drop', ev => {
-      drag.abort();
-      if (!cell.isConnected || !this.isGroundDrop(ev)) return;
+      const inInv = this.inv.contains(ev.target as Node);
+      cleanup();
+      if (ev.defaultPrevented || inInv || !cell.isConnected || !this.isGroundDrop(ev)) return;
       ev.preventDefault();
       this.confirmDrop(item, ev);
     }, { signal });
+  }
+  private bindEquipDrop(targetEl: HTMLElement, targetSlot: number, petPage: boolean, blocked?: (it: Item) => string) {
+    const canAccept = () => {
+      const drag = this.draggingItem;
+      if (!drag || !this.inventoryOpen || this.status !== drag.owner || drag.owner.items[drag.slot] !== drag.item) return null;
+      return drag;
+    };
+    targetEl.ondragover = e => {
+      const drag = canAccept();
+      if (!drag) return;
+      if (petPage) {
+        if (petGearSlot(drag.item) !== targetSlot) return;
+      } else if (resolveEquipDropSlot(drag.item, targetSlot, this.status.items, this.status) < 0) {
+        return;
+      }
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      targetEl.classList.add('drop-over');
+    };
+    targetEl.ondragleave = () => targetEl.classList.remove('drop-over');
+    targetEl.ondrop = e => {
+      const drag = canAccept();
+      e.preventDefault();
+      e.stopPropagation();
+      this.draggingItem = null;
+      this.clearEquipDropHints();
+      if (!drag) return;
+      if (petPage) {
+        if (petGearSlot(drag.item) < 0) {
+          this.equipNote = '这件道具不是宠物装备';
+          this.renderInventory();
+          return;
+        }
+        const reason = blocked?.(drag.item) ?? '';
+        if (reason) {
+          this.equipNote = reason;
+          this.renderInventory();
+          return;
+        }
+        if (this.gearPet !== null) {
+          this.invSel = -1;
+          this.onMovePetItem(this.gearPet, drag.slot);
+        }
+        return;
+      }
+      const toSlot = resolveEquipDropSlot(drag.item, targetSlot, this.status.items, this.status);
+      if (toSlot < 0) {
+        this.equipNote = '这件道具不能穿戴';
+        this.renderInventory();
+        return;
+      }
+      if ((this.status.player.level ?? 0) < drag.item.level) {
+        this.equipNote = `要 ${drag.item.level} 级才能装`;
+        this.renderInventory();
+        return;
+      }
+      this.beforeEquip(`装上「${drag.item.name}」`);
+      this.onMoveItem(drag.slot, toSlot);
+    };
   }
   private confirmDrop(item: Item, e: MouseEvent) {
     const owner = this.status, { slot, name } = item;
@@ -928,7 +1080,7 @@ export class Panels {
       this.onMoveItem(it.slot, to);
       return;
     }
-    const eqSlot = equipSlotOf(it.type, items);
+    const eqSlot = equipSlotOf(it.type, items, this.status);
     if (eqSlot >= 0) {
       if ((this.status.player.level ?? 0) < it.level) { this.equipNote = `要 ${it.level} 级才能装`; this.renderInventory(); return; }
       this.beforeEquip(`装上「${it.name}」`);
@@ -1009,7 +1161,173 @@ export class Panels {
     document.body.append(pop);
     this.mountPopup(pop);
     this.refreshBag();
-    this.onPileBag();
+  }
+  private woodBtn(label: string, action: string, title: string, onClick: (e: MouseEvent) => void) {
+    const b = el('button', 'noskin bag-wood-btn', label);
+    b.type = 'button';
+    b.dataset.action = action;
+    b.dataset.label = label;
+    b.title = title;
+    b.onclick = onClick;
+    return b;
+  }
+  private bagActionButtons() {
+    const wrap = el('div', 'bag-actions');
+    const pile = this.woodBtn('堆叠', 'pile', '合并背包中可堆叠的同名道具', () => {
+      this.closePopup();
+      this.onPileBag();
+      this.equipNote = '已合并可堆叠道具';
+      showBottomLine('已合并可堆叠道具');
+      if (!this.inv.hidden) this.renderInventory();
+    });
+    const clean = this.woodBtn('清理', 'clean', '勾选清理全队多余杂物（保留任务所需）', () => {
+      this.closePopup();
+      this.onCleanBag();
+    });
+    wrap.append(pile, clean);
+    return wrap;
+  }
+  private healMagicButton(heals: Magic[], label: string, action: 'open-heal' | 'cast-heal') {
+    const tip = heals.length === 1
+      ? `非战斗施放「${heals[0].name}」（耗气 ${heals[0].mp}）`
+      : `非战斗手动选择并施放回复精灵（${heals.length} 个可用）`;
+    const b = this.woodBtn(label, action, tip, e => {
+      e.stopPropagation();
+      this.lastXY = [e.clientX, e.clientY];
+      if (heals.length === 1) this.useFieldHealMagic(heals[0]);
+      else this.pickHealMagic(heals);
+    });
+    b.classList.add('bag-heal-btn');
+    return b;
+  }
+  private pickHealMagic(heals: Magic[]) {
+    if (this.inBattle()) {
+      this.equipNote = '战斗中请在战斗菜单使用精灵';
+      showBottomLine(this.equipNote);
+      if (!this.inv.hidden) this.renderInventory();
+      return;
+    }
+    const mp = this.status.player.mp ?? 0;
+    this.popPick('选择要施放的回复精灵', heals.map(m => [
+      `${m.name}（耗气 ${m.mp}${mp < m.mp ? '，气不足' : ''}）`,
+      () => this.useFieldHealMagic(m),
+    ]));
+  }
+  private useFieldHealMagic(magic: Magic) {
+    if (this.inBattle()) {
+      this.equipNote = '战斗中请在战斗菜单使用精灵';
+      showBottomLine(this.equipNote);
+      if (!this.inv.hidden) this.renderInventory();
+      return;
+    }
+    if (this.status.magics[magic.slot] !== magic || !isFieldHealMagic(magic)) {
+      this.equipNote = '装备精灵已变化，请重新选择';
+      showBottomLine(this.equipNote);
+      if (!this.inv.hidden) this.renderInventory();
+      return;
+    }
+    const mp = this.status.player.mp ?? 0;
+    if (mp < magic.mp) {
+      this.equipNote = `气力不足（需要 ${magic.mp}，当前 ${mp}）`;
+      showBottomLine(this.equipNote);
+      if (!this.inv.hidden) this.renderInventory();
+      return;
+    }
+    if (!this.onUseMagic) {
+      this.equipNote = '暂时无法使用精灵，请重新打开道具栏。';
+      showBottomLine(this.equipNote);
+      if (!this.inv.hidden) this.renderInventory();
+      return;
+    }
+    if (magic.target === 0 || magic.target === 8) {
+      this.castFieldHealMagic(magic, 0);
+      return;
+    }
+    if (magic.target === 1 || magic.target === 6 || magic.target === 7) {
+      this.pickMagicTarget(magic);
+      return;
+    }
+    this.castFieldHealMagic(magic, 0);
+  }
+  private castFieldHealMagic(magic: Magic, target: number) {
+    if (this.inBattle()) {
+      this.equipNote = '战斗中请在战斗菜单使用精灵';
+      showBottomLine(this.equipNote);
+      if (!this.inv.hidden) this.renderInventory();
+      return;
+    }
+    if (this.status.magics[magic.slot] !== magic || !isFieldHealMagic(magic)) {
+      this.equipNote = '装备精灵已变化，请重新选择';
+      showBottomLine(this.equipNote);
+      if (!this.inv.hidden) this.renderInventory();
+      return;
+    }
+    const mp = this.status.player.mp ?? 0;
+    if (mp < magic.mp) {
+      this.equipNote = `气力不足（需要 ${magic.mp}，当前 ${mp}）`;
+      showBottomLine(this.equipNote);
+      if (!this.inv.hidden) this.renderInventory();
+      return;
+    }
+    if (!this.onUseMagic) {
+      this.equipNote = '暂时无法使用精灵，请重新打开道具栏。';
+      showBottomLine(this.equipNote);
+      if (!this.inv.hidden) this.renderInventory();
+      return;
+    }
+    this.onUseMagic(magic.slot, target);
+  }
+  private pickMagicTarget(magic: Magic) {
+    this.closePopup();
+    const pop = document.createElement('div');
+    pop.className = 'sk-win sk-targetpop sk-targetgrid';
+    const h = document.createElement('div'); h.className = 'title'; h.textContent = `「${magic.name}」给谁用？（耗气 ${magic.mp}）`; pop.append(h);
+    const close = () => this.closePopup();
+    const btn = (label: string, sub: string, cls: string, fn: () => void) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = cls;
+      b.append(document.createTextNode(label));
+      if (sub) { const s = document.createElement('small'); s.textContent = sub; b.append(s); }
+      b.onclick = () => { close(); fn(); };
+      return b;
+    };
+    const hp = (p: { hp?: number; maxHp?: number } | undefined) => (p && p.maxHp ? `${p.hp ?? 0}/${p.maxHp}` : '');
+    const row = (who: HTMLButtonElement | HTMLSpanElement, pets: HTMLButtonElement[]) => {
+      const r = document.createElement('div'); r.className = 'tg-row';
+      const ps = document.createElement('div'); ps.className = 'tg-pets'; ps.append(...pets);
+      r.append(who, ps); pop.append(r);
+    };
+    const withPets = magic.target !== 7;
+    const me = this.status.player;
+    let rows = 0;
+    const myPets: HTMLButtonElement[] = [];
+    if (withPets) this.status.pets.forEach((pet, i) => {
+      if (pet && i < 5) myPets.push(btn(pet.freeName || pet.name, hp(pet), 'tg-pet', () => this.castFieldHealMagic(magic, i + 1)));
+    });
+    if (magic.target === 1 || myPets.length) {
+      const who = magic.target === 1
+        ? btn('自己', hp(me), 'tg-who', () => this.castFieldHealMagic(magic, 0))
+        : Object.assign(document.createElement('span'), { className: 'tg-who off', textContent: '自己' });
+      row(who, myPets); rows++;
+    }
+    const comps = this.members().filter(m => m.id !== 'self');
+    this.status.party.forEach((m, i) => {
+      if (!m || m.name === me.name) return;
+      const comp = comps.find(c => (c.charName ?? c.name) === m.name || c.name === m.name);
+      const pets: HTMLButtonElement[] = [];
+      const st = comp ? this.statusOf(comp.id) : null;
+      if (withPets && comp && st) st.pets.forEach((pet, j) => {
+        if (pet && j < 5) pets.push(btn(pet.freeName || pet.name, hp(pet), 'tg-pet', () => this.castFieldHealMagic(magic, partyTarget(i, j))));
+      });
+      row(btn(comp?.name ?? m.name, m.maxHp ? `${m.hp}/${m.maxHp}` : '', 'tg-who', () => this.castFieldHealMagic(magic, partyTarget(i))), pets);
+      rows++;
+    });
+    if (!rows) { const n = document.createElement('div'); n.textContent = '身边没有能用的对象'; pop.append(n); }
+    document.body.append(pop);
+    const [x, y] = this.lastXY;
+    const r = pop.getBoundingClientRect();
+    pop.style.left = `${Math.max(4, Math.min(x + 8, innerWidth - r.width - 4))}px`;
+    pop.style.top = `${popTop(y, r.height)}px`;
+    this.mountPopup(pop);
   }
   /**
    * 选使用对象的小窗：原版是打开状态窗“使用对象”页（menu.cpp 14897）去点名字，这里直接在鼠标旁边弹（12-11 老板要更快）。
@@ -1191,14 +1509,14 @@ export class Panels {
     txt(p.tgh, 60, 380, 40); txt(p.dex, 180, 382, 40);
     const comp = this.viewingCompanion;
     const me = comp ? this.members().find((m) => m.id === this.viewing) : undefined;
-    if (pts > 0 && !comp) {
+    if (pts > 0 && (!comp || me?.manualStats)) {
       // 有剩余点数：LEVEL UP POINT 牌（压在 BASE STATUS 字上，原版就是这样）、黄字点数、四个 UP! 钮
       const plate = document.createElement('img'); plate.className = 'sk-pic'; plate.src = uiUrl(26075); plate.alt = '';
       Object.assign(plate.style, { position: 'absolute', left: 'calc(var(--u) * 79)', top: 'calc(var(--u) * 337)', width: 'calc(var(--u) * 112)', height: 'calc(var(--u) * 17)' });
       box.append(plate);
       txt(pts, 196, 338, 30, 'right', 'yel');
       const names = ['体力', '腕力', '耐力', '速度'];
-      [[110, 357], [230, 357], [110, 377], [230, 377]].forEach(([x, y], k) => btn(26076, 26077, x, y, `加${names[k]}`, `把一点能力点加到${names[k]}上（还剩 ${pts} 点）`, () => this.onSkillUp(k)));
+      [[110, 357], [230, 357], [110, 377], [230, 377]].forEach(([x, y], k) => btn(26076, 26077, x, y, `加${names[k]}`, `把一点能力点加到${names[k]}上（还剩 ${pts} 点）`, () => this.onSkillUp(k, me?.id)));
     }
     const prof = this.status.prof;
     if (prof.cls >= 1 && prof.cls <= 3) {
@@ -1207,10 +1525,14 @@ export class Panels {
     }
     // 自己写的称号（原版 menu.cpp:10434 _NEWPANEL 摆在改变称号钮右边、转生数左边）
     if (comp) {
-      // 伙伴：称号那一行写性格；能力点升级时自动加（companion/manager.ts），这里不出加点钮；
-      // 左下“队伍”钮换成“离队”（在队里）或“召回”（不在队里，传到身边入队）
-      txt(me?.note ?? '', 12, 56, 240, 'left');
-      if (pts > 0) txt(`升级的能力点会自动加`, 79, 338, 160, 'left', 'yel');
+      txt(me?.note ?? '', 12, 56, 145, 'left');
+      if (me?.inParty && me.awakened && location.port !== '5181') {
+        const train = el('button', 'sk-awaken', '觉醒');
+        train.title = '查看培养方案、手动加点与免费洗点';
+        train.onclick = () => this.onTraining(me.id);
+        box.append(train);
+      }
+      if (pts > 0 && !me?.manualStats) txt('升级的能力点会自动加',79,338,160,'left','yel');
       const inParty = !!me?.inParty;
       const b = el('button', 'sk-memact', inParty ? '离队' : '召回');
       b.title = inParty ? `让${me?.name ?? '伙伴'}离队，回萨姆吉尔村广场等你` : `把${me?.name ?? '伙伴'}叫到身边，重新入队`;

@@ -139,6 +139,13 @@ html.skin button.sk-lbl.hot, html.skin button.sk-plain.hot { filter: drop-shadow
   color: #fff; font-size: var(--fs); text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; white-space: nowrap;
 }
 #bottomLine[hidden] { display: none; }
+#battle .bunit.enemy:not(.dead) img.body:hover {
+  filter: brightness(1.18) drop-shadow(0 0 3px #ffcf47) drop-shadow(0 0 1px #fff1bd);
+}
+body:has(#battle .bunit.enemy img.body:hover) #bottomLine {
+  background: rgba(37, 23, 13, .9); padding: .25em .65em; border-radius: .35em;
+  box-shadow: inset 0 0 0 1px #bd945c;
+}
 
 /* 窗口里的文字和表单控件 */
 html.skin body .panel input, html.skin body #dialog input, html.skin body #trade .trow select, html.skin body #trade .trow input, html.skin body #chat input {
@@ -642,6 +649,45 @@ html.skin body #inventory button.sk-hit { padding: 0; min-width: 0; border: 0; b
 .sk-full .sk-cell { position: absolute; cursor: pointer; }
 .sk-full .sk-cell img { position: absolute; pointer-events: none; image-rendering: auto; }
 .sk-full .sk-cell.sel { outline: calc(var(--u) * 1) solid #00ffff; outline-offset: calc(var(--u) * -1); }
+.sk-full .sk-cell.drop-ok, #inventory .equip span.drop-ok { outline: calc(var(--u) * 1) dashed #ffd85c; outline-offset: calc(var(--u) * -1); }
+.sk-full .sk-cell.drop-over, #inventory .equip span.drop-over { outline: calc(var(--u) * 2) solid #70ff58; outline-offset: calc(var(--u) * -2); background: rgba(112, 255, 88, .18); }
+.sk-full .sk-cell.has-heal::after {
+  content: '灵'; position: absolute; right: calc(var(--u) * 2); top: calc(var(--u) * 1);
+  font-size: calc(var(--u) * 9); line-height: 1; padding: calc(var(--u) * 1) calc(var(--u) * 2);
+  border-radius: calc(var(--u) * 2); background: rgba(24, 96, 54, .9); color: #d8ffbe;
+  border: 1px solid #8be682; pointer-events: none;
+}
+#inventory button.bag-wood-btn {
+  position: relative; display: inline-grid; place-items: center;
+  background: url(/api/ui/game/blank_btn.png) center / 100% 100% no-repeat;
+  color: transparent; text-shadow: none; border: none; padding: 0 6px; min-height: 24px;
+  font: 700 max(11px, calc(9.2 * var(--u))) / 1 "Hannotate TC", "Hannotate SC", "Kaiti TC", serif;
+  letter-spacing: .04em; white-space: nowrap; cursor: pointer; box-sizing: border-box;
+}
+#inventory button.bag-wood-btn::before,
+#inventory button.bag-wood-btn::after {
+  content: attr(data-label); position: absolute; inset: 0;
+  display: grid; place-items: center; pointer-events: none; padding-left: .04em;
+}
+#inventory button.bag-wood-btn::before { color: #faeccd; -webkit-text-stroke: .22em #faeccd; paint-order: stroke fill; }
+#inventory button.bag-wood-btn::after { color: #4a2816; -webkit-text-stroke: .06em #4a2816; paint-order: stroke fill; }
+#inventory button.bag-wood-btn:hover:not(:disabled) { filter: brightness(1.12); }
+#inventory button.bag-wood-btn:active:not(:disabled) { filter: brightness(.85); transform: translateY(1px); }
+#inventory .bag-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+#inventory .bag-actions { display: inline-flex; gap: 6px; }
+#inventory.sk-full .bag-actions {
+  position: absolute; left: calc(var(--u) * 190); top: calc(var(--u) * 135);
+  width: calc(var(--u) * 94); height: calc(var(--u) * 24);
+  display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 2);
+}
+#inventory.sk-full .bag-actions button.bag-wood-btn {
+  width: 100%; height: 100%; min-height: 0; padding: 0; font-size: calc(var(--u) * 9.5);
+}
+#inventory.sk-full button.bag-heal-btn {
+  position: absolute; height: calc(var(--u) * 22); min-height: 0; padding: 0; font-size: calc(var(--u) * 9.2);
+}
+#inventory.sk-full button.bag-heal-bar { left: calc(var(--u) * 35); top: calc(var(--u) * 410); width: calc(var(--u) * 78); }
+#inventory.sk-full button.bag-heal-slot { left: calc(var(--u) * 103); top: calc(var(--u) * 410); width: calc(var(--u) * 66); }
 .sk-full .sk-cell .pile { font-size: calc(var(--u) * 11); text-align: left; }
 .sk-full .sv.memo { white-space: normal; line-height: calc(var(--u) * 16); }
 .sk-full .sv.item-head { display: flex; align-items: baseline; justify-content: space-between; gap: calc(var(--u) * 4); }
@@ -1019,14 +1065,21 @@ body:has(#battle:not([hidden])):not(:has(#pets:not([hidden]))) .sk-members { dis
   border: solid #fff7d8; border-width: 0 .14em .14em 0; transform: rotate(45deg);
 }
 /* 12-16 老板：选使用对象按人分行，右边跟着各自的宠物（ui/panels.ts pickTarget） */
-.sk-targetgrid { min-width: calc(var(--u) * 260); max-width: min(92vw, calc(var(--u) * 560)); max-height: 80vh; overflow-y: auto; }
+.sk-targetgrid { min-width: calc(var(--u) * 260); max-width: min(92vw, calc(var(--u) * 560)); max-height: 80vh; overflow-y: auto; box-sizing: border-box; }
 .sk-targetgrid .tg-row { display: flex; align-items: flex-start; gap: calc(var(--u) * 6); padding-top: calc(var(--u) * 4); border-top: 1px dashed rgba(90, 60, 30, .25); }
 .sk-targetgrid .tg-row:first-of-type { border-top: none; }
 .sk-targetgrid .tg-who { flex: 0 0 calc(var(--u) * 92); width: calc(var(--u) * 92); font-weight: 700; }
 .sk-targetgrid .tg-who.off { opacity: .55; text-align: center; padding: calc(var(--u) * 6) 0; }
-.sk-targetgrid .tg-pets { flex: 1; display: flex; flex-wrap: wrap; gap: calc(var(--u) * 4); }
+.sk-targetgrid .tg-pets { flex: 1; display: flex; flex-wrap: wrap; gap: calc(var(--u) * 4); min-width: 0; }
 .sk-targetgrid .tg-pets button { width: auto; flex: 0 0 calc(50% - var(--u) * 2); min-width: calc(var(--u) * 80); }
 .sk-targetgrid button small { display: block; font-size: .78em; opacity: .7; font-weight: 400; }
+@media (max-width: 588px) {
+  .sk-targetpop { max-width: calc(100vw - 8px); box-sizing: border-box; }
+  .sk-targetgrid { min-width: min(240px, calc(100vw - 16px)); }
+  .sk-targetgrid .tg-row { flex-wrap: wrap; }
+  .sk-targetgrid .tg-who { flex: 0 0 auto; width: auto; min-width: 72px; }
+  .sk-targetgrid .tg-pets button { flex: 1 1 92px; min-width: 0; }
+}
 /* 商店卖东西列表：一键卖肉（ui/shop.ts） */
 html.skin body #shop .sk-meatall { position: absolute; font-size: calc(var(--u) * 9); padding: 0; cursor: pointer; }
 /* 12-11 老板：战报横幅、战报钮、空的回合提示都不显示（上面几条带 display，会压过 hidden） */
@@ -1438,3 +1491,4 @@ html.skin body #inventory.sk-full .suit-toggle, html.skin body #inventory.sk-ful
   #inventory.sk-full .suit-info { display: none; right: calc(var(--u)*10); bottom: calc(var(--u)*44); width: calc(var(--u)*270); max-height: calc(var(--u)*382); }
   #inventory.sk-full .suit-info.expanded { display: block; background: #352619; background-clip: padding-box; }
 }
+html.skin body #character.sk-full button.sk-awaken { position: absolute; left: calc(var(--u) * 116); top: calc(var(--u) * 52); }

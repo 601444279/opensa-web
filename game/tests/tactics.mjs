@@ -578,3 +578,11 @@ test('日常禁用按成员生效，满级仍可补气，指定、Boss 和恢复
   saveTraining(s,{enabled:false,ids:[],blocked:[]});
   assert.equal(act(),'P|3|A');
 });
+
+test('战宠防御只使用已学的防御技能，未学时走下一条',()=>{
+  configure('防守',[rule('petGuard'),rule('wait')],true);
+  const team=[unit(0),unit(5),unit(10)];
+  const use=moves=>petCommand(moves,0,team,10,false,100,'防守');
+  assert.equal(use([normal,{id:2,field:1,slot:3,target:5}]),'W|3|5');
+  assert.equal(use([normal]),'W|FF|FF');
+});

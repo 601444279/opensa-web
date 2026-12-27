@@ -102,6 +102,11 @@ export function petCommand(skills: PetSkill[], myNo: number, units: Iterable<Uni
   if (book) for (const r of book.pets[battleKind.plan]) {
     if (!triggered(r)) continue;
     if (r.action === 'auto') { useSystem = true; break; }
+    if (r.action === 'petGuard') {
+      const guard = available.find(k => k.id === 2);
+      if (guard) return cmd(guard, myNo + 5);
+      continue;
+    }
     if (r.action === 'wait') return 'W|FF|FF';
     for (const k of available) {
       const g = groups.get(k.id);

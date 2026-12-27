@@ -95,6 +95,15 @@ const server = http.createServer(async (req, res) => {
       result(send('send',fl,tx,ty));
       return;
     }
+    if (action === 'train') {
+      const { plan, first = -1, last = -1 } = body;
+      if (![plan, first, last].every(Number.isInteger) || plan < 0 || plan > 1020103 ||
+          first < -1 || last < -1 || first > 999999 || last > 999999) {
+        replyJson(res, 400, {ok:false}); return;
+      }
+      result(send('train', plan, first, last));
+      return;
+    }
     if (action === 'grow' || action === 'repair') {
       const lv = Number(body.level);
       const order = builds[body.personality];

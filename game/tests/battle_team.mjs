@@ -19,6 +19,7 @@ function team(count = 5) {
   });
   const brains = sent.slice(1).map((out, i) => {
     const brain = new CompanionBrain({status:status(i+1), battleCommand:cmd => out.push(cmd)}, () => '角色0');
+    brain.manualEnabled = () => true;
     brain.onManualReady = () => ui.partnerReady();
     brain.onEncounter(6);
     brain.onBattleLine('BP|'+(i+1)+'|0|15');
@@ -107,4 +108,34 @@ test('后台无画面刷新时仍推进战斗，切回时不重复推进', () =>
   const prior = ticks;
   battle.advanceStage(false);
   assert.ok(ticks - prior < 5);
+});
+
+test('未觉醒自动出招，觉醒任意一名后手动只接管两人两宠', () => {
+  for (const awake of [-1,2]) {
+    const {ui,brains,sent}=team();
+    brains.forEach((brain,i)=>{
+      brain.manualEnabled=()=>i===awake;
+      brain.onBattleLine('BA|0|0');
+      brain.onBattleLine('BA|0|0');
+      assert.equal(sent[i+1].length,i===awake?0:2);
+    });
+    ui.process('BA|0|0');
+    for(const i of awake<0?[0]:[0,awake+1]) {
+      assert.equal(ui.actorNo,i);
+      ui.debugClickUnit(10);
+      assert.equal(ui.phase,'pet');
+      ui.commit('W|'+i+'|A');
+    }
+    assert.equal(ui.phase,'none');
+    assert.deepEqual(sent.map(s=>s.length),[2,2,2,2,2]);
+  }
+});
+
+test('伙伴选招期间主角的宠物离场，只取消主角出战标记', () => {
+  const {ui, bc} = team(2);
+  const other = {battlePet: 2, pets: []};
+  Object.assign(ui, {partner: {no: 1, status: other}, unitEls: new Map(), onSeen(){}, checkEnd(){}});
+  ui.process(bc.replace(/5\|角色5\|.*?(?=6\|角色6)/,''));
+  assert.equal(other.battlePet, 2);
+  assert.equal(ui.status.battlePet, -1);
 });

@@ -52,6 +52,7 @@ export class CompanionBrain {
     this.ownerName = ownerName;
   }
 
+  manualEnabled = () => false;
   onManualReady?: () => void;
   private manual?: ManualActor;
   takeManual(turn: number) {
@@ -115,7 +116,7 @@ export class CompanionBrain {
         this.turn = turn;
         beginSupportTurn(turn);
         this.manual = undefined;
-        if (!aiMode.on && this.onManualReady && this.findOwnerUnit() && this.units.has(this.myNo)) {
+        if (!aiMode.on && this.manualEnabled() && this.onManualReady && this.findOwnerUnit() && this.units.has(this.myNo)) {
           this.manual = {
             no: this.myNo, flags: this.bpFlag, mp: this.mp, done, status: this.session.status,
             send: cmd => { if (this.inBattle && this.turn === turn) this.sendCmd(cmd); },

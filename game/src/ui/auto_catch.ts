@@ -147,6 +147,8 @@ const dexTries = new Set<string>();
 /** 图鉴里有没有这只（main.ts 接到 PokedexWindow.hasKey）；你和伙伴身上出现过的都算有 */
 let caughtCheck: (name: string, gfx: number) => boolean = () => false;
 const targets = new Set<string>();
+// 本次点亮图鉴期间，明确取消的目标不能马上又被图鉴策略选中。
+const skipped = new Set<string>();
 const listeners: (() => void)[] = [];
 
 try { on = localStorage.getItem(skey(KEY_ON)) === '1'; } catch { /* 无痕模式 */ }
@@ -182,7 +184,7 @@ export const autoCatch = {
     notify();
   },
   get dex() { return dex; },
-  setDex(v: boolean) { dex = v; try { localStorage.setItem(skey(KEY_NEW), v ? '1' : '0'); } catch { /* 无痕模式 */ } notify(); },
+  setDex(v: boolean) { if (!v) skipped.clear(); dex = v; try { localStorage.setItem(skey(KEY_NEW), v ? '1' : '0'); } catch { /* 无痕模式 */ } notify(); },
   setCaughtCheck(f: (name: string, gfx: number) => boolean) { caughtCheck = f; },
   /** 勾了的这只是「培养」（只抓 1 级）还是「任务」（随便几级） */
   isTrain(name: string, gfx: number) { return train.has(targetKey(name, gfx)); },
@@ -213,7 +215,7 @@ export const autoCatch = {
     if (!pet || (pet.minTrans ?? 0) > this.getTrans()) return false;
     const k = targetKey(name, gfx);
     if (targets.has(k)) return !train.has(k) || level === 1;
-    return dex && !caughtCheck(name, gfx);
+    return dex && !skipped.has(k) && !caughtCheck(name, gfx);
   },
   get targetCount() { return targets.size; },
   hasAnyTarget() { return targets.size > 0; },
@@ -223,6 +225,7 @@ export const autoCatch = {
   toggleTarget(name: string, gfx: number, floor?: number) {
     const k = targetKey(name, gfx);
     if (!targets.has(k)) return this.addTarget(name, gfx, floor);
+    if (dex) skipped.add(k);
     targets.delete(k);
     saveTargets();
   },
@@ -230,13 +233,15 @@ export const autoCatch = {
   addTarget(name: string, gfx: number, floor?: number) {
     const k = targetKey(name, gfx);
     if (!targets.has(k)) {
+      skipped.delete(k);
       targets.add(k);
       if (!QUEST_PETS.has(name)) train.add(k);
       saveTargets();
     }
   },
-  clearTargets() {
+  clearTargets(cancel = false) {
     if (!targets.size) return;
+    if (dex && cancel) for (const k of targets) skipped.add(k);
     targets.clear();
     saveTargets();
   },
@@ -350,7 +355,7 @@ export class AutoCatchWindow {
       clr.type = 'button';
       clr.className = 'sk-opt noskin';
       clr.textContent = '全不选';
-      clr.onclick = () => autoCatch.clearTargets();
+      clr.onclick = () => autoCatch.clearTargets(true);
       clr.onpointerenter = () => showBottomLine('清空所有勾选。');
       clr.onpointerleave = () => showBottomLine('');
       foot.appendChild(clr);

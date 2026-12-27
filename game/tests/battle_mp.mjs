@@ -146,3 +146,15 @@ test('按出手顺序显示道具、战宠技能与同拍动作，回复不漏�
   assert.equal(events.at(-2).tgt,'战宠');
   assert.equal(events.at(-1).tgt,'队长');
 });
+
+test('气力变化当回合刷新，支持宠物段缺省和上限',()=>{
+  const ui=Object.assign(Object.create(BattleUI.prototype),{myNo:0,mp:5,units:new Map([[0,{name:'甲',no:0}]]),unitEls:new Map(),status:{player:{maxMp:50}},addEntry(){}});
+  ui.movie('BD|r0|1|1|A|p0|');
+  assert.equal(ui.mp,15);
+  ui.movie('BD|r0|0|2|0|p0|m4|');
+  assert.equal(ui.mp,19);
+  ui.movie('BD|r0|0|2|0|m3|');
+  assert.equal(ui.mp,22);
+  ui.movie('BD|r0|1|1|BE|p0|');
+  assert.equal(ui.mp,50);
+});

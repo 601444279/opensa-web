@@ -8,7 +8,7 @@ interface Where { floor: number; x: number; y: number; who: string }
 interface Step { text: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 interface QState { kind: Kind; step?: Step; reward?: string }
-interface Ctx { end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { petId?: number; name: string; shown: string; level: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string }
+interface Ctx { inParty?: boolean; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; carriedPets?: { petId?: number; name: string; shown: string; level: number }[]; pets: { petId?: number; name: string; shown: string; level: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string }
 interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 
 const at = (floor: number, x: number, y: number, who: string): Where => ({ floor, x, y, who });
@@ -46,11 +46,14 @@ export const LATE_ISLAND_QUESTS: QuestDef[] = [
       const gate = at(100, 278, 325, '玄黄入口守卫');
       if (c.end(42)) return { kind: 'done', reward: '风的竖琴 [风]（滋润的精灵 Lv2）、风的锁 [风]（魅 +3），魅力共 +2' };
       if (!c.end(4)) return { kind: 'locked', step: { text: '先做完成人仪式' } };
-      if (c.end(41)) return { kind: 'doing', step: { text: '带风的竖琴回玄黄最底层找威尔', where: inFloors(c, 11201, 11215) ? will : gate } };
+      if (c.end(41)) return c.has('风的竖琴 [风]')
+        ? { kind: 'doing', step: { text: '带风的竖琴回玄黄最底层找威尔', where: inFloors(c, 11201, 11215) ? will : gate } }
+        : { kind: 'doing', step: { text: '回盗贼基地最底层找梦德族长补领风的竖琴', where: at(11107, 24, 6, '梦德族长'), tip: '基地入口在 100(443,127)，对盗贼说“在卡坦有梦德”' } };
       if (c.now(42)) return { kind: 'doing', step: { text: '去盗贼基地最底层找梦德族长', where: at(11107, 24, 6, '梦德族长'), tip: '基地入口在 100(443,127)，对盗贼说“在卡坦有梦德”' } };
       if (c.now(41)) return { kind: 'doing', step: { text: '出玄黄找姆哈萨问竖琴的事', where: at(100, 346, 356, '姆哈萨') } };
       if (c.level < 70) return { kind: 'locked', step: { text: '70 级以后进玄黄找威尔' } };
-      return { kind: 'todo', step: { text: '进玄黄一路走到最底层找威尔', where: inFloors(c, 11201, 11215) ? will : gate, tip: '入口守卫要 70 级、一个人进；6 楼看守人 11206(5,36) 另给风的手镯，可换风的使者的武器' } };
+      if (c.floor === 11215 && c.inParty) return { kind: 'todo', step: { text: '先离队，再单独找威尔接风的竖琴任务', where: at(11215, 10, 10, '威尔'), tip: '收起伙伴后对话即可，布鲁顿可留在身上。' } };
+      return { kind: 'todo', step: { text: '进玄黄一路走到最底层找威尔', where: inFloors(c, 11201, 11215) ? will : gate, tip: '入口守卫要 70 级、一个人进；可以带着布鲁顿接任务；6 楼看守人 11206(5,36) 另给风的手镯，可换风的使者的武器' } };
     },
   },
   {
