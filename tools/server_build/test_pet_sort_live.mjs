@@ -111,5 +111,24 @@ try {
   const saved = await open(id);
   assert.equal(saved.status.pets[2].freeName,'SortB');
   assert.equal(saved.status.pets[4].freeName,'SortA');
-  console.log('pet sorting OK');
+  // 重登后验证伙伴下骑和出战宠收回再丢弃的顺序。
+  const partner = await open(id+'c1');
+  assert.equal(partner.status.player.ridePetNo,1);
+  partner.ride(-1);
+  partner.petState(1,0);
+  partner.dropPet(1);
+  await wait(500);
+  assert.equal(partner.status.player.ridePetNo,-1);
+  assert.equal(partner.status.pets[1],null);
+  saved.selectPet(2);
+  await wait(400);
+  assert.equal(saved.status.battlePet,2);
+  saved.selectPet(-1);
+  saved.petState(2,0);
+  saved.dropPet(2);
+  await wait(500);
+  assert.equal(saved.status.pets[2],null);
+  assert.equal(saved.status.battlePet,-1);
+  assert.equal(saved.status.pets[4].freeName,'SortA');
+  console.log('pet sorting and drop OK');
 } finally { await close(); }

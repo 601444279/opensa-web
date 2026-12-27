@@ -57,6 +57,7 @@ export class Hud {
   private clockImgs: HTMLImageElement[] = [];
   private btn: Record<string, ImgButton> = {};
   private clockTimer = 0;
+  private refreshClock = () => {};
   private lamp: HTMLImageElement;
   /** 左上、右上两组（原版 field.cpp drawFieldButtonFlag：开着任何菜单窗口时这两组都不画） */
   private field: HTMLElement[] = [];
@@ -213,7 +214,16 @@ export class Hud {
       this.setOpen(k, false);
       if (k === 'quests' || k === 'album' || k === 'system') this.btn['tb_' + k].classList.add('bar-r2');
     }
-    this.clockTimer = window.setInterval(() => this.drawClock(), 1_000);
+    // 恢复后台页面时，电脑可能休眠过，也可能错过同服玩家切换昼夜的广播。
+    this.refreshClock = () => { if (!document.hidden && !this.root.hidden) a.refreshClock(); };
+    document.addEventListener('visibilitychange', this.refreshClock);
+    let lastTick = Date.now();
+    this.clockTimer = window.setInterval(() => {
+      const now = Date.now();
+      if (now < lastTick || now - lastTick > 5000) this.refreshClock();
+      lastTick = now;
+      this.drawClock();
+    }, 1_000);
   }
 
   syncClock(seconds: number, canSet?: boolean) {
@@ -275,5 +285,5 @@ export class Hud {
     button.setAttribute('aria-label', noEnemy.available ? '不遇敌' : noEnemyTip);
     this.setLit('noenemy', noEnemy.available && on);
   }
-  destroy() { clearInterval(this.clockTimer); this.root.remove(); }
+  destroy() { document.removeEventListener('visibilitychange', this.refreshClock); clearInterval(this.clockTimer); this.root.remove(); }
 }

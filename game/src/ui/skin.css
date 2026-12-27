@@ -710,7 +710,7 @@ html.skin body #pets.sk-full[data-page="status"] { --bg: url(/api/ui/26045.png);
 #pets .sk-trans-pet.down { filter: brightness(.85); }
 html.skin body #pets.sk-full[data-page="skills"] { --bg: url(/api/ui/26130.png); height: calc(var(--u) * 348); }
 /* 宠物改名 / 自己写称号小窗（原版 menu.cpp CG_NAME_CHANGE_WND = 26049，272×85）：摆在状态窗/宠物窗右侧，不遮挡名字和成长条 */
-html.skin body #nameChange.sk-full { --bg: url(/api/ui/26049.png); --w: 272; --h: 85; width: calc(var(--u) * 272); height: calc(var(--u) * 85); left: calc(var(--u) * 280); top: calc(var(--u) * 52); right: auto; bottom: auto; z-index: 14; }
+html.skin body #nameChange.sk-full { --bg: url(/api/ui/26049.png); --w: 272; --h: 85; width: calc(var(--u) * 272); height: calc(var(--u) * 85); left: clamp(0px, 100vw - var(--u) * 276, var(--u) * 280); top: calc(var(--u) * 52); right: auto; bottom: auto; z-index: 14; }
 html.skin body #nameChange.sk-full[data-mode="pet"] { top: calc(var(--u) * 61); }
 html.skin body #nameChange.sk-full input.sk-namein { position: absolute; padding: 0 calc(var(--u) * 4); box-sizing: border-box; border: 0; border-radius: 0; background: transparent; color: #fff; font-size: calc(var(--u) * 12); line-height: calc(var(--u) * 20); outline: none; }
 html.skin body #nameChange.sk-full input.sk-namein:focus { box-shadow: 0 0 0 calc(var(--u) * 1) #00ffff; }
@@ -1151,7 +1151,7 @@ html.skin body .sk-members.faces button.member-action {
   html.skin body .sk-members.faces:not(.no-left) { transform: scale(.8); transform-origin: top left; }
 }
 /* 看伙伴时人物窗左下的“离队 / 带路”、道具窗和宠物状况页的“放道具 / 取回道具 / 放宠物 / 收回宠物”（ui/panels.ts） */
-html.skin body .panel.sk-full button.sk-memact { position: absolute; left: calc(var(--u) * 40); top: calc(var(--u) * 406); }
+html.skin body .panel.sk-full button.sk-memact { position: absolute; left: calc(var(--u) * 112); top: calc(var(--u) * 406); }
 #companionDialog { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 35; width: min(calc(var(--u) * 320), calc(100vw - 24px)); border: solid calc(var(--u) * 12); border-image: url(/api/ui/game/frame_stone.png) var(--stone-cut, 48) fill / calc(var(--u) * 12) stretch; padding: calc(var(--u) * 8) calc(var(--u) * 12); color: var(--txt); text-shadow: 1px 1px 0 #000; display: flex; flex-direction: column; gap: calc(var(--u) * 6); box-shadow: 0 calc(var(--u) * 4) calc(var(--u) * 14) rgba(0, 0, 0, .6); }
 #companionDialog[hidden] { display: none; }
 #companionDialog .speaker { color: #ffe08a; font-weight: 700; font-size: calc(var(--u) * 13); }

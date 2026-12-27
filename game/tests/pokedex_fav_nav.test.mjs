@@ -256,3 +256,29 @@ test('一级布伊及同遇敌区(enc=38)霍特尔村围墙内不可达落点(62
   assert.equal(goCalls.length, 1);
   assert.deepEqual(goCalls[0], { pet: '布伊', fl: 100, x: 608, y: 208, autoIdle: false });
 });
+
+test('同名异形宠按原版编号区分，融合蛋不显示固定均评', () => {
+  localStorage.clear();
+  selectRole('dex', '原图鉴');
+  const win = new PokedexWindow(new FakeEl('div'), '原图鉴');
+  const pairs = [[993,256,135,382,'史奈克特'], [994,257,136,381,'葛利斯奈'], [995,258,121,383,'艾柏瑞']];
+  win.recordSeen(POKEDEX_PETS);
+  win.open();
+  for (const [egg, a, normal, b, name] of pairs) {
+    win.query = name;
+    const pets = win.filtered();
+    assert.deepEqual(pets.map(p => p.no).sort((a,b) => a-b), [normal, egg]);
+    for (const [id, original] of [[egg,a],[normal,b]]) {
+      win.renderDetail(byNo(id));
+      const box = win.box.querySelector('.px-detail');
+      assert.equal(box.querySelector('.px-dname').firstChild.textContent, `原${original}·${name}`);
+      assert.equal(!!box.querySelector('.px-grow'), id === normal);
+    }
+  }
+  const eggs = POKEDEX_PETS.filter(p => p.no >= 993 && p.no <= 1033);
+  assert.equal(eggs.length, 41);
+  for (const pet of eggs) {
+    win.renderDetail(pet);
+    assert.ok(win.box.querySelector('.px-detail').querySelectorAll('.px-muted').some(t => t.textContent.includes('亲本')));
+  }
+});

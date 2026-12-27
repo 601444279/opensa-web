@@ -31,7 +31,7 @@ class ClaimsFinal(unittest.TestCase):
 
     def test_recovery(self):
         run_c(STUBS + TEAM + function('battle/battle_item.c','void ITEM_useRecovery_Battle(')
-              + function('item/item_event.c','static int ITEM_teamMeat(')
+              + function('item/item_event.c','static int ITEM_teamRecovery(')
               + function('item/item_event.c','void ITEM_useRecovery(int ')
               + TEAM_TEST)
 
@@ -92,7 +92,8 @@ TEAM = r'''
 enum {TRUE=1,BATTLE_CHARMODE_INIT,CHAR_WORKBATTLEINDEX,CHAR_WORKBATTLEMODE,CHAR_WORKBATTLESIDE};
 int side, itemId, target, calls;
 #define CHAR_getWorkInt(c,k) ((k)==CHAR_WORKBATTLEMODE?3:side)
-#define ITEM_getInt(i,k) itemId
+enum {ITEM_TARGET_ALLMYSIDE=2};
+#define ITEM_getInt(i,k) (itemId==21157 ? 1 : 2)
 #define ITEM_useRecovery_Field(...) assert(0)
 #define BATTLE_MultiRecovery(b,a,t,k,v,p,u,r) (assert((t)==target), calls++,powerByKind[k]+=(v))
 '''
@@ -107,6 +108,14 @@ int main(void){
     assert(calls==2 && used==1);
     assert(powerByKind[BD_KIND_HP]==(big?200:160));
     assert(powerByKind[BD_KIND_MP]==(big?30:20));
+  }
+  for(itemId=1596;itemId<=1597;itemId++) for(side=0;side<2;side++){
+    argText=itemId==1596?"\xC6\xF8" "30":"\xC6\xF8" "60";
+    calls=used=powerByKind[BD_KIND_HP]=powerByKind[BD_KIND_MP]=0;
+    target=20+side;
+    ITEM_useRecovery(0,1-side,1);
+    assert(calls==1 && used==1 && !powerByKind[BD_KIND_HP]);
+    assert(powerByKind[BD_KIND_MP]==(itemId==1596?30:60));
   }
   itemId=21157; target=7;
   ITEM_useRecovery(0,7,1); assert(used==2);

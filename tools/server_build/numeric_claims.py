@@ -115,7 +115,21 @@ def pets(rows):
 def items(rows):
     gear_claims.apply(rows)
     for k, r in rows.items():
-        if 21151 <= k <= 21156 and r[10] == 'ITEM_useRecovery' and '全体' in r[2] and r[21] == '1':
+        if k in (2451,2452,2453,2454,2455,19136,19137,19138,19139) and r[10] in ('ITEM_useFieldChange','ITEM_useStatusChange'):
+            r[3] = r[3].replace(' 回合 ', ' turn ')
+        elif k == 18560 and r[0] == '波拉岛的水' and r[3] in ('','气30体30') and not r[10]:
+            r[3], r[10] = '气30体30', 'ITEM_useRecovery'
+            if r[2].strip() == '水1':
+                r[2] = '自己耐久力和气力各回复约30'
+        elif k == 13000 and r[10] == 'ITEM_useEffectTohelos' and r[3] == '-80|100':
+            r[20] = '2'
+            if r[2].strip() == '有多黑洛斯效果的肉':
+                r[2] = '行走100步内降低80%遇敌率'
+        elif k == 2884 and r[10] == 'ITEM_AngelToken' and r[19] == '10':
+            r[19] = '16'
+        elif k == 20712 and r[3] == '5|20713|20714|20715|20716|2901' and 2901 not in rows:
+            r[3] = '4|20713|20714|20715|20716'
+        elif 21151 <= k <= 21156 and r[10] == 'ITEM_useRecovery' and '全体' in r[2] and r[21] == '1':
             r[21] = '2'
         elif k == 1625 and r[3] == '忠-20':
             r[2] = r[2].replace('宠物的忠诚度-2左右下降','宠物忠诚度下降约20点')

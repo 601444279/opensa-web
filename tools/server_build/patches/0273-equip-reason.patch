@@ -1,0 +1,41 @@
+--- a/server/gmsv/char/char_item.c
++++ b/server/gmsv/char/char_item.c
+@@ -499,19 +499,28 @@
+   }
+ #endif
+ 
++  const char *reason = NULL;
+ #ifdef _ITEMSET4_TXT
+   if (CHAR_getInt(index, CHAR_STR) < ITEM_getInt(fromid, ITEM_NEEDSTR))
++    reason = "腕力不足，无法装备。";
++  else if (CHAR_getInt(index, CHAR_DEX) < ITEM_getInt(fromid, ITEM_NEEDDEX))
++    reason = "敏捷不足，无法装备。";
++  else if (CHAR_getInt(index, CHAR_TRANSMIGRATION) < ITEM_getInt(fromid, ITEM_NEEDTRANS))
++    reason = "转生次数不足，无法装备。";
++#endif
++  int job = CHAR_gearProfession(fromid);
++  if (!reason && job > 0 && CHAR_getInt(index, PROFESSION_CLASS) != job) {
++    switch (job) {
++    case 1: reason = "职业不符，仅白狼勇士可装备。"; break;
++    case 2: reason = "职业不符，仅暗灵法师可装备。"; break;
++    case 3: reason = "职业不符，仅追猎者可装备。"; break;
++    default: reason = "职业不符，无法装备。"; break;
++    }
++  }
++  if (reason) {
++    CHAR_talkToCli(index, -1, reason, CHAR_COLORWHITE);
+     return FALSE;
+-  if (CHAR_getInt(index, CHAR_DEX) < ITEM_getInt(fromid, ITEM_NEEDDEX))
+-    return FALSE;
+-  if (CHAR_getInt(index, CHAR_TRANSMIGRATION) <
+-      ITEM_getInt(fromid, ITEM_NEEDTRANS))
+-    return FALSE;
+-#ifdef _CHAR_PROFESSION // WON ADD 人物职业
+-#endif
+-#endif
+-  int needJob=CHAR_gearProfession(fromid);
+-  if (needJob>0 && needJob!=CHAR_getInt(index,PROFESSION_CLASS)) return FALSE;
++  }
+ 
+ #ifdef _FIXBUG_ATTACKBOW
+   {

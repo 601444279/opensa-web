@@ -316,7 +316,7 @@ export const LATE_ISLAND_QUESTS: QuestDef[] = [
     state: (c) => {
       const yuki = at(200, 106, 1011, '夕姬');
       const door = at(817, 189, 513, '泪之海海底的洞窟入口');
-      const night = '夕姬的灵魂封在石像里，晚上对着石像交谈';
+      const night = '本转完成成人仪式且达到80级，右上角日月钟显示月亮时重新与石像交谈，可点日月钟切换夜晚';
       if (c.end(136)) return { kind: 'done', reward: '泪之石 ×5（用了能提升基本能力）' };
       if (!c.end(4)) return { kind: 'locked', step: { text: '先做完成人仪式' } };
       if (c.has('白星．男戒') && c.has('洛林的信')) return { kind: 'doing', step: { text: '晚上把男戒和信交给夕姬', where: yuki, tip: night } };

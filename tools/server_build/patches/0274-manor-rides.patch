@@ -1,0 +1,71 @@
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -416,9 +416,21 @@
+ // 获取骑宠的GraphNo
+ /* Permanent victories 216..219, separate from the four gift receipts. */
+ BOOL RIDEPET_locked(int owner, int petNo) {
+-  if (petNo == 100373 || petNo == 100372 || petNo == 100310 || petNo == 100358)
+-    return CHAR_getInt(owner, CHAR_TRANSMIGRATION) < 1 || CHAR_getInt(owner, CHAR_LV) < 80;
+-  return petNo == 100872 && (CHAR_getInt(owner, CHAR_ENDEVENT7) & 0x0f000000) != 0x0f000000;
++  switch (petNo) {
++  case 100327: case 100328: case 100329: case 100330:
++  case 100351: case 100352: case 100353: case 100354: case 100396:
++  case 100374: case 101576:
++    return FALSE;
++  case 100373: case 100372: case 100310: case 100358:
++  case 100362: case 100279: case 100288: case 100283: case 100346:
++  case 101532:
++    return CHAR_getInt(owner, CHAR_TRANSMIGRATION) < (petNo == 101532 ? 3 : 1) ||
++           CHAR_getInt(owner, CHAR_LV) < 80;
++  case 100872:
++    return (CHAR_getInt(owner, CHAR_ENDEVENT7) & 0x0f000000) != 0x0f000000;
++  default:
++    return TRUE;
++  }
+ }
+ 
+ int RIDEPET_getRideImage(int char_index, int pet_index) {
+@@ -427,7 +439,7 @@
+     return -1;
+   int charNo = CHAR_getInt(char_index, CHAR_BASEBASEIMAGENUMBER);
+   int petNo = CHAR_getInt(pet_index, CHAR_BASEBASEIMAGENUMBER);
+-  if (RIDEPET_locked(char_index, petNo)) return -1;
++  if (CHAR_getInt(pet_index, CHAR_PETID) == 524 || RIDEPET_locked(char_index, petNo)) return -1;
+   int i;
+   for (i = 0; i < arraysizeof(ridePetTable); i++) {
+     if (ridePetTable[i].charNo == charNo &&
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -1226,7 +1226,8 @@
+     if (CHAR_CHECKPETINDEX(rideSlot)) {
+       int mount = CHAR_getCharPet(char_index, rideSlot);
+       if (CHAR_CHECKINDEX(mount) &&
+-          RIDEPET_locked(char_index, CHAR_getInt(mount, CHAR_BASEBASEIMAGENUMBER)))
++          (CHAR_getInt(mount, CHAR_PETID) == 524 ||
++           RIDEPET_locked(char_index, CHAR_getInt(mount, CHAR_BASEBASEIMAGENUMBER))))
+         CHAR_setInt(char_index, CHAR_RIDEPET, -1);
+     }
+     int EQ_BBI = -1, EQ_ARM = -1, EQ_NUM = -1, EQ_BI = -1;
+--- a/server/gmsv/char/family.c
++++ b/server/gmsv/char/family.c
+@@ -2545,9 +2545,17 @@
+            petindex);
+     return 0;
+   }
+-  if (RIDEPET_locked(meindex, CHAR_getInt(petindex, CHAR_BASEBASEIMAGENUMBER))) {
+-    CHAR_talkToCli(meindex, -1, CHAR_getInt(petindex, CHAR_BASEBASEIMAGENUMBER) != 100872 ?
+-                   "四大村庄园骑宠需要人物至少1转且达到80级。" : "白虎骑乘需通过四圣兽挑战。五转140级起，到精灵王的使者附近挑战。", CHAR_COLORYELLOW);
++  int gfx = CHAR_getInt(petindex, CHAR_BASEBASEIMAGENUMBER);
++  if (CHAR_getInt(petindex, CHAR_PETID) == 524 || RIDEPET_locked(meindex, gfx)) {
++    const char *msg = "这只宠物不能骑乘。";
++    if (gfx == 100872)
++      msg = "白虎骑乘需通过四圣兽挑战。五转140级起，到精灵王的使者附近挑战。";
++    else if (gfx == 101532)
++      msg = "史卡鲁骑乘需要人物至少3转且达到80级。";
++    else if (gfx == 100373 || gfx == 100372 || gfx == 100310 || gfx == 100358 ||
++             gfx == 100362 || gfx == 100279 || gfx == 100288 || gfx == 100283 || gfx == 100346)
++      msg = "庄园骑宠需要人物至少1转且达到80级。";
++    CHAR_talkToCli(meindex, -1, msg, CHAR_COLORYELLOW);
+     return 0;
+   }
+   if (!PET_CanDeploy(meindex, petindex))

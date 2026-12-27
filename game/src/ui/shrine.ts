@@ -1,3 +1,4 @@
+import { petLabel } from './pet_label.ts';
 // 0252 的 @QS 只读快照。低两位为来吉卡、积分，余下为宠物模板号。
 import catalog from '../data/encounter.json' with { type: 'json' };
 import { loadSpr, type Frame } from '../sprites.ts';
@@ -111,7 +112,7 @@ async function portrait(word: number) {
     c.beginPath(); c.ellipse(0,110,148,22,0,0,pi*2); c.fillStyle='#2a110774'; c.fill();
     c.strokeStyle='#ffc85d'; c.lineWidth=2; c.stroke();
     c.save(); c.translate(0,-14); paint(c,Math.max(0,t-.1),348,276); c.restore();
-    title(c,pet.name,183,39,'#ffdf6c');
+    title(c,petLabel(pet),183,39,'#ffdf6c');
     title(c,['','已加入来吉卡奖池','已加入积分奖池','已永久加入来吉卡和积分奖池'][word&3],234,26,'#fff2c9');
   };
 }

@@ -1,3 +1,4 @@
+import { petLabel } from './pet_label.ts';
 // 服务端弹窗（NPC 对话、选项、输入框）的临时界面。只求能用，正式界面以后由设计岗位做。
 // 规则照原版客户端 system/login.cpp 的 serverWindowType0 / serverWindowType1：
 //   - 普通对话：显示文字，按钮由服务端给的按钮位决定，按哪个就回哪个按钮位；
@@ -299,7 +300,7 @@ export class DialogUI {
     if (Number(header[2]) > 1) head.append(`　${header[1]}/${header[2]} 页`);
     for (const { match, slot } of pets) {
       const m = match!;
-      const card = this.petCard(m[3], Number(m[1]), Number(m[2]), Number(m[4]), true);
+      const card = this.petCard(petLabel({ name: m[3], gfx: Number(m[4]) }), Number(m[1]), Number(m[2]), Number(m[4]), true);
       card.disabled = !hasSpace;
       card.onclick = () => this.reply(0, String((this.destination + 1) * 100 + slot));
       grid.appendChild(card);

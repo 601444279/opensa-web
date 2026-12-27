@@ -92,10 +92,11 @@ test('可骑页按人物可用的造型列全坐骑，十座庄园都有来源�
   w.tab = 'ride';
   const mounts = w.filtered();
   const family = [100358,100362,100279,100288,100283,100346,100310,100372,100373,101532];
-  const expected = [...family,100374,101576,100370,100369,100904,100872,
+  const expected = [...family,100374,101576,100872,
     100327,100328,100329,100330,100351,100352,100353,100354,100396];
   assert.deepEqual(new Set(mounts.map(p=>p.gfx)),new Set(expected));
-  assert.equal(mounts.length,30);
+  assert.equal(mounts.length,26);
+  assert.ok(!mounts.some(p => p.no === 524 || [100370,100369,100904].includes(p.gfx)));
   for (const p of mounts) {
     assert.ok(p.rideNote && (p.zones.length || p.how.some(h=>h.fl && h.text)),p.name);
     assert.equal(p.rideNote.includes('庄园'),family.includes(p.gfx),p.name);
@@ -156,7 +157,7 @@ test('捕捉转数未达标只显示门槛，达标显示原难度', () => {
       }
       w.getTrans = () => required;
       if ((p.deployTrans ?? 0) > required) {
-        assert.equal(w.catchTag(p, true).textContent, '新宠一转可出战、骑乘');
+        assert.equal(w.catchTag(p, true).textContent, '新宠一转可出战');
         w.getTrans = () => p.deployTrans;
       }
       assert.equal(w.catchTag(p, false), null);
@@ -448,7 +449,7 @@ test('骑乘训练师下发 SHOWRIDEPET 空文本窗口时打开图鉴可骑筛�
     assert.equal(box.classList.contains('progress-page'), false);
     assert.equal(rendered, 1);
     assert.equal(opened, 1);
-    assert.equal(w.filtered().length, 30);
+    assert.equal(w.filtered().length, 26);
   } finally {
     if (oldDoc === undefined) delete globalThis.document; else globalThis.document = oldDoc;
   }

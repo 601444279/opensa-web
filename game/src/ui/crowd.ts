@@ -69,7 +69,7 @@ const CHATS: [string, string][] = [
 let market: VillageMarket;
 let activeStalls: number[] = [];
 
-type State = 'wander' | 'idle' | 'afk' | 'sit' | 'emote' | 'stall' | 'shopper' | 'chat';
+type State = 'battle' | 'wander' | 'idle' | 'afk' | 'sit' | 'emote' | 'stall' | 'shopper' | 'chat';
 interface Person {
   id: string; name: string; gfx: number; stall?: number;
   ridePet?: number;              // 骑着的宠物造型（说话用）
@@ -101,9 +101,9 @@ const dirTo = (from: { x: number; y: number }, to: { x: number; y: number }) =>
 function want(k: Kind): number {
   switch (k) {
     case 'town': return 14;
-    case 'field': return 5;
+    case 'field': return 8;
     case 'room': return 2;
-    case 'cave': return 1;
+    case 'cave': return 4;
   }
 }
 
@@ -119,14 +119,14 @@ function freeCell(v: { x: number; y: number; w: number; h: number }, r0: number,
     const x = v.x + rnd(2 * r1 + 1) - r1, y = v.y + rnd(2 * r1 + 1) - r1;
     if (dist({ x, y }, v) < r0) continue;
     if (x < 1 || y < 1 || x >= v.w - 1 || y >= v.h - 1) continue;
-    if (w.fakeFree(x, y)) return { x, y };
+    if (w.fakeOpen(x, y) && w.fakeRoute(v, { x, y }, true) >= 0) return { x, y };
   }
   return null;
 }
 function freeNear(p: { x: number; y: number }): { x: number; y: number } | null {
   for (let r = 1; r <= 2; r++) for (let i = 0; i < 12; i++) {
     const x = p.x + rnd(2 * r + 1) - r, y = p.y + rnd(2 * r + 1) - r;
-    if (world!.fakeFree(x, y)) return { x, y };
+    if (world!.fakeOpen(x, y) && world!.fakeRoute(p, { x, y }, true) >= 0) return { x, y };
   }
   return null;
 }
@@ -181,6 +181,7 @@ function removePerson(p: Person) {
 function setState(p: Person, now: number) {
   const w = world!;
   if (p.state === 'stall') { p.until = Infinity; return; }
+  if (p.state === 'battle') w.fakeBattle(p.id, false);
   if (p.state === 'sit' || p.state === 'afk' || p.state === 'emote') { w.fakeAction(p.id, ACT.STAND); }
   if (p.partner) { const q = p.partner; q.partner = undefined; p.partner = undefined; q.until = now; }
   const k = kind ?? 'town';
@@ -205,7 +206,7 @@ function setState(p: Person, now: number) {
   if (st === 'afk' && chance(0.6)) w.fakeEmotion(p.id, SLEEP_SPR);
   if (st === 'chat') {
     // 找旁边一个闲着的单人聊天，两人面对面
-    const q = people.find((o) => o !== p && !o.lead && !o.team.length && !o.partner && o.state !== 'stall' && o.state !== 'shopper' && dist(w.fakePos(o.id) ?? { x: -99, y: -99 }, pos) <= 3);
+    const q = people.find((o) => o !== p && !o.lead && !o.team.length && !o.partner && o.state !== 'battle' && o.state !== 'stall' && o.state !== 'shopper' && dist(w.fakePos(o.id) ?? { x: -99, y: -99 }, pos) <= 3);
     if (!q) { p.state = 'idle'; return; }
     const qp = w.fakePos(q.id)!;
     p.partner = q; q.partner = p; q.state = 'chat'; q.until = p.until; q.target = null;
@@ -217,15 +218,12 @@ function setState(p: Person, now: number) {
   }
 }
 
-/** 朝目标走一步：直走不通就试左右偏一格 */
 function stepToward(id: string, to: { x: number; y: number }): boolean {
   const w = world!;
   const pos = w.fakePos(id);
   if (!pos || pos.moving) return false;
-  const d = dirTo(pos, to);
-  if (d < 0) return false;
-  for (const c of [d, (d + 1) % 8, (d + 7) % 8, (d + 2) % 8, (d + 6) % 8]) if (w.fakeStep(id, c)) return true;
-  return false;
+  const d = w.fakeRoute(pos, to);
+  return d >= 0 && w.fakeStep(id, d);
 }
 
 /** 跟着前面的人（或主人）：离开一格以上就往他上一步站的格走 */
@@ -297,7 +295,10 @@ function tick() {
     const pos = w.fakePos(p.id);
     if (!pos || (p.stall == null && dist(pos, v) > 18)) removePerson(p);
   }
-  for (const p of people) if (p.lead && !people.includes(p.lead)) p.lead = null;
+  for (const p of people) {
+    if (p.lead && !people.includes(p.lead)) p.lead = null;
+    if (p.team.length) p.team = p.team.filter(q => people.includes(q));
+  }
   market.update();
   if (activeStalls !== market.stalls) {
     for (const p of [...people]) if (p.stall != null || p.state === 'shopper') removePerson(p);
@@ -327,13 +328,26 @@ function tick() {
       }
     }
   }
-  // 补人：刚进图直接摆在画面里，之后从画面边上走进来
+  // 摊主、顾客不占普通路人的名额。遇敌地图轮换单人模拟战斗。
   const n = want(kind);
-  if (people.length < n) {
-    const first = people.length === 0;
-    const c = first ? freeCell(v, 3, 11) : freeCell(v, 11, 14);
-    if (c) spawnGroup(c);
-    if (first) for (let i = 0; i < n && people.length < n; i++) { const c2 = freeCell(v, 3, 11); if (c2) spawnGroup(c2); }
+  const fighters = kind === 'field' ? 2 : kind === 'cave' ? 1 : 0;
+  const locals = () => people.filter(p => p.stall == null && p.state !== 'shopper');
+  const first = !locals().length;
+  for (let i = people.filter(p => p.state === 'battle' && p.until > now).length; i < fighters; i++) {
+    let p = people.find(q => !q.lead && !q.team.length && (q.state === 'idle' || q.state === 'wander') && !w.fakePos(q.id)?.moving);
+    if (!p && locals().length < n) {
+      const at = freeCell(v, 3, 8);
+      if (at) p = newPerson(at, null) ?? undefined;
+    }
+    if (!p) break;
+    p.state = 'battle'; p.until = now + 16000 + rnd(18000); p.target = null;
+    w.fakeAction(p.id, ACT.STAND);
+    w.fakeBattle(p.id, true);
+  }
+  for (let i = 0; i < (first ? n : 1) && locals().length < n; i++) {
+    const c = first ? freeCell(v, 3, 10) : freeCell(v, 7, 13) ?? freeCell(v, 3, 7);
+    if (!c) break;
+    spawnGroup(c);
   }
   for (const p of people) {
     const pos = w.fakePos(p.id);
@@ -350,7 +364,9 @@ function tick() {
       if (after && (after.x !== before.x || after.y !== before.y)) p.prev = before;
       continue;
     }
+    if (pos.moving) continue;
     if (now >= p.until) setState(p, now);
+    if (p.state === 'battle') continue;
     // 坐着的看到你走近会打招呼
     if ((p.state === 'sit' || p.state === 'idle') && dist(pos, v) <= 2 && now - p.greetAt > 30000) {
       p.greetAt = now;
@@ -364,7 +380,7 @@ function tick() {
       if (!p.target || dist(pos, p.target) === 0 || chance(0.03)) {
         const r = kind === 'town' ? 7 : 9;
         const t = { x: p.anchor.x + rnd(2 * r + 1) - r, y: p.anchor.y + rnd(2 * r + 1) - r };
-        p.target = w.fakeFree(t.x, t.y) ? t : null;
+        p.target = w.fakeOpen(t.x, t.y) && dist(t, v) <= 14 ? t : null;
       }
       if (p.target && !pos.moving && chance(0.8)) {
         const before = { ...pos };
@@ -401,6 +417,7 @@ function onClick(id: string) {
   if (!w) return;
   const p = people.find((q) => q.id === id || q.pet?.id === id);
   if (!p) return;
+  if (p.state === 'battle') { addChat(p.name + '正在战斗中'); return; }
   const v = w.fakeView(), pos = w.fakePos(p.id);
   if (v && pos && p.stall == null && p.state !== 'sit') { const d = dirTo(pos, v); if (d >= 0) w.fakeFace(p.id, d); }
   if (p.stall != null) { market.visit(p.stall, p.name); return; }

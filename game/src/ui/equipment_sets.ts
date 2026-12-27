@@ -18,6 +18,11 @@ for (const suit of sets) {
 export function itemProfession(name: string) {
   return byProfession.get(name) ?? '';
 }
+export function equipBlockReason(item: { name: string; level: number }, job: number, level: number) {
+  const required = itemProfession(item.name);
+  if (required && required !== PROF_LABELS[job]) return `职业不符，仅${required}可装备`;
+  return level < item.level ? `要 ${item.level} 级才能装` : '';
+}
 export function itemLabel(name: string) {
   const prof = itemProfession(name);
   return prof ? `${name}（${prof}专属）` : name;

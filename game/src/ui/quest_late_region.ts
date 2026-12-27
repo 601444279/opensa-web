@@ -455,7 +455,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
     id: 'lb63', title: '【波拉岛】救孙女·红暴巴朵兰恩（63 号）', level: 105,
     state: (c) => {
       if (c.end(63)) {
-        return { kind: 'done', reward: '巴朵兰恩（可提前领，新领需一转出战和骑乘）；龙王再给 2 个龙王的守护（埋炎之圣石用）' };
+        return { kind: 'done', reward: '巴朵兰恩（可提前领，新领需一转出战，骑乘需至少一转且达到80级）；龙王再给 2 个龙王的守护（埋炎之圣石用）' };
       }
       if (!c.now(63) && c.level < 80) return { kind: 'locked', step: { text: '80 级带不可思议的贝壳去波拉岛，找避难洞窟的老爷爷' } };
       const shell = shellNeed(c); if (shell) return { ...shell, kind: c.now(63) ? 'doing' : 'todo' };
@@ -655,7 +655,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
       }
       if (c.has('克斯林首饰')) return { kind: 'doing', step: { text: '晚上找夕姬拿洛林的信', where: ji } };
       if (c.floor === 8027) return { kind: 'doing', step: { text: '白星女戒给洛林换首饰', where: at(8027, 10, 7, '洛林') } };
-      return { kind: 'doing', step: { text: '带白星女戒去泪之海海底传送点', where: at(817, 189, 513, '海底传送点'), tip: '先找老渔民 200(100,1018) 拿鱼鳃草；下海入口 200(100~104,1021)；往南有 130~200 级怪区' } };
+      return { kind: 'doing', step: { text: '带白星女戒去泪之海海底传送点', where: at(817, 189, 513, '海底传送点'), tip: '先找老渔民 200(100,1018) 拿鱼鳃草，吃下后可呼吸 1 小时，缺氧每分钟扣血；下海入口 200(100~104,1021)；往南有 130~200 级怪区' } };
     },
   },
   // 来源：heroic/（萨伊那斯 100(396,186) 进；heroic1 设 Now 151，库克 heroic20 End 151，福恩奇邑 heroic40 清 151 设 Now 152，斯洛伐特 heroic60 End 152）

@@ -1,3 +1,4 @@
+import { legacyPetName, petLabel } from './pet_label.ts';
 // 自动捉宠（12-11 老板方案；原版没有，私服常见的功能）：
 //   1. 开关和定向抓列表都存在本机，按账号/端口前缀区分（store.ts skey）。
 //   2. 12-17 老板简化成两样（原来「只捉一级 / 只捉新宠 / 点亮就放」三个开关太绕）：
@@ -172,7 +173,7 @@ function saveTargets() {
   notify();
 }
 
-export const targetKey = (name: string, gfx: number) => `${name}|${gfx}`;
+export const targetKey = (name: string, gfx: number) => `${legacyPetName(name, gfx)}|${gfx}`;
 
 export const autoCatch = {
   getTrans: () => 0 as number,
@@ -272,6 +273,7 @@ export class AutoCatchWindow {
   readonly box = document.createElement('div');
   private body = document.createElement('div');
   private deps: AutoCatchWindowDeps;
+  private renderedFloor?: number;
 
   constructor(host: HTMLElement, deps: AutoCatchWindowDeps) {
     this.deps = deps;
@@ -291,7 +293,7 @@ export class AutoCatchWindow {
   onOpenChange: (open: boolean) => void = () => {};
   get isOpen() { return !this.box.hidden; }
   open() { claimSlot('right', this.box, () => this.close()); this.box.hidden = false; this.render(); this.onOpenChange(true); }
-  close() { if (this.box.hidden) return; this.box.hidden = true; showBottomLine(''); this.onOpenChange(false); }
+  close() { if (this.box.hidden) return; this.box.hidden = true; this.renderedFloor = undefined; showBottomLine(''); this.onOpenChange(false); }
   toggle() { if (this.isOpen) this.close(); else this.open(); }
 
   render() {
@@ -328,7 +330,7 @@ export class AutoCatchWindow {
         cb.onchange = () => autoCatch.toggleTarget(e.name, e.gfx, floor);
         const nm = document.createElement('span');
         nm.className = 'ac-name';
-        nm.textContent = e.name;
+        nm.textContent = petLabel(e);
         const lv = document.createElement('span');
         lv.className = 'ac-lv';
         lv.textContent = locked ? `需${turn}转` : e.lvMin === e.lvMax ? `Lv${e.lvMin}` : `Lv${e.lvMin}~${e.lvMax}`;
@@ -367,6 +369,10 @@ export class AutoCatchWindow {
     close.onclick = () => this.close();
     foot.appendChild(close);
 
+    const scrollTop = this.renderedFloor === floor
+      ? this.body.querySelector('.ac-list')?.scrollTop ?? 0 : 0;
     this.body.replaceChildren(head, hint, listEl, foot);
+    this.renderedFloor = floor;
+    listEl.scrollTop = scrollTop;
   }
 }

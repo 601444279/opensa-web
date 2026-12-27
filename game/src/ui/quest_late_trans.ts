@@ -190,7 +190,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
     // → event69_4（新藏 30602(47,23) 给黑蛙王的金珠）→ event69_5/6（蛙洞地下 5 楼打赢里昂蛙王，换黑玉）→ 新藏（交黑玉接 70、记完 69）
     // → event69_7（愿藏的祖母 2000(49,47) 记完 70，给玛蕾菲雅 enemy 1479 和项链）。69~72 号转生时不清（Flg_CLS 的 endevflg）
     // 12-17 老板打不过：里昂蛙王那场是 90 级黑蛙王 + 9 只 50 级黑蛙（成长 8.0，一般宠 4.5 左右，event69_5.arg），原来写 45 级太低；宠物转生本来也要 80 级
-    id: 'tmaley', title: T + '领玛蕾菲雅（69、70 号，宠物转生前置）', level: 90,
+    id: 'tmaley', title: T + '领玛蕾菲雅 · 强化版黑蛙王（69、70 号，宠物转生前置）', level: 90,
     state: (c) => {
       if (c.end(70)) return { kind: 'done', reward: '玛蕾菲雅、项链，永久解锁宠物一转' };
       if (!c.end(4)) return ADULT;
@@ -199,7 +199,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       if (!c.now(69)) return { kind: 'todo', step: { text: '愿藏的祖父请你找新藏', where: at(2000, 50, 48, '愿藏的祖父') } };
       if (c.now(70)) return { kind: 'doing', step: { text: '再和新藏说一次话', where: shin } };
       if (c.has('黑玉')) return { kind: 'doing', step: { text: '黑玉交给新藏', where: shin } };
-      if (c.has('黑蛙王的金珠')) return { kind: 'doing', step: { text: '蛙洞地下 5 楼打赢里昂蛙王，拿金珠换黑玉', where: at(30605, 7, 9, '里昂蛙王（蛙洞地下 5 楼）'), tip: '硬仗：90 级黑蛙王带 9 只 50 级黑蛙，黑蛙比同级宠强近一倍，建议 90 级以上全队去' } };
+      if (c.has('黑蛙王的金珠')) return { kind: 'doing', step: { text: '蛙洞地下 5 楼打赢强化版黑蛙王，拿金珠换黑玉', where: at(30605, 7, 9, '里昂蛙王（蛙洞地下 5 楼）'), tip: '90 级黑蛙王带 9 只 50 级黑蛙，全是强化版（成长 8.0）。普通里昂蛙成长 4.5。建议全队 90 级以上再去' } };
       // 12-17 老板：卡卡金宝看了护身符会收走、直接送你进蛙洞地下 1 楼（event69_2 DelItem:19621 + WARP 30601）。人在洞里就别再叫回去找老爷爷
       if (c.floor >= 30601 && c.floor <= 30607) return { kind: 'doing', step: { text: '在蛙洞里找新藏（地下 2 楼）', where: shin, tip: '洞里的黑蛙很强，准备好补给再进去' } };
       if (c.has('库伊的闪亮护身符')) return { kind: 'doing', step: { text: '进蛙洞找新藏', where: shin, tip: '吉鲁岛 (266,284) 进蛙洞通道，卡卡金宝 (29,9) 看到护身符才放你进蛙洞' } };

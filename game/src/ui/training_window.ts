@@ -20,16 +20,19 @@ export async function openTraining(m: CompanionManager, refresh: () => void) {
   dialog.setAttribute('aria-label','伙伴培养');
   dialog.innerHTML = `<div class="sk-title-plain">伙伴培养</div>
     <header><span class="name"></span><span class="quota"></span></header>
-    <div class="body"><p></p><label class="mode"><span>培养方案</span><select></select></label>
+    <div class="body"><p></p><div class="mode"><span>培养方案</span>
+    <button class="noskin sk-plain" data-action="plan" aria-haspopup="menu"></button>
+    <div class="plan-list" popover="auto" data-popup role="menu" aria-label="培养方案"></div></div>
     <div class="stats"></div></div><div class="hint" role="status"></div>
     <footer><button class="noskin sk-plain" data-action="reset">免费洗点</button><button class="noskin sk-plain" data-action="cancel">取消</button><button class="noskin sk-plain" data-action="save"></button></footer>`;
   dialog.querySelector('.name')!.textContent = displayName;
   dialog.querySelector('.quota')!.textContent = `已觉醒 ${m.trainingSlots} 人`;
-  const desc=dialog.querySelector('p')!, mode=dialog.querySelector('select')!, hint=dialog.querySelector('.hint')!;
+  const desc=dialog.querySelector('p')!, hint=dialog.querySelector('.hint')!;
   const button=(key:string)=>dialog.querySelector<HTMLButtonElement>(`button[data-action="${key}"]`)!;
   const reset=button('reset'), save=button('save');
   const choices = ['性格推荐', ...Object.keys(presets), '自定义比例', '手动加点'];
-  choices.forEach(label=>mode.add(new Option(label,label)));
+  const mode=button('plan'), list=dialog.querySelector<HTMLElement>('.plan-list')!;
+  mode.popoverTargetElement=list;
   mode.value = m.trainingPlan===1?'手动加点':m.trainingPlan<=2?'性格推荐':
     Object.keys(presets).find(k=>encodePlan(presets[k])===m.trainingPlan) ?? '自定义比例';
   const currentWeights = weights(m.trainingPlan,personality);
@@ -68,7 +71,44 @@ export async function openTraining(m: CompanionManager, refresh: () => void) {
     update();
   }
   reset.onclick=()=>{washing=!washing;render();};
-  mode.onchange=render;
+  mode.textContent=mode.value;
+  const options=choices.map(label=>{
+    const item=document.createElement('button');
+    item.className='noskin plan-option';
+    item.setAttribute('role','menuitemradio');
+    item.textContent=label;
+    item.onclick=()=>{
+      list.hidePopover();
+      mode.focus();
+      if(mode.value===label) return;
+      mode.textContent=mode.value=label;
+      render();
+    };
+    list.append(item);
+    return item;
+  });
+  const hidePlans=()=>list.hidePopover();
+  list.addEventListener('dismiss',hidePlans);
+  dialog.querySelector('.body')!.addEventListener('scroll',hidePlans);
+  window.addEventListener('resize',hidePlans);
+  list.addEventListener('beforetoggle',e=>{
+    if((e as ToggleEvent).newState!=='open') return;
+    const rect=mode.getBoundingClientRect();
+    list.style.width=rect.width+'px';
+    list.style.left=rect.left+'px';
+    for(const item of options) item.setAttribute('aria-checked',String(item.textContent===mode.value));
+    requestAnimationFrame(()=>{
+      if(!list.matches(':popover-open')) return;
+      list.style.top=Math.max(6,Math.min(rect.bottom+3,innerHeight-list.offsetHeight-6))+'px';
+      options[choices.indexOf(mode.value)].focus({preventScroll:true});
+    });
+  });
+  list.onkeydown=e=>{
+    const i=options.indexOf(document.activeElement as HTMLButtonElement);
+    if(e.key!=='ArrowUp' && e.key!=='ArrowDown') return;
+    e.preventDefault();
+    options[(i+(e.key==='ArrowDown'?1:-1)+options.length)%options.length].focus();
+  };
   button('cancel').onclick=()=>dialog.close();
   save.onclick=async()=>{
     const plan=manual()?1:mode.value==='性格推荐'?2:encodePlan(values());
@@ -87,7 +127,10 @@ export async function openTraining(m: CompanionManager, refresh: () => void) {
     showBottomLine(displayName+' · '+mode.value+' 已保存');
   };
   dialog.onkeydown=e=>e.stopPropagation();
-  dialog.onclose=()=>dialog.remove();
+  dialog.onclose=()=>{
+    window.removeEventListener('resize',hidePlans);
+    dialog.remove();
+  };
   render();
   document.body.append(dialog);
   dialog.showModal();

@@ -25,6 +25,7 @@ test('逛集市走远再回来、换货、开关路人', async t => {
   const [x, y] = plazas[1000];
   const view = { floor: 1000, x, y, w: 160, h: 160 };
   const world = {
+    fakeOpen: () => false,
     fakeView: () => view, fakeFloorKind: async () => ({kind:'town'}),
     fakeClear: () => actors.clear(), fakeRemove: id => actors.delete(id),
     fakeAdd: (id, a) => { actors.set(id, a); return true; }, fakePos: id => actors.get(id),
@@ -63,10 +64,12 @@ test('顾客走到货毯旁，转向摊主、停留、再离开，不触发交�
   const view = { floor: 1000, x, y, w: 160, h: 160 };
   let visits = 0;
   const world = {
+    fakeOpen: () => false,
     fakeView: () => view, fakeFloorKind: async () => ({kind:'town'}),
     fakeClear: () => actors.clear(), fakeRemove: id => actors.delete(id),
     fakeAdd: (id, a) => { actors.set(id, a); return true; }, fakePos: id => actors.get(id),
     fakeFree: (u,v) => !(u === x && v === y) && ![...actors.values()].some(a => a.x === u && a.y === v),
+    fakeRoute(a,b) { return DIRS.findIndex(([u,v]) => u===Math.sign(b.x-a.x) && v===Math.sign(b.y-a.y)); },
     fakeFace(id,d) {
       const a = actors.get(id);
       if (crowd.debug().people.find(p => p.name === a.name)?.state !== 'shopper') return;
@@ -120,4 +123,54 @@ test('集市和摊位从村内落点可达，不能隔着围栏摆在外围草�
     if (landings.length) assert.ok(landings.some(([,,,,x,y])=>
       [[x,y],[x-1,y],[x+1,y],[x,y-1],[x,y+1]].some(([u,v])=>region.has(v*w+u))), key);
   }
+});
+
+test('路人绕开围墙、传送门与占位，死角不做落点', async () => {
+  const { World, DIRS } = await import('../src/world/world.ts');
+  const block = Array(81).fill(0);
+  const w = Object.assign(Object.create(World.prototype), {
+    map: { w:9,h:9,block }, eventAt:new Map(), actors:new Map(),
+  });
+  for (let y=0;y<9;y++) block[9*y+4]=1;
+  const left={x:2,y:4}, right={x:6,y:4};
+  assert.equal(w.fakeRoute(left,right,true),-1);
+  assert.equal(w.fakeOpen(3,0),false);
+  assert.equal(w.fakeOpen(2,4),true);
+  block[13]=0;
+  w.eventAt.set(13,3);
+  assert.equal(w.fakeRoute(left,right,true),-1);
+  w.eventAt.clear();
+  w.actors.set('stall',{gx:4,gy:1});
+  assert.equal(w.fakeRoute(left,right),-1);
+  w.actors.clear();
+  for (let i=0;i<12 && (left.x!==6 || left.y!==4);i++) {
+    const d=w.fakeRoute(left,right);
+    assert(d>=0);
+    left.x+=DIRS[d][0]; left.y+=DIRS[d][1];
+    assert(!block[left.y*9+left.x]);
+  }
+  assert.deepEqual(left,right);
+});
+
+test('野外两人、洞窟一人显示战斗图标，村内不战斗', async t => {
+  let tick, floor=1;
+  t.mock.method(globalThis,'setInterval',fn=>{tick=fn;});
+  t.mock.method(globalThis,'setTimeout',()=>0);
+  const actors=new Map(), marks=new Set();
+  const world={
+    fakeView:()=>({floor,x:30,y:30,w:60,h:60}),
+    fakeFloorKind:async()=>({kind:['','field','cave','town'][floor]}),
+    fakeClear(){actors.clear(); marks.clear();}, fakeOpen:()=>true, fakeRoute:()=>0,
+    fakeAdd(id,a){actors.set(id,a);return true;}, fakePos:id=>actors.get(id),
+    fakeBattle(id,on){if(on) marks.add(id);else marks.delete(id);},
+    fakeFace(){},fakeAction(){},fakeSay(){},fakeEmotion(){},fakeStep:()=>false,fakeTeleport(){},
+  };
+  crowd.attach({world,market:{enter(){},update(){},stalls:[]}});
+  for (const expected of [2,1,0]) {
+    tick(); await Promise.resolve(); tick();
+    assert.equal(marks.size,expected);
+    assert.equal(crowd.debug().people.filter(p=>p.state==='battle').length,expected);
+    floor++;
+  }
+  crowd.set(false); crowd.set(true);
 });

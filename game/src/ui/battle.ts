@@ -1,3 +1,4 @@
+import { petLabel } from './pet_label.ts';
 import { petElements } from './pet_elements.ts';
 // 战斗界面：双方单位（按原版编号分两排站位，血条框在头上）、指令石板、战斗记录、结算。
 // M6-3 换成方向 D：指令石板（PLAYER 26369 + 9 个钮、PET 25140）、选技能窗 26389、血条框 26014/26019/26020、120 秒倒计时石头数字，
@@ -1126,7 +1127,7 @@ export class BattleUI {
     step();
   }
 
-  private name(no: number) { return this.units.get(no)?.name ?? `#${no}`; }
+  private name(no: number) { const u = this.units.get(no); return u ? petLabel(u) : `#${no}`; }
 
   /** 宠物不听指挥（原版 oft.cpp ATT_NIX → 动作 90）：头上冒紫色“No!”（CG_ICON_NO 26509，set_damage_num(a0, 18, -64)：
    *  先往上弹、落回，再停 60 帧消失），同时照 pet_nix_tbl 左右扭头：右转 1 格停 13 帧、转回停 5 帧、左转 1 格停 13 帧、转回停 5 帧，来回两遍共 72 帧。
@@ -1309,7 +1310,7 @@ export class BattleUI {
   private unitInfo(u: BattleUnit) {
     if (u.no === this.myNo) return `${u.name} Lv:${u.level} HP:${u.hp}/${u.maxHp} MP:${this.mp}`;
     if ((u.no >= SIDE_OFFSET) === (this.myNo >= SIDE_OFFSET)) return `${u.name} Lv:${u.level} HP:${u.hp}/${u.maxHp}`;
-    return `${u.name}  Lv:${u.level}${u.flags & BC_NO_CAPTURE ? " · 不可捕捉" : ""}`;
+    return `${petLabel(u)}  Lv:${u.level}${u.flags & BC_NO_CAPTURE ? " · 不可捕捉" : ""}`;
   }
 
   private unitEl(u: BattleUnit): UnitEl {
@@ -1990,7 +1991,7 @@ export class BattleUI {
     this.s.pets.forEach((p, no) => {
       if (!p) return;
       const out = this.s.battlePet === no;
-      rows.push({ label: `${p.freeName || p.name} Lv${p.level} 血${p.hp}/${p.maxHp}${out ? '（在场）' : ''}`, disabled: out || p.hp <= 0, fn: () => this.commit(`S|${no}`) });
+      rows.push({ label: `${petLabel(p)} Lv${p.level} 血${p.hp}/${p.maxHp}${out ? '（在场）' : ''}`, disabled: out || p.hp <= 0, fn: () => this.commit(`S|${no}`) });
     });
     if (this.s.battlePet >= 0) rows.push({ label: '收回宠物', fn: () => this.commit('S|-1') });
     this.menu('换宠物', rows);
@@ -2010,7 +2011,7 @@ export class BattleUI {
       const pet = p!;
       const y = 38 + i * 87;
       const color = no === s.battlePet ? FONT_PAL[4] : pet.hp <= 0 ? FONT_PAL[6] : FONT_PAL[1];
-      const nm = k.txt(pet.freeName || pet.name, 16, y, 128, 'center', color);
+      const nm = k.txt(petLabel(pet), 16, y, 128, 'center', color);
       nm.classList.add('link'); nm.dataset.no = String(no);
       nm.onclick = () => { if (pet.hp > 0 && no !== s.battlePet) this.commit(`S|${no}`); else showBottomLine(pet.hp <= 0 ? '这只倒下了' : '已经在场上了'); };
       // 地水火风：有的属性按顺序最多画两个，大于 50 用大图标（中心 213/229, y+8）
@@ -2099,7 +2100,7 @@ export class BattleUI {
     const no = this.s.battlePet, pet = this.s.pets[no];
     const wm = meta(26130) ?? { ox: -136, oy: -174 };
     for (let i = 0; i < (pet?.maxSkill || 7) && i < 7; i++) { const m = meta(26131 + i); if (m) k.pic(26131 + i, -wm.ox + m.ox, -wm.oy + m.oy); }
-    if (pet) k.txt(pet.freeName || pet.name, 12, 32, 16 * 7, 'center');
+    if (pet) k.txt(petLabel(pet), 12, 32, 16 * 7, 'center');
     const info = document.createElement('div'); info.className = 'bw-info'; box.append(info);
     const show = (memo: string) => {
       info.replaceChildren();

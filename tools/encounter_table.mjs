@@ -35,10 +35,7 @@ const RIDE_WHO = {
   100351: ['辫子男孩', '短发夹妹'], 100352: ['豆丁', '帽子妹'], 100353: ['酷哥', '大个', '手套女'], 100354: ['豆丁妹', '熊皮妹'],
   100396: ['赛亚人', '熊皮男', '辣妹'],
 };
-// 单机服 gRideCodeMode 的 16 格（0091 加白虎，0095 免同意书）。
-// GBK ride.txt 的行名不匹配服务端 UTF-8 常量，实际沿用内置的奇宝和霍尔克。
-const ALL_RIDERS = new Set([100374, 100358, 100362, 100279, 100288, 100283, 100346, 100310,
-  100372, 100373, 101532, 101576, 100370, 100369, 100904, 100872]);
+// 0274 仅开放经典骑宠和白虎。三种鸟的特殊骑乘造型不开放。
 const CERT_MANOR = { 100358: '卡鲁它那', 100362: '亚伊欧', 100279: '伊甸', 100288: '尼克斯', 100283: '塔耳塔', 100346: '弗烈顿', 100310: '加加', 100372: '玛丽娜丝', 100373: '萨姆吉尔', 101532: '瑞尔亚斯' };
 // 四种老虎按人物颜色分（char_base.c ridePetTable）：每个人物每种颜色只能骑其中一种。造型 100000+人物×20+颜色×5，颜色从 1 数
 const TIGER_COLOR = {
@@ -47,13 +44,14 @@ const TIGER_COLOR = {
   100329: '豆丁1色、赛亚人2色、辫子男孩4色、酷哥1色、熊皮男4色、大个1色、豆丁妹4色、熊皮妹2色、帽子妹2色、短发夹妹3色、手套女1色、辣妹3色',
   100330: '豆丁3色、赛亚人4色、辫子男孩2色、酷哥3色、熊皮男3色、大个3色、豆丁妹2色、熊皮妹3色、帽子妹1色、短发夹妹2色、手套女4色、辣妹1色',
 };
-function rideHow(gfx) {
+function rideHow(gfx, no) {
+  if (no === 524) return ''; // 卡特利奴与格鲁西斯共用造型
+  const manor = CERT_MANOR[gfx];
+  if (manor) return `原${manor}庄园家族坐骑。人物至少${gfx === 101532 ? 3 : 1}转且达到80级，学会骑乘，免同意书。`;
   if (gfx === 100872) return '五转140级起，在精灵王的使者旁战胜四圣兽，再学会骑乘即可骑白虎。';
   if (TIGER_COLOR[gfx]) return `学会骑乘，适配造型：${TIGER_COLOR[gfx]}。五人队缺对应造型时，伙伴可借用骑乘外观。`;
   if (RIDE_WHO[gfx]) return `学会骑乘，适配造型：${RIDE_WHO[gfx].join('、')}。五人队缺对应造型时，伙伴可借用骑乘外观。`;
-  if (!ALL_RIDERS.has(gfx)) return '';
-  const manor = CERT_MANOR[gfx];
-  return manor ? `原${manor}庄园家族坐骑。所有人物学会骑乘即可骑，免同意书。` : '学会骑乘就能骑，所有人物都能骑';
+  return gfx === 100374 || gfx === 101576 ? '学会骑乘就能骑，所有人物都能骑' : '';
 }
 
 // ---------- 0. 读取地图名与传送点地标（同 game/asset_server.py:_floors） ----------
@@ -177,7 +175,7 @@ for (const l of lines('enemybase1.txt')) {
   const get = Number(p[14]) || 0; // E_T_GET：捕捉基数 Df_Ge（battle_event.c:3718）
   const attr = [Number(p[15]) || 0, Number(p[16]) || 0, Number(p[17]) || 0, Number(p[18]) || 0];
   const petFlg = +p[37] || 0;
-  const rideNote = rideHow(gfx);
+  const rideNote = rideHow(gfx, no);
   const ride = rideNote !== '';
   baseMap.set(no, {
     no, name, gfx, attr, get, ride, rideNote, init, lvup, base,
@@ -698,7 +696,7 @@ for (const [k, b] of petByKey) {
   const questPet = [182, 184, 294, 303].includes(b.no);
   if (questPet) {
     const tip = b.no === 303 ? '零转可领救孙女任务奖励。' : '零转可抓来交任务或委托。';
-    addHow(b.no, { kind: 'npc', text: tip + '新获得的需一转才能出战或骑乘，原有宠物不受影响。' });
+    addHow(b.no, { kind: 'npc', text: tip + '新获得的需一转才能出战，原有宠物的出战条件不变。' });
   }
   if (earlyGifts.has(b.no)) {
     const tip = b.no === 1042 ? '零转时随队获得经验，练到 50 级可交任务。' :

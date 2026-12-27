@@ -603,6 +603,12 @@ def fix_guild_trials(data_dir):
         if not path.exists():
             continue
         original = path.read_bytes()
+        if event == 146:
+            # 旧运行目录也要补，不能只凭信物直接结算未接的试炼。
+            fixed = original.replace(b'ENDEV=4&ITEM=2104&ITEM=2105&ITEM=2095', b'ENDEV=4&NOWEV=146&ITEM=2104&ITEM=2105&ITEM=2095')
+            if fixed != original:
+                path.write_bytes(fixed)
+                original = fixed
         if b'#team-guild' in original:
             continue
         text = original.decode('gbk').replace('\r\n', '\n')
@@ -836,7 +842,7 @@ def fix_delivery_quests(data):
 
 # 宠物属性（enemybase 第 16~19 列：地、水、火、风，10 点算 1 格）。12-17 老板：抽签一等的夏克、夏基服务端数据四属性全是 0，
 # 照台服资料站（welovesa.com）改：夏克水 10，夏基水 2 火 8。键是模板号（第 7 列），两份模板（1253/1254、1322/1323）都改
-PET_ELEMENTS = {1253: (0, 100, 0, 0), 1322: (0, 100, 0, 0), 1254: (0, 20, 80, 0), 1323: (0, 20, 80, 0)}
+PET_ELEMENTS = {335: (0, 0, 100, 0), 1253: (0, 100, 0, 0), 1322: (0, 100, 0, 0), 1254: (0, 20, 80, 0), 1323: (0, 20, 80, 0)}
 # 宠物底子（enemybase 第 10~13 列：体、腕、耐、速）。12-18 老板：夏克、夏基原数据 38/60/26/60（合计 184，全游戏最高，8.0 里赛洛洛班等也是这组数，像占位），
 # 照台服资料站的成长（夏克 血 10.0~11.3 攻 1.9~2.15 防 1.39~1.64 敏 1.21~1.41；夏基 血 9.2~9.8 攻 2.24~2.27 防 1.28~1.46 敏 1.2~1.3）反推，改成台服普通水平
 PET_BASE = {1253: (34, 35, 23, 27), 1322: (34, 35, 23, 27), 1254: (28, 39, 20, 26), 1323: (28, 39, 20, 26),
@@ -846,6 +852,7 @@ PET_BASE = {1253: (34, 35, 23, 27), 1322: (34, 35, 23, 27), 1254: (28, 39, 20, 2
 # 旧版七种宠物的初始倍率和四项底子，见宠物数值核对.md。
 PET_INIT = {123: 26, 124: 26, 981: 27, 982: 27, 983: 27, 984: 27, 1095: 26}
 PET_BASE.update({
+    335: (24, 44, 24, 26),  # 101437 翟贝里恩，与原表 986 同底子。保留来吉卡和图鉴使用的编号。
     123: (36, 40, 18, 30), 124: (29, 41, 20, 39),
     981: (30, 39, 18, 27), 982: (34, 39, 16, 28),
     983: (30, 41, 16, 28), 984: (29, 39, 16, 30),
@@ -854,6 +861,14 @@ PET_BASE.update({
     777: (24, 42, 18, 46), 1140: (29, 42, 54, 10),
     918: (25, 44, 22, 40), 933: (27, 49, 20, 37),
 })
+
+
+# 原版图鉴 245、411～414、423。限定模板和造型，避免改到共用造型的敌人。
+PET_NAMES = {
+    (335, 101437): '翟贝里恩',
+    (2061, 101820): '利则诺顿改', (2062, 101821): '扬奇洛斯改',
+    (2063, 101822): '邦奇诺改', (2064, 101823): '布鲁顿改', (2065, 101874): '邦浦洛斯改',
+}
 
 
 def fix_pet_elements(data_dir):
@@ -866,6 +881,12 @@ def fix_pet_elements(data_dir):
         hit = 0
         for i, ln in enumerate(lines):
             c = ln.split(b',')
+            if len(c) > 36 and c[6].strip().isdigit() and c[36].strip().isdigit():
+                species = PET_NAMES.get((int(c[6]), int(c[36])))
+                if species and c[0] != species.encode('gbk'):
+                    c[0] = species.encode('gbk')
+                    lines[i] = b','.join(c)
+                    hit += 1
             if len(c) > 13 and c[6].strip().isdigit() and int(c[6]) in PET_INIT:
                 want = b'%d' % PET_INIT[int(c[6])]
                 if c[7] != want:

@@ -165,3 +165,20 @@ test('觉醒沿用性格，重复通知保留培养方案，四种性格各有�
   assert.equal(new Set(lines).size, 4);
   for (const text of lines) assert.match(text, /赤羽 觉醒了/);
 });
+
+test('已招募伙伴改名同步称号并保留原登录名和其他伙伴', () => {
+  const ownerUser = 'rename', ownerChar = '队长';
+  const load = idx => loadCompanionSave(ownerUser, ownerChar, idx);
+  const first = load(1), second = load(2), original = first.charName;
+  let title;
+  const manager = Object.assign(Object.create(CompanionManager.prototype), {
+    def: {idx:1}, save:first, online:true,
+    host: {ownerUser, ownerChar, onChange(){}, onQuestRefresh(){}},
+    comp: { setOwnTitle(value){ title=value; } }
+  });
+  manager.rename('小星星');
+  assert.equal(title,'小星星');
+  assert.equal(load(1).displayName,'小星星');
+  assert.equal(load(1).charName,original);
+  assert.equal(load(2).displayName,second.displayName);
+});

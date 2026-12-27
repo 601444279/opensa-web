@@ -547,6 +547,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   panels.onSelectPet = (no) => act().selectPet(no);
   panels.onPetState = (no, st) => act().petState(no, st);
   panels.onRenamePet = (no, name) => act().renamePet(no, name);
+  panels.onRenameCompanion = (id, name) => cmOf(id)?.rename(name);
   panels.onSetTitle = (title) => session.setOwnTitle(title);
   panels.craftFloor = fl => world.floorName(fl);
   panels.craftGo = (fl,x,y,label) => {

@@ -28,6 +28,14 @@ class NumericClaimsTest(unittest.TestCase):
             magic = rows('magic.txt',4)
             pet = rows('petskill2.txt',6)
             item = rows('itemset6.txt',16)
+            for k in range(2451,2456):
+                self.assertIn(' turn ', item[k][3])
+            self.assertEqual(item[18560][10], 'ITEM_useRecovery')
+            self.assertEqual(item[13000][20], '2')
+            self.assertEqual(item[2884][19], '16')
+            item.pop(2901,None)
+            numeric_claims.items(item)
+            self.assertEqual(item[20712][3],'4|20713|20714|20715|20716')
             for k in (23,26,27,28,29,30,31):
                 self.assertIn('回复 ' + magic[k][3] + ' ', magic[k][1])
             self.assertEqual(magic[59][6],'1')

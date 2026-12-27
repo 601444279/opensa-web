@@ -109,6 +109,8 @@ await login();
 try {
   s.selectPet(0);
   await wait(700);
+  s.encounter();
+  await wait(800);
   for(let i=0;i<170&&!before;i++){s.walk(608,i%2?207:208,i%2?4:0);await wait(235)}
   for(let i=0;i<48&&!healed;i++) await wait(250);
   assert.ok(healed && sent);

@@ -237,6 +237,25 @@ class Actor {
     if (!hiddenGfx(data.gfx)) this.requestSpr();
   }
 
+  private vs?: Sprite;
+  showBattleMark(on: boolean) {
+    this.vs?.destroy();
+    this.vs = undefined;
+    if (on) {
+      // character.cpp battleIconTbl，原版 CG_VS_MARK_1A。
+      const mark = this.vs = new Sprite();
+      mark.anchor.set(0.5, 1);
+      mark.y = this.label.y - this.label.height - 3;
+      this.root.addChild(mark);
+      void textures.load('/api/gra/25610.png?orig=1').then(t => {
+        if (mark.destroyed) return;
+        mark.texture = t;
+        this.invalidate();
+      }).catch(() => {});
+    }
+    this.invalidate();
+  }
+
   private stall?: Sprite[];
   // 原版 character.cpp 的摆摊图层，编号取自界面图集，和人物动画图集不同。
   showStall(sign: string) {
@@ -517,6 +536,7 @@ class Actor {
     if (this.body.x !== x || this.body.y !== y || this.label.y !== labelY) {
       this.body.position.set(x, y);
       this.label.position.set(0, labelY);
+      if (this.vs) this.vs.y = labelY - this.label.height - 3;
       if (this.root.renderable) this.invalidate();
     }
   }
@@ -1924,6 +1944,42 @@ export class World {
     this.actors.set(id, a); this.things.addChild(a.root);
     return true;
   }
+  fakeBattle(id: string, on: boolean) { this.actors.get(id)?.showBattleMark(on); }
+
+  // 出生和散步落点至少要有三个方向可走。窄道仍可经过。
+  fakeOpen(x: number, y: number) {
+    if (!this.fakeFree(x, y)) return false;
+    let exits = 0;
+    for (const d of [0, 2, 4, 6]) {
+      if (this.idleWalkable(x + DIRS[d][0], y + DIRS[d][1])) exits++;
+    }
+    return exits >= 3;
+  }
+
+  // 局部广搜，返回最短路第一步。生成时只检查地形，行走时绕开人和摊位。
+  fakeRoute(from: { x: number; y: number }, to: { x: number; y: number }, terrainOnly = false) {
+    const m = this.map;
+    if (!m || (from.x === to.x && from.y === to.y)) return -1;
+    const seen = new Set([from.y * m.w + from.x]);
+    if (!terrainOnly) for (const a of this.actors.values()) {
+      if (a.gx !== to.x || a.gy !== to.y) seen.add(a.gy * m.w + a.gx);
+    }
+    const queue = [{ x: from.x, y: from.y, first: -1, depth: 0 }];
+    for (let i = 0; i < queue.length; i++) {
+      const { x, y, first, depth } = queue[i];
+      if (depth >= 22) break;
+      for (let d = 0; d < 8; d++) {
+        const nx = x + DIRS[d][0], ny = y + DIRS[d][1], key = ny * m.w + nx;
+        if (seen.has(key) || !this.canStep(x, y, d) || this.isWarp(nx, ny)) continue;
+        const step = first < 0 ? d : first;
+        if (nx === to.x && ny === to.y) return step;
+        seen.add(key);
+        queue.push({ x: nx, y: ny, first: step, depth: depth + 1 });
+      }
+    }
+    return -1;
+  }
+
   fakeHas(id: string) { return this.actors.has(id); }
   fakePos(id: string) { const a = this.actors.get(id); return a ? { x: a.gx, y: a.gy, moving: a.moving, dir: a.dir } : null; }
   /** 朝 d 走一步（走得通、没人站着才走；斜走两侧都得能走） */

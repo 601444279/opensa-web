@@ -1,0 +1,144 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -2102,7 +2102,7 @@
+ );
+ int RIDEPET_getRideNo(int index, int ti);
+ int RIDEPET_getRideImage(int charindex, int petindex);
+-BOOL RIDEPET_tigerLocked(int owner, int petNo);
++BOOL RIDEPET_locked(int owner, int petNo);
+ 
+ #ifdef _FUSION_TWO
+ int CHAR_OldFusion_init();
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -415,7 +415,9 @@
+ 
+ // 获取骑宠的GraphNo
+ /* Permanent victories 216..219, separate from the four gift receipts. */
+-BOOL RIDEPET_tigerLocked(int owner, int petNo) {
++BOOL RIDEPET_locked(int owner, int petNo) {
++  if (petNo == 100373 || petNo == 100372 || petNo == 100310 || petNo == 100358)
++    return CHAR_getInt(owner, CHAR_TRANSMIGRATION) < 1 || CHAR_getInt(owner, CHAR_LV) < 80;
+   return petNo == 100872 && (CHAR_getInt(owner, CHAR_ENDEVENT7) & 0x0f000000) != 0x0f000000;
+ }
+ 
+@@ -425,7 +427,7 @@
+     return -1;
+   int charNo = CHAR_getInt(char_index, CHAR_BASEBASEIMAGENUMBER);
+   int petNo = CHAR_getInt(pet_index, CHAR_BASEBASEIMAGENUMBER);
+-  if (RIDEPET_tigerLocked(char_index, petNo)) return -1;
++  if (RIDEPET_locked(char_index, petNo)) return -1;
+   int i;
+   for (i = 0; i < arraysizeof(ridePetTable); i++) {
+     if (ridePetTable[i].charNo == charNo &&
+@@ -4230,7 +4232,7 @@
+ #endif
+ #ifdef _NEW_RIDEPETS
+ int CHAR_CheckLearnCode(int char_index, int ride_no) {
+-  if (RIDEPET_tigerLocked(char_index, ride_no)) return -1;
++  if (RIDEPET_locked(char_index, ride_no)) return -1;
+   int i;
+   int gRideCodeModeLen = sizeof(gRideCodeMode) / sizeof(RideCodeMode);
+   unsigned int learnCode = CHAR_getInt(char_index, CHAR_LOWRIDEPETS) | 0xFFFF;   /* 补丁 0095：16 格全放开，不用同意书 */
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -1226,7 +1226,7 @@
+     if (CHAR_CHECKPETINDEX(rideSlot)) {
+       int mount = CHAR_getCharPet(char_index, rideSlot);
+       if (CHAR_CHECKINDEX(mount) &&
+-          RIDEPET_tigerLocked(char_index, CHAR_getInt(mount, CHAR_BASEBASEIMAGENUMBER)))
++          RIDEPET_locked(char_index, CHAR_getInt(mount, CHAR_BASEBASEIMAGENUMBER)))
+         CHAR_setInt(char_index, CHAR_RIDEPET, -1);
+     }
+     int EQ_BBI = -1, EQ_ARM = -1, EQ_NUM = -1, EQ_BI = -1;
+--- a/server/gmsv/npc/npc_npcenemy.c
++++ b/server/gmsv/npc/npc_npcenemy.c
+@@ -580,7 +580,7 @@
+       int c = BattleArray[battleindex].Side[0].Entry[slot].char_index;
+       if (!beastEligible(c) || NPC_EventCheckFlg(c, beast)) continue;
+       NPC_EventSetFlg(c, beast);
+-      CHAR_talkToCli(c, -1, RIDEPET_tigerLocked(c, 100872)
++      CHAR_talkToCli(c, -1, RIDEPET_locked(c, 100872)
+           ? "本场圣兽挑战已通过，可在任务里查看剩余挑战。"
+           : "四圣兽挑战全部通过，已永久解锁白虎骑乘！", CHAR_COLORWHITE);
+     }
+--- a/server/gmsv/char/family.c
++++ b/server/gmsv/char/family.c
+@@ -2545,8 +2545,9 @@
+            petindex);
+     return 0;
+   }
+-  if (RIDEPET_tigerLocked(meindex, CHAR_getInt(petindex, CHAR_BASEBASEIMAGENUMBER))) {
+-    CHAR_talkToCli(meindex, -1, "白虎骑乘需通过四圣兽挑战。五转140级起，到精灵王的使者附近挑战。", CHAR_COLORYELLOW);
++  if (RIDEPET_locked(meindex, CHAR_getInt(petindex, CHAR_BASEBASEIMAGENUMBER))) {
++    CHAR_talkToCli(meindex, -1, CHAR_getInt(petindex, CHAR_BASEBASEIMAGENUMBER) != 100872 ?
++                   "四大村庄园骑宠需要人物至少1转且达到80级。" : "白虎骑乘需通过四圣兽挑战。五转140级起，到精灵王的使者附近挑战。", CHAR_COLORYELLOW);
+     return 0;
+   }
+   if (!PET_CanDeploy(meindex, petindex))
+--- a/server/gmsv/npc/npc_itemshop.c
++++ b/server/gmsv/npc/npc_itemshop.c
+@@ -33,6 +33,12 @@
+ /* 补丁 0085（12-15 老板：买东西也是，队友缺什么用我的钱买）：队长买东西时回复里多带一段“买给队里第几个人”（0 或不带是自己），
+  * 东西放进那个队友的背包，钱和声望照样从队长身上扣。不在队里时跟原来一样。 */
+ static int SHOP_buyReceiver = -1;
++
++static int shopMinLevel(int itemID) {
++  if (itemID == 20128 || itemID == 18548) return 80;
++  if (itemID == 20579) return 120;
++  return 0;
++}
+ 
+ void NPC_ItemShop_Menu(int meindex, int talker);
+ 
+@@ -489,7 +495,8 @@
+     gold = iChangeItemCost;
+   else
+     gold = ITEM_getcostFromITEMtabl(itemID);
+-  level = ITEM_getlevelFromITEMtabl(itemID);
++  level = shopMinLevel(itemID);
++  if (!level) level = ITEM_getlevelFromITEMtabl(itemID);
+   graNo = ITEM_getgraNoFromITEMtabl(itemID);
+   strcpy(escape, ITEM_getItemInfoFromNumber(itemID));
+   gold = (int)(gold * rate);
+@@ -661,8 +668,10 @@
+     gold = ITEM_getcostFromITEMtabl(itemID);
+   gold = (int)(gold * rate);
+ 
+-  if (itemID == 20128 && CHAR_getInt(SHOP_buyReceiver >= 0 ? SHOP_buyReceiver : talker, CHAR_LV) < ITEM_getlevelFromITEMtabl(itemID)) {
+-    CHAR_talkToCli(talker, -1, "月亮首饰 Lv 3 需要120级。", CHAR_COLORYELLOW);
++  int minLevel = shopMinLevel(itemID);
++  if (minLevel && (CHAR_getInt(talker, CHAR_LV) < minLevel ||
++      (SHOP_buyReceiver >= 0 && CHAR_getInt(SHOP_buyReceiver, CHAR_LV) < minLevel))) {
++    CHAR_talkToCli(talker, -1, minLevel == 120 ? "购买经验豆需要120级。" : "购买三级首饰需要80级。", CHAR_COLORYELLOW);
+     return FALSE;
+   }
+   maxgold = gold * kosuu;
+--- a/server/gmsv/npc/npc_eventaction.c
++++ b/server/gmsv/npc/npc_eventaction.c
+@@ -266,6 +266,15 @@
+ {
+ 	char buf2[1256];
+ 
++	// 确认交付前重验对应的试炼、信物和赠宠，失败时不消耗物品。
++	if (NPC_Util_GetStrFromStrWithDelim(buf1, "Event_End", buf2, sizeof(buf2)) != NULL) {
++		int trial = atoi(buf2);
++		if (trial >= 145 && trial <= 147 &&
++		    (!NPC_NowEventCheckFlg(toindex, trial) || NPC_EventCheckFlg(toindex, trial) ||
++		     !NPC_Util_GetStrFromStrWithDelim(buf1, "FREE", buf2, sizeof(buf2)) ||
++		     !NPC_ActionPassCheck(meindex, toindex, buf2))) return FALSE;
++	}
++
+ #if 1 // Robin NPC执行动作前再一次检查FREE条件
+ 	if( NPC_Util_GetStrFromStrWithDelim( buf1, "FREE", buf2, sizeof( buf2)) != NULL ) {
+ 		if( NPC_ActionPassCheck( meindex, toindex, buf2 ) == FALSE && buf2[0] == '\n' )	{
+@@ -546,6 +555,9 @@
+ 
+ 	if( NPC_Util_GetStrFromStrWithDelim( buf1, "PROFESSION", buf2, sizeof( buf2) ) != NULL) {
+ 		int p_class = atoi(buf2);
++		// 普通脚本也不能跳过试炼；TeamGuild 已由 guildJob 校验队长的对应资格。
++		if (p_class > 0 && !strstr(buf1, "TeamGuild:1") &&
++		    (p_class > 3 || !NPC_EventCheckFlg(toindex, 144 + p_class))) return FALSE;
+ 		// 判断职业
+ 		if( CHAR_getInt( toindex, PROFESSION_CLASS ) != PROFESSION_CLASS_NONE && (p_class != 0) ){
+ 			sprintf( buf2, "你已经有职业了!!" );

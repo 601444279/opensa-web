@@ -32,7 +32,7 @@ FLAGS = [128, 129, 130, 131, 132, 150, 158]
 CARDS = [  # (系列, [模板号...])
     ('初代', [231, 311, 1072]),                      # 奇卡洛斯 布伊德 西考
     ('马年', [901, 902, 903, 904, 968]),              # 葛雷基欧 葛雷洛比 葛雷吉鲁 葛雷马恩 艾迪希洛
-    ('羊年', [1056, 1057, 1058, 1059, 335, 1060]),   # 查洛四只 雷帝斯洛两个模板
+    ('羊年', [1056, 1057, 1058, 1059, 335, 1060]),   # 查洛四只、翟贝里恩、雷帝斯洛
 ]
 # 旧系列卡仍只兑本系列。保留首批 22 种通用卡的原怪号顺序。
 CARD_EXTRAS = (
@@ -208,6 +208,10 @@ def add_enemies(data: Path, rid, info):
         new.append(enemy_line(f'试炼的{n}', BOSS0 + k, t, lv, lv, False, boss=True))
     new = [line for line in new if line.split(',')[3] not in existing]
     lines = [l for l in lines if not l.startswith('圣战·')]
+    # 已安装的羊年卡保留奖励怪号，更新旧行的物种名。
+    for i, line in enumerate(lines):
+        if line.startswith('雷帝斯洛,') and line.split(',')[3:5] == ['15412', '335']:
+            lines[i] = info[335][0] + ',' + line.split(',', 1)[1]
     occupied = {c[3].strip() for c in (l.split(',') for l in lines) if len(c) > 3}
     for i, (_, *team) in enumerate(BEAST_TRIALS):
         for j, t in enumerate(team):

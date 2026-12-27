@@ -4,7 +4,8 @@ export function syncGameTime(seconds: number) {
   epoch = Date.now() - seconds * 1000;
 }
 export function gameHour() {
-  return Math.floor(((Date.now() - epoch) % 5400000) * 1024 / 5400000);
+  const phase = (Date.now() - epoch) % 5400000;
+  return Math.floor((phase < 0 ? phase + 5400000 : phase) * 1024 / 5400000);
 }
 
 // 时刻、地景颜色、萤火亮度。@clock night 落在 307，切换后直接进入月色。
