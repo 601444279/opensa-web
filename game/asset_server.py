@@ -49,24 +49,21 @@ CACHE_DIR = ROOT / "data" / "unpacked_raw" / "gfx_pal2"
 def open_hd_zip():
     # Windows 启动器把游戏目录只读挂载到 /bundle，Mac 直接在安装目录运行。
     folder = Path("/bundle") if ROOT == Path("/play") else ROOT
-    path = folder / "OpenSA-HD-UI-8.0.39.zip"
     expected = "c46338aeb43d2710ce84c6eff4df3ed633d93f37669464e372b1cd36b8c8abfe"
-    if not path.is_file():
-        # 首批 v8.0.39 只有场景和角色贴图，仍兼容已下载的文件。
-        path = folder / "OpenSA-HD-8.0.39.zip"
-        expected = "1dbe2f9ca85ce775eff4c258965f515e4eb2f1eeb864c4188d0ed2e58ca45511"
-    if not path.is_file():
-        return None
-    try:
-        digest = hashlib.sha256()
-        with path.open("rb") as src:
-            for block in iter(lambda: src.read(1024 * 1024), b""):
-                digest.update(block)
-        if digest.hexdigest() == expected:
-            return zipfile.ZipFile(path)
-    except (OSError, zipfile.BadZipFile) as exc:
-        print(exc, flush=True)
-    print(f"{path.name} 校验失败，继续使用原图。请停止游戏后重新下载。", flush=True)
+    # 只在启动目录和补丁目录识别完整包，兼容浏览器重名下载。
+    for directory in (folder, folder / "Update839"):
+        for path in directory.glob("*.[zZ][iI][pP]"):
+            try:
+                if path.is_symlink() or not path.is_file() or path.stat().st_size != 1778518274:
+                    continue
+                digest = hashlib.sha256()
+                with path.open("rb") as src:
+                    for block in iter(lambda: src.read(1024 * 1024), b""):
+                        digest.update(block)
+                    if digest.hexdigest() == expected:
+                        return zipfile.ZipFile(path)
+            except (OSError, zipfile.BadZipFile) as exc:
+                print(exc, flush=True)
     return None
 
 
