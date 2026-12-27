@@ -1,0 +1,67 @@
+/* 复用方向 D 的 sk-win 石框、标题木牌和空白石钮。这里只安排培养窗内容。 */
+html.skin body dialog.training {
+  --u: clamp(1.2px, min(0.48vw, 0.26dvh), 2px);
+  --fs: clamp(14px, 2.1dvh, 17px);
+  width: min(420px, calc(100vw - 12px));
+  max-width: none;
+  max-height: calc(100dvh - 12px);
+  margin: auto;
+  font-size: var(--fs);
+  overflow: hidden;
+}
+dialog.training[open] { display: flex; flex-direction: column; gap: 6px; }
+dialog.training::backdrop { background: rgb(0 0 0 / 45%); }
+dialog.training .body { min-height: 0; overflow: auto; }
+dialog.training header, dialog.training .mode, dialog.training footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 5px;
+}
+dialog.training header, dialog.training .hint { color: var(--gold); font-weight: bold; }
+dialog.training p { margin: 6px 0; line-height: 1.45; font-size: .92em; }
+dialog.training .mode button.sk-plain {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  min-width: 60%; min-height: 32px; white-space: nowrap;
+}
+dialog.training .mode button.sk-plain::after {
+  content: ''; border: 5px solid transparent; border-bottom: 0; border-top-color: currentColor;
+}
+dialog.training .mode:has(:popover-open) button.sk-plain::after { transform: rotate(180deg); }
+dialog.training .plan-list {
+  position: fixed; inset: auto; margin: 0; padding: 3px; box-sizing: border-box;
+  max-height: calc(100dvh - 12px); overflow-y: auto; overscroll-behavior: contain;
+  background: linear-gradient(#321f12, #23150b); border: 2px solid #c69848; border-radius: 3px;
+  box-shadow: inset 0 0 0 1px #ffe08a44, 0 6px 16px #0009; color: var(--txt);
+}
+dialog.training .plan-list button.plan-option {
+  display: flex; align-items: center; justify-content: space-between; width: 100%;
+  padding: 5px 12px; min-height: 34px; font: inherit; color: inherit; text-shadow: 1px 1px #000;
+  background: none; border: 0; border-radius: 0; cursor: pointer;
+}
+dialog.training .plan-list button.plan-option + .plan-option { border-top: 1px solid #8a6a3c77; }
+dialog.training .plan-list button[aria-checked="true"] {
+  background: linear-gradient(90deg, #efb54240, #efb54219);
+  box-shadow: inset 3px 0 #e6b84c; color: var(--gold); font-weight: bold;
+}
+dialog.training .plan-option[aria-checked="true"]::after { content: '✓'; }
+dialog.training .plan-list button:is(:hover, :focus-visible) { background-color: #ffe08a26; color: var(--gold); }
+dialog.training .plan-list button:focus-visible { outline: 1px solid var(--gold); outline-offset: -1px; }
+dialog.training .stats { margin-top: 7px; background: rgba(20,14,8,.45); }
+dialog.training .stats label {
+  display: grid; grid-template-columns: 1fr 1.5fr 1fr; gap: 6px;
+  padding: 4px 9px; align-items: center; font-variant-numeric: tabular-nums;
+}
+dialog.training .stats label + label { border-top: 1px solid #8a6a3c; }
+dialog.training input { min-width: 0; width: 100%; box-sizing: border-box; height: 30px; font: inherit;
+  color: var(--gold); text-align: center; background: rgba(20,14,8,.7); border: 1px solid #8a6a3c; }
+dialog.training input[readonly] { border-color: transparent; background: none; color: var(--txt); appearance: textfield; }
+dialog.training input[readonly]::-webkit-inner-spin-button { appearance: none; }
+dialog.training .hint { text-align: center; font-size: .91em; }
+dialog.training .error { color: #ffaba0; }
+dialog.training footer { flex-wrap: wrap; }
+dialog.training footer button { flex: auto; min-height: 32px; white-space: nowrap; }
+dialog.training footer button[data-action="save"] { font-weight: bold; }
+@media (max-width: 380px), (max-height: 500px) {
+  html.skin body dialog.training { --u: 1.05px; --fs: 14px; gap: 4px; }
+  dialog.training .plan-list button.plan-option { min-height: 28px; padding-block: 3px; }
+  dialog.training .stats label { padding-block: 2px; }
+  dialog.training .hint { font-size: 12px; }
+}

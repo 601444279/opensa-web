@@ -33,7 +33,7 @@ type PetWithHolder = NonNullable<StatusStore['pets'][number]> & { holder?: strin
 interface Step { subquest?: string; text: string; useCrystal?: boolean; requires?: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 export interface QState { kind: Kind; step?: Step; reward?: string }
-export interface Ctx { phoenixIndex?: number; circuitGear?: number; ownItems?: ReturnType<typeof teamInventory>; angel?: number[]; gear?: number; guildGear?: number; profLevel?: number; petSpace?: boolean; gfx?: number; dragonGuard?: number; documentSpot?: Where; habitats?: number; equipped: (name: string) => boolean; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; carriedPets?: Ctx['pets']; ownPets?: Ctx['pets']; pets: { holder?: string; petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string; /** 人物转数 0~6 */ trans?: number; /** 职业 1 白狼勇士 2 暗灵法师 3 追猎者，0 没就职 */ prof?: number }
+export interface Ctx { inParty?: boolean; partyLeader?: string; phoenixIndex?: number; circuitGear?: number; ownItems?: ReturnType<typeof teamInventory>; angel?: number[]; gear?: number; guildGear?: number; profLevel?: number; petSpace?: boolean; gfx?: number; dragonGuard?: number; documentSpot?: Where; habitats?: number; equipped: (name: string) => boolean; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; carriedPets?: Ctx['pets']; ownPets?: Ctx['pets']; pets: { holder?: string; petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string; /** 人物转数 0~6 */ trans?: number; /** 职业 1 白狼勇士 2 暗灵法师 3 追猎者，0 没就职 */ prof?: number }
 export interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 
 const floorRegions = FLOOR_REGION as Record<string, string>;
@@ -718,6 +718,8 @@ export class QuestPanel {
       level: this.status.player.level ?? 1, floor, ...pos, seen: (who) => this.seen(who),
       hp: this.status.player.hp ?? 0, maxHp: this.status.player.maxHp ?? 0,
       learnride: this.status.player.learnride ?? 0, gold: this.status.player.gold ?? 0, name: player,
+      partyLeader: this.status.party?.[0]?.name,
+      inParty: (this.status.party?.filter(Boolean).length ?? 0) > 1,
       companion: this.companionInfo(), compHas: (name) => this.companionHolding(name),
       angel: this.angel, gear: this.gear, guildGear: this.guildGear, profLevel: this.status.prof?.level ?? 0, circuitGear: this.circuitGear, habitats: this.habitats, trans: this.status.player.transmigration ?? 0, prof: this.status.prof?.cls ?? 0,
     };

@@ -1,0 +1,31 @@
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -3983,6 +3983,28 @@
+       {CHAR_WORKMODCONFUSION, CHAR_CONFUSION}  // 计乱
+   };
+   int i;
++  if (CHAR_getInt(index, CHAR_WHICHTYPE) == CHAR_TYPEPET) {
++    int id = CHAR_getInt(index, CHAR_PETID);
++    if (id == 335 || (id >= 2061 && id <= 2065)) {
++      int t = ENEMYTEMP_getEnemyTempArrayFromTempNo(id);
++      if (ENEMYTEMP_CHECKINDEX(t) &&
++          CHAR_getInt(index, CHAR_BASEBASEIMAGENUMBER) == ENEMYTEMP_getInt(t, E_T_IMGNUMBER)) {
++        char *species = ENEMYTEMP_getChar(t, E_T_NAME);
++        if (species && *species && strcmp(CHAR_getChar(index, CHAR_NAME), species))
++          CHAR_setChar(index, CHAR_NAME, species);
++      }
++    }
++  }
++  if (CHAR_getInt(index, CHAR_WHICHTYPE) == CHAR_TYPEPET &&
++      CHAR_getInt(index, CHAR_PETID) == 335 &&
++      CHAR_getInt(index, CHAR_EARTHAT) + CHAR_getInt(index, CHAR_WATERAT) +
++          CHAR_getInt(index, CHAR_FIREAT) + CHAR_getInt(index, CHAR_WINDAT) > 100) {
++    CHAR_setInt(index, CHAR_EARTHAT, 0);
++    CHAR_setInt(index, CHAR_WATERAT, 0);
++    CHAR_setInt(index, CHAR_FIREAT, 0);
++    CHAR_setInt(index, CHAR_WINDAT, 0);
++  }
++
+   for (i = 0; i < arraysizeof(subtbl); i++)
+     CHAR_setWorkInt(index, subtbl[i].workindex,
+                     CHAR_getInt(index, subtbl[i].intindex));

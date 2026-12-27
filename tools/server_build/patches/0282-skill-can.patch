@@ -1,0 +1,37 @@
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -1315,6 +1315,11 @@
+ 
+   petNo = CHAR_getWorkInt(char_index, CHAR_WORKRENAMEITEMNUM);
+   itemNo = CHAR_getWorkInt(char_index, CHAR_WORKRENAMEITEMINDEX);
++  CHAR_setWorkInt(char_index, CHAR_WORKRENAMEITEMINDEX, -1);
++  if (select != 0 || !data || !*data || !CHAR_CHECKPETINDEX(petNo) ||
++      itemNo < CHAR_STARTITEMARRAY || !CHAR_CHECKITEMINDEX(char_index, itemNo) ||
++      CHAR_getWorkInt(char_index, CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_NONE ||
++      CHAR_getWorkInt(char_index, CHAR_WORKTRADEMODE) != CHAR_TRADE_FREE) return;
+ 
+   item_index = CHAR_getItemIndex(char_index, itemNo);
+   if (!ITEM_CHECKINDEX(item_index))
+@@ -1322,8 +1327,12 @@
+   petindex = CHAR_getCharPet(char_index, petNo);
+   if (!CHAR_CHECKINDEX(petindex))
+     return;
+-  SkillNo = atoi(data);
+-  if (SkillNo < 0 || SkillNo >= CHAR_MAXPETSKILLHAVE)
++  char *end;
++  long slot = strtol(data, &end, 10);
++  if (*end || slot < 0 || slot >= CHAR_MAXPETSKILLHAVE || slot >= CHAR_getInt(petindex, CHAR_SLOT))
++    return;
++  SkillNo = (int)slot;
++  if (CHAR_getInt(petindex, CHAR_WHICHTYPE) != CHAR_TYPEPET)
+     return;
+ 
+   if (strcmp(ITEM_getChar(item_index, ITEM_USEFUNC), "ITEM_useSkillCanned")) {
+@@ -1391,6 +1400,7 @@
+   }
+ #endif
+ 
++  if (PETSKILL_getPetskillArray(SkillID) < 0) return;
+   CHAR_setPetSkill(petindex, SkillNo, SkillID);
+   snprintf(buf1, sizeof(buf1), "W%d", petNo);
+   CHAR_sendStatusString(char_index, buf1);

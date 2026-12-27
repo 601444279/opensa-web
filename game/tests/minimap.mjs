@@ -23,3 +23,11 @@ test('霍特村简称可搜到本图入口和跨图落点，萨伊纳斯可搜�
   map.updateSearch();
   assert.equal(map.searchResults[0].floor, 100);
 });
+
+test('选择导航后收起结果但保留搜索词', () => {
+  const m = Object.create(MiniMap.prototype);
+  Object.assign(m,{searchInput:{value:'霍特',blur(){}},searchList:{},big:{hidden:true},onNavigate(){}});
+  m.pickSearchItem({floor:1300,x:24,y:62,label:'霍特尔村'});
+  assert.equal(m.searchInput.value,'霍特');
+  assert.equal(m.searchList.hidden,true);
+});

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setInfo, hasSet, itemProfession, itemLabel, setName } from '../src/ui/equipment_sets.ts';
+import { equipBlockReason, setInfo, hasSet, itemProfession, itemLabel, setName } from '../src/ui/equipment_sets.ts';
 import sets from '../src/data/equipment_sets.json' with { type: 'json' };
 
 const gear = (...names) => names.map(name => name ? { name } : null);
@@ -97,4 +97,14 @@ test('有职业限制的装备与套装显示所属职业，无限制不显示',
   assert.equal(itemLabel('盖洛亚兜'), '盖洛亚兜');
   assert.equal(setName('盖洛亚兜'), '盖洛亚套装');
   assert.equal(itemLabel('普通木棒'), '普通木棒');
+});
+
+test('职业不符提示所需职业，符合时仍检查等级', () => {
+  for (const [job, name, label] of [[1, '巨熊头盔', '白狼勇士'], [2, '枯骨之杖', '暗灵法师'], [3, '龙鳞战弓', '追猎者']]) {
+    const item = { name, level: 80 };
+    for (const cls of [0, 1, 2, 3])
+      assert.equal(equipBlockReason(item, cls, 80), cls === job ? '' : `职业不符，仅${label}可装备`);
+    assert.equal(equipBlockReason(item, job, 79), '要 80 级才能装');
+  }
+  assert.equal(equipBlockReason({ name: '普通木棒', level: 1 }, 0, 1), '');
 });

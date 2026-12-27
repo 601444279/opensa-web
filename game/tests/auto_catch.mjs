@@ -478,3 +478,20 @@ test('任务解锁补抓点宠物纳入选要抓的清单，普通号未解锁�
     autoCatch.getHabitats = oldHabitats;
   }
 });
+
+test('点亮图鉴时取消定向目标，当次不再捕捉，重新勾选可恢复',()=>{
+  autoCatch.clearTargets(); autoCatch.setCaughtCheck(()=>false);
+  autoCatch.setDex(true); autoCatch.addTarget('乌力',100250);
+  autoCatch.toggleTarget('乌力',100250);
+  assert.equal(autoCatch.wants('乌力',100250,1),false);
+  autoCatch.addTarget('乌力',100250);
+  assert.equal(autoCatch.wants('乌力',100250,1),true);
+  autoCatch.setDex(false); autoCatch.clearTargets();
+});
+test('手动捕捉分别检查主角及当前伙伴，满栏时不能沿用捕捉指令',()=>{
+  const p={cmd:'T'}, ui=Object.assign(Object.create(BattleUI.prototype),{myNo:0,status:status(5),lastPlayerPick:p});
+  assert.equal(ui.carryPlayerPick().cmd,'H');
+  assert.equal(ui.canTarget(p,unit(10,'乌力')),false);
+  ui.partner={status:status(4),no:1};
+  assert.equal(ui.canTarget(p,unit(10,'乌力')),true);
+});

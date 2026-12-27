@@ -1,0 +1,93 @@
+--- a/server/gmsv/include/version.h
++++ b/server/gmsv/include/version.h
+@@ -221,6 +221,9 @@
+ #define _SKILL_BARRIER           // (可开放) vincent 宠技:魔障 //需要开#define _MAGIC_BARRIER
+ #define _SKILL_ROAR              // (可开放) vincent 宠技:大吼(克年兽)
+ #define _SKILL_REFRESH           // (可开放) vincent 宠技:解除异常状态
++#define _MYSTERIOUS_GIFT
++#define _LUCK_ITEM
++#define _ITEM_METAMO_TIME
+ #define _ITEM_REFRESH            // (可开放) vincent 解除异常状态道具
+ #define _MAGIC_TOCALL            // (可开放) kjl 召唤 02/06/20
+ 
+--- a/server/gmsv/function.c
++++ b/server/gmsv/function.c
+@@ -688,7 +688,7 @@
+ #ifdef _LUCK_ITEM
+     {{"ITEM_Luck"}, ITEM_Luck, 0},
+ #endif
+-#ifdef _FM_METAMO
++#ifdef _ITEM_METAMO_TIME
+     {{"ITEM_MetamoTime"}, ITEM_MetamoTime, 0},
+ #endif
+ #ifdef _ITEM_GOLD
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -5097,19 +5097,18 @@
+ #ifdef _LUCK_ITEM
+ void ITEM_Luck(int char_index, int toindex, int haveitem_index) {
+   int item_index = CHAR_getItemIndex(char_index, haveitem_index);
+-  int i;
+-  char *itemarg = "\0";
+-  char token[64];
+-  char luck[][5] = {"凶", "一般", "小吉", "中吉", "大吉"};
+-  itemarg = ITEM_getChar(item_index, ITEM_ARGUMENT);
+-  for (i = 0; i < 5; i++)
+-    if (strstr(itemarg, luck[i]))
+-      break;
+-  if (i == 6)
+-    i = 0;
+-  CHAR_setInt(char_index, CHAR_LUCK, i + 1);
+-  sprintf(token, "你现在的运气为%s", luck[i]);
+-  CHAR_talkToCli(char_index, -1, token, CHAR_COLORYELLOW);
++  if (!ITEM_CHECKINDEX(item_index)) return;
++  const char *arg = ITEM_getChar(item_index, ITEM_ARGUMENT);
++  // itemset6 uses GBK for small, medium and great luck.
++  int luck = !strcmp(arg, "\xD0\xA1\xBC\xAA") ? 3 :
++             !strcmp(arg, "\xD6\xD0\xBC\xAA") ? 4 :
++             !strcmp(arg, "\xB4\xF3\xBC\xAA") ? 5 : 0;
++  if (!luck) return;
++  CHAR_setInt(char_index, CHAR_LUCK, luck);
++  CHAR_setInt(char_index, CHAR_LASTTIMESETLUCK, NowTime.tv_sec);
++  CHAR_complianceParameter(char_index);
++  CHAR_send_P_StatusString(char_index, CHAR_P_STRING_LUCK);
++  CHAR_talkToCli(char_index, -1, (char *)arg, CHAR_COLORYELLOW);
+   CHAR_DelItem(char_index, haveitem_index);
+ }
+ #endif
+@@ -5189,20 +5188,16 @@
+     metamoNo = atoi(buff);
+   if (getStringFromIndexWithDelim(itemarg, "|", 2, buff, sizeof(buff)))
+     metamoTime = atoi(buff);
+-  getStringFromIndexWithDelim(itemarg, "|", 3, buff, sizeof(buff));
+-
+-  CHAR_setWorkInt(char_index, CHAR_WORKITEMMETAMO, NowTime.tv_sec + metamoTime);
+-  if (metamoTime > 60)
+-    sprintf(msg, "变身成%s，可持续%d小时！", buff, metamoTime / 60);
+-  else
+-    sprintf(msg, "变身成%s，可持续%d分钟！", buff, metamoTime);
+-
++  if (metamoNo <= 0 || metamoTime <= 0) return;
++  CHAR_setWorkInt(char_index, CHAR_WORKITEMMETAMO, NowTime.tv_sec + metamoTime * 60);
++  snprintf(msg, sizeof(msg), "变身成功，可持续%d分钟！", metamoTime);
+   CHAR_talkToCli(char_index, -1, msg, CHAR_COLORYELLOW);
+ 
+   CHAR_setInt(char_index, CHAR_BASEIMAGENUMBER, metamoNo);
+   CHAR_complianceParameter(char_index);
+   CHAR_sendCToArroundCharacter(CHAR_getWorkInt(char_index, CHAR_WORKOBJINDEX));
+   CHAR_send_P_StatusString(char_index, CHAR_P_STRING_BASEBASEIMAGENUMBER);
++  CHAR_DelItem(char_index, haveitem_index);
+ }
+ #endif
+ 
+@@ -5257,8 +5252,8 @@
+       present[i] = atoi(petnumstr);
+   }
+ 
+-  srand(time(0));
+-  si = rand() % petnum;
++  if (petnum <= 0) return;
++  si = RAND(0, petnum - 1);
+ 
+   for (i = 0; i < CHAR_MAXPETHAVE; i++) {
+     if (CHAR_getCharPet(char_index, i) == -1)

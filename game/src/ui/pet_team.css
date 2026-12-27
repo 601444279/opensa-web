@@ -31,6 +31,7 @@ html.skin body .pet-layout:has(#pets.sk-full:not([hidden])) .pet-team {
 .pt-pet span { color: var(--txt-dim); }
 .pt-pet .icon { width: 86%; height: calc(45 * var(--u)); object-fit: contain; image-rendering: pixelated; }
 .pt-pet span { font-size: max(10px, calc(9 * var(--u))); display: flex; align-items: center; gap: .21em; line-height: 1.18; }
+.pt-pet span:has(strong) { white-space: nowrap; font-size: max(9px, calc(9 * var(--u))); gap: .12em; }
 .pt-pet b { font-weight: 400; }
 .pet-team .pt-pet:is(:hover,:focus-visible):enabled { background: #efb54224; color: var(--gold); }
 .pet-team .pt-pet[aria-pressed=true] { color: var(--gold); outline: var(--u) solid cyan; outline-offset: calc(-1 * var(--u)); background: #efb54224; }

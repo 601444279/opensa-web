@@ -129,3 +129,56 @@ test('140 级主角招募热血伙伴，服务端确认四项后才记定级成�
   assert.equal(await cm.recruit(),true);
   assert.equal(cm.save.levelInited,true);
 });
+
+test('手动保留点数，四套比例可读回，自动加点遵守职业上限',async()=>{
+  const {presets,encodePlan,weights,distribute,limits}=await import('../src/companion/training.ts');
+  for(const w of Object.values(presets)) {
+    assert.deepEqual(weights(encodePlan(w),'hot'),w);
+    assert.deepEqual(distribute(100,w,limits(0)),w);
+  }
+  assert.equal(encodePlan([1,0,0,0]),0);
+  assert.equal(encodePlan([-1,101,0,0]),0);
+  assert.deepEqual(distribute(431,[0,100,0,0],limits(2)),[231,200,0,0]);
+  const sent=[],status={player:{level:2,vital:6,str:9,tgh:2,dex:3},skillUpPoints:3};
+  const cm=Object.assign(Object.create(CompanionManager.prototype),{
+    save:{personality:'hot'},plan:1,comp:{status,skillUp:i=>sent.push(i)}
+  });
+  cm.onCompPlayerStatus();
+  assert.deepEqual(sent,[]);
+  cm.plan=encodePlan([0,0,0,100]);
+  cm.onCompPlayerStatus(true);
+  assert.deepEqual(sent,[3]);
+});
+
+test('觉醒沿用性格，重复通知保留培养方案，四种性格各有回应', async () => {
+  const { awakeningStory } = await import('../src/companion/training.ts');
+  const cm = Object.assign(Object.create(CompanionManager.prototype), {
+    plan: 0, host: { onChange() {} },
+  });
+  assert.equal(await cm.configureTraining(1), false);
+  cm.markAwakened();
+  assert.equal(cm.trainingPlan, 2);
+  cm.plan = 1;
+  cm.markAwakened();
+  assert.equal(cm.trainingPlan, 1);
+  const lines = ['hot','calm','shy','jolly'].map(p => awakeningStory('赤羽', p));
+  assert.equal(new Set(lines).size, 4);
+  for (const text of lines) assert.match(text, /赤羽 觉醒了/);
+});
+
+test('已招募伙伴改名同步称号并保留原登录名和其他伙伴', () => {
+  const ownerUser = 'rename', ownerChar = '队长';
+  const load = idx => loadCompanionSave(ownerUser, ownerChar, idx);
+  const first = load(1), second = load(2), original = first.charName;
+  let title;
+  const manager = Object.assign(Object.create(CompanionManager.prototype), {
+    def: {idx:1}, save:first, online:true,
+    host: {ownerUser, ownerChar, onChange(){}, onQuestRefresh(){}},
+    comp: { setOwnTitle(value){ title=value; } }
+  });
+  manager.rename('小星星');
+  assert.equal(title,'小星星');
+  assert.equal(load(1).displayName,'小星星');
+  assert.equal(load(1).charName,original);
+  assert.equal(load(2).displayName,second.displayName);
+});

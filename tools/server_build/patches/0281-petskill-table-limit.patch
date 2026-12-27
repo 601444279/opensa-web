@@ -1,0 +1,12 @@
+--- a/server/gmsv/battle/pet_skill.c
++++ b/server/gmsv/battle/pet_skill.c
+@@ -469,7 +469,9 @@
+   }
+   fclose(f);
+ 
++#ifndef _PETSKILL_OPTIMUM
+   PETSKILL_petskillnum = petskill_readlen;
++#endif
+ 
+   print("有效宠物技能数是 %d...", PETSKILL_petskillnum);
+ 

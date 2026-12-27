@@ -1,9 +1,10 @@
+import { petLabel } from './pet_label.ts';
 import type { StatusStore } from '../net/status.ts';
 import type { CompanionManager } from '../companion/manager.ts';
 
 export function petCards(s: StatusStore) {
   return s.pets.map((pet, i) => pet && {
-    pet, name: pet.freeName || pet.name, level: pet.level, maxHp: pet.maxHp, riding: s.player.ridePetNo === i,
+    pet, name: petLabel(pet), level: pet.level, maxHp: pet.maxHp, riding: s.player.ridePetNo === i,
     unavailable: s.player.ridePetNo === i ? '骑乘中' : s.battlePet === i ? '出战中'
       : ({ 1: '待命中', 4: '邮件中' } as Record<number, string>)[s.petState[i]],
   });

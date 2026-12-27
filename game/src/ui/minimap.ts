@@ -684,7 +684,6 @@ export class MiniMap {
   }
 
   private pickSearchItem(it: SearchItem) {
-    this.searchInput.value = '';
     this.searchList.hidden = true;
     this.searchInput.blur();
     this.onNavigate(it.floor, it.x, it.y, it.label);

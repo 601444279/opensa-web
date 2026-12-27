@@ -33,3 +33,13 @@ test('地图包按原版调色板开关昼夜，保留事件层', () => {
     assert.deepEqual(result.events, [3,8]);
   }
 });
+
+test('本机时间回拨跨过游戏日零点，校准后按服务器夜间显示', t => {
+  let now = 1800000000000;
+  t.mock.method(Date, 'now', () => now);
+  syncGameTime(0);
+  now -= 3780000;
+  assert.equal(gameHour(), 307);
+  syncGameTime(0);
+  assert.equal(gameHour(), 0);
+});

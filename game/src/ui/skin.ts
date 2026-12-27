@@ -109,6 +109,7 @@ export async function loadSkin() {
   MAN = m; LABELS = l;
   if (!l.original) fixWindIcons(MAN);
   document.documentElement.classList.toggle('original-ui', !!l.original);
+  document.documentElement.classList.toggle('original-only', !!l.original && !l.hdGraphics);
   // 素材服务没有 /api/ui（老板那套素材服务还是旧进程时就是 404）：不开皮肤样式，界面退回原来的深色简版，
   // 不然窗框图取不到，只剩一大圈米色边框（skin.css 里的窗口规则都挂在 html.skin 下）
   document.documentElement.classList.toggle('skin', Object.keys(MAN).length > 0);

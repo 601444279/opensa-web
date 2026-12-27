@@ -1,3 +1,4 @@
+import { equipSlotOf } from '../ui/panels.ts';
 // M9 AI 伙伴生命周期管理（第二版）：
 // - 伙伴是真实角色号（伙伴 1~4 各一个，新账号按主账号和角色区分）：独立 Session 连同一 gateway，本机测试服 AutoReg 自动注册，无角色时 createChar 出生在自己的村子（types.ts COMPANION_DEFS）。
 // - 监听老板任务标记（伙伴 1：e15 完成 / e16 进行中；2：13 号；3：21 号；4：41/42 号）：弹一句提示（不改原版台词），让伙伴上线站在自己村子广场。
@@ -11,7 +12,7 @@ import { legacyAccount, roleAccount } from './account.ts';
 import { BTN, FS_FLAG, LoginError, pageGroup, Session, type BattleResult } from '../net/session.ts';
 import { EQUIP_SLOTS, type Item, type Pet } from '../net/status.ts';
 import { skillProgressText, trainingFor } from '../ui/training_store.ts';
-import { equipSlotOf } from '../ui/panels.ts';
+import { limits, nextStat, weights } from './training.ts';
 import builds from './builds.json' with { type: 'json' };
 import type { CompanionSave } from './types.ts';
 import { COMPANION_DEFS, type CompanionDef, type CompanionHome, PERSONALITIES, type PersonalityId, loadCompanionSave, lookFace, lookFromFace, lookGfx, otherCompanionLooks, pickTeamLook, saveCompanion } from './types.ts';
@@ -379,7 +380,7 @@ export class CompanionManager {
   }
 
   /** 由本机网关核对两条连接，再把限定的伙伴操作交给游戏服 */
-  private async requestCompanion(action: 'bind' | 'grow' | 'send' | 'repair' | 'pettrans', extra: Record<string, number>): Promise<boolean> {
+  private async requestCompanion(action: 'train' | 'bind' | 'grow' | 'send' | 'repair' | 'pettrans', extra: Record<string, number>): Promise<boolean> {
     const pos = this.host.ownerPos();
     try {
       if (location.port === '5181') {
@@ -429,7 +430,17 @@ export class CompanionManager {
         this.brain?.onEncounter(r);
         this.host.onChange();
       },
-      onBattle: (line) => this.brain?.onBattleLine(line),
+      onBattle: (line) => {
+        if (line.startsWith('TRAIN|')) {
+          if (this.destroyed || (this.comp && this.comp !== s)) return;
+          const [,ok,plan,used] = line.split('|').map(Number);
+          this.plan = plan;
+          this.usedSlots = used;
+          this.trainingReply?.(ok === 1);
+          return;
+        }
+        this.brain?.onBattleLine(line);
+      },
       onBattleResult: (r) => this.onCompBattleResult(r),
       onPlaceSelf: (x, y) => {
         this.compPos.x = x;
@@ -487,6 +498,7 @@ export class CompanionManager {
       },
     });
     const brain = new CompanionBrain(s, () => this.host.ownerChar);
+    brain.manualEnabled = () => this.awakened;
     brain.onManualReady = this.host.onManualReady;
     brain.catchTeam = this.host.catchTeam;
     brain.onPetMissing = name => {
@@ -538,6 +550,10 @@ export class CompanionManager {
         return false;
       }
       if (this.destroyed) { s.close(); return false; }
+      if (location.port !== '5181' && !await this.train(0)) {
+        this.host.onChat(this.save.displayName + ' 无法读取培养方案，请检查服务端更新后再召回。');
+        s.close(); brain.destroy(); return false;
+      }
       // 旧档可能只收到部分定级指令。服务端按存档等级核对，保留已分配和未用点数。
       if (location.port !== '5181' && list[0]?.level > 1) {
         if (!await this.requestCompanion('repair', { level: list[0].level })) {
@@ -605,15 +621,65 @@ export class CompanionManager {
     else emit();
   }
 
+  private plan = 0;
+  private usedSlots = 0;
+  private trainingReply?: (ok: boolean) => void;
+  get awakened() { return this.plan > 0; }
+  markAwakened() {
+    if (!this.plan) this.plan = 2;
+    this.host.onChange();
+  }
+  get trainingPlan() { return this.plan; }
+  get trainingSlots() { return this.usedSlots; }
+
+  private async train(plan: number, points?: number[]) {
+    if (this.trainingReply || this.destroyed || location.port === '5181') return false;
+    const args: Record<string,number> = {plan};
+    if (points) {
+      if (points.length !== 4 || !points.every(v=>Number.isInteger(v) && v>=0 && v<=999)) return false;
+      args.first = points[0]*1000+points[1];
+      args.last = points[2]*1000+points[3];
+    }
+    return new Promise<boolean>(resolve => {
+      const finish = (ok: boolean) => {
+        if (this.trainingReply !== finish) return;
+        clearTimeout(timer);
+        this.trainingReply = undefined;
+        resolve(ok);
+      };
+      const timer = setTimeout(()=>finish(false),3000);
+      this.trainingReply = finish;
+      void this.requestCompanion('train',args).then(sent=>{ if (!sent) finish(false); });
+    });
+  }
+
+  async configureTraining(plan: number, points?: number[]) {
+    if (!this.session || this.busy || this.ownerInBattle || this.brain?.active || !this.isInOwnerParty()) return false;
+    if (!this.awakened) return false;
+    if (!await this.train(plan,points)) return false;
+    if (plan) {
+      this.onCompPlayerStatus(true);
+      this.host.onChange();
+    }
+    return true;
+  }
+
   private lastPoints = 0;
   /** 伙伴自动加点。转生时只有服务端可以重置等级和属性。 */
   private onCompPlayerStatus(afterBattle = false) {
     // 服务端忽略战斗中的加点。退出战斗后再按剩余点数发送。
-    if (!this.comp || this.brain?.active) return;
+    if (!this.comp || this.brain?.active || this.plan === 1 || this.trainingReply) return;
     // 建角、定级和升级沿用同一套 20 点顺序（体、腕、耐、速）。连续状态包不重复发。
     const { player, skillUpPoints } = this.comp.status;
     const compLv = player.level ?? 1;
     if (skillUpPoints > 0 && (afterBattle || skillUpPoints !== this.lastPoints) && player.vital != null) {
+      if (this.plan >= 3) {
+        const stats = [player.vital, player.str, player.tgh, player.dex];
+        if (!stats.every((v): v is number => typeof v === 'number')) return;
+        this.lastPoints = skillUpPoints;
+        this.comp.skillUp(nextStat(stats, weights(this.plan,this.save.personality), limits(this.comp.status.prof?.cls ?? 0)));
+        return;
+      }
       const order = builds[this.save.personality];
       const start = Math.max(0, 20 + (compLv - 1) * 3 - skillUpPoints);
       // 与服务端 CHAR_SkillUp 的职业上限一致，跳过已满的属性。
@@ -1310,7 +1376,7 @@ export class CompanionManager {
       }
 
       const got = this.comp.status.items[newSlot]!;
-      const eqSlot = equipSlotOf(got.type, this.comp.status.items);
+      const eqSlot = equipSlotOf(got.type, this.comp.status.items, this.comp.status);
       if (eqSlot < 0) {
         const msg = `已将 ${got.name} 放入 ${this.save.displayName} 的背包（非装备类道具）。`;
         this.setTip(msg);
@@ -1401,7 +1467,7 @@ export class CompanionManager {
     if (!this.comp || !this.online || this.busy) return;
     const item = this.comp.status.items[bagSlot];
     if (!item || bagSlot < EQUIP_SLOTS) return;
-    const eqSlot = equipSlotOf(item.type, this.comp.status.items);
+    const eqSlot = equipSlotOf(item.type, this.comp.status.items, this.comp.status);
     if (eqSlot < 0) { this.setTip(`${item.name} 不是可穿戴的装备。`); return; }
     const compLv = this.comp.status.player.level ?? 1;
     if (compLv < item.level) { this.setTip(`穿不了：需要 Lv.${item.level}，伙伴当前 Lv.${compLv}。`); return; }

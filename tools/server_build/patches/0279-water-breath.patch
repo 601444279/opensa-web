@@ -1,0 +1,60 @@
+--- a/server/gmsv/include/version.h
++++ b/server/gmsv/include/version.h
+@@ -221,6 +221,8 @@
+ #define _SKILL_BARRIER           // (可开放) vincent 宠技:魔障 //需要开#define _MAGIC_BARRIER
+ #define _SKILL_ROAR              // (可开放) vincent 宠技:大吼(克年兽)
+ #define _SKILL_REFRESH           // (可开放) vincent 宠技:解除异常状态
++#define _STATUS_WATERWORD
++#define _ITEM_WATERWORDSTATUS
+ #define _MYSTERIOUS_GIFT
+ #define _LUCK_ITEM
+ #define _ITEM_METAMO_TIME
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -1275,6 +1275,7 @@
+ #ifdef _STATUS_WATERWORD
+   CHAR_WORKMAPFLOORTYPE,
+   CHAR_WORKSTATUSWATER,
++  CHAR_WORKSUITWATER,
+ #endif
+ #ifdef _BATTLENPC_WARP_PLAYER
+   CHAR_WORKTURN,
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -2354,7 +2354,7 @@
+     int nums = CHAR_getWorkInt(char_index, CHAR_WORKSTATUSWATER);
+     if (nums < 0)
+       nums = 0;
+-    if (nums > 0) {
++    if (nums > 0 || CHAR_getWorkInt(char_index, CHAR_WORKSUITWATER) < 0) {
+       CHAR_talkToCli(char_index, -1, "水中呼吸时间不得累积。", CHAR_COLORYELLOW);
+       return;
+     }
+@@ -2457,7 +2457,7 @@
+       {"MTGH", CHAR_WORKSUITTGH},
+       {"MDEX", CHAR_WORKSUITDEX},
+ #ifdef _STATUS_WATERWORD
+-      {"WAST", CHAR_WORKSTATUSWATER},
++      {"WAST", CHAR_WORKSUITWATER},
+ #endif
+       {"HP", CHAR_WORKROUNDHP},
+       {"MP", CHAR_WORKROUNDMP}
+--- a/server/gmsv/char/char_data.c
++++ b/server/gmsv/char/char_data.c
+@@ -1936,7 +1936,7 @@
+ void CHAR_CheckWaterStatus(int char_index) {
+   if (!CHAR_CHECKINDEX(char_index))
+     return;
+-  if (CHAR_getWorkInt(char_index, CHAR_WORKSTATUSWATER) == -1) {
++  if (CHAR_getWorkInt(char_index, CHAR_WORKSUITWATER) < 0) {
+     return;
+   }
+   if (CHAR_getWorkInt(char_index, CHAR_WORKSTATUSWATER) > 0) {
+@@ -1950,6 +1950,7 @@
+               CHAR_getWorkInt(char_index, CHAR_WORKSTATUSWATER));
+       CHAR_talkToCli(char_index, -1, buf1, CHAR_COLORYELLOW);
+     }
++    return; // The final minute is still protected.
+   }
+ 
+   if (CHAR_getWorkInt(char_index, CHAR_WORKBATTLEMODE) !=

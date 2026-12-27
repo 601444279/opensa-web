@@ -16,10 +16,10 @@ interface Where { floor: number; x: number; y: number; who: string }
 interface Step { text: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 interface QState { kind: Kind; step?: Step; reward?: string }
-interface Ctx {
+interface Ctx { inParty?: boolean;
   phoenixIndex?: number;
   end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number;
-  carriedPets?: Ctx['pets']; ownPets?: Ctx['pets']; pets: { petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[];
+  carriedPets?: Ctx['pets']; ownPets?: Ctx['pets']; pets: { holder?: string; petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[];
   level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string;
   companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean;
   compHas: (name: string) => string;
@@ -100,16 +100,23 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
     // 41：威尔 11215(10,10) 请你找风的竖琴（sainasu/event/genou_1）；42：姆哈萨 100(346,356)（genou_3，要 NOWEV=41）；
     // 盗贼的基地最底层梦德 11107(24,6) 同时接着 41、42 时给风的竖琴并记完 41（event12）；竖琴交回威尔记完 42
     // 玄黄的洞窟入口萨伊那斯 100(278,325) 守人 FREE:LV>69&ENDEV=4；地下 6 楼守人 LV>69；14 楼风的守护兽 11214(41,36) 打赢到 15 楼
+    // 交 42 号必须满足 ENDEV=41&NOWEV=42&ITEM=2736，不能在未完 41 时因伙伴身上有风的竖琴就误判为交任务。
     id: 'twind', title: T + '风：玄黄的洞窟（41、42 号）', level: 70,
     state: (c) => {
       if (c.end(42)) return { kind: 'done', reward: '风的锁（魅力 +3 [风]）' };
       if (!c.end(4)) return ADULT;
-      const weil = (text: string): QState => c.floor === 11215
-        ? { kind: c.now(41) ? 'doing' : 'todo', step: { text, where: at(11215, 10, 10, '威尔（玄黄的洞窟地下 15 楼）') } }
-        : { kind: c.now(41) ? 'doing' : 'todo', step: { text: `${text}：先下到玄黄的洞窟 15 楼`, where: at(11214, 41, 36, '风的守护兽（玄黄的洞窟地下 14 楼）'), tip: '硬仗：全队准备。入口萨伊那斯 (278,325) 守人和地下 6 楼守人都要 70 级。14 楼打赢 92 级风之守护兽（带 9 只 86 级）才到 15 楼' } };
-      if (c.has('风的竖琴 [风]')) return weil('风的竖琴交给威尔');
-      if (!c.now(41) && !c.end(41)) return weil('找玄黄的洞窟最底下的威尔，答应找风的竖琴');
-      if (!c.now(42) && !c.end(42)) return { kind: 'doing', step: { text: '找萨伊那斯的姆哈萨问竖琴的事', where: at(100, 346, 356, '姆哈萨'), tip: '他旁边的戴斯、达兹（65 级）、波卡（68 级）要先打赢' } };
+      const weil = (text: string, doing: boolean): QState => c.floor === 11215
+        ? { kind: doing ? 'doing' : 'todo', step: { text, where: at(11215, 10, 10, '威尔（玄黄的洞窟地下 15 楼）'), tip: doing ? '带着风的竖琴交给威尔' : '可以带着布鲁顿接任务' } }
+        : { kind: doing ? 'doing' : 'todo', step: { text: `${text}：先下到玄黄的洞窟 15 楼`, where: at(11214, 41, 36, '风的守护兽（玄黄的洞窟地下 14 楼）'), tip: '硬仗：全队准备。入口萨伊那斯 (278,325) 守人和地下 6 楼守人都要 70 级。14 楼打赢 92 级风之守护兽（带 9 只 86 级）才到 15 楼' + (doing ? '' : '；接任务时别随身带布鲁顿') } };
+      if (c.end(41)) {
+        if (c.has('风的竖琴 [风]')) return weil('风的竖琴交给威尔', true);
+        return { kind: 'doing', step: { text: '回盗贼的基地最底层找梦德补领风的竖琴', where: at(11107, 24, 6, '梦德（盗贼的基地最底层）'), tip: '盗贼基地门口萨伊那斯 (443,127)，对盗贼说“在卡坦有梦德”' } };
+      }
+      if (!c.now(41)) {
+        if (c.floor === 11215 && c.inParty) return { kind: 'todo', step: { text: '先离队，再单独找威尔接风的竖琴任务', where: at(11215, 10, 10, '威尔'), tip: '收起伙伴后对话即可，布鲁顿可留在身上。' } };
+        return weil('找玄黄的洞窟最底下的威尔，答应找风的竖琴', false);
+      }
+      if (!c.now(42)) return { kind: 'doing', step: { text: '找萨伊那斯的姆哈萨问竖琴的事', where: at(100, 346, 356, '姆哈萨'), tip: '他旁边的戴斯、达兹（65 级）、波卡（68 级）要先打赢' } };
       return { kind: 'doing', step: { text: '去盗贼的基地最底层找梦德要风的竖琴', where: at(11107, 24, 6, '梦德（盗贼的基地最底层）'), tip: '盗贼基地门口萨伊那斯 (443,127)，对盗贼说“在卡坦有梦德”' } };
     },
   },
@@ -183,7 +190,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
     // → event69_4（新藏 30602(47,23) 给黑蛙王的金珠）→ event69_5/6（蛙洞地下 5 楼打赢里昂蛙王，换黑玉）→ 新藏（交黑玉接 70、记完 69）
     // → event69_7（愿藏的祖母 2000(49,47) 记完 70，给玛蕾菲雅 enemy 1479 和项链）。69~72 号转生时不清（Flg_CLS 的 endevflg）
     // 12-17 老板打不过：里昂蛙王那场是 90 级黑蛙王 + 9 只 50 级黑蛙（成长 8.0，一般宠 4.5 左右，event69_5.arg），原来写 45 级太低；宠物转生本来也要 80 级
-    id: 'tmaley', title: T + '领玛蕾菲雅（69、70 号，宠物转生前置）', level: 90,
+    id: 'tmaley', title: T + '领玛蕾菲雅 · 强化版黑蛙王（69、70 号，宠物转生前置）', level: 90,
     state: (c) => {
       if (c.end(70)) return { kind: 'done', reward: '玛蕾菲雅、项链，永久解锁宠物一转' };
       if (!c.end(4)) return ADULT;
@@ -192,7 +199,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       if (!c.now(69)) return { kind: 'todo', step: { text: '愿藏的祖父请你找新藏', where: at(2000, 50, 48, '愿藏的祖父') } };
       if (c.now(70)) return { kind: 'doing', step: { text: '再和新藏说一次话', where: shin } };
       if (c.has('黑玉')) return { kind: 'doing', step: { text: '黑玉交给新藏', where: shin } };
-      if (c.has('黑蛙王的金珠')) return { kind: 'doing', step: { text: '蛙洞地下 5 楼打赢里昂蛙王，拿金珠换黑玉', where: at(30605, 7, 9, '里昂蛙王（蛙洞地下 5 楼）'), tip: '硬仗：90 级黑蛙王带 9 只 50 级黑蛙，黑蛙比同级宠强近一倍，建议 90 级以上全队去' } };
+      if (c.has('黑蛙王的金珠')) return { kind: 'doing', step: { text: '蛙洞地下 5 楼打赢强化版黑蛙王，拿金珠换黑玉', where: at(30605, 7, 9, '里昂蛙王（蛙洞地下 5 楼）'), tip: '90 级黑蛙王带 9 只 50 级黑蛙，全是强化版（成长 8.0）。普通里昂蛙成长 4.5。建议全队 90 级以上再去' } };
       // 12-17 老板：卡卡金宝看了护身符会收走、直接送你进蛙洞地下 1 楼（event69_2 DelItem:19621 + WARP 30601）。人在洞里就别再叫回去找老爷爷
       if (c.floor >= 30601 && c.floor <= 30607) return { kind: 'doing', step: { text: '在蛙洞里找新藏（地下 2 楼）', where: shin, tip: '洞里的黑蛙很强，准备好补给再进去' } };
       if (c.has('库伊的闪亮护身符')) return { kind: 'doing', step: { text: '进蛙洞找新藏', where: shin, tip: '吉鲁岛 (266,284) 进蛙洞通道，卡卡金宝 (29,9) 看到护身符才放你进蛙洞' } };
@@ -274,12 +281,28 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       if (!c.end(4) && !JOB_GUILDS.some(g => c.end(g.event))) return ADULT;
       // 白狼勇士试炼（sa70/class/war.arg、wquest1~6）：人龙的肉×3 → 暴龙的牙×3 → 找试炼者 5 次 → 熔炉打匕首 → 打赢熊 → 回公会交信物和 20 级拉奇鲁哥
       if (c.now(145) && !c.end(145)) {
+        const isLaki = (p: Ctx['pets'][number]) => (p.petId ? p.petId === 99 : p.name === '拉奇鲁哥');
+        const hasCarriedLaki = (c.carriedPets ?? c.pets).some(isLaki);
         if (c.has('白狼信物四')) for (const name of ['白狼信物一', '白狼信物二', '白狼信物叁', '匕首']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
-        if (c.has('白狼信物四')) return { kind: 'doing', step: { text: '回公会找拉斐尔交信物', where: at(8216, 28, 23, '拉斐尔'), tip: '带齐白狼信物一、二、叁、四和匕首；拉斐尔送的拉奇鲁哥已是 20 级，若在伙伴身上先取回，再带去交任务' } };
+        if (c.has('白狼信物四')) {
+          if (c.floor === 8219) {
+            return { kind: 'doing', step: { text: '试炼洞无步行出口，用羽毛或回记录点离开后再找拉斐尔交任务', where: at(8216, 28, 23, '拉斐尔'), tip: '8219 试炼洞没有返回公会的传送门，请用羽毛或登出回记录点再前往白狼勇士公会 8216(28,23)；单人对话，随身带齐白狼信物一、二、叁、四、匕首和 20 级拉奇鲁哥' } };
+          }
+          if (!hasCarriedLaki) {
+            const mate = c.pets.find(p => isLaki(p) && p.holder)?.holder;
+            return { kind: 'doing', step: { text: mate ? `先从伙伴${mate}身上取回拉奇鲁哥，再找拉斐尔交任务` : '先把 20 级拉奇鲁哥带在随身宠物栏，再找拉斐尔交任务', where: at(8216, 28, 23, '拉斐尔'), tip: '拉斐尔只认主角随身宠物栏里的拉奇鲁哥（接试炼时所送），若在伙伴身上或宠物店先取回；单人对话，带齐白狼信物一、二、叁、四和匕首' } };
+          }
+          return { kind: 'doing', step: { text: '回公会找拉斐尔交信物', where: at(8216, 28, 23, '拉斐尔'), tip: '单人对话，随身带齐白狼信物一、二、叁、四、匕首和 20 级拉奇鲁哥' } };
+        }
         if (c.has('匕首') && c.has('白狼信物叁')) for (const name of ['白狼信物一', '白狼信物二']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
         if (c.has('匕首') && c.has('白狼信物叁') && c.floor === 8219 && c.x >= 60 && c.y >= 65)
-          return { kind: 'doing', step: { text: '带匕首找熔炉旁的勇士试炼者，进入最后一关', where: at(8219, 65, 90, '勇士试炼者'), tip: '带齐白狼信物一、二、叁和匕首，对话后传送到打熊区' } };
-        if (c.has('匕首') && c.has('白狼信物叁')) return { kind: 'doing', step: { text: '打赢勇士试炼者的熊', where: at(8219, 40, 74, '勇士试炼者'), tip: '带着白狼信物一、二、叁和匕首；80 级雷玛特，一对一' } };
+          return { kind: 'doing', step: { text: '带匕首找熔炉旁的勇士试炼者，进入最后一关', where: at(8219, 65, 90, '勇士试炼者'), tip: '单人对话；主角身上带齐白狼信物一、二、叁和匕首，并留 1 格背包空位（打赢熊拿白狼信物四自动送回公会）' } };
+        if (c.has('匕首') && c.has('白狼信物叁') && c.floor !== 8219) {
+          return hasCarriedLaki
+            ? { kind: 'doing', step: { text: '先寄放或交伙伴暂管拉奇鲁哥，再找拉斐尔重进试炼洞打熊', where: at(8216, 28, 23, '拉斐尔'), tip: '未拿白狼信物四时，随身带拉奇鲁哥找拉斐尔会被拒绝传送；先暂存拉奇鲁哥，留 1 格背包空位，再单人对话进试炼洞' } }
+            : { kind: 'doing', step: { text: '找拉斐尔重进试炼洞打熊拿白狼信物四', where: at(8216, 28, 23, '拉斐尔'), tip: '单人对话进入试炼洞；主角身上带齐白狼信物一、二、叁和匕首并留 1 格背包空位，打赢熊自动拿白狼信物四并送回公会' } };
+        }
+        if (c.has('匕首') && c.has('白狼信物叁')) return { kind: 'doing', step: { text: '打赢勇士试炼者的熊', where: at(8219, 40, 74, '勇士试炼者'), tip: '主角身上带齐白狼信物一、二、叁和匕首，背包留 1 格空位收白狼信物四；80 级雷玛特一对一，打赢自动送回公会（若被传回熔炉区 120,85 说明信物或匕首未在主角身上）' } };
         if (c.has('白狼信物叁')) for (const name of ['白狼信物一', '白狼信物二']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
         if (c.has('白狼信物叁')) for (const name of ['熊皮', '熊骨', '钢铁']) { const need = itemNeed(c, name, undefined, '熔炉附近的熊掉材料。熊皮、熊骨、钢铁各一份，带齐白狼信物一、二、叁，必出匕首'); if (need) return need; }
         if (c.has('白狼信物叁')) return { kind: 'doing', step: { text: '用熔炉打造匕首（必成）', where: at(8219, 67, 90, '熔炉'), tip: `这一区的怪掉（熊皮 ${c.count('熊皮')}、熊骨 ${c.count('熊骨')}、钢铁 ${c.count('钢铁')}）；各用一份，打好后找旁边的勇士试炼者` } };

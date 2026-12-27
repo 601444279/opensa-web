@@ -9,17 +9,13 @@ if [ ! -f .base-80 ]; then
   touch .base-80
 fi
 cp -R /opt/app/. .
-cp /bundle/Update838/单机数值.cf .
-cp -R /bundle/Update838/app/. .
-cp -R /bundle/Update838/deps/@noble /opt/node_modules/
+cp /bundle/Update839/单机数值.cf .
+cp -R /bundle/Update839/app/. .
+cp -R /bundle/Update839/deps/@noble /opt/node_modules/
 mkdir -p /play/bin804
-cp /bundle/Update838/linux/{saac,gmsv} /play/bin804/
+cp /bundle/Update839/linux/{saac,gmsv} /play/bin804/
 chmod +x /play/bin804/{saac,gmsv}
 export SA_BIN_DIR=/play/bin804
-if [ -f /bundle/hd-8.0.3-1.zip ] && [ ! -d data/hd-8.0.3 ]; then
-  python3 tools/install_hd.py /bundle || echo "高清包不完整，继续使用原版。"
-fi
-python3 tools/update/hd.py /bundle || echo "高清更新未安装，继续使用当前画质。"
 shutdown() {
   trap - EXIT TERM INT
   bash tools/server_build/run.sh stop

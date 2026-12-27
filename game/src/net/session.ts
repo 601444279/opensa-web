@@ -1,3 +1,4 @@
+import { petLabel } from '../ui/pet_label.ts';
 // 一次游戏连接：登录、进游戏，把服务端发来的消息翻译成"我在哪、周围有谁、谁动了"这类事件。
 // 只管联网和解析，不碰画面。
 import { MSG, DEFAULT_PKEY, RUNNING_KEY, encodeClientMessage, decodeServerLine, destring, deint, fromGbk, toGbk, toUtf8, unescapeStr, escapeStr } from './saproto.ts';
@@ -30,9 +31,11 @@ export interface ActionEvent { id: string; x: number; y: number; action: number;
 // 0253：图号跟随每一行发奖结果，不根据背包位置或名称猜测。
 export function shrineWindow(text: string) {
   const art: number[] = [];
-  const clean = text.replace(/^@gfx(-?\d+):/gm, (_, id) => {
+  const clean = text.replace(/^@gfx(-?\d+):(.*)$/gm, (_, id, line: string) => {
     art.push(Number(id));
-    return '';
+    if (Number(id) >= 0) return line;
+    return line.replace(/^(【稀有】|【极品】)?宠物 [·路] ([^ （]+)/, (full, _grade, name) =>
+      full.replace(name, petLabel({ name, gfx: -Number(id) })));
   });
   if (!art.length) return { text };
   // 部分奖品行的中点被转码成“路”，只修正固定分隔符。
@@ -297,6 +300,16 @@ export class Session {
       case MSG.TK_R: this.onTalk(this.int(m, 0), this.str(m, 1), this.int(m, 2)); break;
       case MSG.WN_R: {
         const seqno = this.int(m, 2), text = readable(this.str(m, 4));
+        // 原版宠技罐头窗口只传宠物格。复用选项窗，保留空格和真实技能槽顺序。
+        if (seqno === 470 && this.int(m, 0) === 41) {
+          const no = Number(text), pet = this.status.pets[no];
+          if (!pet) break;
+          const slots = Array.from({ length: pet.maxSkill }, (_, i) =>
+            `${i + 1}. ${this.status.petSkills[no]?.find(k => k.slot === i)?.name || '空位'}`);
+          this.events.onWindow?.({ type: WIN.SELECT, buttons: BTN.CANCEL, seqno, objindex: this.int(m, 3),
+            text: [`给${pet.freeName || pet.name}选择技能格，已有技能会被替换`, ...slots].join('\n') });
+          break;
+        }
         this.events.onWindow?.({ type: this.int(m, 0), buttons: this.int(m, 1), seqno, objindex: this.int(m, 3),
           ...(seqno === 28751 ? shrineWindow(text) : { text }) });
         break;
@@ -662,6 +675,7 @@ export class Session {
 
   /** 回复服务端弹窗。select 是按下的按钮（BTN 里的值，选列表项时为 0），data 是选中的行号或输入的文字 */
   windowReply(w: ServerWindow, select: number, data: string, pos = this.pos) {
+    if (w.seqno === 470 && select === 0) data = String(Number(data) - 1);
     this.send(MSG.WN, [['i', pos.x], ['i', pos.y], ['i', w.seqno], ['i', w.objindex], ['i', select], ['s', escapeStr(toGbk(data))]]);
   }
 

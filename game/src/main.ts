@@ -45,6 +45,9 @@ import { areaItems } from './ui/quest_inventory.ts';
 import { itemCount, retrieve, type QuestBag, type Needs } from './ui/quest_items_auto.ts';
 import { travelMenu } from './ui/travel.ts';
 import { idle } from './ui/idle.ts';
+import './ui/training.css';
+import { awakeningStory } from './companion/training.ts';
+import { openTraining } from './ui/training_window.ts';
 import { openTactics } from './ui/tactics_window.ts';
 import './ui/tactics.css';
 import { ActionPanel } from './ui/action_panel.ts';
@@ -221,6 +224,7 @@ const travel = travelMenu(t => session.talk(t), () => {
 });
 async function connect(user: string, pass: string): Promise<CharSlot[]> {
   expRate = null;
+  let awakening: { text: string; tip: string } | undefined;
   session = new Session({
     onNoEnemy: noEnemy.confirm,
     onGameTime: (seconds, canSet) => {
@@ -263,6 +267,14 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       lastWindowAt = performance.now(); lastTalkNpc = null;
       // 带路时找传送员说话，弹「要不要去」：替老板答是（只认带「是」按钮的窗，world.navTalk 走法 2）
       if (![263, 264, 266, 268].includes(w.seqno) && (w.buttons & BTN.YES) && world.navAutoYes()) { session.windowReply(w, BTN.YES, ''); return; }
+      // Insert a local story page before the king's final return-to-village message.
+      if (awakening && w.seqno === 215 && w.buttons === BTN.OK) {
+        const { text, tip } = awakening;
+        awakening = undefined;
+        chat.add(tip);
+        dialog.show({ ...w, buttons: BTN.NEXT, text }, () => dialog.show(w));
+        return;
+      }
       dialog.show(w);
       if (w.seqno === 28751 && (session.status.player.transmigration ?? 6) < 6) shrine.draw(w.text, w.prizeArt);
     },
@@ -327,6 +339,18 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
         autoCatch.resetTries(); panels?.closeCraft(); market.close(); world.frozen = true; world.stopWalking(); world.clearOthers(); battle.start(field, world.miniInfo()?.floor); eachCm((m) => m.setOwnerInBattle(true)); } else world.frozen = false;
     },
     onBattle: (line) => {
+      const awake = /^AWAKE\|([1-4])\|([0-6])$/.exec(line);
+      if (awake) {
+        const m = cmOf('c' + awake[1]);
+        if (m) {
+          m.markAwakened();
+          const { displayName, personality } = m.state;
+          const tip = displayName + ' 已觉醒，可在人物状态窗点「觉醒」，手动战斗时可指挥伙伴和出战宠。';
+          if (awake[2] === '0') chat.add(tip);
+          else awakening = { text: awakeningStory(displayName, personality), tip };
+        }
+        return;
+      }
       battleLog.push(line);
       if (line === 'FIELD_WIPE') {
         pendingAutoIdle = false;
@@ -497,16 +521,33 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   panels = new Panels(document.body, session.status);
   // M9 伙伴：人物、宠物、道具窗切到伙伴时（panels.viewing 不是 'self'），换装、用道具、出战、骑乘都用伙伴自己的连线发
   const act = () => (panels?.viewing !== 'self' ? cmOf(panels!.viewing)?.session : null) ?? session;
+  panels.inBattle = () => !active() || (panels!.viewing !== 'self' && !!cmOf(panels!.viewing)?.state.inBattle);
+  panels.onUseMagic = (slot, target) => {
+    const caster = panels!.viewing === 'self' ? session : cmOf(panels!.viewing)?.session;
+    if (!caster || panels!.inBattle()) return;
+    sound.playNo(212);
+    caster.useMagic(slot, target);
+  };
   panels.onUseItem = (slot, target = 0) => { sound.playNo(212); act().useItem(slot, target); };   // 原版用道具 212
   panels.onMovePetItem = (pet, from) => {
     const source = panels!.viewing === 'self' ? session : cmOf(panels!.viewing)?.session;
     source?.movePetItem(pet, from);
   };
   panels.onMoveItem = (from, to) => act().moveItem(from, to);
-  panels.onSkillUp = (stat) => { sound.playNo(211); session.skillUp(stat); };   // 原版状况窗点 UP! 211
+  panels.onTraining = id => {
+    const m = cmOf(id);
+    if (m) void openTraining(m,()=>panels?.render('P',id));
+  };
+  panels.onSkillUp = (stat,id) => {
+    const m = id ? cmOf(id) : null;
+    if (id && (!m || m.trainingPlan !== 1 || !m.state.inParty || m.state.inBattle)) return;
+    sound.playNo(211);
+    (id ? m?.session : session)?.skillUp(stat);
+  };
   panels.onSelectPet = (no) => act().selectPet(no);
   panels.onPetState = (no, st) => act().petState(no, st);
   panels.onRenamePet = (no, name) => act().renamePet(no, name);
+  panels.onRenameCompanion = (id, name) => cmOf(id)?.rename(name);
   panels.onSetTitle = (title) => session.setOwnTitle(title);
   panels.craftFloor = fl => world.floorName(fl);
   panels.craftGo = (fl,x,y,label) => {
@@ -532,7 +573,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     const out: PanelMember[] = [{ id: 'self', name: me.name ?? '', level: me.level ?? 0, inParty: true }];
     for (const m of companionMgrs) {
       const s = m.state;
-      if (s.online && (s.joined || s.inParty)) out.push({ id: m.id, name: s.displayName, charName: s.charName, level: s.level, inParty: s.inParty, note: `性格：${PERSONALITIES[s.personality].name}` });
+      if (s.online && (s.joined || s.inParty)) out.push({ id: m.id, name: s.displayName, charName: s.charName, level: s.level, inParty: s.inParty, awakened: m.awakened, manualStats: m.trainingPlan === 1, note: `性格：${PERSONALITIES[s.personality].name}` });
     }
     return out;
   };
@@ -648,8 +689,8 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   dialog.pets = () => petCards(ownerSession.status);
   dialog.shopRows = () => petShopRows(ownerSession.status, companionMgrs, world.miniInfo()?.floor);
   const toggleHd = () => {
-    if (document.documentElement.classList.contains('original-ui')) {
-      alert('当前使用原版素材。需要高清时，退出游戏后运行 HD-Windows.cmd 或「安装高清.command」。');
+    if (document.documentElement.classList.contains('original-only')) {
+      alert('当前使用原版素材。请停止游戏，把可选的 OpenSA-HD-8.0.39.zip 放到游戏启动脚本旁，无需解压，然后重新启动。');
       return;
     }
     world.setHd(!world.hd); panels?.render('P');

@@ -237,6 +237,25 @@ class Actor {
     if (!hiddenGfx(data.gfx)) this.requestSpr();
   }
 
+  private vs?: Sprite;
+  showBattleMark(on: boolean) {
+    this.vs?.destroy();
+    this.vs = undefined;
+    if (on) {
+      // character.cpp battleIconTbl，原版 CG_VS_MARK_1A。
+      const mark = this.vs = new Sprite();
+      mark.anchor.set(0.5, 1);
+      mark.y = this.label.y - this.label.height - 3;
+      this.root.addChild(mark);
+      void textures.load('/api/gra/25610.png?orig=1').then(t => {
+        if (mark.destroyed) return;
+        mark.texture = t;
+        this.invalidate();
+      }).catch(() => {});
+    }
+    this.invalidate();
+  }
+
   private stall?: Sprite[];
   // 原版 character.cpp 的摆摊图层，编号取自界面图集，和人物动画图集不同。
   showStall(sign: string) {
@@ -517,6 +536,7 @@ class Actor {
     if (this.body.x !== x || this.body.y !== y || this.label.y !== labelY) {
       this.body.position.set(x, y);
       this.label.position.set(0, labelY);
+      if (this.vs) this.vs.y = labelY - this.label.height - 3;
       if (this.root.renderable) this.invalidate();
     }
   }
@@ -785,7 +805,7 @@ export class World {
   }
 
   async init(host: HTMLElement) {
-    if (document.documentElement.classList.contains('original-ui')) hdMode = false;
+    if (document.documentElement.classList.contains('original-only')) hdMode = false;
     await this.app.init({ resizeTo: host, background: 0x101418, antialias: false, autoDensity: true, resolution: window.devicePixelRatio || 1 });
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     host.appendChild(this.app.canvas);
@@ -1924,6 +1944,42 @@ export class World {
     this.actors.set(id, a); this.things.addChild(a.root);
     return true;
   }
+  fakeBattle(id: string, on: boolean) { this.actors.get(id)?.showBattleMark(on); }
+
+  // 出生和散步落点至少要有三个方向可走。窄道仍可经过。
+  fakeOpen(x: number, y: number) {
+    if (!this.fakeFree(x, y)) return false;
+    let exits = 0;
+    for (const d of [0, 2, 4, 6]) {
+      if (this.idleWalkable(x + DIRS[d][0], y + DIRS[d][1])) exits++;
+    }
+    return exits >= 3;
+  }
+
+  // 局部广搜，返回最短路第一步。生成时只检查地形，行走时绕开人和摊位。
+  fakeRoute(from: { x: number; y: number }, to: { x: number; y: number }, terrainOnly = false) {
+    const m = this.map;
+    if (!m || (from.x === to.x && from.y === to.y)) return -1;
+    const seen = new Set([from.y * m.w + from.x]);
+    if (!terrainOnly) for (const a of this.actors.values()) {
+      if (a.gx !== to.x || a.gy !== to.y) seen.add(a.gy * m.w + a.gx);
+    }
+    const queue = [{ x: from.x, y: from.y, first: -1, depth: 0 }];
+    for (let i = 0; i < queue.length; i++) {
+      const { x, y, first, depth } = queue[i];
+      if (depth >= 22) break;
+      for (let d = 0; d < 8; d++) {
+        const nx = x + DIRS[d][0], ny = y + DIRS[d][1], key = ny * m.w + nx;
+        if (seen.has(key) || !this.canStep(x, y, d) || this.isWarp(nx, ny)) continue;
+        const step = first < 0 ? d : first;
+        if (nx === to.x && ny === to.y) return step;
+        seen.add(key);
+        queue.push({ x: nx, y: ny, first: step, depth: depth + 1 });
+      }
+    }
+    return -1;
+  }
+
   fakeHas(id: string) { return this.actors.has(id); }
   fakePos(id: string) { const a = this.actors.get(id); return a ? { x: a.gx, y: a.gy, moving: a.moving, dir: a.dir } : null; }
   /** 朝 d 走一步（走得通、没人站着才走；斜走两侧都得能走） */
@@ -2027,6 +2083,8 @@ export class World {
   private fireExit(from: number, to: number) {
     if (to !== 30016 && to !== 30504) return;
     return this.warpsFrom(from).find(e => {
+      if (to === 30016 && from === 30501) return e[3] === 30502;
+      if (to === 30016 && from === 30502) return e[3] === 30001;
       if (to === 30504) {
         // 从深红守门人所在楼层先经吉鲁岛湖畔，避免进入深红绕行。
         if (from === 30502) return e[3] === 30501;
@@ -2049,10 +2107,22 @@ export class World {
   }
   private doors: { from: number; to: number; value: { next: number; tiles: [number, number][] } | null } | null = null;
   /** 目标不在这张图：下一张该去哪张图、这张图上通往它的门 */
+  // 吉鲁岛东西两块共用楼号，西北目标不能按最近的回岛楼梯原路折返。
+  private giiruWestExit(from: number, goal: { floor: number; x: number; y: number }, region?: Set<string>) {
+    if (goal.floor !== 300 || goal.x !== 159 || goal.y !== 116) return;
+    if (from === 300) {
+      if (!region?.has('398,183') || region.has('272,134')) return;
+    } else if (from < 30201 || from > 30205) return;
+    const next = from === 300 ? 30201 : from === 30205 ? 300 : from + 1;
+    return this.warpsFrom(from).find(e => e[3] === next && (!region || region.has(`${e[1]},${e[2]}`)));
+  }
+
   private goalDoors(): { next: number; tiles: [number, number][] } | null {
     const g = this.goal, m = this.map;
     if (!g || !m || g.floor === m.floor || !this.floors) return null;
     const from = m.floor, to = g.floor;
+    const west = this.giiruWestExit(from, g);
+    if (west) return { next: west[3], tiles: [[west[1], west[2]]] };
     if (this.doors?.from === from && this.doors.to === to) return this.doors.value;
     if (from === 60066 && !this.self) return null;
     const potExit = to === 30504 && ![300, 30509, 30510].includes(from) && this.fireExit(from, to);
@@ -2434,7 +2504,7 @@ export class World {
     // 泰坦驻地的传送格在守卫身后。先走可达的通行证入口，避免绕去岛西的同图传送点。
     const titan = m.floor === 500 && n.floor === 5532
       ? this.warpsFrom(500).find(e => e[3] === 5532 && e[6] === 3 && region.has(`${e[1]},${e[2]}`)) : null;
-    const step = summit ? this.summitExit(m.floor, region) : dragon ? this.dragonExit(m.floor, region) : dark ?? titan ?? (fire && region.has(`${fire[1]},${fire[2]}`) ? fire : null)
+    const step = summit ? this.summitExit(m.floor, region) : dragon ? this.dragonExit(m.floor, region) : dark ?? titan ?? this.giiruWestExit(m.floor, n, region) ?? (fire && region.has(`${fire[1]},${fire[2]}`) ? fire : null)
       ?? returnSouth ?? (pass && this.routeStep(pass, region))
       ?? this.routeStep(n.floor, region) ?? this.routeStep(n.floor, region, false)
       ?? this.routeStep(n.floor, region, true, true) ?? this.routeStep(n.floor, region, false, true);

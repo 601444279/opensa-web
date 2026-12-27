@@ -1,0 +1,117 @@
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -607,9 +607,8 @@
+ int aHealMaxWork[] = {CHAR_WORKMAXHP, CHAR_WORKMAXMP, -1, -1, -1};
+ 
+ void SP_PetHpNotify(int petindex, int hint);   // 单机补丁 0097
+-static int ITEM_teamMeat(int item) {
+-  int id = ITEM_getInt(item, ITEM_ID);
+-  return id >= 21151 && id <= 21156;
++static int ITEM_teamRecovery(int item) {
++  return ITEM_getInt(item, ITEM_TARGET) == ITEM_TARGET_ALLMYSIDE;
+ }
+ 
+ static void ITEM_useRecovery_Field(int char_index, int toindex, int haveitem_index, int consume) {
+@@ -628,7 +627,7 @@
+     return;
+ 
+ #ifdef _ITEM_UNBECOMEPIG
+-  if ((p = strstr(arg, "解猪")) != NULL) {
++  if ((p = strstr(arg, "\xBD\xE2\xD6\xED")) != NULL) {
+     if (CHAR_getInt(toindex, CHAR_BECOMEPIG) > -1) {
+       CHAR_setInt(toindex, CHAR_BECOMEPIG, -1);
+       CHAR_complianceParameter(toindex);
+@@ -657,13 +656,13 @@
+                        CHAR_COLORWHITE);
+         return;
+       }
+-      if ((p = strstr(arg, "地")) != NULL)
++      if ((p = strstr(arg, "\xB5\xD8")) != NULL)
+         lvup = 2;
+-      if ((p = strstr(arg, "水")) != NULL)
++      if ((p = strstr(arg, "\xCB\xAE")) != NULL)
+         lvup = 3;
+-      if ((p = strstr(arg, "火")) != NULL)
++      if ((p = strstr(arg, "\xBB\xF0")) != NULL)
+         lvup = 0;
+-      if ((p = strstr(arg, "风")) != NULL)
++      if ((p = strstr(arg, "\xB7\xE7")) != NULL)
+         lvup = 1;
+       if (lv % 4 != lvup ||
+           CHAR_getInt(toindex, CHAR_LIMITLEVEL) - lv >= 1) { //
+@@ -1014,7 +1013,7 @@
+   }
+   if (!consume) return;
+   // A successful use on the owner expands once, before the single deduction.
+-  if (ITEM_teamMeat(item_index)) {
++  if (ITEM_teamRecovery(item_index)) {
+     int grouped = CHAR_getWorkInt(char_index, CHAR_WORKPARTYMODE) != CHAR_PARTY_NONE;
+     for (int i = -1; i < (grouped ? CHAR_PARTYMAX : 0); ++i) {
+       int member = i < 0 ? char_index : CHAR_getPartyIndex(char_index, i);
+@@ -1077,11 +1076,11 @@
+   battlemode = CHAR_getWorkInt(char_index, CHAR_WORKBATTLEMODE);
+   if (battlemode == BATTLE_CHARMODE_INIT) {
+   } else if (battlemode) {
+-    if (ITEM_teamMeat(item))
++    if (ITEM_teamRecovery(item))
+       toindex = CHAR_getWorkInt(char_index, CHAR_WORKBATTLESIDE) == 0 ? 20 : 21;
+     ITEM_useRecovery_Battle(char_index, toindex, haveitem_index);
+   } else {
+-    if (ITEM_teamMeat(item)) toindex = char_index;
++    if (ITEM_teamRecovery(item)) toindex = char_index;
+     ITEM_useRecovery_Field(char_index, toindex, haveitem_index, TRUE);
+   }
+ }
+@@ -3187,28 +3186,8 @@
+ 
+ #ifdef _ITEM_REFRESH // vincent 解除异常状态道具
+ void ITEM_Refresh(int char_index, int toindex, int haveitem_index) {
+-  int battlemode, item_index;
+-  print("\nvincent--ITEM_Refresh");
+-  // 检查玩家是否有效
+-  if (CHAR_CHECKINDEX(char_index) == FALSE) {
+-    print("\nvincent--(char_index) == FALSE");
+-    return; // 失败
+-  }
+-  item_index = CHAR_getItemIndex(char_index, haveitem_index);
+-
+-  battlemode = CHAR_getWorkInt(char_index, CHAR_WORKBATTLEMODE);
+-  if (battlemode) {
+-    print("\nvincent--enter ITEM_useAddexp_Effect");
+-    print("\nvincent-->char_index:%d,toindex:%d", char_index, toindex);
+-    ITEM_useRefresh_Effect(char_index, toindex, haveitem_index);
+-  } else
+-    CHAR_talkToCli(char_index, -1, "什麽也没发生。", CHAR_COLORWHITE);
+-
+-  /* 平乓仿弁正□及赭    伉旦玄井日壅蛔 */
+-  CHAR_setItemIndex(char_index, haveitem_index, -1);
+-  CHAR_sendItemDataOne(char_index, haveitem_index); /* 历史注释或停用代码的原始编码已损坏，无法可靠恢复。 */
+-  /* 壅允 */
+-  ITEM_endExistItemsOne(item_index);
++  // Silence uses the standard battle status path, including one stack deduction.
++  ITEM_useStatusRecovery(char_index, toindex, haveitem_index);
+ }
+ #endif
+ // Terry 2001/12/21
+--- a/server/gmsv/battle/battle_item.c
++++ b/server/gmsv/battle/battle_item.c
+@@ -241,7 +241,7 @@
+     kind = BD_KIND_MP;
+   } else
+ #ifdef _ITEM_UNBECOMEPIG
+-      if ((p = strstr(arg, "解猪")) != NULL) {
++      if ((p = strstr(arg, "\xBD\xE2\xD6\xED")) != NULL) {
+     kind = BD_KIND_UNBECOMEPIG;
+     HealedEffect = 100608; // 特效编号
+   } else
+--- a/server/gmsv/char/market.inc
++++ b/server/gmsv/char/market.inc
+@@ -102,7 +102,7 @@
+   if (v == 24) return;
+   int batch = (int)(time(NULL) / 7200);
+   unsigned seed = marketRoll((unsigned)floor * 7919u + batch);
+-  int n = 2 + seed % 4, types[5] = {0,1,2,3,5};
++  int n = 5, types[5] = {0,1,2,3,5};
+   for (int i = 4; i > 1; i--) {
+     int j = 1 + marketRoll(seed+i) % i;
+     int tmp = types[i]; types[i] = types[j]; types[j] = tmp;

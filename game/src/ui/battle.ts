@@ -1,3 +1,4 @@
+import { petLabel } from './pet_label.ts';
 import { petElements } from './pet_elements.ts';
 // 战斗界面：双方单位（按原版编号分两排站位，血条框在头上）、指令石板、战斗记录、结算。
 // M6-3 换成方向 D：指令石板（PLAYER 26369 + 9 个钮、PET 25140）、选技能窗 26389、血条框 26014/26019/26020、120 秒倒计时石头数字，
@@ -208,6 +209,8 @@ export function catchPress(units: Map<number, BattleUnit>, owner: BattleUnit, te
 }
 
 // 主角和伙伴共用同一个决策函数，各自从 BT 计失败次数，不按发出的指令计数。
+function fullForCatch(s?: StatusStore) { return (s?.pets?.filter(Boolean).length ?? 0) >= 5; }
+
 export function planCatch(units: Map<number, BattleUnit>, owner: BattleUnit, team: CatchTeam, history: CatchHistory,
   report?: (message: string) => void) {
   if (history.caught || !autoCatch.on || owner.hp <= 0 || owner.flags & BC_FLG_DEAD) return;
@@ -578,7 +581,7 @@ export class BattleUI {
       [26362, '攻击', '攻击：点了再点一个敌人。', () => this.pickAttack()],
       [26368, '精灵', '精灵（咒术）：花气施法。', () => this.magicMenu()],
       [26379, '职业技能', '职业技能。', () => this.proSkillMenu()],
-      [26375, '捕捉', '捕捉：点一只敌人，试着抓来当宠物。', () => { if (this.phase === 'player') this.choose({ cmd: 'T', target: T.OTHER, kind: 'plain', label: '捕捉' }); }],
+      [26375, '捕捉', '捕捉：点一只敌人，试着抓来当宠物。', () => { if (this.phase !== 'player') return; if (fullForCatch(this.s)) return showBottomLine('宠物栏已满，请先腾出空位'); this.choose({ cmd: 'T', target: T.OTHER, kind: 'plain', label: '捕捉' }); }],
       [26364, '求救', '求救：叫附近的玩家来帮忙。', todo('求救')],
       [26366, '防御', '防御：这回合挨打少掉血。', () => this.commit('G')],
       [26377, '道具', '道具：用身上的药和道具。', () => this.itemMenu()],
@@ -1124,7 +1127,7 @@ export class BattleUI {
     step();
   }
 
-  private name(no: number) { return this.units.get(no)?.name ?? `#${no}`; }
+  private name(no: number) { const u = this.units.get(no); return u ? petLabel(u) : `#${no}`; }
 
   /** 宠物不听指挥（原版 oft.cpp ATT_NIX → 动作 90）：头上冒紫色“No!”（CG_ICON_NO 26509，set_damage_num(a0, 18, -64)：
    *  先往上弹、落回，再停 60 帧消失），同时照 pet_nix_tbl 左右扭头：右转 1 格停 13 帧、转回停 5 帧、左转 1 格停 13 帧、转回停 5 帧，来回两遍共 72 帧。
@@ -1307,7 +1310,7 @@ export class BattleUI {
   private unitInfo(u: BattleUnit) {
     if (u.no === this.myNo) return `${u.name} Lv:${u.level} HP:${u.hp}/${u.maxHp} MP:${this.mp}`;
     if ((u.no >= SIDE_OFFSET) === (this.myNo >= SIDE_OFFSET)) return `${u.name} Lv:${u.level} HP:${u.hp}/${u.maxHp}`;
-    return `${u.name}  Lv:${u.level}${u.flags & BC_NO_CAPTURE ? " · 不可捕捉" : ""}`;
+    return `${petLabel(u)}  Lv:${u.level}${u.flags & BC_NO_CAPTURE ? " · 不可捕捉" : ""}`;
   }
 
   private unitEl(u: BattleUnit): UnitEl {
@@ -1318,6 +1321,7 @@ export class BattleUI {
     const old = ue?.actor;
     const root = document.createElement('div');
     root.className = 'bunit';
+    root.classList.toggle('enemy', (u.no >= SIDE_OFFSET) !== (this.myNo >= SIDE_OFFSET));
     root.dataset.no = String(u.no);
     const body = document.createElement('img'); body.className = 'body'; body.draggable = false; body.alt = '';
     const hp = document.createElement('div'); hp.className = 'hp';
@@ -1493,7 +1497,21 @@ export class BattleUI {
         else if (stat) this.log(`${this.name(tgt)} ${stat} ${v >= 0 ? '上升' : '下降'}${v}%`);
         else {
           const mount = kind === '耐久力' && p[i + 5]?.startsWith('p') ? hex(p[i + 5].slice(1)) : 0;
-          const mp = sub === 2 && p[i + 6]?.startsWith('m') ? hex(p[i + 6].slice(1)) | 0 : 0;
+          const mpPart = p[i + 5]?.startsWith('p') ? p[i + 6] : p[i + 5];
+          const mp = sub === 2 && mpPart?.startsWith('m') ? hex(mpPart.slice(1)) | 0 : 0;
+          const delta = kind === '气力' ? (sub === 0 ? -Math.abs(v) : v) : mp;
+          const unit = this.units.get(tgt);
+          if (delta && unit) {
+            const own = tgt === this.myNo;
+            const meter = own ? { mp: this.mp, maxMp: this.status?.player.maxMp } : this.mpOf?.(unit);
+            if (meter?.maxMp) {
+              const next = Math.max(0, Math.min(meter.maxMp, (unit.castMp ?? meter.mp) + delta));
+              if (own) this.mp = next;
+              else unit.castMp = next;
+              const el = this.unitEls.get(tgt);
+              if (el) this.drawMeters(unit, el);
+            }
+          }
           const sign = sub === 0 || v < 0 ? '-' : '+';
           const changes = [];
           if (v || (!mount && !mp)) changes.push(`${kind} ${sign}${Math.abs(v)}`);
@@ -1761,7 +1779,7 @@ export class BattleUI {
     if (lp && lp.kind === 'magic') {
       const m = this.s.magics.find((x) => x && x.slot === lp.arg);
       if (m && this.actorMp >= m.mp && m.name === lp.label) return lp;
-    } else if (lp) return lp;
+    } else if (lp && (lp.cmd !== 'T' || !fullForCatch(this.s))) return lp;
     return { cmd: 'H', target: T.OTHER, kind: 'plain', label: '攻击' };
   }
 
@@ -1813,6 +1831,7 @@ export class BattleUI {
   private clickUnit(u: BattleUnit) {
     const p = this.pending;
     if (!p || this.phase === 'none') return;
+    if (p.cmd === 'T' && fullForCatch(this.s)) return showBottomLine('宠物栏已满，请先腾出空位');
     if (p.cmd === 'T' && (u.flags & BC_NO_CAPTURE)) {
       showBottomLine(`这只${u.name}不可捕捉`);
       return;
@@ -1838,7 +1857,7 @@ export class BattleUI {
     if (dead && !(p.kind === 'skill' && p.target === SKILL_DEATH)) return false;
     const self = p.cmd === 'W' ? this.myPetNo : this.actorNo;
     if (p.kind === 'item' && p.label === '神圣驱魔咒语') return this.isSardon(u);
-    if (p.cmd === 'T') return enemy && !(u.flags & BC_NO_CAPTURE);
+    if (p.cmd === 'T') return enemy && !fullForCatch(this.s) && !(u.flags & BC_NO_CAPTURE);
     if (p.target === T.MYSELF && p.kind !== 'plain') return u.no === self;
     if (p.target === T.ALLMYSIDE) return !enemy;
     if (p.target === T.ALLOTHERSIDE) return enemy;
@@ -1972,7 +1991,7 @@ export class BattleUI {
     this.s.pets.forEach((p, no) => {
       if (!p) return;
       const out = this.s.battlePet === no;
-      rows.push({ label: `${p.freeName || p.name} Lv${p.level} 血${p.hp}/${p.maxHp}${out ? '（在场）' : ''}`, disabled: out || p.hp <= 0, fn: () => this.commit(`S|${no}`) });
+      rows.push({ label: `${petLabel(p)} Lv${p.level} 血${p.hp}/${p.maxHp}${out ? '（在场）' : ''}`, disabled: out || p.hp <= 0, fn: () => this.commit(`S|${no}`) });
     });
     if (this.s.battlePet >= 0) rows.push({ label: '收回宠物', fn: () => this.commit('S|-1') });
     this.menu('换宠物', rows);
@@ -1992,7 +2011,7 @@ export class BattleUI {
       const pet = p!;
       const y = 38 + i * 87;
       const color = no === s.battlePet ? FONT_PAL[4] : pet.hp <= 0 ? FONT_PAL[6] : FONT_PAL[1];
-      const nm = k.txt(pet.freeName || pet.name, 16, y, 128, 'center', color);
+      const nm = k.txt(petLabel(pet), 16, y, 128, 'center', color);
       nm.classList.add('link'); nm.dataset.no = String(no);
       nm.onclick = () => { if (pet.hp > 0 && no !== s.battlePet) this.commit(`S|${no}`); else showBottomLine(pet.hp <= 0 ? '这只倒下了' : '已经在场上了'); };
       // 地水火风：有的属性按顺序最多画两个，大于 50 用大图标（中心 213/229, y+8）
@@ -2081,7 +2100,7 @@ export class BattleUI {
     const no = this.s.battlePet, pet = this.s.pets[no];
     const wm = meta(26130) ?? { ox: -136, oy: -174 };
     for (let i = 0; i < (pet?.maxSkill || 7) && i < 7; i++) { const m = meta(26131 + i); if (m) k.pic(26131 + i, -wm.ox + m.ox, -wm.oy + m.oy); }
-    if (pet) k.txt(pet.freeName || pet.name, 12, 32, 16 * 7, 'center');
+    if (pet) k.txt(petLabel(pet), 12, 32, 16 * 7, 'center');
     const info = document.createElement('div'); info.className = 'bw-info'; box.append(info);
     const show = (memo: string) => {
       info.replaceChildren();

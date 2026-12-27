@@ -14,10 +14,21 @@ interface Where { floor: number; x: number; y: number; who: string }
 interface Step { subquest?: string; text: string; useCrystal?: boolean; requires?: string; where?: Where; tip?: string; /** 练级点的短名 */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 interface QState { kind: Kind; step?: Step; reward?: string }
-interface Ctx { ownItems?: Pick<Ctx, 'has' | 'memo'>; petSpace?: boolean; gfx?: number; dragonGuard?: number; documentSpot?: Where; habitats?: number; trans?: number; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { holder?: string; name: string; shown: string; petId?: number; level: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string }
+interface Ctx { inParty?: boolean; partyLeader?: string; ownItems?: Pick<Ctx, 'has' | 'memo'>; petSpace?: boolean; gfx?: number; dragonGuard?: number; documentSpot?: Where; habitats?: number; trans?: number; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { holder?: string; name: string; shown: string; petId?: number; level: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string }
 interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 
 const at = (floor: number, x: number, y: number, who: string): Where => ({ floor, x, y, who });
+
+// 吉鲁岛西北角 300(159,116) 被山脉隔开：从东侧走北吉鲁通路 300(398,183) 进 30201，需一路下到地底 3 层 30203，
+// 走另一出口 (50,65) 经 30204 → 30205(10,4) 出 300(272,134)；在 30201~30203（及南侧 65 级洞窟 30301~30305）若目标仍写 300 会被最短路在一层折返。
+function giiruNorthWest(c: Ctx, who: string): Where {
+  if (c.floor === 30201) return at(30202, 45, 19, '北吉鲁通路地下 2 层');
+  if (c.floor === 30202) return at(30203, 55, 40, '北吉鲁通路地下 3 层');
+  if (c.floor === 30203) return at(30204, 7, 42, '北吉鲁通路（地底 3 层另一出口）');
+  if (c.floor === 30204) return at(30205, 10, 4, '北吉鲁通路西出口');
+  if (c.floor >= 30301 && c.floor <= 30305) return at(30307, 10, 6, '吉鲁岛洞窟北出口');
+  return at(300, 159, 116, who);
+}
 
 // dodopupk1-8 初始在 (120,117)，真守卫可与其余七只换位。
 const dragonGuards = [[120,117], [111,117], [92,115], [87,109], [80,92], [80,85], [78,72], [78,60]];
@@ -251,12 +262,54 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
       return { kind: 'todo', step: { text: '吉诺要考你五道题', where: at(31701, 29, 44, '吉诺'), tip: '山寨入口 300(343,191)' } };
     },
   },
-  // 出处：giiru/event/sink/sink03（巴那姆湖的老人 300(407,298) 关键词装水）、sink044*（多洛加，深红洞窟 1/4/5/8 楼）、sink06（火的使者 30016 随机给装备）；空壶在 30504(10,11) 看守者处买。没有事件号，能反复做
+  // 出处：giiru/event/sink/sink03（巴那姆湖的老人 300(407,298) 关键词装水）、giiru/banam.arg（带路人 300(394,340)，一次只带一人不能组队）、sink044*（多洛加，深红洞窟 1/4/5/8 楼）、sink06（火的使者 30016 随机给装备）；空壶在 30504(10,11) 看守者处买。没有事件号，能反复做
   {
     id: 'ljpot', title: '【吉鲁岛】巴那姆的水壶（能反复做）', level: 70,
     state: (c) => {
       if (c.level < 65) return { kind: 'locked', step: { text: '65 级才能进深红的洞窟' } };
-      if (c.has('巴那姆的水壶')) return { kind: 'doing', step: { text: '装水 → 给多洛加喝 → 交火的使者', where: at(300, 407, 298, '巴那姆湖的老人'), tip: '多洛加在深红洞窟 1、4、5、8 楼（喝完会换地方）；喝过的壶交 9 楼火的使者 30016(29,36) 随机换装备' } };
+      const inBanamCave = c.floor === 30501 || c.floor === 30502 || (c.floor >= 30505 && c.floor <= 30511);
+      if (c.has('巴那姆的水壶')) {
+        // 2708 与装水后的 2709～2718 同名，喝空后也有水量标记。
+        if (c.memo('巴那姆的水壶').some(m => /现在的水量|装有巴那姆湖水/.test(m))) {
+          return { kind: 'doing', step: { text: '带装过水的壶进深红洞窟，找多洛加后交火的使者', where: at(30016, 29, 36, '火的使者'), tip: '从吉鲁岛 (383,299) 入洞，地下 1 楼走 (33,35)，2 楼找 (45,41) 守人。多洛加在深红 1、4、5、8 楼，给他喝过再到 9 楼交壶。' } };
+        }
+        if (c.floor >= 30001 && c.floor <= 30016) {
+          return { kind: 'doing', step: { text: '给多洛加喝水 → 交 9 楼火的使者', where: at(30016, 29, 36, '火的使者'), tip: '多洛加在深红洞窟 1、4、5、8 楼（喝完会换地方）；喝过的壶交 9 楼火的使者 30016(29,36) 随机换装备' } };
+        }
+        if (c.floor === 30504 || c.floor === 30503) {
+          return {
+            kind: 'doing',
+            step: {
+              text: c.floor === 30504 ? '走 (22,19) 出看守者房间（不要下楼），再找带路人去老人处装水' : '先上楼回看守者房间出洞（不要进深红 8 楼），再找带路人去老人处装水',
+              where: at(30504, 22, 19, '看守者房间出口'),
+              tip: ((c.inParty ?? c.companion?.joined) ? '出洞后先解散队伍（带路人一次只带一人），' : '') + '走 30504(22,19) 出到吉鲁岛 (388,337)，找旁边 (394,340) 巴那姆湖带路人去老人处装水，不要走 (22,5) 下楼',
+            },
+          };
+        }
+        if (inBanamCave) {
+          return {
+            kind: 'doing',
+            step: {
+              text: '先往回上楼出洞（不要下楼），再找巴那姆湖带路人去老人处装水',
+              where: at(300, 394, 340, '巴那姆湖带路人'),
+              tip: ((c.inParty ?? c.companion?.joined) ? '出洞后先解散队伍（带路人一次只带一人），' : '') + '经 30502(31,30) → 30501(15,2) 出吉鲁岛 (383,299)，找 (394,340) 带路人去老人 (407,298) 装水',
+            },
+          };
+        }
+        if (c.floor === 300 && c.x >= 403 && c.x <= 413 && c.y >= 293 && c.y <= 306) {
+          return { kind: 'doing', step: { text: '对老人说「很多 / 一半 / 一点点」装水 → 给多洛加喝 → 交火的使者', where: at(300, 407, 298, '巴那姆湖的老人'), tip: '装水后进深红洞窟 1、4、5、8 楼找多洛加（喝完会换地方）；喝过的壶交 9 楼火的使者 30016(29,36) 随机换装备' } };
+        }
+        if (c.floor === 300 && c.partyLeader === '巴那姆湖带路人') {
+          return { kind: 'doing', step: { text: '对带路人说「出发」，到站后找老人装水', tip: '到站后在 (407,298) 找老人，说「很多」「一半」或「一点点」。' } };
+        }
+        if (c.inParty ?? c.companion?.joined) {
+          return { kind: 'doing', step: { text: '先解散队伍，再找巴那姆湖带路人去老人处装水', where: at(300, 394, 340, '巴那姆湖带路人'), tip: '带路人一次只带一人，组队无法乘坐；解散后面向带路人点「组队」，说「出发」，到站后找 (407,298) 老人处说「很多 / 一半 / 一点点」装水，之后再组队进深红洞窟 1、4、5、8 楼找多洛加，交 9 楼火的使者 30016(29,36)' } };
+        }
+        return { kind: 'doing', step: { text: '加入巴那姆湖带路人的队伍，说「出发」过湖装水', where: at(300, 394, 340, '巴那姆湖带路人'), tip: '带路人一次只带一人，面向带路人点「组队」，说「出发」，到站后找 (407,298) 老人处说「很多 / 一半 / 一点点」装水；多洛加在深红洞窟 1、4、5、8 楼（喝完会换地方）；喝过的壶交 9 楼火的使者 30016(29,36) 随机换装备' } };
+      }
+      if (inBanamCave) {
+        return { kind: 'todo', step: { text: '先上楼出洞（不要下楼），从吉鲁岛 (388,337) 进看守者房间买水壶', where: at(300, 388, 337, '巴那姆湖看守者房间入口'), tip: potHint } };
+      }
       return { kind: 'todo', step: { text: '买一个巴那姆的水壶', where: at(30504, 10, 11, '巴那姆湖的看守者'), tip: potHint } };
     },
   },
@@ -305,7 +358,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
       if (((c.habitats ?? 0) & (1 << 1)) || c.has('宠物忠诚肉片')) return { kind: 'done', reward: '宠物忠诚肉片' };
       if (c.level < 30 || !c.end(4)) return { kind: 'locked', step: { text: '30 级、做完成人仪式' } };
       if (c.pets.some((p) => p.name === '巨大玛恩摩')) return { kind: 'doing', step: { text: '把巨大玛恩摩交给盖洛比', where: gai } };
-      if (c.has('富商的货物')) return { kind: 'doing', step: { text: '吉鲁岛(159,116)抓巨大玛恩摩', where: at(300, 159, 116, '吉鲁岛西北部（159,116）'), tip: '由东侧走北吉鲁通路（398,183）。队长带富商的货物，在目标附近反复遇敌。巨大玛恩摩较少见，60 级，人物至少 55 级才能抓。', place: '吉鲁岛西北部' } };
+      if (c.has('富商的货物')) return { kind: 'doing', step: { text: '吉鲁岛(159,116)抓巨大玛恩摩', where: giiruNorthWest(c, '吉鲁岛西北部（159,116）'), tip: '由东侧走北吉鲁通路 300(398,183)，下到地底 3 层走另一出口 (50,65) 经西侧出 300(272,134)。队长带富商的货物，在目标附近反复遇敌。巨大玛恩摩较少见，60 级，人物至少 55 级才能抓。', place: '吉鲁岛西北部' } };
       return { kind: 'todo', step: { text: '盖洛比的货运队缺运货恐龙', where: gai } };
     },
   },
@@ -359,13 +412,16 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
       const orbs: [string, Where][] = [
         ['地的宝珠', at(100, 633, 376, '萨伊那斯野外')],
         ['水的宝珠', at(200, 170, 617, '加鲁卡野外')],
-        ['火的宝珠', at(300, 159, 116, '吉鲁岛西北角')],
+        ['火的宝珠', giiruNorthWest(c, '吉鲁岛西北角')],
         ['风的宝玉', at(400, 75, 112, '沙姆岛南半边')],
       ];
       const miss = orbs.filter(([n]) => !c.has(n));
       if (!miss.length) return { kind: 'doing', step: { text: '四颗宝珠交给学者', where: sage } };
       const [name, w] = miss[0];
-      return { kind: 'doing', step: { text: `打${name}（还差 ${miss.length} 颗）`, where: w, tip: '带着结晶石这一带才出宝珠怪，90 级', place: w.who } };
+      const tip = name === '火的宝珠'
+        ? '带着结晶石这一带才出宝珠怪，90 级；由东侧走北吉鲁通路 300(398,183)，下到地底 3 层走另一出口 (50,65) 经西侧出 300(272,134)'
+        : '带着结晶石这一带才出宝珠怪，90 级';
+      return { kind: 'doing', step: { text: `打${name}（还差 ${miss.length} 颗）`, where: w, tip, place: name === '火的宝珠' ? '吉鲁岛西北角' : w.who } };
     },
   },
   // 出处：quiz/uketuke（玛丽娜丝道场柜台 2020(18,13) 卖入场卷 A/B）、uketuke2（卡鲁它那 4020，70 级以上卖 C）、
@@ -399,7 +455,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
     id: 'lb63', title: '【波拉岛】救孙女·红暴巴朵兰恩（63 号）', level: 105,
     state: (c) => {
       if (c.end(63)) {
-        return { kind: 'done', reward: '巴朵兰恩（可提前领，新领需一转出战和骑乘）；龙王再给 2 个龙王的守护（埋炎之圣石用）' };
+        return { kind: 'done', reward: '巴朵兰恩（可提前领，新领需一转出战，骑乘需至少一转且达到80级）；龙王再给 2 个龙王的守护（埋炎之圣石用）' };
       }
       if (!c.now(63) && c.level < 80) return { kind: 'locked', step: { text: '80 级带不可思议的贝壳去波拉岛，找避难洞窟的老爷爷' } };
       const shell = shellNeed(c); if (shell) return { ...shell, kind: c.now(63) ? 'doing' : 'todo' };
@@ -599,7 +655,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
       }
       if (c.has('克斯林首饰')) return { kind: 'doing', step: { text: '晚上找夕姬拿洛林的信', where: ji } };
       if (c.floor === 8027) return { kind: 'doing', step: { text: '白星女戒给洛林换首饰', where: at(8027, 10, 7, '洛林') } };
-      return { kind: 'doing', step: { text: '带白星女戒去泪之海海底传送点', where: at(817, 189, 513, '海底传送点'), tip: '先找老渔民 200(100,1018) 拿鱼鳃草；下海入口 200(100~104,1021)；往南有 130~200 级怪区' } };
+      return { kind: 'doing', step: { text: '带白星女戒去泪之海海底传送点', where: at(817, 189, 513, '海底传送点'), tip: '先找老渔民 200(100,1018) 拿鱼鳃草，吃下后可呼吸 1 小时，缺氧每分钟扣血；下海入口 200(100~104,1021)；往南有 130~200 级怪区' } };
     },
   },
   // 来源：heroic/（萨伊那斯 100(396,186) 进；heroic1 设 Now 151，库克 heroic20 End 151，福恩奇邑 heroic40 清 151 设 Now 152，斯洛伐特 heroic60 End 152）

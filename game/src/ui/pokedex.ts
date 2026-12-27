@@ -1,3 +1,4 @@
+import { petLabel } from './pet_label.ts';
 // 宠物图鉴石框窗（12-11 老板方案：底部「相簿」直接改成宠物图鉴）。
 // 功能：
 //   - 分类页签（全部 / 地水火风 / 可骑 / 野外可抓 / 特殊宠（老板个人设置，开关关着就没有）/ 已获取）+ 名字搜索；
@@ -122,10 +123,15 @@ function matchesAttr(attr: [number, number, number, number], idx: number): boole
   return v >= 50 || v === max;
 }
 
+// 融合蛋使用亲本成长点和技能，不能按普通宠模板计算均评。
+function fusionOnly(p: PokedexPet) {
+  return !p.zones.length && !!p.how?.length && p.how.every(h => h.source === '宠物融合');
+}
+
 /** 每级平均成长和总评（复用 petgrowth.ts refGrowth 与总评公式 攻 + 防 + 敏，血量单列） */
 let growthScores: number[] | undefined;
 function growthSummary(p: PokedexPet): { avg: number[]; score: number } | null {
-  if (!p.init || !p.base.some((x) => x > 0)) return null;
+  if (fusionOnly(p) || !p.init || !p.base.some((x) => x > 0)) return null;
   const b: PetBase = { no: p.no, name: p.name, gfx: p.gfx, init: p.init, lvup: p.lvup, base: p.base, rank: p.rank };
   const ref = refGrowth(b, p.rank);
   const avg = ref.avg;
@@ -454,7 +460,7 @@ export class PokedexWindow {
   private filtered(): PokedexPet[] {
     const q = dexAliases.get(this.query) ?? this.query;
     const out = POKEDEX_PETS.filter((p) => {
-      if (q && !p.name.toLowerCase().includes(q) && !String(p.no).includes(q)) return false;
+      if (q && !petLabel(p).toLowerCase().includes(q) && !String(p.no).includes(q)) return false;
       switch (this.tab) {
         case 'earth': return matchesAttr(p.attr, 0);
         case 'water': return matchesAttr(p.attr, 1);
@@ -603,7 +609,7 @@ export class PokedexWindow {
     for (const p of [...added, ...current.missing.filter(p => !added.has(p))]) {
       const routes = current.open.filter(r => r.pet === p);
       const row = el('div', 'px-sec');
-      row.append(el('b', 'px-sec-t', p.name + '　#' + p.no + (added.has(p) ? ' · 本转新增' : '')));
+      row.append(el('b', 'px-sec-t', petLabel(p) + '　#' + p.no + (added.has(p) ? ' · 本转新增' : '')));
       if (current === t) {
         row.append(el('div', 'px-grow', [...new Set(routes.map(r => r.source))].join('、')));
       } else if (!pointsPool) {
@@ -619,7 +625,7 @@ export class PokedexWindow {
       for (const turn of [...new Set(current.later.map(r => r.trans))].sort((a,b) => a-b)) {
         const pets = [...new Set(current.later.filter(r => r.trans === turn).map(r => r.pet))];
         const names = pets.filter(p => current !== t || !current.later.some(r => r.pet === p && r.trans < turn))
-          .map(p => p.name + (this.isLit(p) ? '✓' : ''));
+          .map(p => petLabel(p) + (this.isLit(p) ? '✓' : ''));
         if (names.length) detail.append(el('div', 'px-grow', (isFinite(turn) ? turn + '转' : '依出生村') + ' · ' + names.join('、')));
       }
     }
@@ -768,7 +774,7 @@ export class PokedexWindow {
       this.observeIcon(img, p.gfx);
       thumbWrap.appendChild(img);
 
-      const nm = el('span', 'px-nm', p.name);
+      const nm = el('span', 'px-nm', petLabel(p));
       const badges = el('span', 'px-mini');
       const ai = mainAttrIndex(p.attr);
       if (known && ai >= 0) {
@@ -782,7 +788,7 @@ export class PokedexWindow {
       favBtn.type = 'button';
       favBtn.title = fav ? '取消收藏' : '收藏';
       favBtn.setAttribute('aria-pressed', String(fav));
-      favBtn.setAttribute('aria-label', (fav ? '取消收藏 ' : '收藏 ') + p.name);
+      favBtn.setAttribute('aria-label', (fav ? '取消收藏 ' : '收藏 ') + petLabel(p));
       favBtn.onclick = (e) => {
         e.stopPropagation();
         this.toggleFavorite(p);
@@ -865,7 +871,7 @@ export class PokedexWindow {
     if (p.minTrans && this.getTrans() < p.minTrans)
       return el('span', 'px-tag catch-locked', `需${'零一二三四五六'[p.minTrans] ?? p.minTrans}转才能捕捉`);
     if (p.deployTrans && this.getTrans() < p.deployTrans)
-      return el('span', 'px-tag catch-locked', '新宠一转可出战、骑乘');
+      return el('span', 'px-tag catch-locked', '新宠一转可出战');
     if (!known) return null;
     const diff = catchDifficulty(p.get);
     const dTag = el('span', 'px-tag diff-' + diff.cls, `捕捉${diff.label}`);
@@ -885,7 +891,7 @@ export class PokedexWindow {
     this.releaseIcons(this.detailEl);
     const big = el('span', 'px-big' + (known ? '' : ' silhouette'));
     big.setAttribute('role', 'img');
-    big.setAttribute('aria-label', p.name);
+    big.setAttribute('aria-label', petLabel(p));
     this.observeIcon(big, p.gfx);
     const i = POKEDEX_PETS.indexOf(p);
     const words = this.circuit?.dexSeen;
@@ -901,7 +907,7 @@ export class PokedexWindow {
     favDetail.type = 'button';
     favDetail.setAttribute('aria-pressed', String(fav));
     favDetail.onclick = () => this.toggleFavorite(p);
-    nameRow.append(el('b', '', p.name), el('span', 'px-no', `#${p.no}`), favDetail);
+    nameRow.append(el('b', '', petLabel(p)), el('span', 'px-no', `本服 #${p.no}`), favDetail);
 
     if (!known) {
       info.append(nameRow);
@@ -948,9 +954,12 @@ export class PokedexWindow {
       const f = (n: number) => n.toFixed(2);
       growthScores ??= POKEDEX_PETS.flatMap(pet => growthSummary(pet)?.score ?? []);
       const gHead = el('div', 'px-sec-t', `成长参考（${growthTier(gs.score, growthScores)} 级 · 均评 ${f(gs.score)}）`);
-      gHead.title = '原版为了平衡宠物，基础属性越高，升级时给予的成长系数越低。\n评级按全图鉴每级平均攻、防、敏成长之和排名，血量单列。';
+      gHead.title = '原版为了平衡宠物，基础属性越高，升级时给予的成长系数越低。\n评级只比较固定模板宠的每级平均攻、防、敏成长之和，血量单列。';
       const gRow = el('div', 'px-grow', `每级均长：血 ${f(gs.avg[0])}　攻 ${f(gs.avg[1])}　防 ${f(gs.avg[2])}　敏 ${f(gs.avg[3])}`);
       grow.append(gHead, gRow);
+    } else if (fusionOnly(p)) {
+      grow.append(el('div', 'px-sec-t', '融合成长与技能'),
+        el('div', 'px-muted', '成长受亲本、喂养和孵化时人物转数影响。技能从主宠和第一只副宠继承，部分技能不能继承。'));
     } else {
       grow.append(el('div', 'px-sec-t', '成长参考'), el('div', 'px-muted', '暂无模板成长数据'));
     }

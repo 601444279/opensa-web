@@ -504,3 +504,25 @@ test('买巴那姆水壶从地下二楼原路回吉鲁岛，不走深红守门�
   w.map = { floor: 30501 };
   assert.deepEqual(w.goalDoors(), { next: 300, tiles: [[3,4]] });
 });
+
+test('火宝珠与巨大玛恩摩目标在吉鲁西北，进入北吉鲁后连续走西口', () => {
+  const w = new World();
+  const warps = [[300,398,183,30201,42,25],[30201,11,2,30202,45,19],[30202,11,2,30203,55,40],[30203,50,65,30204,7,42],[30204,13,6,30205,39,9],[30205,10,4,300,272,134]];
+  w.floors = { names: {}, warps: [[30201,42,25,300,398,183], ...warps] };
+  w.goal = {floor:300,x:159,y:116};
+  for (const e of warps) {
+    w.map = {floor:e[0]};
+    assert.deepEqual(w.giiruWestExit(e[0],w.goal,new Set([`${e[1]},${e[2]}`,'42,25'])),e);
+    if (e[0] !== 300) assert.equal(w.goalDoors().next,e[3]);
+  }
+  assert.equal(w.giiruWestExit(300,w.goal,new Set(['272,134'])),undefined);
+  assert.equal(w.giiruWestExit(30201,{...w.goal,x:398}),undefined);
+});
+
+test('从地下洞窟带水去深红时，选下楼梯和守人，买壶则选回程', () => {
+  const w = new World();
+  w.floors = {names:{},warps:[[30501,15,2,300,383,299],[30501,33,35,30502,31,30],[30502,31,30,30501,33,35],[30502,45,41,30001,29,14,3,1]]};
+  assert.equal(w.fireExit(30501,30016)[3],30502);
+  assert.equal(w.fireExit(30502,30016)[3],30001);
+  assert.equal(w.fireExit(30502,30504)[3],30501);
+});

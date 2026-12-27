@@ -1,3 +1,4 @@
+import { legacyPetName, petLabel } from './pet_label.ts';
 // 自动捉宠（12-11 老板方案；原版没有，私服常见的功能）：
 //   1. 开关和定向抓列表都存在本机，按账号/端口前缀区分（store.ts skey）。
 //   2. 12-17 老板简化成两样（原来「只捉一级 / 只捉新宠 / 点亮就放」三个开关太绕）：
@@ -147,6 +148,8 @@ const dexTries = new Set<string>();
 /** 图鉴里有没有这只（main.ts 接到 PokedexWindow.hasKey）；你和伙伴身上出现过的都算有 */
 let caughtCheck: (name: string, gfx: number) => boolean = () => false;
 const targets = new Set<string>();
+// 本次点亮图鉴期间，明确取消的目标不能马上又被图鉴策略选中。
+const skipped = new Set<string>();
 const listeners: (() => void)[] = [];
 
 try { on = localStorage.getItem(skey(KEY_ON)) === '1'; } catch { /* 无痕模式 */ }
@@ -170,7 +173,7 @@ function saveTargets() {
   notify();
 }
 
-export const targetKey = (name: string, gfx: number) => `${name}|${gfx}`;
+export const targetKey = (name: string, gfx: number) => `${legacyPetName(name, gfx)}|${gfx}`;
 
 export const autoCatch = {
   getTrans: () => 0 as number,
@@ -182,7 +185,7 @@ export const autoCatch = {
     notify();
   },
   get dex() { return dex; },
-  setDex(v: boolean) { dex = v; try { localStorage.setItem(skey(KEY_NEW), v ? '1' : '0'); } catch { /* 无痕模式 */ } notify(); },
+  setDex(v: boolean) { if (!v) skipped.clear(); dex = v; try { localStorage.setItem(skey(KEY_NEW), v ? '1' : '0'); } catch { /* 无痕模式 */ } notify(); },
   setCaughtCheck(f: (name: string, gfx: number) => boolean) { caughtCheck = f; },
   /** 勾了的这只是「培养」（只抓 1 级）还是「任务」（随便几级） */
   isTrain(name: string, gfx: number) { return train.has(targetKey(name, gfx)); },
@@ -213,7 +216,7 @@ export const autoCatch = {
     if (!pet || (pet.minTrans ?? 0) > this.getTrans()) return false;
     const k = targetKey(name, gfx);
     if (targets.has(k)) return !train.has(k) || level === 1;
-    return dex && !caughtCheck(name, gfx);
+    return dex && !skipped.has(k) && !caughtCheck(name, gfx);
   },
   get targetCount() { return targets.size; },
   hasAnyTarget() { return targets.size > 0; },
@@ -223,6 +226,7 @@ export const autoCatch = {
   toggleTarget(name: string, gfx: number, floor?: number) {
     const k = targetKey(name, gfx);
     if (!targets.has(k)) return this.addTarget(name, gfx, floor);
+    if (dex) skipped.add(k);
     targets.delete(k);
     saveTargets();
   },
@@ -230,13 +234,15 @@ export const autoCatch = {
   addTarget(name: string, gfx: number, floor?: number) {
     const k = targetKey(name, gfx);
     if (!targets.has(k)) {
+      skipped.delete(k);
       targets.add(k);
       if (!QUEST_PETS.has(name)) train.add(k);
       saveTargets();
     }
   },
-  clearTargets() {
+  clearTargets(cancel = false) {
     if (!targets.size) return;
+    if (dex && cancel) for (const k of targets) skipped.add(k);
     targets.clear();
     saveTargets();
   },
@@ -267,6 +273,7 @@ export class AutoCatchWindow {
   readonly box = document.createElement('div');
   private body = document.createElement('div');
   private deps: AutoCatchWindowDeps;
+  private renderedFloor?: number;
 
   constructor(host: HTMLElement, deps: AutoCatchWindowDeps) {
     this.deps = deps;
@@ -286,7 +293,7 @@ export class AutoCatchWindow {
   onOpenChange: (open: boolean) => void = () => {};
   get isOpen() { return !this.box.hidden; }
   open() { claimSlot('right', this.box, () => this.close()); this.box.hidden = false; this.render(); this.onOpenChange(true); }
-  close() { if (this.box.hidden) return; this.box.hidden = true; showBottomLine(''); this.onOpenChange(false); }
+  close() { if (this.box.hidden) return; this.box.hidden = true; this.renderedFloor = undefined; showBottomLine(''); this.onOpenChange(false); }
   toggle() { if (this.isOpen) this.close(); else this.open(); }
 
   render() {
@@ -323,7 +330,7 @@ export class AutoCatchWindow {
         cb.onchange = () => autoCatch.toggleTarget(e.name, e.gfx, floor);
         const nm = document.createElement('span');
         nm.className = 'ac-name';
-        nm.textContent = e.name;
+        nm.textContent = petLabel(e);
         const lv = document.createElement('span');
         lv.className = 'ac-lv';
         lv.textContent = locked ? `需${turn}转` : e.lvMin === e.lvMax ? `Lv${e.lvMin}` : `Lv${e.lvMin}~${e.lvMax}`;
@@ -350,7 +357,7 @@ export class AutoCatchWindow {
       clr.type = 'button';
       clr.className = 'sk-opt noskin';
       clr.textContent = '全不选';
-      clr.onclick = () => autoCatch.clearTargets();
+      clr.onclick = () => autoCatch.clearTargets(true);
       clr.onpointerenter = () => showBottomLine('清空所有勾选。');
       clr.onpointerleave = () => showBottomLine('');
       foot.appendChild(clr);
@@ -362,6 +369,10 @@ export class AutoCatchWindow {
     close.onclick = () => this.close();
     foot.appendChild(close);
 
+    const scrollTop = this.renderedFloor === floor
+      ? this.body.querySelector('.ac-list')?.scrollTop ?? 0 : 0;
     this.body.replaceChildren(head, hint, listEl, foot);
+    this.renderedFloor = floor;
+    listEl.scrollTop = scrollTop;
   }
 }

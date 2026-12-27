@@ -1,0 +1,22 @@
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -491,8 +491,8 @@
+     return;
+   }
+   cutrate = atoi(buf);
+-  if (cutrate < 0)
+-    cutrate = 0;
++  if (cutrate < -100)
++    cutrate = -100;
+   ret = getStringFromIndexWithDelim(ITEM_getChar(item_index, ITEM_ARGUMENT),
+                                     "|", 2, buf, sizeof(buf));
+   if (ret != TRUE) {
+@@ -3692,6 +3692,8 @@
+       break;
+     }
+   }
++  if (i == (int)(sizeof(NewRides) / sizeof(NewRides[0])))
++    CHAR_talkToCli(char_index, -1, "当前骑乘表没有对应的骑宠，学习书已保留。", CHAR_COLORYELLOW);
+ }
+ #endif
+ 
