@@ -12,6 +12,7 @@ import './ui/mobile.css';  // 手机触屏（12-17）
 import { loadSkin, showBottomLine } from './ui/skin.ts';
 import { Hud } from './ui/hud.ts';
 import { SystemWindow } from './ui/windows.ts';
+import { AssetCompareWindow } from './ui/asset_compare.ts';
 import { PokedexWindow } from './ui/pokedex.ts';
 import { MailWindow } from './ui/mail.ts';
 import { FamilyUI } from './ui/family.ts';
@@ -167,6 +168,7 @@ function checkDexFree() {
 let pokedexWin: PokedexWindow | null = null;
 let openAiWin = () => {};
 let sysWin: SystemWindow | null = null;
+let compareWin: AssetCompareWindow | null = null;
 let lastWindowAt = 0;
 /** 刚点过的 NPC（用于把接下来几秒内它通过聊天发来的说话也放进石框对话框） */
 let lastTalkNpc: { name: string; at: number } | null = null;
@@ -660,7 +662,10 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   ];
   sound.onChange = () => { hudBar?.setMuted(sound.settings.muted); if (sysWin?.isOpen) sysWin.render(); };
   // 常驻界面（M6-1）：左上、右上按钮石板，底部菜单；新窗口：系统设定、名片/邮件、相簿
+  compareWin?.dispose();
+  compareWin = new AssetCompareWindow(document.body);
   sysWin = new SystemWindow(document.body, {
+    openCompare: () => compareWin?.open(),
     expRate: { get: () => expRate, set: rate => session.talk(`@xprate ${rate}`) },
     hd: toggleHd, hdLabel: () => (world.hd ? '高清' : '原图'),
     sound: {
@@ -915,6 +920,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     { name: '地图', isOpen: () => miniMap.winOpen, esc: () => miniMap.closeWin() },
     { name: '邮件', isOpen: () => mw.isOpen, esc: () => mw.close() },
     { name: '宠物图鉴', isOpen: () => pxWin.isOpen, esc: () => pxWin.escape() },
+    { name: '图形对比', isOpen: () => !!compareWin?.isOpen, esc: () => compareWin?.close() },
     { name: '系统', isOpen: () => !!sysWin?.isOpen, esc: () => sysWin?.escape() },
     { name: '战斗结算', isOpen: () => battle.resultOpen, esc: () => battle.hideResult() },
   );

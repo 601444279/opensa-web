@@ -38,6 +38,8 @@ export class SkWindow {
 }
 
 export interface SystemActions {
+  /** 素材原版与高清对比（不改变当前游戏画质）。 */
+  openCompare: () => void;
   hd: () => void; hdLabel: () => string;
   /** 原地登出：回到开头画面 */
   logout: () => void;
@@ -109,6 +111,7 @@ export class SystemWindow extends SkWindow {
         opt('字体大小', go('font')),
         opt('快捷键', go('keys')),
         opt('经验倍率', go('exp')),
+        opt('图形对比', () => this.a.openCompare()),
         // 12-11 老板：自动战斗设定、画质、战斗速度不放这里（自动战斗设定、战斗速度在右上「動作」面板；画质在状况栏的钮上）
         opt('关　闭', () => this.close(), 'aqua'),   // 原版最下面一行青色字“关闭”，不是图钮
       );
