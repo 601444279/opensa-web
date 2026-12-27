@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<body><output id="result">正在检查原版界面</output>
+<script type="module">
+import '/src/ui/skin.css';
+import '/src/ui/travel.css';
+import { loadSkin } from '/src/ui/skin.ts';
+import { Hud } from '/src/ui/hud.ts';
+
+const result = document.querySelector('#result');
+try {
+  const home = new DOMParser().parseFromString(await (await fetch('/index.html')).text(), 'text/html');
+  document.head.append(...home.querySelectorAll('style'));
+  document.body.append(home.querySelector('#login'));
+  await loadSkin();
+  const hud = new Hud(document.body, new Proxy({}, { get: () => () => {} }));
+  hud.show();
+  await new Promise(requestAnimationFrame);
+  const check = (ok, label) => { if (!ok) throw new Error(label); };
+  const slice = selector => getComputedStyle(document.querySelector(selector)).borderImageSlice;
+  check(slice('#loginForm') === '12 fill', '登录框切片');
+  check(slice('#loginForm button') === '4 6 fill', '登入按钮切片');
+  const buttons = document.querySelectorAll('#hudLayer .hud-name[data-original-label], #hudLayer .task-plank');
+  check(buttons.length === 11, '快捷按钮和任务木牌数量');
+  for (const button of buttons) {
+    const text = button.classList.contains('task-plank') ? '任务' : button.dataset.originalLabel;
+    check(getComputedStyle(button, '::after').content === JSON.stringify(text), text);
+  }
+  result.textContent = 'PASS';
+} catch (err) {
+  result.textContent = 'FAIL ' + err.message;
+  throw err;
+}
+</script></body></html>
