@@ -62,6 +62,7 @@ export class SpritePreview {
   private spr: SprData | null = null;
   private frames = new Map<number, HTMLImageElement>();
   private warmDir = -1;
+  private warmAction = -1;
   private gfx = 0;
   private start = performance.now();
   private raf = 0;
@@ -88,16 +89,16 @@ export class SpritePreview {
     this.warmDir = -1;
     this.warm();
   }
-  // 只留当前朝向的站立、走路帧。转向或换色时旧图留在画布上，等新图就绪再覆盖。
+  // 图鉴一屏会同时打开多只预览，只请求正在播放的动作，切换时保留上一帧。
   private warm() {
-    if (!this.spr?.actions || this.warmDir === this.dir) return;
+    const actions = this.spr?.actions;
+    if (!actions || (this.warmDir === this.dir && this.warmAction === this.action)) return;
     this.warmDir = this.dir;
+    this.warmAction = this.action;
     this.frames.clear();
-    for (const key of ['3', '4']) {
-      const a = this.spr.actions[key];
-      const d = a?.[this.dir] ?? (a && Object.values(a)[0]);
-      if (d) for (const f of d.frames) this.img(f.bmp);
-    }
+    const a = actions[this.action] ?? actions[3];
+    const d = a?.[this.dir] ?? (a && Object.values(a)[0]);
+    if (d) for (const f of d.frames) this.img(f.bmp);
   }
   private img(bmp: number) {
     let im = this.frames.get(bmp);

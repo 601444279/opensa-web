@@ -13,14 +13,14 @@ function routes(village: number): Route[] {
     const how = pet.how ?? [];
     const kind = specialKind(pet);
     // 补抓包括五兄弟人龙。只在任务地图出现的也列入，普通野宠偶尔在丛林出没的不计。
-    const gated = pet.zones.length && pet.zones.every(z => z.fl === 7025 || z.fl === 61000);
+    const gated = pet.zones.length && pet.zones.every(z => z.fl === 7025);
     if (!kind && !gated && !how.some(h => h.questId || h.source === '神社积分抽奖' || h.source === '来吉卡' || h.source === '图鉴奖励')) continue;
     const min = pet.minTrans ?? 0;
     const entrances = how.filter(h => h.entrance);
     for (const z of pet.zones) {
-      const source = z.fl === 7025 ? '饲养丛林' : z.fl === 61000 ? '焦热之地' : kind === 1 ? '稀有野宠' : kind ? '特殊地图' : '普通野外';
-      const entry = entrances.find(h => h.fl === (z.fl === 7025 ? 7001 : 704));
-      out.push({ pet, source, trans: Math.max(min, z.fl === 61000 ? 5 : 0), text: z.label + ' ' + (entry?.text ?? '') });
+      const source = z.fl === 7025 ? '饲养丛林' : kind === 1 ? '稀有野宠' : kind ? '特殊地图' : '普通野外';
+      const entry = entrances.find(h => h.fl === 7001);
+      out.push({ pet, source, trans: min, text: z.label + ' ' + (entry?.text ?? '') });
     }
     for (const h of how) {
       if (h.entrance || (!h.source && !h.fl)) continue;

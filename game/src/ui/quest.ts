@@ -246,9 +246,7 @@ QUESTS.push(
     id: 'g18', title: G + '樵夫巴尔的斧头（18、19 号）', level: 15,
     state: (c) => {
       const haan = at(20508, 12, 11, '造斧专家哈恩'), baru = at(3300, 60, 75, '樵夫巴尔');
-      if (c.end(18)) return c.has('折断的斧头')
-        ? { kind: 'doing', step: { text: '（可选）斧头给哈恩改造', where: haan } }
-        : { kind: 'done', reward: '巴尔的推荐书（去加加村打工）、哈恩改造的斧头' };
+      if (c.end(18)) return { kind: 'done', reward: '巴尔的推荐书（去加加村打工）、折断的斧头（可找哈恩改造）' };
       if (!c.now(18) && !c.now(19) && !c.end(19)) return { kind: 'todo', step: { text: '巴尔要一把好斧头', where: baru } };
       if (c.end(19) && c.has('哈恩的斧头')) return { kind: 'doing', step: { text: '斧头交给樵夫巴尔', where: baru } };
       const pot = c.memo('哈恩的壶');
@@ -421,7 +419,7 @@ function guides(c: Ctx): Step[] {
   else if (lv < 45) out.push({ text: '去龙的巢穴 3 楼练', place: '龙的巢穴 3 楼', where: at(20803, 21, 7, '龙的巢穴 3 楼入口') });
   else if (lv < 50) out.push({ text: '留在龙的巢穴 3 楼练', place: '龙的巢穴 3 楼', where: at(20803, 21, 7, '龙的巢穴 3 楼入口') });
   // 50 级以后到满级 140（quest_late_trans.ts lateGuides，按遇敌表算的怪等级）
-  else out.push(...lateGuides(lv));
+  else out.push(...lateGuides(lv, { eden: c.end(81), dark: [39, 40, 42, 46].every(c.end), trans: c.trans ?? 0 }));
   if (lv >= 15) {
     if (c.floor === 200 || (c.floor >= 3000 && c.floor < 5000)) out.push({ text: '回第一个岛：走海底通路' });
     else if (c.has('通行证')) out.push({ text: '去第二个岛：出示通行证', where: at(10202, 22, 28, '海底洞窟关卡') });
@@ -547,8 +545,7 @@ export class QuestPanel {
   reloadProfile() {
     this.trackedFor = '';
     this.history = new QuestHistory();
-    this.updateTracker();
-    if (this.open) this.render();
+    if (this.open) this.render(); else this.updateTracker();
   }
 
   // 这两个交换不留事件标记，按交付地点和服务端的结算提示识别。
@@ -651,13 +648,12 @@ export class QuestPanel {
         if (prep) this.onPreparation('【' + shortTitle(QUESTS.find(q => q.id === id)!.title) + '】' + prep.replaceAll('\n', ' '));
       }
     }
-    if (this.open) this.render();
-    this.updateTracker();
+    if (this.open) this.render(); else this.updateTracker();
   }
   /** 对话框关了、道具变了：任务可能有进展，重新要一次（追踪条一直要跟着走） */
   refresh(urgent = false) {
     // 道具、身上东西是本机就有的，先马上重算一遍追踪条（12-18 老板：追踪条要等 5 秒才变）
-    if (this.got) { this.updateTracker(); if (this.open) this.render(); }
+    if (this.got) { if (this.open) this.render(); else this.updateTracker(); }
     // 跟 NPC 说完话：任务标记多半刚变，0.3 秒后就去要（不等攒），追踪条跟着马上换
     if (urgent) {
       if (this.refreshTimer) { clearTimeout(this.refreshTimer); this.refreshTimer = 0; }
@@ -775,10 +771,7 @@ export class QuestPanel {
       return { title: '已完成', step: { text: '六转满级，可继续做支线。' } };
     }
     if (c.level < level) {
-      const train = c.level >= 90 && !c.end(81)
-        ? c.level >= 120 ? { text: '在泪之海海底南部练级', where: at(817, 189, 513, '洛林洞口附近') }
-          : { text: '去漆黑洞窟练级，顺手抓守护兽', where: at(32004, 42, 29, '漆黑的洞窟地下 4 楼') }
-        : guides(c)[0];
+      const train = guides(c)[0];
       return { title, step: { ...train, text: train.text + '，到' + level + '级继续主线' } };
     }
     if (id === 'ttrans') {
@@ -836,6 +829,8 @@ export class QuestPanel {
         return { q, s: { kind: 'done', reward: '真诚的眼泪（复活光精灵）' } };
       const reward = history.get(q.id);
       if (reward === undefined) return { q, s };
+      // 卡坦第二轮可反复换朵拉比斯；开启新一轮（持有/佩戴证明或凑齐第一批宠）时不按旧领奖记录隐藏。
+      if (q.id === 'm35repeat' && s.kind === 'doing') return { q, s };
       // 首次交壶只开一种。旧档有首轮记录但未解锁的委托也要能继续做。
       if (q.id !== 'lsdia' && reward && this.habitats != null && s.kind !== 'done') {
         const hint = questReward(q.id, c.trans ?? 0, this.habitats);
@@ -851,17 +846,17 @@ export class QuestPanel {
     this.trackedId = id;
     const k = `${TRACK_KEY}.${this.trackedFor}`;
     try { if (id) localStorage.setItem(k, id); else localStorage.removeItem(k); } catch { /* 无痕窗口 */ }
-    this.updateTracker();
-    if (this.open) this.render();
+    if (this.open) this.render(); else this.updateTracker();
   }
 
   private navText = '';
   /** 带路的进展（world.onNav）：只在追踪条里显示当前这一段 */
   setNav(t: string) { if (t === this.navText) return; this.navText = t; this.updateTracker(); }
   /** 小地图下面那条：追踪的任务现在这一步，做完自动换下一步 */
-  updateTracker() {
+  updateTracker(context?: Ctx, rows?: Row[]) {
     if (!this.got) return;
-    const c = this.ctx(), r = this.current(this.rows(c), c);
+    const c = context ?? this.ctx();
+    const r = this.current(rows ?? this.rows(c), c);
     const step = r.step, w = step.where;
     const key = `${r.qid ?? ''}|${step.text}`;
     const changed = key !== this.lastKey && this.lastKey !== '';
@@ -907,8 +902,7 @@ export class QuestPanel {
           if (fresh) {
             dest = fresh;
             if (fresh.x !== w.x || fresh.y !== w.y) {
-              this.updateTracker();
-              if (this.open) this.render();
+              if (this.open) this.render(); else this.updateTracker();
             }
           }
         }
@@ -1118,14 +1112,12 @@ export class QuestPanel {
 
   private renderBody(list: HTMLDivElement) {
     const c = this.ctx();
-    this.updateTracker();
-    if (this.book) {
-      const rows = this.got ? this.rows(c) : [];
-      return this.renderBook(list, rows, rows.find(r => r.q.id === this.tracked) ?? null);
-    }
+    const all = this.got ? this.rows(c) : [];
+    this.updateTracker(c, all);
+    if (this.book) return this.renderBook(list, all, all.find(r => r.q.id === this.tracked) ?? null);
     if (!this.got) { list.append(el('div', 'note', '正在读取任务进度…')); return; }
     const sec = (title: string) => { const h = el('div', 'qsec', title); list.append(h); return h; };
-    const all = this.rows(c), rec = this.current(all, c);
+    const rec = this.current(all, c);
     for (const row of all) {
       if (row.s.kind === 'doing' || row.s.kind === 'todo') row.prep = preparation(row.q.id, c);
     }

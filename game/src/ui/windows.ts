@@ -215,7 +215,8 @@ export function ask(text: string): Promise<boolean> {
     const p = el('div', 'sk-confirm-text', text);
     const foot = el('div', 'sk-foot');
     const yes = el('button', '', '是'), no = el('button', '', '否');
-    const done = (v: boolean) => { back.remove(); resolve(v); };
+    let settled = false;
+    const done = (v: boolean) => { if (settled) return; settled = true; back.remove(); resolve(v); };
     no.dataset.cancel = '1';
     yes.onclick = () => done(true); no.onclick = () => done(false);
     foot.append(yes, no);

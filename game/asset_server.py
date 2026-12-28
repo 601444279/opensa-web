@@ -32,7 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools" / "extractor"))
-from sa_unpack import StoneAgeArchive  # noqa: E402
+from sa_unpack import REMOVED_BITMAPS, StoneAgeArchive  # noqa: E402
 sys.path.insert(0, str(ROOT / "tools" / "server_build"))
 import map_fix  # noqa: E402
 import village_data  # noqa: E402
@@ -46,37 +46,87 @@ SERVER_DATA = Path(os.environ.get("SA_SERVER_DATA", str(ROOT / "data" / "orig" /
 CACHE_DIR = ROOT / "data" / "unpacked_raw" / "gfx_pal2"
 
 
-def open_hd_zip():
+def open_hd_zip(directories):
     # Windows 启动器把游戏目录只读挂载到 /bundle，Mac 直接在安装目录运行。
-    folder = Path("/bundle") if ROOT == Path("/play") else ROOT
-    expected = "c46338aeb43d2710ce84c6eff4df3ed633d93f37669464e372b1cd36b8c8abfe"
-    # 只在启动目录和补丁目录识别完整包，兼容浏览器重名下载。
-    for directory in (folder, folder / "Update839"):
+    expected = {
+        2095963316: "18e37e5e3bd121c266a284ad8484844f0ca703e937dd3dbc54b62c126ca71a81",
+        1778518274: "c46338aeb43d2710ce84c6eff4df3ed633d93f37669464e372b1cd36b8c8abfe",
+    }
+    # 同时保留旧包时优先战场新版。只接受核对过的完整包。
+    candidates = []
+    for directory in directories:
         for path in directory.glob("*.[zZ][iI][pP]"):
             try:
-                if path.is_symlink() or not path.is_file() or path.stat().st_size != 1778518274:
+                if path.is_symlink() or not path.is_file():
                     continue
-                digest = hashlib.sha256()
-                with path.open("rb") as src:
-                    for block in iter(lambda: src.read(1024 * 1024), b""):
-                        digest.update(block)
-                    if digest.hexdigest() == expected:
-                        return zipfile.ZipFile(path)
-            except (OSError, zipfile.BadZipFile) as exc:
+                length = path.stat().st_size
+                if length in expected:
+                    candidates.append((length, path))
+            except OSError as exc:
                 print(exc, flush=True)
+    for length, path in sorted(candidates, reverse=True):
+        try:
+            digest = hashlib.sha256()
+            with path.open("rb") as src:
+                for block in iter(lambda: src.read(1024 * 1024), b""):
+                    digest.update(block)
+            if digest.hexdigest() == expected[length]:
+                return zipfile.ZipFile(path)
+        except (OSError, zipfile.BadZipFile) as exc:
+            print(exc, flush=True)
+    return None
+
+
+def unpacked_ui(directory):
+    # 只使用与发布快照逐项一致的界面，不对外提供任意本地路径。
+    ui = directory / "ui"
+    if ui.is_symlink() or not (ui / "game/labels.json").is_file():
+        return None
+    files = {}
+    total = 0
+    digest = hashlib.sha256()
+    for path in sorted(ui.rglob("*"), key=lambda p: p.as_posix()):
+        if path.is_symlink() or path.suffix not in (".png", ".json"):
+            continue
+        total += path.stat().st_size
+        if total > 135822604 or not path.is_file():
+            return None
+        name = path.relative_to(directory).as_posix()
+        files[name] = path.read_bytes()
+        digest.update(name.encode() + bytes([0]) + hashlib.sha256(files[name]).digest())
+    if digest.hexdigest() == "a74376d94f4d91061ba6d26c0abf3655c7847113340c985834fce09ea7ed729e":
+        return files
     return None
 
 
 HD_ZIP = None
+HD_UI = None
 HD_LOCK = threading.Lock()
 
 
 def refresh_hd_zip():
-    global HD_ZIP
-    if HD_ZIP is None:
-        with HD_LOCK:
-            if HD_ZIP is None:
-                HD_ZIP = open_hd_zip()
+    global HD_ZIP, HD_UI
+    if HD_ZIP is not None:
+        return
+    with HD_LOCK:
+        if HD_ZIP is not None:
+            return
+        folder = Path("/bundle") if ROOT == Path("/play") else ROOT
+        try:
+            HD_ZIP = open_hd_zip([folder])
+            if HD_ZIP is not None:
+                return
+            # 兼容解压工具多套一层目录和补丁文件夹。不要递归扫描存档。
+            children = [d for d in folder.iterdir() if not d.is_symlink() and d.is_dir()
+                        and d.name not in ("Saves", "存档备份", "upstream", ".git", "game")]
+            HD_ZIP = open_hd_zip(children)
+            if HD_ZIP is None and HD_UI is None:
+                for directory in [folder, *children]:
+                    HD_UI = unpacked_ui(directory)
+                    if HD_UI is not None:
+                        break
+        except OSError as exc:
+            print(exc, flush=True)
 
 
 refresh_hd_zip()
@@ -350,6 +400,8 @@ def bmp_meta(bmp_no: int):
 
 
 def gfx_png(bmp_no: int, orig: bool = False):
+    if bmp_no in REMOVED_BITMAPS:
+        return None, False
     if not orig and HD_ZIP is not None:
         try:
             return HD_ZIP.read(f"{bmp_no}.webp"), True
@@ -462,7 +514,11 @@ def bmap_json(no: int):
     if not path.exists():
         return None
     raw = path.read_bytes()
-    tiles = list(struct.unpack_from(">1089H", raw, 4))
+    if len(raw) == 804:  # 217 号是 20 × 20 的旧格式，按行列循环铺满。
+        small = struct.unpack_from(">400H", raw, 4)
+        tiles = [small[i % 20 * 20 + j % 20] for i in range(33) for j in range(33)]
+    else:
+        tiles = list(struct.unpack_from(">1089H", raw, 4))
     gfx = {}
     for t in set(tiles):
         bmp = ARC.map_no_to_bmp.get(t) if t else None
@@ -535,6 +591,11 @@ class Handler(BaseHTTPRequestHandler):
             if not f.is_file():
                 return self._send(404, b"not found", "text/plain")
             return self._send(200, f.read_bytes(), "audio/wav")
+        battle = re.fullmatch(r"/api/(battle/[0-9]{3}[.]webp)", self.path.split("?")[0])
+        if battle:
+            if HD_ZIP is None or battle[1] not in HD_ZIP.NameToInfo:
+                return self._send(404, b"not found", "text/plain")
+            return self._send(200, HD_ZIP.read(battle[1]), "image/webp", {"Cache-Control": "max-age=3600"})
         market = re.fullmatch(r"/api/market/(3534[345])[.]png", self.path)
         if market:
             bmp = ARC.map_no_to_bmp.get(int(market[1]))
@@ -546,9 +607,11 @@ class Handler(BaseHTTPRequestHandler):
             # 安装程序会自动启动游戏，高清包经常在服务启动后才放进目录。
             if name in ("manifest.json", "game/labels.json"):
                 refresh_hd_zip()
-            if HD_ZIP is not None and "ui/manifest.json" in HD_ZIP.NameToInfo:
+            if HD_ZIP is not None or HD_UI is not None:
                 try:
-                    data = HD_ZIP.read("ui/" + name)
+                    data = HD_ZIP.read("ui/" + name) if HD_ZIP is not None else HD_UI["ui/" + name]
+                    if name == "game/labels.json" and HD_ZIP is None:
+                        return self._json({**json.loads(data), "uiOnly": True})
                 except KeyError:
                     return self._send(404, b"not found", "text/plain")
                 mime = "application/json" if name.endswith(".json") else "image/png"

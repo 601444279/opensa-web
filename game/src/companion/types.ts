@@ -53,8 +53,9 @@ export function lookFromFace(face: number): CompanionLook | null {
 const MOUNT_OF = [100352, 100396, 100351, 100353, 100396, 100353,
                   100354, 100354, 100352, 100351, 100353, 100396];
 const LOOKS = TIGER_OF.flatMap((row, who) => row.map((_, color) => ({ who, color, eye: 0, mouth: 0 })));
-const mount = (l: CompanionLook) => MOUNT_OF[l.who];
-const tiger = (l: CompanionLook) => TIGER_OF[l.who][l.color];
+export const mount = (l: CompanionLook) => MOUNT_OF[l.who];
+export const tigerNames = ['绿虎', '黄虎', '红虎', '金虎'];
+export const tiger = (l: CompanionLook) => TIGER_OF[l.who][l.color];
 
 // 只抽仍能凑齐五组坐骑、四虎和四色的造型，避免最后一人无解。
 export function pickTeamLook(team: CompanionLook[]): CompanionLook {
@@ -109,7 +110,7 @@ export interface CompanionSave {
   introShown: boolean;
   /** 是否已完成首次定级（加入时 = 老板等级 - 2，最低 1） */
   levelInited: boolean;
-  /** 随机的造型发色和性格（建角前定下，之后不变） */
+  /** 外观随服务端存档更新，性格不变 */
   look: CompanionLook;
   personality: PersonalityId;
 }

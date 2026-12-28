@@ -41,6 +41,9 @@ export function hasSet(name: string) {
 function effect(code: string) {
   const [key, n] = code.split(':');
   const labels: Record<string, string> = {
+    FTGH: '防御+' + n + '%', FDEX: '敏捷+' + n + '%', RENOCASE: '沉默抗性+' + n,
+    WAST: '水中呼吸时间不减少', EA: '地水火风及咒术抗性+40',
+    EARTH: '地属性+' + n, WATER: '水属性+' + n, FIRE: '火属性+' + n, WIND: '风属性+' + n,
     FSTR: '攻击+' + n + '%', MSTR: '攻击+' + n, MTGH: '防御+' + n, MDEX: '敏捷+' + n,
     HP: '每回合回血' + n, MP: '每回合回气' + n, COUNTER: '反击+' + n + '%',
     M_POW: '职业魔法威力+' + n + '%', RESIST: '异常抗性+' + n,

@@ -13,7 +13,7 @@ interface QState { kind: 'doing' | 'todo' | 'done' | 'locked'; step?: { text: st
 interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 const at = (floor: number, x: number, y: number, who: string): Where => ({ floor, x, y, who });
 const katan = at(100, 230, 180, '卡坦');
-const katanTip = '到萨伊那斯（230,180）找卡坦对话。交付时会收走第一只休息中的同种宠物，想留下的请先寄存。';
+const katanTip = '到萨伊那斯（230,180）找卡坦对话。人物 1 级可接，所交宠物不限等级；交付时会收走第一只休息中的同种宠物，想留下的请先寄存。';
 const hasPet = (c: Ctx, name: string) => c.pets.some((p) => p.name === name);
 function dinosaurs(c: Ctx, names: string[], reward: string): QState {
   const missing = names.filter((n) => !hasPet(c, n) && !(n === '克克洛斯' && hasPet(c, '材料克克洛斯')));
@@ -25,7 +25,7 @@ export const MISSING_QUESTS: QuestDef[] = [
   {
     id: 'm35', title: '卡坦的恐龙收集（35 号）', level: 1,
     state: (c) => {
-      if (c.end(35)) return { kind: 'done', reward: '修宝；后续可反复换朵拉比斯，见下一条' };
+      if (c.end(35)) return { kind: 'done', reward: '修宝；后续可反复交火鸡、奇宝与霍尔克、克克洛斯换朵拉比斯，见下一条' };
       if (c.equipped?.('火难的戒指')) return { kind: 'doing', step: { text: '把火难的戒指从饰品栏卸到背包', tip: '这是第一批交宠的证明。请保留戒指，不用再交第一批。' } };
       if (c.has('火难的戒指')) return dinosaurs(c, ['克邦凯斯', '加克拉'], '，领修宝');
       if (c.compHas('火难的戒指')) return itemNeed(c, '火难的戒指')!;
@@ -40,8 +40,8 @@ export const MISSING_QUESTS: QuestDef[] = [
       if (c.equipped?.('火难的戒指')) return { kind: 'doing', step: { text: '把火难的戒指从饰品栏卸到背包', tip: '这是第一批交宠的证明。请保留戒指，不用再交第一批。' } };
       if (c.has('火难的戒指')) return dinosaurs(c, ['霍尔克', '克克洛斯'], '，换朵拉比斯');
       if (c.compHas('火难的戒指')) return itemNeed(c, '火难的戒指')!;
-      const ready = ['火鸡', '奇宝'].every((n) => hasPet(c, n));
-      return { kind: ready ? 'doing' : 'todo', step: { text: ready ? '把火鸡、奇宝交卡坦拿证明' : '找卡坦了解第二轮，收集火鸡、奇宝', where: katan, tip: `${katanTip}奇宝零转可抓来交任务，新抓需一转出战，不可骑乘。再交霍尔克和克克洛斯可换朵拉比斯。材料克克洛斯也可以。` } };
+      const missing = ['火鸡', '奇宝'].filter((n) => !hasPet(c, n));
+      return { kind: missing.length ? 'todo' : 'doing', step: { text: missing.length ? `收集${missing.join('、')}（无需先对话，凑齐直接交卡坦）` : '把火鸡、奇宝交给卡坦，拿收宠证明', where: katan, tip: `${katanTip}奇宝零转可抓来交任务，新抓需一转出战，不可骑乘。再交霍尔克和克克洛斯可反复换朵拉比斯，材料克克洛斯也可以。` } };
     },
   },
   // npc/giiru/event/sikkoku05：兑换只需 LV>0；正常入口需 80 级及四精灵任务。

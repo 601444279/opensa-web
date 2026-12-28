@@ -16,7 +16,7 @@ async function open(){
 }
 async function close(){s.close();await delay(1250)}
 function get(k){return fs.readFileSync(f,'latin1').split('\\n').find(v=>v.startsWith(k+'='))?.split('=')[1]}
-async function setup(trn,lv,check,item=29103,more={}){
+async function setup(trn,lv,check,item=29103,more={},stacks=1,fill=false){
  let a=fs.readFileSync(f,'latin1').split('\\n').filter(v=>!/^(item\d+|pet[1-4])=/.test(v))
  for(let [k,v] of Object.entries({fl:1000,x:check?110:62,y:check?29:93,lv,trn,circuitday:0,gamblenums:200,shrinecard:0,shrinepoints:0,shrinetasks:0,...more})){
   let j=a.findIndex(u=>u.startsWith(k+'='));assert(j>0,k);a[j]=k+'='+v
@@ -25,7 +25,8 @@ async function setup(trn,lv,check,item=29103,more={}){
   a=a.map(v=>v.startsWith('pet0=')?v.replace(/\\zdmswc:\d+/,'\\zdmswc:693'):v)
  }
  if(item===-1){for(let k=9;k<53;k++)a.splice(a.findIndex(v=>v.startsWith('pet0=')),0,'item'+k+'=id=1514');}
- else if(item)a.splice(a.findIndex(v=>v.startsWith('pet0=')),0,'item9=id='+item+'\\zupin=5')
+ else if(item)for(let j=0;j<stacks;j++)a.splice(a.findIndex(v=>v.startsWith('pet0=')),0,'item'+(9+j)+'=id='+item+'\\zupin=5')
+ if(fill)for(let j=9+stacks;j<53;j++)a.splice(a.findIndex(v=>v.startsWith('pet0=')),0,'item'+j+'=id=1514')
  fs.writeFileSync(f,a.join('\\n'),'latin1');
  await open();
  s.requestQuestFlags();await delay(300);
@@ -84,6 +85,18 @@ try{
  await setup(2,100,false,29103,{shrinecard:299499,shrinepoints:490})
  await reply('3');assert.match(w.text,/极品/);await reply();assert.doesNotMatch(w.text,/重复装备/);await reply('1');assert.match(w.text,/稀有|极品/);await reply();await reply('2');assert.match(w.text,/积分不足/);await close()
  assert.equal(+get('shrinecard'),0);assert.equal(+get('gamblenums'),180)
+ await setup(0,30,false,29103);await reply('10');assert.match(w.text,/不足10/);await close()
+ assert.equal(+get('gamblenums'),200)
+ await setup(0,30,false,29103,{},2);assert.match(w.text,/可用10张/);await reply('10')
+ const receipt=w.text.match(/已抽(\d+)次，扣(\d+)张来吉卡，剩余(\d+)张/)
+ assert(receipt);assert.equal(+receipt[1],+receipt[2]);assert.equal(+receipt[1]+ +receipt[3],10)
+ if(+receipt[1]<10)assert.match(w.text,/已满/)
+ await close();assert.equal(+get('gamblenums'),200)
+ await setup(2,100,false,29103,{shrinecard:299499},2,true);await reply('10')
+ assert.match(w.text,/已抽1次，扣1张来吉卡，剩余9张。全队背包已满/)
+ await close();assert.equal(+get('gamblenums'),200)
+ const left=fs.readFileSync(f,'latin1').split('\\n').filter(v=>/^item\d+=id=29103\\z/.test(v))
+ assert.equal(left.reduce((a,v)=>a+Number(v.match(/\\zupin=(\d+)/)?.[1]??1),0),9)
  await setup(0,30,false,29103);await reply('2');assert.match(w.text,/已抽/);await close()
  await setup(5,100,false,0,{shrinetasks:2047});await close()
  await setup(6,120,false,29103);assert.match(w.text,/40%/);await reply('3');assert.match(w.text,/使用了1张/);await close()

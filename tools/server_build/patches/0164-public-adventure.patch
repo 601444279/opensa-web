@@ -392,9 +392,9 @@
      if (ITEM_CHECKINDEX(item_index) == FALSE)
        continue;
      if (ITEM_getInt(item_index, ITEM_DROPATLOGOUT) == TRUE) {
-+      // Karo quest progress must survive disconnects and server updates.
++      // Five Brothers and Karo quest progress must survive disconnects and server updates.
 +      int id = ITEM_getInt(item_index, ITEM_ID);
-+      if (id == 20179 || (id >= 20192 && id <= 20196))
++      if (id == 2517 || id == 20179 || (id >= 20192 && id <= 20196))
 +        continue;
        {
          LogItem(

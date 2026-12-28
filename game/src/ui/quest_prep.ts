@@ -67,7 +67,7 @@ export function preparation(id: string, c: Ctx): string {
     case 'l44': return '入场后打弟子拿参加券。会员证交伊那多领金布伊，原地再对话领认定用的会员证。';
     case 'l47': return c.has('猜谜专家的会员证') || c.has('谜之箱子') || c.floor === 812 ? '' :
       '向伊那多出示' + pet('金布伊', 12) + '，不收宠。';
-    case 'ls45': return '先领结晶石，带着它收齐　' + items('地的宝珠', '水的宝珠', '火的宝珠', '风的宝玉');
+    case 'ls45': return items('结晶石', '地的宝珠', '水的宝珠', '火的宝珠', '风的宝玉');
     case 'lcollect': return '任选一套\n换弓　' + items('近藏的棍棒', '合成弓箭 8', '合成投掷斧头 8', '合成回旋标 8', '合成石 8') +
       '\n换枪　' + items('愿藏的斧头', '合成斧头 8', '合成枪 8', '合成棍棒 8', '合成爪 8');
     case 'ltreasure': {

@@ -634,6 +634,10 @@ export class Session {
     return this.moveReply(`@petsort ${from} ${slot} ${pet} ${to} ${dest} ${other}`);
   }
 
+  companionStyle(slot: number, next = -1, old = -1, fee = -1, drop = 0) {
+    return this.moveReply(`@style ${slot} ${next} ${old} ${fee} ${drop}`);
+  }
+
   private moveReply(command: string): Promise<string> {
     if (this.gvWait) return Promise.resolve('no busy');
     return new Promise((res) => {

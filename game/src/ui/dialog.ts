@@ -11,7 +11,7 @@ import { poolPage } from './item_pool.ts';
 import { itemLabel, setName } from './equipment_sets.ts';
 import { iconUrl } from './panels.ts';
 import type { Pet } from '../net/status.ts';
-import { petGrowth, gradeTip, gradeLabel, petBase, loadPetBase } from './petgrowth.ts';
+import { type GrowthResult, petGrowth, gradeTip, gradeLabel, petBase, loadPetBase } from './petgrowth.ts';
 import { BTN, WIN } from '../net/session.ts';
 import type { ServerWindow } from '../net/session.ts';
 
@@ -52,7 +52,7 @@ export class DialogUI {
   // 多选时先用方向键选定，避免回车直接卖宠、融合或接受交易。
   key(key: string) {
     const box = this.box;
-    const options = [...box.querySelectorAll<HTMLElement>('.option')];
+    const options = [...box.querySelectorAll<HTMLElement>('.option, .shrine-options button:enabled')];
     const buttons = [...box.querySelectorAll<HTMLButtonElement>('.buttons button:not(:disabled)')];
     const choices = [...options, ...buttons];
     const at = choices.findIndex(el => el === document.activeElement);
@@ -99,8 +99,34 @@ export class DialogUI {
       else start = 1;
     }
     if (w.seqno === 261 || w.seqno === 269) this.destination = -1;
+    const cards = w.seqno === 28750 && start === 3
+      ? lines.at(-1)?.match(/来吉卡十连.*可用(\d+)张/)?.[1] : undefined;
     const petPool = this.showPetPool(w, lines, start);
     if (!petPool && (w.text || w.type !== WIN.PETSELECT)) lines.forEach((line, i) => {
+      if (cards !== undefined && i >= start) {
+        if (i === start) {
+          const grid = document.createElement('div');
+          grid.className = 'shrine-options';
+          const points = Number(lines[0].match(/积分 *(\d+)|(\d+)积分/)?.[0].replace(/\D/g, ''));
+          for (const [label, balance, unit, cost, one, ten] of [
+            ['积分', points, '分', 20, '1', '2'], ['来吉卡 ×' + cards, Number(cards), '张', 1, '3', '10'],
+          ] as const) {
+            const title = document.createElement('span');
+            title.textContent = label;
+            grid.append(title);
+            for (const [action, price, choice] of [['单抽', cost, one], ['十连', cost * 10, ten]] as const) {
+              const button = document.createElement('button');
+              button.type = 'button';
+              button.textContent = action + ' ' + price + unit;
+              button.disabled = balance < price;
+              button.onclick = () => { if (this.current === w) this.reply(0, choice); };
+              grid.append(button);
+            }
+          }
+          box.append(grid);
+        }
+        if (i !== start + 3 || i === lines.length - 1) return;
+      }
       const div = document.createElement('div');
       div.className = 'line';
       div.textContent = line || ' ';
@@ -169,8 +195,7 @@ export class DialogUI {
 
   private carriedPet(p: PetCard, pos: number, shop = false) {
     const card = this.petCard(p.name, p.level, p.maxHp, p.pet?.gfx ?? 0, shop);
-    const showGrade = () => {
-      const growth = p.pet && petGrowth(p.pet);
+    const applyGrade = (growth: GrowthResult) => {
       if (!growth?.grade) return;
       if (shop) {
         card.title += '\n' + gradeTip(growth).split('\n')[0];
@@ -186,6 +211,7 @@ export class DialogUI {
       card.append(grade, mean);
     };
     if (p.pet?.petId) {
+      const showGrade = () => applyGrade(petGrowth(p.pet!, applyGrade));
       if (petBase(p.pet.petId)) showGrade();
       else loadPetBase().then(showGrade);
     }

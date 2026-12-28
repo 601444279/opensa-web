@@ -27,15 +27,13 @@ function growthBar(value?: number, min?: number, max?: number) {
 }
 
 export function growthStrip(pet: Pet) {
-  const r = petGrowth(pet);
+  const r = petGrowth(pet, showGrade);
   const measured = pet.level > 1;
   const values = measured ? r.growth : r.theory;
   const score = measured ? r.score : r.theoryScore;
 
   const wrap = document.createElement('div');
   wrap.className = 'sk-win pg-strip';
-  const tip = gradeTip(r);
-  if (tip) wrap.title = tip;
 
   const chartSlot = document.createElement('span');
   chartSlot.className = 'pg-chart-slot';
@@ -64,17 +62,20 @@ export function growthStrip(pet: Pet) {
 
   const rank = document.createElement('strong');
   rank.className = 'pg-grade';
-  if (r.grade) {
-    rank.style.color = r.grade.color;
-    rank.dataset.grade = r.grade.name;
-    const seal = document.createElement('span');
-    seal.className = 'pg-seal';
-    seal.append(paw(r.grade));
-    rank.append(seal, r.grade.name);
-  } else {
-    rank.classList.add('pg-unrated');
-    rank.textContent = '未评级';
+  function showGrade(r: GrowthResult) {
+    wrap.title = gradeTip(r);
+    rank.replaceChildren();
+    rank.classList.toggle('pg-unrated', !r.grade);
+    if (r.grade) {
+      rank.style.color = r.grade.color;
+      rank.dataset.grade = r.grade.name;
+      const seal = document.createElement('span');
+      seal.className = 'pg-seal';
+      seal.append(paw(r.grade));
+      rank.append(seal, r.grade.name);
+    } else rank.textContent = r.pending ? '评级中' : '未评级';
   }
+  showGrade(r);
 
   wrap.append(chartSlot, panel, rank);
 

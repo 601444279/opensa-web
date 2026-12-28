@@ -139,6 +139,12 @@ def decode_rle(data: bytes, expected_len: int) -> bytearray:
     return out[:expected_len]
 
 
+# 旧安装的扩展包仍可能带这些造型。四段位图只被这些造型使用，不含地图和骑乘帧。
+REMOVED_SPRITES = {*range(104462, 104466), 104598, 104599, 104600, 104609, *range(104756, 104760)}
+REMOVED_BITMAPS = {*range(578178, 579346), *range(618657, 619345),
+                   *range(621385, 621721), *range(676769, 677697)}
+
+
 class StoneAgeArchive:
     def __init__(self, client_data_dir: str, pal_name: str = "PALET_1.SAP"):
         self.data_dir = Path(client_data_dir)
@@ -178,6 +184,8 @@ class StoneAgeArchive:
                 "<IIIiiiiBB", rec, 0
             )
             (map_no,) = struct.unpack_from("<I", rec, 76)
+            if bmp_no in REMOVED_BITMAPS:
+                continue
             if w <= 0 and h > 0 and size > 16:
                 self._invalid_width.setdefault(bmp_no, (real or self.real_path, (addr, size, ox, oy, w, h, east, south, map_no)))
             if w > 0 and h > 0 and size > 0:
@@ -196,6 +204,8 @@ class StoneAgeArchive:
             if len(rec) < 12:
                 break
             spr_no, addr, anim_cnt, _unk = struct.unpack("<IIHH", rec)
+            if spr_no in REMOVED_SPRITES:
+                continue
             if spr is not None:
                 if spr_no in self.spr_index:
                     continue

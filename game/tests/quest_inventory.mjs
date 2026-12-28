@@ -889,8 +889,10 @@ test('已穿戴的发饰不代替背包里要交的那一件', () => {
 test('交巴尔只解锁打工，继续已有的村长女儿进度，换证后才算接单', () => {
   const end = [1,2,3,4,5,6,7,8,13,14,15,16,19];
   const before = panel(bag(item('哈恩的斧头'),item('母亲的发饰')),[],[18,20],end);
+  assert.equal(before.debugStates().find(s=>s.id==='g18').kind,'doing');
   assert.equal(before.debugTracked().step.where.who,'樵夫巴尔');
   const after = panel(bag(item('巴尔的推荐书'),item('折断的斧头'),item('母亲的发饰')),[],[20],[...end,18]);
+  assert.equal(after.debugStates().find(s=>s.id==='g18').kind,'done');
   const wood = () => after.debugStates().find(s=>s.id==='gwood');
   assert.equal(wood().kind,'todo');
   assert.equal(wood().step.where.who,'木材商人赛尚');

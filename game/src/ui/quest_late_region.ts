@@ -108,6 +108,14 @@ export function zooPets(c: Pick<Ctx, 'pets'>) {
   return [find(905, '雷尔胖'), find(786, '波波顿'), find(854, '动物园养的拉斯基')]
 }
 
+const ZOO_RED_RADISHES = ['普通的红萝卜','大的红萝卜','有光泽的红萝卜','柯奥产的红萝卜'];
+function zooRadishConflict(c: Ctx): QState | null {
+  const own = c.ownItems ?? c;
+  if (own.memo('白萝卜').some(m => !m.includes('咬过')) || ['可以挖萝卜的铲子','伯特的铲子', ...ZOO_RED_RADISHES].some(n => own.has(n)))
+    return { kind: 'doing', step: { text: '先存好铲子和多余的红、白萝卜，只留任务萝卜和贝壳，避免里拉拉收走任务物品' } };
+  return null;
+}
+
 function laskiStep(c: Ctx): QState {
   if (!c.end(81)) return edenPrerequisite(c)
   if (!c.now(82)) return { kind: 'todo', step: { text: '先向沙利斯园长接动物园任务', where: at(7001, 29, 8, '沙利斯园长') } }
@@ -118,20 +126,28 @@ function laskiStep(c: Ctx): QState {
     return { kind: 'doing', step: { text: '先由主角完成宠物转生（71 号）', requires } }
   }
   if (c.now(83) && c.floor === 60040) return { kind: 'doing', step: { text: '带第十段咬过的白萝卜，单人找少年进地下通道', where: at(60040, 21, 10, '少年') } }
-  if (c.now(83) && c.floor >= 60041 && c.floor <= 60045) return { kind: 'doing', step: c.floor === 60045
-    ? { text: '留一个宠物空位，找席格拿动物园养的拉斯基', where: at(60045, 8, 7, '席格') }
-    : { text: '往下走找席格打一场（席格+不良少年+格尔希洛，70~80 级）', where: at(60044, 8, 7, '席格') } }
+  if (c.now(83) && c.floor >= 60041 && c.floor <= 60045) {
+    if (c.floor === 60045) return { kind: 'doing', step: { text: '留一个宠物空位，找席格拿动物园养的拉斯基', where: at(60045, 8, 7, '席格') } }
+    const own = c.ownItems ?? c;
+    if (c.has('黑色的旗')) {
+      if (!own.has('黑色的旗') && c.compHas('黑色的旗')) {
+        return { kind: 'doing', step: { text: `先从伙伴${c.compHas('黑色的旗')}身上取回黑色的旗`, tip: '席格开战前只认主角背包里的黑色的旗（19718），取回后再找席格开打。' } }
+      }
+      return { kind: 'doing', step: { text: '带黑色的旗找席格打一场（席格+不良少年+格尔希洛，70~80 级）', where: at(60044, 8, 7, '席格'), tip: '席格开战前会检查并收走黑色的旗（19718），打赢后传到 60045 领动物园养的拉斯基。' } }
+    }
+    if (c.floor === 60044) {
+      return { kind: 'doing', step: { text: '先回地下通道 3 层遇敌打不良少年，拿到黑色的旗再找席格', where: at(60043, 35, 34, '伊甸地下通道 3 层'), tip: '60044 没有遇敌，席格开战前必须出示黑色的旗（19718），没旗子会被拒战；回 60041～60043 打不良少年掉落。' } }
+    }
+    return { kind: 'doing', step: { text: '先在地下通道 1～3 层打不良少年拿黑色的旗，再往下走找席格打一场（70~80 级）', where: at(60044, 8, 7, '席格'), tip: '席格开战前会检查并收走黑色的旗（19718），没旗子会被拒战；沿路在 60041～60043 遇敌打不良少年掉落。' } }
+  }
   const shell = shellNeed(c); if (shell) return shell;
   if (!c.now(83)) return { kind: 'todo', step: { text: '找伊甸园的里拉拉，说“啦啦”', where: at(7000, 83, 37, '里拉拉') } }
   const whites = c.memo('白萝卜')
   // 旧存档可能同时有几段，里拉拉按从后到前的顺序判断。
   const bite = whites.some(m => m.includes('咬过'))
   const stage = Math.max(0, ...whites.map(m => Number(m.match(/咬过的白萝卜 [(](\d+)\/11[)]/)?.[1] ?? 0)))
-  const own = c.ownItems ?? c
-  const reds = ['普通的红萝卜','大的红萝卜','有光泽的红萝卜','柯奥产的红萝卜']
   if (c.has('上等白萝卜') || bite) {
-    if (own.memo('白萝卜').some(m => !m.includes('咬过')) || ['可以挖萝卜的铲子','伯特的铲子', ...reds].some(n => own.has(n)))
-      return { kind: 'doing', step: { text: '先存好铲子和多余的红、白萝卜，只留任务萝卜和贝壳，避免里拉拉收走任务物品' } }
+    const conflict = zooRadishConflict(c); if (conflict) return conflict
     if (stage >= 1 && stage < 7) return { kind: 'doing', step: {
       text: `第 ${stage}/11 段，对里拉拉说“啦啦”，点“是”再确认，到第 7 段去打项圈`,
       where: at(7000, 83, 37, '里拉拉'), tip: '每轮选“是”，点完最后的“确定”。出现“拿到白萝卜”才算推进，旧段会自动收回，不用丢。' } }
@@ -143,7 +159,7 @@ function laskiStep(c: Ctx): QState {
     return { kind: 'doing', step: { text: '带' + (stage ? '第 ' + stage + ' 段白萝卜' : bite ? '咬过的白萝卜' : '上等白萝卜') + '和贝壳找里拉拉说“啦啦”', where: at(7000, 83, 37, '里拉拉') } }
   }
   const white = c.has('白萝卜')
-  const red = reds.some(n => c.has(n))
+  const red = ZOO_RED_RADISHES.some(n => c.has(n))
   if (white && red) return { kind: 'doing', step: { text: '红白萝卜齐了，找园丁伯特说“啦啦”换上等白萝卜', where: at(7000, 171, 72, '园丁伯特'), tip: '每种只需一根，伯特会收回随身的铲子。' } }
   if (!c.has('可以挖萝卜的铲子') && !c.has('伯特的铲子')) return { kind: 'doing', step: { text: '找园丁伯特借铲子（说“铲子”）', where: at(7000, 171, 72, '园丁伯特') } }
   if (!white) return { kind: 'doing', step: { text: '点白萝卜（176,73），普通的也能交', where: at(7000, 176, 73, '白萝卜') } }
@@ -416,7 +432,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
         ['风的宝玉', at(400, 75, 112, '沙姆岛南半边')],
       ];
       const miss = orbs.filter(([n]) => !c.has(n));
-      if (!miss.length) return { kind: 'doing', step: { text: '四颗宝珠交给学者', where: sage } };
+      if (!miss.length) return { kind: 'doing', step: { text: '四颗宝珠交给学者', where: sage, tip: '须在主角背包同时带齐结晶石和四颗宝珠；学者每次收完宝珠会轮换位置，若奇努伊村 (58,44) 不在，依次去卡鲁它那村 (53,101)、玛丽娜丝渔村 (44,39)、达那村 (5105,14,3) 找他' } };
       const [name, w] = miss[0];
       const tip = name === '火的宝珠'
         ? '带着结晶石这一带才出宝珠怪，90 级；由东侧走北吉鲁通路 300(398,183)，下到地底 3 层走另一出口 (50,65) 经西侧出 300(272,134)'
@@ -723,12 +739,17 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
       if (!c.end(81)) return edenPrerequisite(c)
       if (!c.now(82)) return { kind: 'todo', step: { text: '找动物园的沙利斯园长', where: at(7001, 29, 8, '沙利斯园长') } }
       const [lei, bo, laski] = zooPets(c)
-      if (lei && bo && laski) return { kind: 'doing', step: { text: '三只齐了，交给园长。想拿里拉拉铠，交宠前先跟踪「里拉拉和拉拉」', tip: '带动物园养的拉斯基、贝壳和咬过的白萝卜找里拉拉说“啦啦”，换完最后的白萝卜再交宠。', where: at(7001, 29, 8, '沙利斯园长') }, reward: '宠物布依胖' }
+      if (lei && bo && laski) {
+        const readyArmor = c.has('里拉拉铠') || c.memo('白萝卜').some(m => m.includes('(11/11)'))
+        return { kind: 'doing', step: readyArmor
+          ? { text: '三只齐了，交给沙利斯园长（留一个宠物空位）', where: at(7001, 29, 8, '沙利斯园长') }
+          : { text: '三只齐了，交给园长。想拿里拉拉铠，交宠前先跟踪「里拉拉和拉拉」', tip: '带动物园养的拉斯基、贝壳和咬过的白萝卜找里拉拉说“啦啦”，换完最后的白萝卜再交宠；交宠时留一个宠物空位。', where: at(7001, 29, 8, '沙利斯园长') }, reward: '宠物布依胖' }
+      }
       if (!lei) return { kind: 'doing', step: c.has('雷尔胖专用饲料')
         ? { text: '带雷尔胖专用饲料去伊甸园砂地（83,177）抓雷尔胖', where: at(7000, 83, 177, '雷尔胖出没处') }
         : { text: '找布伊太郎拿雷尔胖专用饲料', where: at(7001, 19, 46, '布伊太郎') } }
       if (!bo) return { kind: 'doing', step: c.has('肉食性饲料二号')
-        ? { text: '带肉食性饲料二号去伊甸园水边（165,173）抓波波顿', where: at(7000, 165, 173, '波波顿出没处') }
+        ? { text: '带肉食性饲料二号去伊甸园水边（165,173）抓波波顿', where: at(7000, 165, 173, '波波顿出没处'), tip: '水边只用肉食性饲料二号才能遇到可捕捉的波波顿，别带错其他饲料。' }
         : { text: '在动物园库房点（44,8）的饲料筒，拿肉食性饲料二号', where: at(7001, 44, 8, '饲料筒') } }
       if (c.end(83)) return { kind: 'doing', step: { text: '找回席格给的「动物园养的拉斯基」，野生拉斯基不能交' } }
       const { step } = laskiStep(c)
@@ -742,12 +763,17 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
       if (c.end(83) && c.has('里拉拉铠')) return { kind: 'done' }
       if (c.end(83) && c.end(82)) {
         if (!c.memo('白萝卜').some(m => m.includes('(11/11)') || m === '咬过的白萝卜')) return { kind: 'doing', step: { text: c.compHas('白萝卜') ? `先从伙伴${c.compHas('白萝卜')}身上取回白萝卜，确认说明是“咬过的白萝卜”` : '先找回最后那根咬过的白萝卜', tip: '要任务最后留下的咬过的白萝卜（19715），普通萝卜不能代替；丢失后不确定从哪拿' } };
+        const conflict = zooRadishConflict(c); if (conflict) return conflict
         const shell = shellNeed(c); if (shell) return shell;
         return { kind: 'doing', step: { text: '带最后那根白萝卜找里拉拉说“啦啦”', where: at(7000, 83, 37, '里拉拉'), tip: '带着不可思议的贝壳和说明为“咬过的白萝卜”的白萝卜' }, reward: '里拉拉铠' }
       }
       if (c.end(83) && c.memo('白萝卜').some(m => m.includes('(11/11)')))
         return { kind: 'doing', step: { text: '保留最后一根咬过的白萝卜，先完成动物园交宠', requires: 'ld82' } }
-      if (c.end(83)) return { kind: 'doing', step: { text: '带拉斯基和贝壳找里拉拉说“啦啦”，换完最后的白萝卜后跟踪「动物园跑掉的动物」', where: at(7000, 83, 37, '里拉拉') } }
+      if (c.end(83)) {
+        const conflict = zooRadishConflict(c); if (conflict) return conflict
+        const shell = shellNeed(c); if (shell) return shell;
+        return { kind: 'doing', step: { text: '带拉斯基和贝壳找里拉拉说“啦啦”，换完最后的白萝卜后跟踪「动物园跑掉的动物」', where: at(7000, 83, 37, '里拉拉') } }
+      }
       return laskiStep(c)
     },
   },

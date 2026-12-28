@@ -379,9 +379,34 @@ const BANDS: Band[] = [
 ];
 
 /** 50 级起去哪练：第一条是推荐，第二条（有的话）是备选。50 级以下返回空，用 quest.ts 自己的 guides() */
-export function lateGuides(level: number): Step[] {
+export function lateGuides(level: number, opts?: { eden?: boolean; dark?: boolean; trans?: number }): Step[] {
   if (level < 50) return [];
-  if (level >= 140) return [{ text: '满级了：去漆黑的洞窟找精灵王转生（或继续做事件）', place: '精灵王', where: at(32021, 31, 28, '精灵王'), tip: '140 级是服务端等级上限（CHAR_MAXUPLEVEL）。转生前要做完这一转的四个精灵任务、抓好守护兽' }];
+  if (level >= 140) {
+    if ((opts?.trans ?? 0) >= 6) {
+      return [{ text: '六转满级：可继续伊甸及后期支线', place: '伊甸园', where: opts?.eden ? at(7000, 105, 96, '伊甸园') : undefined, tip: '已完成六转并满级，无需再去漆黑洞窟转生' }];
+    }
+    return [{ text: '满级了：去漆黑的洞窟找精灵王转生（或继续做事件）', place: '精灵王', where: at(32021, 31, 28, '精灵王'), tip: '140 级是服务端等级上限（CHAR_MAXUPLEVEL）。转生前要做完这一转的四个精灵任务、抓好守护兽' }];
+  }
+  if (opts && level >= 90) {
+    if (!opts.eden) {
+      if (level >= 120) {
+        return [{ text: '在泪之海海底南部练级', place: '泪之海海底南部', where: at(817, 189, 513, '洛林洞口附近'), tip: '未完成伊甸寻根（81 号）暂不能去伊甸大陆；泪之海海底需吃鱼鳃草' }];
+      }
+      if (opts.dark) {
+        return [{ text: '去漆黑洞窟练级，顺手抓守护兽', place: '漆黑的洞窟', where: at(32004, 42, 29, '漆黑的洞窟地下 4 楼'), tip: '未完成伊甸寻根（81 号）暂不能去伊甸；四个精灵任务已完成，可在漆黑洞窟练级并顺手抓转生守护兽' }];
+      }
+      return [{ text: '去史东尔洞窟地下 4~6 楼练', place: '史东尔洞窟 4~6 楼', where: at(8004, 49, 20, '史东尔洞窟地下 4 楼'), tip: '未完成四个精灵任务不能进漆黑洞窟，未完成伊甸寻根（81 号）不能去伊甸；先在泪之海练级或补齐前置' }];
+    }
+    if (level >= 96 && level < 100) {
+      const eden90 = BANDS.find(x => x.lo === 90)!;
+      const out: Step[] = [{ text: eden90.text, place: eden90.place, where: eden90.where, tip: eden90.tip }];
+      if (opts.dark) {
+        const dark96 = BANDS.find(x => x.lo === 96)!;
+        out.push({ text: '或' + dark96.text, place: dark96.place, where: dark96.where, tip: dark96.tip });
+      }
+      return out;
+    }
+  }
   let b = BANDS[0];
   for (const x of BANDS) if (level >= x.lo) b = x;
   const out: Step[] = [{ text: b.text, place: b.place, where: b.where, tip: b.tip }];

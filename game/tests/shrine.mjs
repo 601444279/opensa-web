@@ -51,3 +51,12 @@ test('神社奖品分隔符转码不改变宠物名和代收人', () => {
   assert.equal(w.text, '【稀有】宠物 · 迪加 · 代收 小路');
   assert.deepEqual(w.prizeArt, [-100330]);
 });
+
+test('来吉卡十连按已发奖励结算，部分完成时不多报', () => {
+  for (const n of [1,3,10]) {
+    const result = drawResult('宠物 · 测试\n'.repeat(n) + `已抽${n}次，扣${n}张来吉卡，剩余${10-n}张。`);
+    assert.equal(result.card,true);
+    assert.equal(result.rewards.length,n);
+  }
+  assert.equal(drawResult('奖励\n已抽1次，扣10张来吉卡，剩余0张。'),undefined);
+});

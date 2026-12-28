@@ -47,6 +47,7 @@ import { travelMenu } from './ui/travel.ts';
 import { idle } from './ui/idle.ts';
 import './ui/training.css';
 import { awakeningStory } from './companion/training.ts';
+import { openStyle } from './ui/style_window.ts';
 import { openTraining } from './ui/training_window.ts';
 import { openTactics } from './ui/tactics_window.ts';
 import './ui/tactics.css';
@@ -265,6 +266,12 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     onWindow: (w) => {
       shrine.closeDraw();
       lastWindowAt = performance.now(); lastTalkNpc = null;
+      if (w.seqno === 28752 && w.text === 'STYLE') {
+        const party = companionMgrs.filter(m => m.state.inParty && m.session);
+        if (!party.length) showBottomLine('先让一位 AI 伙伴入队，再找美容师试装。');
+        else void openStyle(session.status.face, party, id => panels?.render('P',id));
+        return;
+      }
       // 带路时找传送员说话，弹「要不要去」：替老板答是（只认带「是」按钮的窗，world.navTalk 走法 2）
       if (![263, 264, 266, 268].includes(w.seqno) && (w.buttons & BTN.YES) && world.navAutoYes()) { session.windowReply(w, BTN.YES, ''); return; }
       // Insert a local story page before the king's final return-to-village message.
@@ -528,7 +535,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     sound.playNo(212);
     caster.useMagic(slot, target);
   };
-  panels.onUseItem = (slot, target = 0) => { sound.playNo(212); act().useItem(slot, target); };   // 原版用道具 212
+  panels.onUseItem = (slot, target = 0) => { if (shop.isOpen) { chat.add('请先离开商店再使用道具。'); return; } sound.playNo(212); act().useItem(slot, target); };   // 原版用道具 212
   panels.onMovePetItem = (pet, from) => {
     const source = panels!.viewing === 'self' ? session : cmOf(panels!.viewing)?.session;
     source?.movePetItem(pet, from);
@@ -547,6 +554,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   panels.onSelectPet = (no) => act().selectPet(no);
   panels.onPetState = (no, st) => act().petState(no, st);
   panels.onRenamePet = (no, name) => act().renamePet(no, name);
+  world.companionLabel = name => companionMgrs.find(m => m.session?.selfName === name)?.displayName ?? name;
   panels.onRenameCompanion = (id, name) => cmOf(id)?.rename(name);
   panels.onSetTitle = (title) => session.setOwnTitle(title);
   panels.craftFloor = fl => world.floorName(fl);
@@ -690,7 +698,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   dialog.shopRows = () => petShopRows(ownerSession.status, companionMgrs, world.miniInfo()?.floor);
   const toggleHd = () => {
     if (document.documentElement.classList.contains('original-only')) {
-      alert('当前使用原版素材。请停止游戏，把可选的 OpenSA-HD-UI-8.0.39.zip 放到游戏启动脚本旁，无需解压，然后重新启动。');
+      alert('当前使用原版素材。请停止游戏，把可选的 OpenSA-HD-8.0.40.zip 放到游戏启动脚本旁，无需解压，然后重新启动。');
       return;
     }
     world.setHd(!world.hd); panels?.render('P');
@@ -1061,11 +1069,12 @@ async function enterGame(charName: string, face = 0) {
       isDialogOpen: () => dialog.isOpen || !!companionUI?.modalOpen,
       onLearningPoints: learningTip,
       onChat: (t) => chat.add(t),
-      onQuestRefresh: () => { questUI?.updateTracker(); if (questUI?.open) questUI.render(); },
+      onQuestRefresh: () => { if (questUI?.open) questUI.render(); else questUI?.updateTracker(); },
       onDoctorTip: (t, speaker, mgr) => companionUI?.showDoctorTip(t, speaker, mgr),
       onCompanionBattleResult: (gains) => battle.addCompanionResult(gains),
       onChange: () => {
         panels?.renderMembers();
+        world.refreshCompanionLabels();
         checkReturning(cm);
       },
       onCompCraft: (ok,no,slot) => panels?.petSkillResult(ok,no,slot,cm.id),

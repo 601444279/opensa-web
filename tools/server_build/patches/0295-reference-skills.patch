@@ -1,0 +1,155 @@
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -1443,14 +1443,15 @@
+         }
+         // Fill a missing birth skill on login. Never evict a trained skill.
+         if ((ID1 >= 35 && ID1 <= 38) || (ID1 >= 117 && ID1 <= 120) ||
+-            ID1 == 123 || ID1 == 124 || ID1 == 335 || ID1 == 725 ||
++            ID1 == 123 || ID1 == 124 || ID1 == 150 || ID1 == 335 || ID1 == 725 ||
+             (ID1 >= 1052 && ID1 <= 1055) || ID1 == 1060 ||
+             (ID1 >= 1116 && ID1 <= 1119) || ID1 == 1178 || ID1 == 1179 ||
+-            ID1 == 1253 || ID1 == 1254 || ID1 == 1278) {
++            ID1 == 1253 || ID1 == 1254 || ID1 == 1277 || ID1 == 1278 ||
++            (ID1 >= 957 && ID1 <= 960) || ID1 == 985 || ID1 == 1048) {
+           int t = ENEMYTEMP_getEnemyTempArrayFromTempNo(ID1);
+           if (ENEMYTEMP_CHECKINDEX(t) && ENEMYTEMP_getInt(t,E_T_IMGNUMBER) ==
+               CHAR_getInt(petindex,CHAR_BASEBASEIMAGENUMBER)) {
+-            int birth = ENEMYTEMP_getInt(t,ID1 == 1278 ? E_T_PETSKILL4 : E_T_PETSKILL3);
++            int birth = ENEMYTEMP_getInt(t,((ID1 >= 957 && ID1 <= 960) || ID1 == 1277 || ID1 == 1278) ? E_T_PETSKILL4 : E_T_PETSKILL3);
+             int slot = -1, found = 0;
+             for (int j = 0; j < CHAR_getInt(petindex,CHAR_SLOT) && j < CHAR_MAXPETSKILLHAVE; j++) {
+               int have = CHAR_getPetSkill(petindex,j);
+@@ -3604,10 +3605,8 @@
+              strcmp(PETSKILL_getChar(petskillindex, PETSKILL_NAME),
+                     "浴血狂袭") == 0)
+ #ifdef _PETSKILL_EXPLODE
+-            || (CHAR_getInt(pindex, CHAR_HP) <
+-                    (CHAR_getWorkInt(pindex, CHAR_WORKMAXHP) >> 1) &&
+-                strcmp(PETSKILL_getChar(petskillindex, PETSKILL_NAME),
+-                       "爆裂攻击") == 0)
++            || (p_id == 919 && 5LL * CHAR_getInt(pindex, CHAR_HP) <=
++                                3LL * CHAR_getWorkInt(pindex, CHAR_WORKMAXHP))
+ #endif
+         ) {
+           field = PETSKILL_FIELD_MAP;
+--- a/server/gmsv/battle/pet_skill.c
++++ b/server/gmsv/battle/pet_skill.c
+@@ -1075,7 +1075,13 @@
+   if ((pszP = strstr(pszOption, "\xB1\xDC" /* 避 */)) != NULL) {
+     sscanf(pszP + 2, "%d", &iDuck);
+   }
++  int id = PETSKILL_getInt(array, PETSKILL_ID);
++  CHAR_SETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3, id);
+   CHAR_SETWORKINT_HIGH(char_index, CHAR_WORKBATTLECOM3, iDuck);
++  if (id == 651) {
++    CHAR_setWorkInt(char_index, CHAR_WORKQUICK, CHAR_getWorkInt(char_index, CHAR_WORKFIXDEX) * 16 / 10);
++    CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM1, BATTLE_COM_ATTACK);
++  }
+   return TRUE;
+ }
+ #endif
+@@ -1515,6 +1521,17 @@
+ 
+   CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM2, toNo);
+   CHAR_setWorkInt(char_index, CHAR_WORKBATTLEMODE, BATTLE_CHARMODE_C_OK);
++  int wolf = PETSKILL_getInt(array, PETSKILL_ID) == 919;
++  CHAR_SETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3, wolf ? 919 : 0);
++  if (wolf) {
++    if (5LL * CHAR_getInt(char_index, CHAR_HP) <= 3LL * CHAR_getWorkInt(char_index, CHAR_WORKMAXHP)) {
++      CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM1, BATTLE_COM_NONE);
++      return FALSE;
++    }
++    CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM1, BATTLE_COM_S_EXPLODE);
++    CHAR_setWorkInt(char_index, CHAR_WORKDEFENCEPOWER, CHAR_getWorkInt(char_index, CHAR_WORKFIXTOUGH) * 7 / 10);
++    return TRUE;
++  }
+   if (BattleArray[CHAR_getWorkInt(char_index, CHAR_WORKBATTLEINDEX)].type !=
+       BATTLE_TYPE_P_vs_P) {
+     CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM1, BATTLE_COM_ATTACK);
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -8676,7 +8676,7 @@
+ #ifdef _SKILL_WILDVIOLENT_ATT
+       // 狂暴攻击 vincent add 2002/05/16
+     case BATTLE_COM_S_WILDVIOLENTATTACK:
+-      attack_max = RAND(3, 10); // 攻击次数
++      attack_max = CHAR_GETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3) == 541 ? RAND(3, 6) : RAND(3, 10);
+       gDamageDiv = attack_max;  // 每次攻击造成伤害
+       gBattleDuckModyfy =
+           CHAR_GETWORKINT_HIGH(char_index, CHAR_WORKBATTLECOM3); //命中率
+@@ -9821,6 +9821,12 @@
+         print("\n BATTLE_NoAction()");
+         break;
+       }
++      if (CHAR_GETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3) == 919 &&
++          (5LL * CHAR_getInt(char_index, CHAR_HP) <= 3LL * CHAR_getWorkInt(char_index, CHAR_WORKMAXHP) ||
++           attackNo / SIDE_OFFSET == defNo / SIDE_OFFSET)) {
++        BATTLE_NoAction(battle_index, attackNo);
++        break;
++      }
+       canCountineCounter =
+           BATTLE_S_Explode(battle_index, attackNo, defNo, BATTLE_COM_S_EXPLODE);
+       break;
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -884,6 +884,11 @@
+   per += BATTLE_EquippedAvoid(defindex);
+ 
+   per += gBattleDuckModyfy;
++#ifdef _PETSKILL_EXPLODE
++  if (CHAR_getWorkInt(attackindex, CHAR_WORKBATTLECOM1) == BATTLE_COM_S_EXPLODE &&
++      CHAR_GETWORKINT_LOW(attackindex, CHAR_WORKBATTLECOM3) == 919)
++    per -= 50;
++#endif
+   // 觉醒的两种表格写法，命中降低对手闪避，回避提高自身闪避。
+   for (int n = 0; n < 2; n++) {
+     int actor = n ? defindex : attackindex;
+@@ -6086,7 +6091,8 @@
+   iWork = BATTLE_AttackSeq(attackindex, defindex, &damage, &Guardian,
+                            BATTLE_COM_S_EXPLODE);
+ 
+-  if (damage > 0) {
++  int wolf = CHAR_GETWORKINT_LOW(attackindex, CHAR_WORKBATTLECOM3) == 919;
++  if (damage > 0 && (!wolf || (CHAR_getInt(defindex, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER && react == 0))) {
+     damage = BATTLE_EnemyScale(attackindex, CHAR_getInt(defindex, CHAR_HP) >> 1);
+     flg |= BCF_EXPLODE;
+     CHAR_setInt(attackindex, CHAR_HP, 1);
+@@ -6147,7 +6153,8 @@
+     iRet = FALSE;
+   }
+ 
+-  if (skill_type == BATTLE_COM_S_EXPLODE && damage > 0 && react == 0
++  if (skill_type == BATTLE_COM_S_EXPLODE && damage > 0 && react == 0 &&
++      (!wolf || CHAR_getInt(defindex, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER)
+ #ifdef _PREVENT_TEAMATTACK
+       && BATTLE_CheckSameSide(attackindex, defNo) == 0
+ #endif
+--- a/server/gmsv/npc/npc_petskillshop.c
++++ b/server/gmsv/npc/npc_petskillshop.c
+@@ -146,7 +146,7 @@
+ 	    !getStringFromIndexWithDelim(msg, ",", skill, buf, sizeof(buf))) goto fail;
+ 	skillID = atoi(buf);
+ 	if (skillID < 0 || CHAR_getPetSkill(petindex, slot) == skillID) goto fail;
+-	if (skillID >= 506 && skillID != 540) {
++	if (skillID == 210 || (skillID >= 506 && skillID != 540)) {
+ 		for (int j = 0; j < CHAR_getInt(petindex, CHAR_SLOT); ++j)
+ 			if (CHAR_getPetSkill(petindex, j) == skillID) goto fail;
+ 		if (!NPC_CHECKFREEPETSKILL(talkerindex, petindex, skillID)) goto fail;
+--- a/server/gmsv/npc/npc_freepetskillshop.c
++++ b/server/gmsv/npc/npc_freepetskillshop.c
+@@ -276,6 +276,15 @@
+   }
+ 
+   petID = CHAR_getInt(petindex, CHAR_PETID);
++  // SBC/JBA: the legacy kind codes omit several turkeys and share Wa with unrelated pets.
++  int image = CHAR_getInt(petindex, CHAR_BASEBASEIMAGENUMBER);
++  if (skillID == 210 || skillID == 541 || skillID == 702 || skillID == 918) {
++    BOOL allowed = skillID == 210 ? ((image >= 100367 && image <= 100370) ||
++                     (image >= 100902 && image <= 100905) || image == 101178) :
++                   skillID == 541 ? (image == 100906 || image == 101441) :
++                   skillID == 702 ? image == 101999 : image == 102000;
++    return allowed && NPC_SkillShopPetCheck(toindex, petindex, skillID);
++  }
+   sprintf(SCode, "%s", PETSKILL_getChar(skillindex, PETSKILL_KINDCODE));
+   sprintf(Free, "%s", PETSKILL_getChar(skillindex, PETSKILL_FREE));
+ 

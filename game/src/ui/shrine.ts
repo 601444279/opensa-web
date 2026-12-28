@@ -16,10 +16,13 @@ export class ShrineSeen {
 
 export function drawResult(text: string) {
   const lines = text.trim().split(/\r?\n/);
-  const count = Number(lines.at(-1)?.match(/^已抽(\d+)次，扣\d+积分/)?.[1]);
-  const card = lines.length === 3 && lines[1].includes('使用了1张来吉卡') && lines[2].startsWith('全队还可使用');
-  if (!card && !(count > 0 && count <= 10 && count === lines.length - 1)) return;
-  const rewards = lines.slice(0, card ? 1 : count).map(raw => ({
+  const summary = lines.at(-1)?.match(/^已抽(\d+)次，扣(\d+)(积分|张来吉卡)/);
+  const count = Number(summary?.[1]);
+  const single = lines.length === 3 && lines[1].includes('使用了1张来吉卡') && lines[2].startsWith('全队还可使用');
+  const card = single || summary?.[3] === '张来吉卡';
+  if (!single && !(count > 0 && count <= 10 && count === lines.length - 1)) return;
+  if (!single && card && Number(summary?.[2]) !== count) return;
+  const rewards = lines.slice(0, single ? 1 : count).map(raw => ({
     name: raw.split(/ · 代收 |（[^（）]*收取）/)[0].replace(/^【(极品|稀有)】/, ''),
     grade: raw.startsWith('【极品】') ? 2 : raw.startsWith('【稀有】') ? 1 : 0,
   }));

@@ -19,6 +19,12 @@ const TAB_IMG = [26356, 26357, 26355];
 /** 职业大图标（anim_tbl.h CG_WAR_ICON_BIG + 职业 - 1）：29281 勇士、29282 巫师、29283 猎人 */
 export const profIcon = (cls: number) => (cls >= 1 && cls <= 3 ? 29280 + cls : 0);
 
+/** 职业技能真实熟练度展示（服务端 S 包传 0.00~100.00） */
+export function formatProficiency(level: number): string {
+  const v = Number.isFinite(level) ? Math.max(0, Math.min(100, level)) : 0;
+  return `${v.toFixed(2).replace(/\.?0+$/, '')}%`;
+}
+
 /** 按 GBK 字节宽度切行（原版说明每行 34 字节） */
 function wrapGbk(s: string, max: number): string[] {
   const out: string[] = [];
@@ -71,7 +77,8 @@ function skillGrid(box: HTMLElement, skills: ProSkill[], mp: number, battle: boo
       : !k.use ? '地图' : !k.mp && k.id !== 11 ? '被动' : '主动';
     txt(info, type, battle ? 94 : 102, battle ? 304 : 306, 60, type === '满级' ? YELLOW : WHITE);
     txt(info, `(耗费MP:${k.mp})`, battle ? 167 : 162, 306, 110, ok ? WHITE : GRAY);
-    wrapGbk(k.memo, 34).slice(0, 4).forEach((l, i) => txt(info, l, battle ? 15 : 17, (battle ? 334 : 336) + i * 24, 270));
+    txt(info, `熟练度：${formatProficiency(k.level)}`, battle ? 15 : 17, battle ? 319 : 321, 160, k.level >= 100 ? YELLOW : WHITE);
+    wrapGbk(k.memo, 34).slice(0, 4).forEach((l, i) => txt(info, l, battle ? 15 : 17, (battle ? 336 : 338) + i * 24, 270));
   };
   skills.slice(0, 16).forEach((k, n) => {
     const i = Math.floor(n / 4), j = n % 4;
@@ -84,7 +91,8 @@ function skillGrid(box: HTMLElement, skills: ProSkill[], mp: number, battle: boo
     const ic = iconImg(k.icon, cx, cy);
     const hit = abs(el('button', 'pf-hit noskin'), cx - 22, cy - 22, 44, 44);
     hit.type = 'button';
-    hit.setAttribute('aria-label', k.name + (k.level >= 100 ? ' · 满级' : ''));
+    const profText = formatProficiency(k.level);
+    hit.setAttribute('aria-label', `${k.name} · 熟练度 ${profText}` + (k.level >= 100 ? ' · 满级' : ''));
     if (k.level >= 100) hit.classList.add('pf-max');
     if (plan?.blocked?.includes(k.id)) {
       hit.classList.add('pf-blocked');
@@ -98,6 +106,11 @@ function skillGrid(box: HTMLElement, skills: ProSkill[], mp: number, battle: boo
     hit.onpointerleave = () => hover(null);
     hit.onclick = (e) => { e.stopPropagation(); onPick(k); };
     box.append(ic);
+    if (!battle) {
+      const lv = txt(box, profText, 19 + j * 60, 113 + i * 57, 56, k.level >= 100 ? YELLOW : WHITE, 'center');
+      lv.classList.add('pf-prof');
+      lv.style.pointerEvents = 'none';
+    }
     if (battle && (k.use === 0)) box.append(abs(Object.assign(document.createElement('img'), { className: 'pf-cross', src: uiUrl(25117), alt: '' }), cx - 20, cy - 20, 40, 40));
     if (battle) txt(box, k.name, 13 + j * 60, 109 + i * 57, 62, WHITE, 'right').classList.add('pf-name');
     box.append(hit);

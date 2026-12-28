@@ -967,7 +967,17 @@ html.skin body #navBar { position: fixed; left: 50%; top: calc(var(--u) * 26); t
 html.skin body #navBar[hidden] { display: none; }
 html.skin body:has(#idleBar:not([hidden])) #navBar { top: calc(var(--u) * 48); }
 /* 回合提示：左上一小条 */
-html.skin body #battle .tip { left: calc(var(--u) * 8); top: calc(var(--u) * 6); color: var(--gold); font-weight: 700; }
+#dialog .shrine-options {
+  display: grid; grid-template-columns: auto 1fr 1fr; align-items: center;
+  gap: .35em; margin-top: .5em; font-size: min(1em, 3.5vw);
+}
+#dialog .shrine-options button {
+  background: #56371e; color: #ffe08a; font: inherit; padding: .45em 0;
+  border: 1px solid #c49554; border-radius: .35em; cursor: pointer;
+}
+#dialog .shrine-options button:disabled { opacity: .5; cursor: default; }
+#dialog .shrine-options button:enabled:hover { background: #815126; }
+html.skin body #battle .tip { font-size: calc(var(--fs) + 2px); left: calc(var(--u) * 8); top: calc(var(--u) * 6); color: var(--gold); font-weight: 700; }
 /* 横幅：顶部居中统一石框信息条，内部按行排 .spell（最多两条）和 .event（一条），空时不占空间 */
 html.skin body #battle .bbanner {
   position: absolute; left: 50%; top: calc(var(--u) * 30); transform: translateX(-50%);
@@ -1249,6 +1259,8 @@ html.skin body #pokedexWin {
 #pokedexWin .px-main { flex: 1 1 auto; min-height: 0; display: flex; gap: calc(var(--u) * 8); overflow: hidden; }
 #pokedexWin .px-list { width: calc(var(--u) * 152); flex-shrink: 0; overflow-y: auto; display: flex; flex-direction: column; padding-right: calc(var(--u) * 5); border-right: 1px solid #806647; }
 #pokedexWin .px-item { display: flex; align-items: center; gap: calc(var(--u) * 5); padding: calc(var(--u) * 3) calc(var(--u) * 5); border: calc(var(--u) * 1) solid transparent; border-bottom-color: rgba(214, 184, 130, .22); cursor: pointer; background: none; color: #fff; text-shadow: 1px 1px 0 #000; }
+/* 相簿每行由 24 像素缩略图撑高，屏外先保留行高。收集进度页另有可换行的文字。 */
+#pokedexWin .px-main:not(.px-collection) .px-item { flex-shrink: 0; content-visibility: auto; contain-intrinsic-height: auto calc(var(--u) * 24); }
 #pokedexWin .px-item:hover { background: rgba(255, 240, 200, .08); }
 #pokedexWin .px-item.on { background: #745333; color: #ffe08a; }
 #pokedexWin .px-thumb-wrap { width: calc(var(--u) * 24); height: calc(var(--u) * 24); flex-shrink: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }

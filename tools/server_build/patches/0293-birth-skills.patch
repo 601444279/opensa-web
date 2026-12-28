@@ -1,0 +1,80 @@
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -1440,6 +1440,27 @@
+               CHAR_setInt(petindex, CHAR_SLOT, j + 1);
+           }
+           // print(" 宠技MAX变-1改6 ");
++        }
++        // Fill a missing birth skill on login. Never evict a trained skill.
++        if ((ID1 >= 35 && ID1 <= 38) || (ID1 >= 117 && ID1 <= 120) ||
++            ID1 == 123 || ID1 == 124 || ID1 == 335 || ID1 == 725 ||
++            (ID1 >= 1052 && ID1 <= 1055) || ID1 == 1060 ||
++            (ID1 >= 1116 && ID1 <= 1119) || ID1 == 1178 || ID1 == 1179 ||
++            ID1 == 1253 || ID1 == 1254 || ID1 == 1278) {
++          int t = ENEMYTEMP_getEnemyTempArrayFromTempNo(ID1);
++          if (ENEMYTEMP_CHECKINDEX(t) && ENEMYTEMP_getInt(t,E_T_IMGNUMBER) ==
++              CHAR_getInt(petindex,CHAR_BASEBASEIMAGENUMBER)) {
++            int birth = ENEMYTEMP_getInt(t,ID1 == 1278 ? E_T_PETSKILL4 : E_T_PETSKILL3);
++            int slot = -1, found = 0;
++            for (int j = 0; j < CHAR_getInt(petindex,CHAR_SLOT) && j < CHAR_MAXPETSKILLHAVE; j++) {
++              int have = CHAR_getPetSkill(petindex,j);
++              if (have == birth) found = 1;
++              if (have < 0 && slot < 0) slot = j;
++              if (j == 2 && ((birth == 646 && have == 645) || (birth == 641 && have == 638))) slot = j;
++            }
++            if (!found && slot >= 0 && birth > 2 && PETSKILL_getPetskillArray(birth) >= 0)
++              CHAR_setPetSkill(petindex,slot,birth);
++          }
+         }
+         CHAR_complianceParameter(petindex);
+ #ifdef _FIX_GP_PET_SKILL // WON ADD 修正gp宠会落马术
+--- a/server/gmsv/battle/pet_skill.c
++++ b/server/gmsv/battle/pet_skill.c
+@@ -909,6 +909,8 @@
+     sscanf(pszP, "%d", &turn);
+   }
+ 
++  if (PETSKILL_getInt(array, PETSKILL_ID) == 915)
++    i = RAND(0,1) ? BATTLE_ST_POISON : BATTLE_ST_PARALYSIS;
+   CHAR_SETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3, i);
+   CHAR_SETWORKINT_HIGH(char_index, CHAR_WORKBATTLECOM3, turn);
+ 
+@@ -2038,10 +2040,11 @@
+ 
+   CHAR_setWorkInt(char_index, CHAR_WORKATTACKPOWER,
+                   (CHAR_getWorkInt(char_index, CHAR_WORKFIXSTR) * 0.7));
++  int original = PETSKILL_getInt(array, PETSKILL_ID) == 606;
+   CHAR_setWorkInt(char_index, CHAR_WORKDEFENCEPOWER,
+-                  (CHAR_getWorkInt(char_index, CHAR_WORKFIXTOUGH) * 0.4));
+-  CHAR_setWorkInt(char_index, CHAR_WORKQUICK,
+-                  (CHAR_getWorkInt(char_index, CHAR_WORKFIXDEX) * 0.8));
++                  CHAR_getWorkInt(char_index, CHAR_WORKFIXTOUGH) * (original ? 0.5 : 0.4));
++  if (!original)
++    CHAR_setWorkInt(char_index, CHAR_WORKQUICK, CHAR_getWorkInt(char_index, CHAR_WORKFIXDEX) * 0.8);
+   CHAR_SETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3, array); // 记录属性
+ 
+   return TRUE;
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -10435,6 +10435,9 @@
+ 
+   sprintf(szData, "Bb|a%X|", attackNo);
+   BATTLESTR_ADD(szData);
++  // Each living target gets one bee, including on a one-enemy field.
++  if (PETSKILL_getInt(CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM3), PETSKILL_ID) == 641)
++    iObjectNum = i;
+   if (iObjectNum >= i) {
+     i0 = i; //
+     for (i = 0; i < iObjectNum; i++) {
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -2553,6 +2553,9 @@
+         continue;
+       for (j = 0; j < maxitem /*MAX_SUITTYPE*/; j++) {
+         buf = ITEM_getChar(item_index, ITEM_ARGUMENT);
++        // Legacy set keys, including already saved equipment.
++        if (strcmp(buf, "FTGH:20") == 0) buf = "SUITTGHP:20";
++        else if (strcmp(buf, "FDEX:20") == 0) buf = "SUITDEXP:20";
+         if (strstr(buf, ListSuit[j].fun) == NULL)
+           continue;
+         if (NPC_Util_GetStrFromStrWithDelim(buf, ListSuit[j].fun, buf1,

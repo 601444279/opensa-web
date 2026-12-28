@@ -198,7 +198,7 @@ test('历史收集位与本地图鉴取并集，奖励资格只按角色确认�
   w.recordPets([{petId: POKEDEX_PETS[1].no}]);
   const dexSeen = Array(15).fill(0);
   dexSeen[0] = 1;
-  dexSeen[14] = 1 << 19;
+  dexSeen[14] = (1 << 19) | 0xff00; // 八个已移除位不计数
   w.syncCollection(0, {seen:0, pity:0, dexSeen, dexAwards:0});
   assert.equal(w.verifiedCount(),2);
   assert.equal(w.filtered().length,3);
@@ -210,8 +210,13 @@ test('角色收集位与客户端图鉴逐种对应，变体不另占位置', as
   const {readFileSync} = await import('node:fs');
   const patch = readFileSync(new URL('../../tools/server_build/patches/0198-dex-receipts.patch', import.meta.url), 'utf8');
   const ids = patch.split('species[] = {')[1].split('};')[0].match(/\d+/g).map(Number);
+  assert.deepEqual(ids.splice(442, 8), [2448,2449,2455,2456,3028,3029,3030,3031]);
+  assert.match(patch, /CHAR_DEX_LAST \? 0xf00ff/);
+  const turns = readFileSync(new URL('../../tools/server_build/patches/0244-pet-turns.patch', import.meta.url), 'utf8');
+  for (const r of DEX_REWARDS)
+    assert.ok((r.enemy === 15474 ? turns : patch).includes(`{${r.enemy}, ${Math.ceil(ids.length * r.percent / 100)}, ${r.trans}}`));
   assert.deepEqual(ids, POKEDEX_PETS.map(p => p.no));
-  assert.equal(new Set(ids).size, 454);
+  assert.equal(new Set(ids).size, 446);
 });
 
 test('旧角色十二档以服务端进度为准，保留旧记录且四档既有回执不重发', () => {

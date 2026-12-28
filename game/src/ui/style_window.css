@@ -1,0 +1,130 @@
+/* 与道具窗共用游戏比例和左侧伙伴栏。 */
+:root { --member-unit: var(--u); }
+@media (max-width: 364px) {
+  :root { --member-unit: calc(100vw / 366); }
+}
+html.skin body dialog.training.partner-style {
+  --u: var(--member-unit);
+  --fs: max(13px, calc(var(--u) * 9));
+  --portrait: min(13vw, calc(var(--u) * 33));
+  --item: url(/api/ui/26455.png);
+  width: calc(var(--u) * 292);
+  max-width: calc(100vw - var(--u) * 56);
+  left: calc(var(--u) * 52);
+  padding: 0; gap: 0; border: none;
+  overflow: visible;
+  background: #291b12; border-radius: calc(var(--u) * 6);
+}
+/* 取道具窗下方空白木条、深色内衬和底栏，避开上方装备格。 */
+html.skin body .partner-style .sk-title-plain {
+  box-sizing: border-box; width: 100%; flex: none; margin: 0;
+  height: calc(var(--u) * 30); line-height: calc(var(--u) * 32);
+  border-radius: calc(var(--u) * 6) calc(var(--u) * 6) 0 0;
+  background: var(--item) 100% 78.1% / 106% 1562.5% no-repeat;
+  font-size: max(15px, calc(var(--u) * 11));
+}
+.partner-style .body {
+  background: var(--item) 100% 89% / 106% 1000% no-repeat;
+  padding: 0 calc(var(--u) * 16) calc(var(--u) * 4); scrollbar-width: none;
+}
+.partner-style .compare {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; text-align: center;
+  padding: .25em 0; line-height: 1.2; font-size: .94em; color: var(--gold);
+}
+.partner-style .compare b { font-size: 1.6em; }
+.partner-style .compare span { color: var(--txt); white-space: nowrap; }
+.partner-style canvas { display: block; height: calc(var(--u) * 50); width: auto; margin: auto; }
+.partner-style .caption, .partner-style summary {
+  color: var(--brown); font-weight: bold; text-shadow: 0 1px 1px var(--cream);
+  background: var(--item) 65% 78.65% / 121% 2174% no-repeat;
+  padding: 0 .65em; line-height: max(25px, calc(var(--u) * 20));
+}
+.partner-style .caption { display: flex; align-items: center; justify-content: space-between; }
+.partner-style .caption small { font-size: .87em; }
+html.skin body .partner-style .sk-members.faces.partners {
+  position: absolute; right: 100%; top: calc(var(--u) * 27); transform: none;
+  max-height: 90dvh;
+}
+html.skin body .partner-style .partners button.sk-member { flex: none; }
+html.skin body .partner-style .partners button.sk-member span {
+  max-width: calc(var(--u) * 42); overflow: hidden; text-overflow: ellipsis; text-align: center;
+}
+html.skin body .partner-style .body .sk-members.faces {
+  position: static; transform: none; display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: calc(var(--u) * 2) 0; padding: calc(var(--u) * 3) 0;
+}
+html.skin body .partner-style .body .faces.colors { grid-template-columns: repeat(4,1fr); }
+html.skin body .partner-style .body .faces button.sk-member { height: auto; width: 100%; min-width: 0; padding: 0; }
+html.skin body .partner-style .body .faces button.sk-member.on { filter: drop-shadow(0 0 3px #ffbd35aa); }
+html.skin body .partner-style .body .faces button.sk-member.on::before { display: none; }
+html.skin body .partner-style .body .faces button.sk-member img {
+  width: var(--portrait); height: var(--portrait);
+}
+html.skin body .partner-style .body .faces button.sk-member span {
+  max-width: 100%; min-width: 0; font-size: max(12px, calc(var(--u) * 8));
+  box-sizing: border-box; overflow: hidden; text-overflow: ellipsis;
+}
+.partner-style :is(.notice,.hint) { text-align: center; line-height: 1.35; }
+.partner-style .notice { color: #ffdc69; font-size: .88em; }
+.partner-style .rides[inert] { opacity: .45; }
+.partner-style summary { cursor: pointer; }
+.partner-style .rides {
+  display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); gap: calc(var(--u) * 2);
+  margin: calc(var(--u) * 3) auto 0;
+}
+.partner-style .bill {
+  background: var(--item) 100% 89% / 106% 1000% no-repeat;
+  padding: 0 5%; min-height: 2.6em;
+  display: grid; align-content: center;
+}
+dialog.training.partner-style footer {
+  flex: none; padding: .35em 6% .45em; gap: 3%;
+  border-radius: 0 0 calc(var(--u) * 6) calc(var(--u) * 6);
+  background: var(--item) 100% 100% / 106% 1351% no-repeat;
+}
+dialog.training.partner-style footer button { flex: 1; }
+html.skin body .partner-style .rides button {
+  position: relative; display: grid; place-items: center; min-width: 0; aspect-ratio: 1;
+  padding: 3px; border-radius: 50%; border: 2px solid var(--mark);
+  background: #2a1a10; box-shadow: 0 0 0 1px #1c1009, inset 0 0 9px #100904;
+  font-size: clamp(12px, calc(var(--u) * 8), 32px); color: var(--txt); line-height: 1; cursor: pointer;
+}
+.partner-style .rides img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.partner-style .rides .state0 { --mark: #c87f69; --icon: '×'; }
+.partner-style .rides .state1 { --mark: #deb567; --icon: ''; }
+.partner-style .rides .state2 { --mark: #98da80; --icon: '✓'; }
+.partner-style .rides .state3 { --mark: #8ed9e9; --icon: '补'; }
+.partner-style .rides button::after {
+  content: var(--icon); position: absolute; right: -2px; bottom: -2px;
+  width: 1.2em; height: 1.2em; border: 1px solid #291609; border-radius: 50%;
+  background: var(--mark); color: #26170d; font: bold 1em/1.2 sans-serif; text-shadow: none;
+}
+.partner-style .rides button.state1::before {
+  content: ''; position: absolute; right: .22em; bottom: .45em; z-index: 1;
+  width: .35em; height: .35em; border: .14em solid #392211; border-bottom: none;
+  border-radius: .4em .4em 0 0; box-shadow: 0 .35em 0 1px #392211;
+}
+.partner-style .rides button.state3::after { font-size: .9em; }
+.partner-style .rides button:is(.picked,:focus-visible) { outline: 2px solid #ffdf88; outline-offset: 1px; }
+.partner-style .ride-book { position: relative; }
+.partner-style .ride-info {
+  position: absolute; top: 0; right: .4em; height: max(25px, calc(var(--u) * 20));
+  display: flex; align-items: center; gap: .6em; color: var(--brown); text-shadow: 0 1px var(--cream);
+}
+.partner-style .ride-info output { font-size: .88em; }
+.partner-style .ride-info output:empty::before { content: '点选骑宠查看条件'; }
+html.skin body .partner-style .ride-info button {
+  width: 2em; height: 2em; font-size: .8em; border-radius: 50%; padding: 0; background: #312014;
+  border: 1px solid #bf9155; color: var(--gold); cursor: pointer; font-weight: bold;
+}
+@media (max-height: 240px) {
+  html.skin body .partner-style .sk-members.faces.partners { overflow-y: auto; scrollbar-width: none; }
+}
+@media (max-width: 475px) {
+  .partner-style .rides { grid-template-columns: repeat(6,minmax(0,1fr)); }
+}
+@media (max-width: 375px) {
+  .partner-style .compare { font-size: 12px; }
+  .partner-style .body { padding-inline: 11px; }
+  .partner-style .ride-info { gap: 3px; }
+  .partner-style .ride-info output { font-size: 10px; }
+}

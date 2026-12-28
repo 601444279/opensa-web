@@ -38,7 +38,7 @@ async function deriveKey(password: Uint8Array, id: Uint8Array) {
 export async function linkProfile(owner: string, character: string, password: string) {
   active = undefined;
   const phone = location.port === '5181';
-  if (!phone && location.origin !== 'http://127.0.0.1:5180') return;
+  if (!phone && location.port !== '5180') return;
   selectRole(owner,character);
   const id = enc.encode(JSON.stringify(['stoneage-profile-v1',owner,character]));
   const bytes = await deriveKey(enc.encode(password), id);
@@ -84,7 +84,13 @@ export async function linkProfile(owner: string, character: string, password: st
 
     const here = read();
     inherited = saved.team;
-    saved.team.forEach((value,i) => { if (value) localStorage.setItem(team[i],value); });
+    saved.team.forEach((value,i) => {
+      if (!value) return;
+      const prior = JSON.parse(here.team[i] ?? 'null');
+      const incoming = JSON.parse(value);
+      if ((prior?.joined || prior?.levelInited) && !incoming.joined && !incoming.levelInited) return;
+      localStorage.setItem(team[i],value);
+    });
     lists.forEach((k,i) => localStorage.setItem(k,JSON.stringify([...new Set([...saved.lists[i],...here.lists[i]])])));
     if (saved.hometown != null) localStorage.setItem(hometown, saved.hometown);
     for (const lv of saved.guide ?? []) localStorage.setItem(guide(lv), '1');

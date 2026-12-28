@@ -1,0 +1,127 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -871,9 +871,11 @@
+   CHAR_DISH_FIRST, CHAR_DISH_LAST = CHAR_DISH_FIRST + 14,
+   CHAR_APPRAISE, CHAR_APPRAISE_LAST = CHAR_APPRAISE + 13, /* 0 unlearned, 1..101 */
+   CHAR_TRAIN_FIRST, CHAR_TRAIN_LAST = CHAR_TRAIN_FIRST + 3, CHAR_TRAIN_ORDER,
++  CHAR_DYE_USED,
+   CHAR_DATAINTNUM,
+ 
+ } CHAR_DATAINT;
++int RIDEPET_previewImage(int owner, int look, int petNo);
+ void CHAR_recordTraining(int leader, int joined);
+ 
+ void CHAR_sendAppraisal(int ch);
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -447,6 +447,11 @@
+   int charNo = CHAR_getInt(char_index, CHAR_BASEBASEIMAGENUMBER);
+   int petNo = CHAR_getInt(pet_index, CHAR_BASEBASEIMAGENUMBER);
+   if (CHAR_getInt(pet_index, CHAR_PETID) == 524 || RIDEPET_locked(char_index, petNo)) return -1;
++  return RIDEPET_previewImage(char_index, charNo, petNo);
++}
++
++// Shape only. The caller checks level, unlocks and the individual pet.
++int RIDEPET_previewImage(int char_index, int charNo, int petNo) {
+   int i;
+   for (i = 0; i < arraysizeof(ridePetTable); i++) {
+     if (ridePetTable[i].charNo == charNo &&
+@@ -462,7 +467,7 @@
+     for (int slot = 0; slot < 5; slot++) {
+       int member = CHAR_getPartyIndex(char_index, slot);
+       if (!CHAR_CHECKINDEX(member)) return -1;
+-      looks[slot] = CHAR_getInt(member, CHAR_BASEBASEIMAGENUMBER);
++      looks[slot] = member == char_index ? charNo : CHAR_getInt(member, CHAR_BASEBASEIMAGENUMBER);
+     }
+     for (i = 0; i < arraysizeof(ridePetTable); i++) {
+       int rider = ridePetTable[i].charNo;
+@@ -1127,7 +1132,8 @@
+     "shrinecard", "shrinepoints", "shrinetasks", "shrineswap",
+     "dish0","dish1","dish2","dish3","dish4","dish5","dish6","dish7","dish8","dish9","dish10","dish11","dish12","dish13","dish14",
+     "appr0","appr1","appr2","appr3","appr4","appr5","appr6","appr7","appr8","appr9","appr10","appr11","appr12","appr13",
+     "train1", "train2", "train3", "train4", "trainorder",
++    "dyeused",
+ };
+ 
+ char *CHAR_setchardata[CHAR_DATACHARNUM] = {
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -997,6 +997,78 @@
+   }
+ 
+   // Validate both ends before changing either slot. -1 denotes the caller.
++  // slot, proposed look (-1 = current), expected old look, fee (-1 = quote), dismount
++  if (!strncmp(messageeraseescape, "@style ", 7)) {
++    int slot, next, old, fee, drop, p = -1;
++    char msg[128];
++    const char *reply = "@GV no party";
++    if (sscanf(messageeraseescape+7, "%d %d %d %d %d", &slot,&next,&old,&fee,&drop) != 5 ||
++        slot < 1 || slot > 4 || CHAR_getWorkInt(index, CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_NONE ||
++        CHAR_getWorkInt(index, CHAR_WORKTRADEMODE) != CHAR_TRADE_FREE) goto styleDone;
++    for (int i=1; i<CHAR_PARTYMAX; ++i) {
++      int member = questOwner(index, i*CHAR_MAXPETHAVE);
++      if (member >= 0 && companion_slot(index,member)==slot) { p=member; break; }
++    }
++    if (p < 0) goto styleDone;
++    reply = "@GV no changed";
++    int base = CHAR_getInt(p, CHAR_BASEBASEIMAGENUMBER);
++    if (next == -1 && fee == -1) next = base;
++    if (base < 100000 || base > 100235 || base%5 || next < 100000 || next > 100235 || next%5) goto styleDone;
++    int mounted = CHAR_getInt(p, CHAR_RIDEPET);
++#ifdef _ITEM_METAMO
++    if (CHAR_getWorkInt(p, CHAR_WORKITEMMETAMO)>NowTime.tv_sec) goto styleDone;
++#endif
++#ifdef _NPCCHANGE_PLAYERIMG
++    if (CHAR_getWorkInt(p, CHAR_WORKNPCMETAMO)>0) goto styleDone;
++#endif
++#ifdef _PETSKILL_BECOMEPIG
++    if (CHAR_getInt(p, CHAR_BECOMEPIG)>-1) goto styleDone;
++#endif
++    int image = -1;
++    if (mounted >= 0) {
++      int pet = CHAR_getCharPet(p, mounted);
++      if (!CHAR_CHECKINDEX(pet)) goto styleDone;
++      int gfx = CHAR_getInt(pet, CHAR_BASEBASEIMAGENUMBER);
++      if (!RIDEPET_locked(p,gfx) && CHAR_getInt(pet,CHAR_PETID)!=524)
++        image = RIDEPET_previewImage(p,next,gfx);
++    }
++    int dismount = mounted >= 0 && image <= 0;
++    int used = CHAR_getInt(p, CHAR_DYE_USED) != 0;
++    int dye = base/20 == next/20;
++    int price = dye ? (used ? 150000 : 0) : 500000;
++    int gold = CHAR_getInt(index, CHAR_GOLD);
++    if (fee == -1) {
++      const int pets[] = {100327,100328,100329,100330,100351,100352,100353,100354,100396,
++        100374,101576,100373,100372,100310,100358,100362,100279,100288,100283,100346,101532,100872};
++      char flags[sizeof pets/sizeof pets[0]+1];
++      int i;
++      for (i=0; i<sizeof pets/sizeof pets[0]; i++)
++        flags[i] = RIDEPET_previewImage(p,next,pets[i])<=0 ? '0' : RIDEPET_locked(p,pets[i]) ? '1' : '2';
++      flags[i]=0;
++      snprintf(msg,sizeof msg,"@GV style %d %d %d %d %d %d %s",base,next,price,gold,dismount,used,flags);
++      reply=msg;
++      goto styleDone;
++    }
++    if (base!=old || next==base || fee!=price || drop!=dismount) goto styleDone;
++    if (gold<price) { reply="@GV no gold"; goto styleDone; }
++    CHAR_setInt(index, CHAR_GOLD, gold-price);
++    if (dye) CHAR_setInt(p, CHAR_DYE_USED, 1);
++    CHAR_setInt(p, CHAR_BASEBASEIMAGENUMBER, next);
++    CHAR_setInt(p, CHAR_FACEIMAGENUMBER, 30000+(next-100000)*5);
++    if (dismount) CHAR_setInt(p, CHAR_RIDEPET, -1);
++    CHAR_setInt(p, CHAR_BASEIMAGENUMBER, image>0 ? image : next);
++    CHAR_complianceParameter(p);
++    CHAR_sendCToArroundCharacter(CHAR_getWorkInt(p, CHAR_WORKOBJINDEX));
++    CHAR_send_P_StatusString(p, CHAR_P_STRING_RIDEPET | CHAR_P_STRING_BASEBASEIMAGENUMBER);
++    CHAR_send_P_StatusString(index, CHAR_P_STRING_GOLD);
++    CHAR_charSaveFromConnect(index,FALSE);
++    CHAR_charSaveFromConnect(p,FALSE);
++    reply="@GV ok style";
++styleDone:
++    CHAR_talkToCli(index,-1,(char *)reply,CHAR_COLORWHITE);
++    return;
++  }
++
+   if (!strncmp(messageeraseescape, "@petsort ", 9)) {
+     int obj[2], slot[2], expected[2], owner[2], pet[2], state[2], battle = -1, ride = -1;
+     const char *reply = "@GV no changed";

@@ -112,10 +112,10 @@ export async function loadSkin() {
     const hd = !!l.btn?.['关闭'] && !l.original;
     const status = document.createElement('span');
     status.dataset.hd = String(hd);
-    status.textContent = hd ? ' · 高清已加载' : ' · ';
+    status.textContent = hd ? (l.uiOnly ? ' · 界面高清，地图需完整 ZIP' : ' · 高清已加载') : ' · 未识别高清包 · ';
     if (!hd) {
       const link = document.createElement('a');
-      link.href = 'https://github.com/ttjing218/opensa-hd-pack/releases/download/v8.0.39/OpenSA-HD-UI-8.0.39.zip';
+      link.href = 'https://github.com/ttjing218/opensa-hd-pack/releases/download/v8.0.40/OpenSA-HD-8.0.40.zip';
       link.textContent = '下载高清包';
       link.title = '将 ZIP 放在游戏启动脚本旁，不用解压，刷新页面即可';
       link.style.pointerEvents = 'auto';
@@ -132,7 +132,7 @@ export async function loadSkin() {
   }
   if (!l.original) fixWindIcons(MAN);
   document.documentElement.classList.toggle('original-ui', !!l.original);
-  document.documentElement.classList.toggle('original-only', !!l.original && !l.hdGraphics);
+  document.documentElement.classList.toggle('original-only', !!l.uiOnly || (!!l.original && !l.hdGraphics));
   // 素材服务没有 /api/ui（老板那套素材服务还是旧进程时就是 404）：不开皮肤样式，界面退回原来的深色简版，
   // 不然窗框图取不到，只剩一大圈米色边框（skin.css 里的窗口规则都挂在 html.skin 下）
   document.documentElement.classList.toggle('skin', Object.keys(MAN).length > 0);

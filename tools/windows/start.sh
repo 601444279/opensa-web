@@ -9,11 +9,11 @@ if [ ! -f .base-80 ]; then
   touch .base-80
 fi
 cp -R /opt/app/. .
-cp /bundle/Update839/单机数值.cf .
-cp -R /bundle/Update839/app/. .
-cp -R /bundle/Update839/deps/@noble /opt/node_modules/
+cp /bundle/Update840/单机数值.cf .
+cp -R /bundle/Update840/app/. .
+cp -R /bundle/Update840/deps/@noble /opt/node_modules/
 mkdir -p /play/bin804
-cp /bundle/Update839/linux/{saac,gmsv} /play/bin804/
+cp /bundle/Update840/linux/{saac,gmsv} /play/bin804/
 chmod +x /play/bin804/{saac,gmsv}
 export SA_BIN_DIR=/play/bin804
 shutdown() {

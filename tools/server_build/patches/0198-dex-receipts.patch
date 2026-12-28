@@ -70,7 +70,7 @@
 +  }
 +  int count=0;
 +  for (int f=CHAR_DEX_FIRST; f<=CHAR_DEX_LAST; f++)
-+    count += __builtin_popcount((unsigned)CHAR_getInt(player,f) & (f==CHAR_DEX_LAST ? 0xfffff : 0x7fffffff));
++    count += __builtin_popcount((unsigned)CHAR_getInt(player,f) & (f==CHAR_DEX_LAST ? 0xf00ff : 0x7fffffff));
 +  return count;
 +}
 +
@@ -89,22 +89,22 @@
 +  int dexRequest = !strncmp(messageeraseescape, "@dex ", 5);
 +  if (dexRequest) {
 +    static const int tiers[][3] = {
-+      {15478, 46, 0},
-+      {15479, 91, 2},
-+      {15480, 137, 3},
-+      {15481, 182, 4},
++      {15478, 45, 0},
++      {15479, 90, 2},
++      {15480, 134, 3},
++      {15481, 179, 4},
 +      {15414, 23, 0},
-+      {15422, 69, 1},
-+      {15159, 114, 2},
-+      {15163, 159, 3},
-+      {15169, 205, 4},
-+      {15473, 250, 5},
-+      {15474, 273, 5},
-+      {15475, 296, 6},
-+      {15443, 318, 6},
-+      {15444, 341, 6},
-+      {15434, 364, 6},
-+      {15435, 386, 6}
++      {15422, 67, 1},
++      {15159, 112, 2},
++      {15163, 157, 3},
++      {15169, 201, 4},
++      {15473, 246, 5},
++      {15474, 268, 5},
++      {15475, 290, 6},
++      {15443, 313, 6},
++      {15444, 335, 6},
++      {15434, 357, 6},
++      {15435, 380, 6}
 +    };
 +    char *end, buf[32];
 +    long id = strtol(messageeraseescape+5, &end, 10);
