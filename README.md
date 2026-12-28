@@ -1,6 +1,12 @@
 # OpenSA Web · 石器时代 8.0
 
-**[v8.0.40 累积补丁安装教程](docs/update.md)** · [直接下载](https://github.com/601444279/opensa-web/releases/download/v8.0.40/OpenSA-Update-8.0.40.zip) · 已有 v8.0.3 至 v8.0.39 的玩家只需下载累积补丁。新玩家先装下方原版包，再装补丁。 更新后在登录页右下角核对版本号。
+### 我需要下载什么？
+
+- **第一次安装**　先按系统选一个原版包（[Windows x64](https://github.com/601444279/opensa-web/releases/download/v8.0.3/OpenSA-Windows.zip) 或 [Apple 芯片 Mac](https://github.com/601444279/opensa-web/releases/download/v8.0.3/OpenSA-Mac.zip)），启动一次并正常退出，再装下方补丁。
+- **已有 v8.0.3 至 v8.0.39**　只需安装下方补丁，保留原游戏目录和存档。
+- **已是 v8.0.40**　无需再下载。登录页右下角可查看版本号。
+
+[下载 v8.0.40 游戏补丁（Windows 和 Mac 通用）](https://github.com/601444279/opensa-web/releases/download/v8.0.40/OpenSA-Update-8.0.40.zip) · [安装教程](docs/update.md)
 
 [📝 提交问题和建议](https://my.feishu.cn/share/base/shrcn0HR0n3sd3iPHy4bqZ7ZQ2e) · QQ 交流群 **1128019690**
 
@@ -8,7 +14,7 @@
 
 ## v8.0.40 伙伴造型、神社十连与高清战场
 
-**已经安装 v8.0.40 的玩家无需重复安装游戏补丁。** 想用高清画质，请确认游戏目录里只放了新版 `OpenSA-HD-8.0.40.zip`。还在用 v8.0.39 或更早版本的玩家，请先更新游戏，再换高清包。文末有两个独立下载地址。
+**已安装 v8.0.40 的玩家无需重复安装。** 本页提供游戏补丁，使用原版画质即可游玩。
 
 ### 伙伴、联机与旧存档
 
@@ -94,7 +100,7 @@
 
 38. **战斗提示。** 放大提示文字，手动和自动战斗都能看到当前回合数。使用神圣驱魔咒语时保留目标提示。
 39. **职业技能。** 技能格和鼠标悬停详情都能查看当前熟练度。
-40. **场景贴图。** 新增 6,991 张，覆盖草地、海岸、洞窟、建筑和植被等。新版高清包共含 95,831 张地图、人物和宠物贴图，以及 853 张界面图片。
+40. **场景贴图。** 新增 6,991 张，覆盖草地、海岸、洞窟、建筑和植被等。这部分画面更新属于可选资源，游戏补丁不含高清资源包。
 41. **战场背景。** 新增 220 张独立战场背景。每场按对应编号加载一张完整背景，上一场迟到的图片不会覆盖新战场。缺图时回到原版地面。
 42. **战斗特效。** 静止背景减少重复绘制，魔法地震时人物与跟随特效同步移动，画面边缘预留震动空间。
 43. **地图移动。** 同一张地图折返时复用已加载的物件。换图、切换画质或移动镜头时，减少旧贴图残留和人物、建筑前后遮挡错位。
@@ -108,8 +114,6 @@
 ### 安装
 
 先退出游戏并备份存档。已有 v8.0.3 至 v8.0.39 的玩家，把 Update840 文件夹解压到原游戏启动脚本旁，Windows 双击里面的 Install-Windows.cmd，Mac 双击「安装更新.command」。新玩家先安装 v8.0.3 原版包。重启后核对登录页右下角 v8.0.40。
-
-[高清包单独下载](https://github.com/ttjing218/opensa-hd-pack/releases/download/v8.0.40/OpenSA-HD-8.0.40.zip)　新增 6,991 张场景贴图、220 张战场背景，修正部分发型背面重影。使用高清画质请先安装游戏补丁，停服后移走旧高清 ZIP，只把 OpenSA-HD-8.0.40.zip 原样放在游戏启动脚本旁，不解压、不改名。重启后确认登录页显示「高清已加载」。
 
 [提交问题和建议](https://my.feishu.cn/share/base/shrcn0HR0n3sd3iPHy4bqZ7ZQ2e) · QQ 交流群 1128019690
 
@@ -267,31 +271,23 @@
 
 ## 首次安装
 
-在自己的电脑上玩石器时代。下载对应系统的**完整包**，解压后从文件夹里双击启动，浏览器会自动打开游戏。
+在自己的电脑上玩石器时代。下载对应系统的**原版包**，解压后从文件夹里双击启动，浏览器会自动打开游戏。
 
 **[Windows 新手搭建教程](docs/windows.md)　·　[Mac 新手搭建教程](docs/mac.md)**
 
-| 下载完整包 | 首次准备 | 开始游戏 | 保存并退出 |
+| 下载原版包 | 首次准备 | 开始游戏 | 保存并退出 |
 | --- | --- | --- | --- |
 | [Windows x64](https://github.com/601444279/opensa-web/releases/download/v8.0.3/OpenSA-Windows.zip) | 安装并启动 Docker Desktop，使用 Linux 容器 | Start-Windows.cmd | Stop-Windows.cmd |
 | [Apple 芯片 Mac](https://github.com/601444279/opensa-web/releases/download/v8.0.3/OpenSA-Mac.zip) | 安装 Node.js 24 和苹果命令行工具 | 开始游戏.command | 停止游戏.command |
 
-**主包只带原版素材。** Windows 和 Mac 都从 8.0 原版文件读取场景、人物、宠物和界面，包含声音、地图和本机服务端。新增功能用原版按钮底图显示文字。**只下一个包即可**。GitHub 的 Code → Download ZIP 和 Source code 缺少运行数据。
+**主包只带原版素材。** Windows 和 Mac 都从 8.0 原版文件读取场景、人物、宠物和界面，包含声音、地图和本机服务端。新增功能用原版按钮底图显示文字。**两个系统的原版包只选一个，安装后再更新补丁。** GitHub 的 Code → Download ZIP 和 Source code 缺少运行数据。
 
-## 可选高清包
-
-默认使用石器原版画质。要体验高清，只需一个约 1.78 GB 的贴图包。
-
-先安装 v8.0.40 或更高版本。停止游戏后，下载 [OpenSA-HD-8.0.40.zip](https://github.com/ttjing218/opensa-hd-pack/releases/download/v8.0.40/OpenSA-HD-8.0.40.zip)，原样放在 `开始游戏.command` 或 `Start-Windows.cmd` 旁边，保留文件名，无需解压。重新启动，进地图按 **H** 切换画质。
-
-新版高清包保留原有 88,840 张贴图和界面，新增 6,991 张场景贴图，覆盖草地、海岸、洞窟、建筑和植被等。另含 220 张独立战场背景。请移走旧高清包，游戏目录只放最新版高清 ZIP。已启动游戏时，放好 ZIP 后在登录页点击「重新检测」，显示「高清已加载」即成功。H 只切换地图、人物和宠物画质。停服并移走高清包后重启可恢复原版。
-
-从 8.0.2 或更早版本更新，请先用旧版停止脚本退出并备份存档，再把新版解压到新目录。旧高清图包不与新版混用。
+从 8.0.2 或更早版本更新，请先用旧版停止脚本退出并备份存档，再把新版解压到新目录。
 
 Windows 版为首次测试发布。已在 Windows 测试机上用模拟的 Docker 响应验证启动和停止脚本。已在 Linux x64 容器里验证启动、注册、建角、进地图、高清贴图和存档备份。尚未在 Windows 桌面完整实测。
 
 ## 开发说明
 
-网页客户端在 `game/src/`，协议网关在 `game/gateway.mjs`，素材服务在 `game/asset_server.py`。本地服务端基于 [BismarckDD/Stoneage 的 2f73680 版本](https://github.com/BismarckDD/Stoneage/tree/2f736808ff4361f5429ee919b718c88fabb60346)，编译时应用 `tools/server_build/patches/` 中的补丁。在 Mac 上开发时，可将完整包中的 `base.tar.xz` 放到源码根目录再启动。
+网页客户端在 `game/src/`，协议网关在 `game/gateway.mjs`，素材服务在 `game/asset_server.py`。本地服务端基于 [BismarckDD/Stoneage 的 2f73680 版本](https://github.com/BismarckDD/Stoneage/tree/2f736808ff4361f5429ee919b718c88fabb60346)，编译时应用 `tools/server_build/patches/` 中的补丁。在 Mac 上开发时，可将原版包中的 `base.tar.xz` 放到源码根目录再启动。
 
 本项目为非官方社区项目。[MIT 许可](LICENSE) 适用于本项目自主编写的代码。第三方代码、游戏数据、美术与音频的权利归各自权利人所有。
