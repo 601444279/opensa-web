@@ -1,12 +1,16 @@
 # OpenSA Web · 石器时代 8.0
 
-### 我需要下载什么？
+## 下载与安装
 
-- **第一次安装**　先按系统选一个原版包（[Windows x64](https://github.com/601444279/opensa-web/releases/download/v8.0.3/OpenSA-Windows.zip) 或 [Apple 芯片 Mac](https://github.com/601444279/opensa-web/releases/download/v8.0.3/OpenSA-Mac.zip)），启动一次并正常退出，再装下方补丁。
-- **已有 v8.0.3 至 v8.0.39**　只需安装下方补丁，保留原游戏目录和存档。
-- **已是 v8.0.40**　无需再下载。登录页右下角可查看版本号。
+| 你的情况 | 需要下载 |
+| --- | --- |
+| 第一次玩 | 按系统选 **一个游戏底包**，再装 **最新热更新**。想用高清画质，再到独立素材仓库取 **一个高清包**。 |
+| 已装 v8.0.3 至 v8.0.39 | 只装 **最新热更新**，不必逐版升级或重装底包。 |
+| 已装 v8.0.40 | 游戏已是本版，无需重复安装。 |
 
-[下载 v8.0.40 游戏补丁（Windows 和 Mac 通用）](https://github.com/601444279/opensa-web/releases/download/v8.0.40/OpenSA-Update-8.0.40.zip) · [安装教程](docs/update.md)
+**老玩家平时只更新游戏。** 高清素材单独更新。使用高清画质的玩家，只有素材发布新版时才需要另外换包。本次 v8.0.40 有新版高清素材，已经换好的玩家无需再下。
+
+[打开统一安装教程，选择底包](docs/update.md) · [老玩家直接下载 v8.0.40 热更新](https://github.com/601444279/opensa-web/releases/download/v8.0.40/OpenSA-Update-8.0.40.zip)
 
 [📝 提交问题和建议](https://my.feishu.cn/share/base/shrcn0HR0n3sd3iPHy4bqZ7ZQ2e) · QQ 交流群 **1128019690**
 
@@ -14,7 +18,7 @@
 
 ## v8.0.40 伙伴造型、神社十连与高清战场
 
-**已安装 v8.0.40 的玩家无需重复安装。** 本页提供游戏补丁，使用原版画质即可游玩。
+本次游戏热更新和高清素材分别发布。已安装 v8.0.40 的玩家无需重复安装游戏补丁。
 
 ### 伙伴、联机与旧存档
 
@@ -111,13 +115,11 @@
 45. **Windows。** 启动时检查运行中的素材服务是否匹配当前补丁，避免更新后继续使用旧服务。
 46. **Mac。** 补齐素材读取脚本，首次启动使用本版编译目录，避免沿用旧版服务端。首次编译需要一些时间，请等启动完成。
 
-### 安装
+### 下载与更新
 
-先退出游戏并备份存档。已有 v8.0.3 至 v8.0.39 的玩家，把 Update840 文件夹解压到原游戏启动脚本旁，Windows 双击里面的 Install-Windows.cmd，Mac 双击「安装更新.command」。新玩家先安装 v8.0.3 原版包。重启后核对登录页右下角 v8.0.40。
+[统一安装教程](https://github.com/601444279/opensa-web/blob/main/docs/update.md) · [下载 v8.0.40 热更新](https://github.com/601444279/opensa-web/releases/download/v8.0.40/OpenSA-Update-8.0.40.zip)
 
 [提交问题和建议](https://my.feishu.cn/share/base/shrcn0HR0n3sd3iPHy4bqZ7ZQ2e) · QQ 交流群 1128019690
-
-[下载 v8.0.40 游戏补丁](https://github.com/601444279/opensa-web/releases/download/v8.0.40/OpenSA-Update-8.0.40.zip)
 
 ## 近期重要更新
 
@@ -268,23 +270,6 @@
 - **队伍和图鉴存档**　伙伴与图鉴进度会加密同步到本机游戏存档。首次升级请用原浏览器登录原角色，保留网站数据。
 
 [查看各版本发布说明](https://github.com/601444279/opensa-web/releases)
-
-## 首次安装
-
-在自己的电脑上玩石器时代。下载对应系统的**原版包**，解压后从文件夹里双击启动，浏览器会自动打开游戏。
-
-**[Windows 新手搭建教程](docs/windows.md)　·　[Mac 新手搭建教程](docs/mac.md)**
-
-| 下载原版包 | 首次准备 | 开始游戏 | 保存并退出 |
-| --- | --- | --- | --- |
-| [Windows x64](https://github.com/601444279/opensa-web/releases/download/v8.0.3/OpenSA-Windows.zip) | 安装并启动 Docker Desktop，使用 Linux 容器 | Start-Windows.cmd | Stop-Windows.cmd |
-| [Apple 芯片 Mac](https://github.com/601444279/opensa-web/releases/download/v8.0.3/OpenSA-Mac.zip) | 安装 Node.js 24 和苹果命令行工具 | 开始游戏.command | 停止游戏.command |
-
-**主包只带原版素材。** Windows 和 Mac 都从 8.0 原版文件读取场景、人物、宠物和界面，包含声音、地图和本机服务端。新增功能用原版按钮底图显示文字。**两个系统的原版包只选一个，安装后再更新补丁。** GitHub 的 Code → Download ZIP 和 Source code 缺少运行数据。
-
-从 8.0.2 或更早版本更新，请先用旧版停止脚本退出并备份存档，再把新版解压到新目录。
-
-Windows 版为首次测试发布。已在 Windows 测试机上用模拟的 Docker 响应验证启动和停止脚本。已在 Linux x64 容器里验证启动、注册、建角、进地图、高清贴图和存档备份。尚未在 Windows 桌面完整实测。
 
 ## 开发说明
 

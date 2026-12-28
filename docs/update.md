@@ -1,18 +1,108 @@
-# 从 v8.0.3 至 v8.0.39 更新到 v8.0.40
+# OpenSA 安装与更新
 
-打开游戏网页，在登录页右下角查看「当前版本 v8.0.40」。这里显示本次加载的游戏网页版本，默认使用原图。若仍显示旧版或没有版本号，请确认已运行更新程序并重启游戏，再按 Ctrl + F5（Mac 用 Command + Shift + R）刷新。无需清除网站数据。
+| 你的情况 | 需要下载 |
+| --- | --- |
+| 第一次玩 | 按系统选 **一个游戏底包**，再装 **最新热更新**。想用高清画质，再到独立素材仓库取 **一个高清包**。 |
+| 已装 v8.0.3 至 v8.0.39 | 只装 **最新热更新**，不必逐版升级或重装底包。 |
+| 已装 v8.0.40 | 游戏已是本版，无需重复安装。 |
+
+**老玩家平时只更新游戏。** 高清素材单独更新。使用高清画质的玩家，只有素材发布新版时才需要另外换包。本次 v8.0.40 有新版高清素材，已经换好的玩家无需再下。
+
+## 1. 首次安装游戏底包
+
+已有 v8.0.3 或更高版本的玩家直接看第 2 步。v8.0.2 或更早的玩家请先用旧版停止脚本退出并备份存档，再把底包解压到新目录。
+
+底包包含原版运行数据。GitHub 的 Code → Download ZIP 和 Source code 是源码，不能代替底包。Windows 和 Mac 只选与你电脑匹配的一项。
+
+<details>
+<summary>Windows x64 · 展开下载和准备步骤</summary>
+
+安装 [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/)，选择 x86_64 版本，按安装提示启用 WSL 2 和虚拟化。如要求重启，先重启电脑。打开 Docker Desktop，等到引擎运行，保持 Linux 容器模式。已有可用环境可以跳过安装。
+
+[下载 OpenSA-Windows.zip](https://github.com/601444279/opensa-web/releases/download/v8.0.3/OpenSA-Windows.zip)，右键点「全部解压」，建议放到 `C:\Games`。打开 `opensa-web`，确认同一层有 `Start-Windows.cmd`、`base.tar.xz` 和 `opensa-linux.tar.gz`。系统可能隐藏 .cmd 后缀。
+
+保持两个 tar 文件原样，双击 `Start-Windows.cmd`。首次启动成功后进行第 2 步。Windows ARM 尚未验证。
+
+</details>
+
+<details>
+<summary>Apple 芯片 Mac · 展开下载和准备步骤</summary>
+
+1. 打开 [Node.js 下载页](https://nodejs.org/zh-cn/download)，选择 24 LTS、macOS、ARM64，下载 **.pkg** 安装包，双击安装。
+2. 按 **⌘ 空格**，输入「终端」并回车。复制下面这一行到终端，按回车。
+
+   ```sh
+   xcode-select --install
+   ```
+
+3. 弹窗里点「安装」，等它装完。如果提示已安装（already installed），直接继续。无需下载完整的 Xcode。
+
+[下载 OpenSA-Mac.zip](https://github.com/601444279/opensa-web/releases/download/v8.0.3/OpenSA-Mac.zip)。解压到路径不含空格的目录，保留 `base.tar.xz` 原样。双击「开始游戏.command」，等首次编译完成并启动成功后进行第 2 步。
+
+</details>
+
+## 2. 安装最新热更新
 
 先让角色回到记录点再下线。旧版默认配置升级后经验改为 5 倍。Mac 沿用根目录的 `单机数值.cf`，Windows 从同目录已有的 Update804 至 Update839 中选版本最高的一份迁移倍率。使用自定义数值的玩家请先备份该文件，更新后核对 Update840 里的数值。
 
-1. 首次安装请先按 [Windows](windows.md) 或 [Mac](mac.md) 教程装好 v8.0.3，启动一次再正常退出。已经装过 v8.0.3 至 v8.0.39 的玩家直接继续。更早的版本请先备份，本补丁需要 v8.0.3 原版包。
-2. Windows 双击 Stop-Windows.cmd，另存一份 `Saves/latest.tgz`，保留 Docker 数据卷 `opensa-data-80`。Mac 双击「停止游戏.command」，另存一份 `upstream/_run/saac` 文件夹。
-3. [下载两个系统通用的更新包](https://github.com/601444279/opensa-web/releases/download/v8.0.40/OpenSA-Update-8.0.40.zip)，全部解压。把整个 **Update840** 文件夹放进原来的游戏目录，和 `base.tar.xz` 放在同一层。不要多套一层文件夹。
-4. 打开 **Update840**。Windows 保持 Docker Desktop 运行，双击 **Install-Windows.cmd**。Mac 双击 **安装更新.command**，首次启动会重新编译服务端。安装完成自动启动。
-5. 核对右下角版本号后，用原账号登录，确认角色和进度。以后照常双击原目录的 Start-Windows.cmd 或「开始游戏.command」。请保留 Update840 文件夹，Windows 每次启动都要读取它。
+1. Windows 双击 Stop-Windows.cmd，另存一份 `Saves/latest.tgz`，保留 Docker 数据卷 `opensa-data-80`。Mac 双击「停止游戏.command」，另存一份 `upstream/_run/saac` 文件夹。
+2. [下载两个系统通用的更新包](https://github.com/601444279/opensa-web/releases/download/v8.0.40/OpenSA-Update-8.0.40.zip)，全部解压。把整个 **Update840** 文件夹放进原来的游戏目录，和 `base.tar.xz` 放在同一层。不要多套一层文件夹。
+3. 打开 **Update840**。Windows 保持 Docker Desktop 运行，双击 **Install-Windows.cmd**。Mac 双击 **安装更新.command**，首次启动会重新编译服务端。安装完成自动启动。
+4. 核对右下角版本号后，老玩家用原账号登录确认进度，新玩家按下方说明创建角色。以后照常双击原目录的 Start-Windows.cmd 或「开始游戏.command」。请保留 Update840 文件夹，Windows 每次启动都要读取它。
+
+打开游戏网页，在登录页右下角查看「当前版本 v8.0.40」。这里显示本次加载的游戏网页版本，默认使用原图。若仍显示旧版或没有版本号，请确认已运行更新程序并重启游戏，再按 Ctrl + F5（Mac 用 Command + Shift + R）刷新。无需清除网站数据。
+
+## 3. 按需更新画质
+
+原版画质可以直接玩。高清素材由独立仓库提供，请按素材仓库说明使用最新的一个 ZIP，不需要早期的三个分包。游戏热更新不包含高清素材包。
+
+## 登录、存档和下次启动
+
+1. 浏览器会自动打开 [本机游戏页面](http://127.0.0.1:5180)。这个地址只有启动后在本机才有效。
+2. 自己起一个英文或数字账号，设一个仅用于游戏的密码，点「登入」。首次登入自动注册，记住这组账号密码。
+3. 点「新建角色」，选人物 →「决定」，填名字、分配点数，点「下一步」。第一次可以选萨姆吉尔村，点「建好了」。看到村长家和小地图就成功了。
+
+### Windows
+
+玩完双击 **Stop-Windows.cmd**，等窗口提示关闭后再退出 Docker Desktop。下次先开 Docker Desktop，再双击 Start-Windows.cmd。 只关闭浏览器，游戏仍在后台运行。
+
+进度保存在 Docker 数据卷 `opensa-data-80`，同一 Docker 环境的多个游戏目录会共用这个存档。正常停止后，游戏目录的 `Saves/latest.tgz` 会更新为最近一次备份。换电脑、重装 Docker 或清理数据卷前，把这个文件另存到安全位置。
+
+### Mac
+
+双击 **停止游戏.command**，等到「已全部关掉」再关机。下次从同一文件夹双击「开始游戏」，用原来的账号登入。关掉浏览器不会关掉本机服务。
+
+存档在 `upstream/_run/`，自动备份在 `存档备份/`。换电脑或更新前先停止游戏，再备份这两个目录。不要把玩过的整个文件夹发给别人，里面有自己的账号和存档。分享时发[项目首页](https://github.com/601444279/opensa-web)即可。
+
+## 常见问题
+
+如果显示《传奇》或其他网站，先别输入账号密码。确认地址是 `http://127.0.0.1:5180/`，检查是否开启了其他本地游戏或网页服务。
+
+| 现象 | 怎么处理 |
+| --- | --- |
+| 提示 Docker 未运行 | 打开 Docker Desktop，等到引擎就绪。检查是否使用 Linux 容器。 |
+| 提示端口被占用 | 检查 5180 端口是否有其他程序在用，别强行关闭不认识的程序。 |
+| 系统拦截脚本 | 核对下载来源和文件，保留系统防护。 |
+| 仍然启动失败 | 在 [Issues](https://github.com/601444279/opensa-web/issues) 附上系统版本、Docker Desktop 状态和窗口最后几行报错。遮住个人信息，不要上传存档和密码。 |
+
+这是 Windows 测试版。已分开验证 Windows 启停脚本和 Linux 游戏容器，尚未在同一台 Windows 电脑上完成全流程实测。
+
+### Mac 常见问题
+
+如果显示《传奇》或其他网站，先别输入账号密码。确认地址是 `http://127.0.0.1:5180/`，检查是否开启了其他本地游戏或网页服务。
+
+| 现象 | 处理办法 |
+| --- | --- |
+| Mac 提示无法验证开发者 | 先核对下载来源。确认信任后，到「系统设置 → 隐私与安全性」查看刚刚被拦截的脚本，按系统提示允许本次打开。 |
+| 双击提示没有执行权限 | 打开终端，输入 `bash` 加一个空格，把对应的 .command 文件拖进终端，按回车。 |
+| 安装 Pillow 或网页依赖失败 | 检查网络，确认 Node.js 和命令行工具都装好了，再双击开始游戏。 |
+| 缺文件或展开失败 | 检查剩余空间和 base.tar.xz。重新下载时解压到新目录，保留原来的存档。 |
+| 页面打不开或登录转圈 | 先停止游戏，再启动。等出现「好了」后再刷新。端口冲突时，先关闭窗口提示的占用程序。 |
+| 仍然进不去 | 在 [Issues](https://github.com/601444279/opensa-web/issues) 提供芯片型号、系统版本、下载的文件名和最后几行错误，遮住个人信息。不要上传密码、存档或账号库。 |
 
 ## v8.0.40 伙伴造型、神社十连与高清战场
 
-**已安装 v8.0.40 的玩家无需重复安装。** 本页提供游戏补丁，使用原版画质即可游玩。
+本次游戏热更新和高清素材分别发布。已安装 v8.0.40 的玩家无需重复安装游戏补丁。
 
 ### 伙伴、联机与旧存档
 
@@ -109,13 +199,11 @@
 45. **Windows。** 启动时检查运行中的素材服务是否匹配当前补丁，避免更新后继续使用旧服务。
 46. **Mac。** 补齐素材读取脚本，首次启动使用本版编译目录，避免沿用旧版服务端。首次编译需要一些时间，请等启动完成。
 
-### 安装
+### 下载与更新
 
-先退出游戏并备份存档。已有 v8.0.3 至 v8.0.39 的玩家，把 Update840 文件夹解压到原游戏启动脚本旁，Windows 双击里面的 Install-Windows.cmd，Mac 双击「安装更新.command」。新玩家先安装 v8.0.3 原版包。重启后核对登录页右下角 v8.0.40。
+[统一安装教程](https://github.com/601444279/opensa-web/blob/main/docs/update.md) · [下载 v8.0.40 热更新](https://github.com/601444279/opensa-web/releases/download/v8.0.40/OpenSA-Update-8.0.40.zip)
 
 [提交问题和建议](https://my.feishu.cn/share/base/shrcn0HR0n3sd3iPHy4bqZ7ZQ2e) · QQ 交流群 1128019690
-
-[下载 v8.0.40 游戏补丁](https://github.com/601444279/opensa-web/releases/download/v8.0.40/OpenSA-Update-8.0.40.zip)
 
 ## v8.0.39 伙伴觉醒、战斗与任务更新
 
