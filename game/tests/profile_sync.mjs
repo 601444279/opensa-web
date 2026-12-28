@@ -36,6 +36,13 @@ test('角色资料双向迁移、合并图鉴，拒绝错误凭据和过期写�
   };
   use(pc);
   await linkProfile('test','勇士',me);
+  const other = new Map();
+  use(other);
+  location.origin = 'http://192.168.1.10:5180';
+  await linkProfile('test','勇士',me);
+  assert.equal(other.get(team), buddy);
+  location.origin = origin;
+  use(pc);
   const file = readFileSync(join(dir,readdirSync(dir)[0]),'utf8');
   assert.ok(!file.includes(me) && !file.includes('阿石') && !file.includes('lsgai'));
   use(mobile);
@@ -85,4 +92,23 @@ test('角色资料双向迁移、合并图鉴，拒绝错误凭据和过期写�
   const {dexKey} = await import('../src/store.ts');
   assert.ok(!pc.has(dexKey('sa.pokedexCaught')));
   assert.ok(!pc.has('sa.dexReward.另一人'));
+});
+
+test('局域网角色同步仅接受已启用联机的同源请求',async t=>{
+  const prev=process.env.SA_LAN;
+  t.after(()=>{if(prev===undefined)delete process.env.SA_LAN;else process.env.SA_LAN=prev;});
+  const request=async(origin,phone='0')=>{
+    const headers={'content-type':'application/json',host:'192.168.1.10:5180',origin,'x-sa-phone':phone};
+    let status;
+    await profileSync()({method:'POST',headers,socket:{remoteAddress:'192.168.1.15'},async *[Symbol.asyncIterator](){yield '{}';}},
+      {setHeader(){},writeHead(n){status=n;},end(){}});
+    return status;
+  };
+  const url='http://192.168.1.10:5180';
+  delete process.env.SA_LAN;
+  assert.equal(await request(url),403);
+  process.env.SA_LAN='1';
+  assert.equal(await request(url),400);
+  assert.equal(await request(url,'1'),403);
+  assert.equal(await request('http://192.168.1.11:5180'),403);
 });

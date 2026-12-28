@@ -674,15 +674,19 @@ def fix_spirit_seal_rewards(data):
 
 
 def main(data_dir: str) -> None:
-    # 萨村饲育员。只追加镶宝石，服务端按技能表 Da 资格和原价校验。
-    trainer = os.path.join(data_dir, 'npc/genout/psks_1003_18_13')
-    if os.path.isfile(trainer):
-        with open(trainer, 'rb') as f:
-            raw = f.read()
-        updated = re.sub(rb'(?m)^pet_skill:[0-9,]+', lambda m: m[0] if b'572' in m[0][10:].split(b',') else m[0] + b',572', raw)
+    # 萨村饲育员保留镶宝石及两只来吉卡宠的旧档补学。出生技不依赖购买。
+    codes = Path(data_dir) / 'skillcode.txt'
+    if codes.is_file():
+        raw = codes.read_bytes()
+        if not re.search(rb'(?m)^\S+\s+\d+\s+335\s+', raw):
+            codes.write_bytes(raw.rstrip(b'\r\n') + '\n翟贝里恩 15412 335 La&\n'.encode('gbk'))
+    trainer = Path(data_dir) / 'npc/genout/psks_1003_18_13'
+    if trainer.is_file():
+        raw = trainer.read_bytes()
+        updated = re.sub(rb'(?m)^pet_skill:0,1,2,3,10,50,100,200,201(?:,572(?:,612,603(?:,506,[0-9,]+)?)?)?(?=\r?$)',
+                         b'pet_skill:0,1,2,3,10,50,100,200,201,572,612,603', raw)
         if raw != updated:
-            with open(trainer, 'wb') as f:
-                f.write(updated)
+            trainer.write_bytes(updated)
     fix_guild_trials(data_dir)
     fix_spirit_seal_rewards(Path(data_dir))
     changed = 0
@@ -783,6 +787,8 @@ def main(data_dir: str) -> None:
     fix_delivery_quests(Path(data_dir))
     import numeric_claims
     numeric_claims.apply(data_dir)
+    import innate_skills
+    innate_skills.apply(Path(data_dir))
     import refine_data, refine_drops, craft_ingredients
     refine_data.apply(Path(data_dir))
     refine_drops.apply(Path(data_dir))
@@ -882,6 +888,11 @@ def fix_pet_elements(data_dir):
         for i, ln in enumerate(lines):
             c = ln.split(b',')
             if len(c) > 36 and c[6].strip().isdigit() and c[36].strip().isdigit():
+                # 狗年兽奖励模板误用骑乘人物，沿用同名 2410～2413 的单宠图。
+                if 4008 <= int(c[6]) <= 4011 and int(c[36]) in (104057, 104058, 104059, 104060):
+                    c[36] = b'%d' % (104186 + int(c[6]) - 4008)
+                    lines[i] = b','.join(c)
+                    hit += 1
                 species = PET_NAMES.get((int(c[6]), int(c[36])))
                 if species and c[0] != species.encode('gbk'):
                     c[0] = species.encode('gbk')

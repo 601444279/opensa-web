@@ -1,0 +1,64 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -1591,6 +1591,7 @@
+   CHAR_WORKPOINT_MENU,
+   CHAR_WORKTEMPTATION,
+   CHAR_WORKPASSIVEEXP, CHAR_WORKPASSIVERIDEEXP, // non-kill portions of normal and mounted XP
++  CHAR_WORKSTYLE_NPC,
+   CHAR_WORKDATAINTNUM,
+   CHAR_WORKENCOUNTPROBABILITY_MIN = CHAR_NPCWORKINT1,
+   CHAR_WORKENCOUNTPROBABILITY_MAX = CHAR_NPCWORKINT2,
+--- a/server/gmsv/npc/npc_charm.c
++++ b/server/gmsv/npc/npc_charm.c
+@@ -51,11 +51,8 @@
+   switch (num) {
+   case 0:
+     /*--蓟      --*/
+-    sprintf(token, "4\n 　　　       美容师     "
+-                   "\n\n 　欢迎光临，今天要做什麽呢？"
+-                   "\n "
+-                   "\n\n　　　　《　给我魅力　》 "
+-                   "\n\n　　　　《 什麽也不做 》 ");
++    sprintf(token, "2\n          美容师\n今天想做什么？"
++                   "\n  《 伙伴造型 》\n  《 给我魅力 》\n  《 离开 》");
+ 
+     buttontype = WINDOW_BUTTONTYPE_NONE;
+     windowtype = WINDOW_MESSAGETYPE_SELECT;
+@@ -153,7 +150,12 @@
+ 
+   switch (seqno) {
+   case CHAR_WINDOWTYPE_CHARM_START:
+-    if (atoi(data) == 2) {
++    if (atoi(data) == 1) {
++      CHAR_setWorkInt(talkerindex, CHAR_WORKSTYLE_NPC, meindex+1);
++      GmsvServer_WN_send(getfdFromCharaIndex(talkerindex), WINDOW_MESSAGETYPE_MESSAGE,
++                         WINDOW_BUTTONTYPE_OK, 28752,
++                         CHAR_getWorkInt(meindex, CHAR_WORKOBJINDEX), "STYLE");
++    } else if (atoi(data) == 2) {
+       NPC_Charm_selectWindow(meindex, talkerindex, 1);
+     }
+     break;
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -25,6 +25,7 @@
+ #include "net.h"
+ #include "pet.h"
+ #include "quest_pet.h"
++#include "npcutil.h"
+ 
+ /* Fixed public destinations. Return costs and eligibility from the server. */
+ static const int stops[][4] = {
+@@ -978,6 +979,13 @@
+   // Validate both ends before changing either slot. -1 denotes the caller.
+   // slot, proposed look (-1 = current), expected old look, fee (-1 = quote), dismount
+   if (!strncmp(messageeraseescape, "@style ", 7)) {
++    int stylist = CHAR_getWorkInt(index, CHAR_WORKSTYLE_NPC) - 1;
++    if (!CHAR_CHECKINDEX(stylist) || CHAR_getInt(stylist, CHAR_WHICHTYPE) != CHAR_TYPECHARM ||
++        NPC_Util_CharDistance(index, stylist) > 2) {
++      CHAR_setWorkInt(index, CHAR_WORKSTYLE_NPC, 0);
++      CHAR_talkToCli(index, -1, "@GV no stylist", CHAR_COLORWHITE);
++      return;
++    }
+     int slot, next, old, fee, drop, p = -1;
+     char msg[128];
+     const char *reply = "@GV no party";

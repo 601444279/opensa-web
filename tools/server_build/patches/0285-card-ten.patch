@@ -1,0 +1,109 @@
+--- a/server/gmsv/npc/npc_exchangeman.c
++++ b/server/gmsv/npc/npc_exchangeman.c
+@@ -729,7 +729,8 @@
+   return TRUE;
+ }
+ 
+-static void useShrineCard(int npc,int p);
++static int availableCard(int p,int *holder,int *card);
++static void useShrineCard(int npc,int p,int count);
+ 
+ static void pointHome(int npc,int p) {
+   char msg[512];
+@@ -741,6 +742,8 @@
+   } else snprintf(msg,sizeof msg,"3\n神社交换所 · 积分 %d\n普通抽奖：宠物40%%  装备35%%  道具25%%\n还有缺件时，最多再抽%d次必得新宠或新装备\n抽一次（20积分）\n十连抽（200积分）\n使用来吉卡（1张）",
+     CHAR_getInt(p,CHAR_GAMBLENUM),5-CHAR_getInt(p,CHAR_POINT_MISS));
+   if(shrineTicket(p)) strcat(msg,"\n兑换背包里的长毛象签");
++  int holder,card;
++  snprintf(msg+strlen(msg),sizeof(msg)-strlen(msg),"\n来吉卡十连（10张） · 可用%d张",availableCard(p,&holder,&card));
+   pointWindow(npc,p,28750,msg);
+ }
+ 
+@@ -1291,7 +1294,8 @@
+     if(seqno==28751) {
+       if(select==WINDOW_BUTTONTYPE_OK) pointHome(meindex,talkerindex);
+     } else if(!select && data) {
+-      if(!strcmp(data,"3")) useShrineCard(meindex,talkerindex);
++      if(!strcmp(data,"3")) useShrineCard(meindex,talkerindex,1);
++      else if(!strcmp(data,"10")) useShrineCard(meindex,talkerindex,10);
+       else if(!strcmp(data,"4") && shrineTicket(talkerindex))
+         NPC_TypeCheck(meindex,talkerindex,"ticket");
+       else if(!strcmp(data,"1") || !strcmp(data,"2")) pointDraw(meindex,talkerindex,data[0]=='1'?1:10);
+@@ -3586,9 +3590,7 @@
+ }
+ 
+ // Use the first playable card, leader first. Take one only after successful delivery.
+-static void useShrineCard(int npc,int p) {
+-  char arg[NPC_UTIL_GETARGSTR_BUFSIZE], block[2048], rule[64], pool[512];
+-  char result[256]="", msg[512];
++static int availableCard(int p,int *owner,int *item) {
+   int turn=CHAR_getInt(p,CHAR_TRANSMIGRATION), holder=-1, card=0, total=0;
+   for(int i=0;i<QUEST_SLOTS;i+=CHAR_MAXPETHAVE) {
+     int who=questOwner(p,i);
+@@ -3606,29 +3608,50 @@
+       if(holder<0 || (holder==who && id<card)) { holder=who; card=id; }
+     }
+   }
+-  if(holder<0) {
+-    pointWindow(npc,p,28751,"全队没有当前转数可用的来吉卡。野外战斗有机会获得通用卡。");
++  *owner=holder;
++  *item=card;
++  return total;
++}
++
++static void useShrineCard(int npc,int p,int count) {
++  char arg[NPC_UTIL_GETARGSTR_BUFSIZE], block[2048], rule[64], pool[512];
++  char msg[3000]="", result[256];
++  int turn=CHAR_getInt(p,CHAR_TRANSMIGRATION), holder,card,done=0;
++  int total=availableCard(p,&holder,&card);
++  if(total<count) {
++    pointWindow(npc,p,28751,count==10?"全队可用来吉卡不足10张，未扣卡。":"全队没有当前转数可用的来吉卡。野外战斗有机会获得通用卡。");
+     return;
+   }
+   if(!NPC_Util_GetArgStr(npc,arg,sizeof arg)) return;
+-  // The generated blocks for each series are ordered by descending unlock turn.
+-  for(int i=1;getStringFromIndexWithDelim(arg,"EventEnd",i,block,sizeof block);i++) {
+-    int series,level;
+-    if(!NPC_Util_GetStrFromStrWithDelim(block,"CardDraw",rule,sizeof rule) ||
+-       sscanf(rule,"%d,%d",&series,&level)!=2 || series!=card-29100 || level>turn ||
+-       !NPC_Util_GetStrFromStrWithDelim(block,"GetPet",pool,sizeof pool)) continue;
++  const char *reason="";
++  for(;done<count;done++) {
++    if(done && !availableCard(p,&holder,&card)) { reason="没有可用卡，已停止。"; break; }
++    int found=0;
++    for(int i=1;getStringFromIndexWithDelim(arg,"EventEnd",i,block,sizeof block);i++) {
++      int series,level;
++      if(!NPC_Util_GetStrFromStrWithDelim(block,"CardDraw",rule,sizeof rule) ||
++         sscanf(rule,"%d,%d",&series,&level)!=2 || series!=card-29100 || level>turn ||
++         !NPC_Util_GetStrFromStrWithDelim(block,"GetPet",pool,sizeof pool)) continue;
++      found=1;
++      break;
++    }
++    if(!found) { reason="当前没有可用奖池，未抽部分不扣卡。"; break; }
++    result[0]=0;
+     if(!cardDraw(npc,p,pool,rule,result)) {
+-      pointWindow(npc,p,28751,shrineBag(p)<0?"全队背包已满，未扣卡。":
+-        CHAR_findSurplusPetBox(questRecipient(p))<=0?"全队宠位已满，未扣卡。":"检查等级与石币余量，未扣卡。");
+-      return;
++      reason=shrineBag(p)<0?"全队背包已满，未抽部分不扣卡。":
++        CHAR_findSurplusPetBox(questRecipient(p))<=0?"全队宠位已满，未抽部分不扣卡。":"检查等级与石币余量，未抽部分不扣卡。";
++      break;
+     }
+     NPC_ActionDoPileDelItem(holder,card,1);
+-    snprintf(msg,sizeof msg,"%s\n%s使用了1张%s。\n全队还可使用%d张来吉卡。",result,
++    snprintf(msg+strlen(msg),sizeof(msg)-strlen(msg),"%s\n",result);
++  }
++  if(!done) { pointWindow(npc,p,28751,(char *)reason); return; }
++  if(count==1)
++    snprintf(msg+strlen(msg),sizeof(msg)-strlen(msg),"%s使用了1张%s。\n全队还可使用%d张来吉卡。",
+       CHAR_getChar(holder,CHAR_NAME),ITEMTBL_getChar(card,ITEM_NAME),total-1);
+-    pointWindow(npc,p,28751,msg);
+-    return;
+-  }
+-  pointWindow(npc,p,28751,"当前没有可用奖池，未扣卡。");
++  else
++    snprintf(msg+strlen(msg),sizeof(msg)-strlen(msg),"已抽%d次，扣%d张来吉卡，剩余%d张。%s",done,done,total-done,reason);
++  pointWindow(npc,p,28751,msg);
+ }
+ 
+ static BOOL circuitDraw(int npc, int player, char *pool, int tier) {

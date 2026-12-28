@@ -14,6 +14,17 @@ function scene(bmp, size) {
   return w;
 }
 
+test('刷新伙伴名字时保留木牌上的摊位广告和深色字', t => {
+  t.mock.method(Assets, 'load', async () => Texture.WHITE);
+  const w = scene(501, 120);
+  const sign = '『石币』尝尝本村特产';
+  w.fakeAdd('crowd1', { x: 2, y: 2, gfx: 0, dir: 4, name: '草原王子', sign });
+  w.refreshCompanionLabels();
+  const label = w.actors.get('crowd1').label;
+  assert.equal(label.text, sign);
+  assert.equal(label.style.fill, 0x412716);
+});
+
 test('走动只补新地砖，原图顺序不变，换图不复用旧地面', async t => {
   t.mock.method(Assets, 'load', async () => Texture.WHITE);
   const w = scene(501, 120);
@@ -407,4 +418,69 @@ test('地面道具与石币可见、位于人物下方、不挡路、不进小�
   w.removeObjects(['it1', 'g1']);
   assert.equal(w.actors.has('it1'), false);
   assert.equal(w.actors.has('g1'), false);
+});
+
+test('移动复用地图物件，换图和切画质隔离请求，重叠物件仍按地图扫描顺序入层', async t => {
+  const job = Promise.withResolvers();
+  t.mock.method(Assets, 'load', () => job.promise);
+  const w = scene(601, 120);
+  w.map.gfx[101] = { bmp: 602, w: 160, h: 210, ox: -80, oy: -190 };
+  for (let x = 20; x < 100; x++) w.map.objs[x * 120 + x] = 101;
+  w.ground.tint = 0xabcdef;
+  w.redrawMapIfNeeded(60, 60);
+  const first = w.parts.find(p => p.gx === 60).s;
+  const loads = w.drawLoads;
+  assert.ok(first.loading);
+  for (const x of [68, 60]) {
+    w.redrawMapIfNeeded(x, 60);
+    assert.equal(w.parts.find(p => p.gx === 60).s, first);
+    assert.deepEqual(w.things.children, w.parts.map(p => p.s));
+    assert.equal(first.tint, w.ground.tint);
+  }
+  const hd = w.hd;
+  w.selfPos = {x:60, y:60};
+  w.setHd(!hd);
+  assert.ok(first.destroyed);
+  const next = w.parts.find(p => p.gx === 60).s;
+  assert.notEqual(next, first);
+  job.resolve(Texture.WHITE);
+  await Promise.all([...loads, ...w.drawLoads]);
+  assert.equal(next.texture, Texture.WHITE);
+  w.drawnAt = null;
+  w.redrawMapIfNeeded(60, 60);
+  assert.ok(next.destroyed);
+  w.setHd(hd);
+});
+
+test('百人移动逐帧核对遮挡，镜头移回、人物隐藏和离场不会保留旧深度', t => {
+  const w = scene(603, 120);
+  t.mock.method(w, 'requestImage', () => {});
+  for (let i = 0; i < 4; i++) w.map.gfx[110+i] = {bmp: 610+i, w:240, h:280, ox:-120, oy:-240, ax:i+1, ay:5-i, pt:i, hit:i%2};
+  for (let y = 40; y <= 80; y += 2)
+    for (let x = 40; x <= 80; x += 2) w.map.objs[y*120+x] = 110 + ((x+y)/2)%4;
+  w.redrawMapIfNeeded(60, 60);
+  const people = Array.from({length:100}, (_,i) => ({visible:true, x:3840+(i%10-5)*94, y:(Math.floor(i/10)-5)*71, zIndex: i*4}));
+  people.forEach((root, i) => w.actors.set(i, {root}));
+  const check = () => {
+    w.sortParts();
+    for (const p of w.parts.filter(p => p.s.visible)) {
+      let front = -Infinity;
+      for (const a of people) {
+        if (!a.visible || a.destroyed || Math.abs(a.x-p.sx) >= 900 || (p.hit && p.pt===3)) continue;
+        const behind = (a.x/32-a.y/24)/2 > p.gx && (a.x/32+a.y/24)/2 < p.gy;
+        const extent = a.x > p.sx ? p.ax : a.x < p.sx ? p.ay : 1;
+        if (behind || (p.pt !== 1 && p.sy - (extent-1)*24 > a.y)) front = Math.max(front,a.zIndex);
+      }
+      assert.equal(p.s.zIndex, front === -Infinity ? -1e7+p.base : front+0.01+(p.base+1e5)*1e-9);
+    }
+  };
+  check(); check();
+  for (const a of people) { a.y += 17.75; a.x -= 0.5; a.zIndex = a.y; }
+  check();
+  w.cullGround({x:4500, y:0}); check();
+  for (const a of people) a.visible = false;
+  check();
+  w.cullGround({x:3840, y:0}); check();
+  people[0].visible = true; check();
+  people[0].destroyed = true; check();
 });

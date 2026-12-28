@@ -1,3 +1,4 @@
+import { loadBattleScene } from './battle_scenes.ts';
 import { petLabel } from './pet_label.ts';
 import { petElements } from './pet_elements.ts';
 // 战斗界面：双方单位（按原版编号分两排站位，血条框在头上）、指令石板、战斗记录、结算。
@@ -405,7 +406,7 @@ export class BattleUI {
   private groundNo = -1;
   private opaque = false;
   get coversMap() {
-    // 背景居中。水波、地震在底部最多移走 24 行，缩放边缘再留 2 格像素。
+    // 背景居中。地震在底部最多移走 24 行，缩放边缘再留 2 格像素。
     return this.active && this.opaque && !this.root.hidden && !this.ground.hidden &&
       LW <= GROUND_BOX.W - 4 && LH <= GROUND_BOX.H - 2 * (24 + 2);
   }
@@ -450,7 +451,7 @@ export class BattleUI {
   private lastTick = 0;
   private lastTextTick = 0;
   private effBox!: HTMLDivElement;
-  private effEls = new Map<Effect, HTMLElement>();
+  private effEls = new Map<Effect, { el: HTMLElement; x?: number; y?: number; z?: number; hidden?: boolean }>();
   private fieldAttr!: HTMLDivElement;
   private drawnField = -1;
 
@@ -653,13 +654,28 @@ export class BattleUI {
     this.wavePhase = -1;
     const { X0, Y0, W, H, K } = GROUND_BOX;
     const cv = this.ground;
+    cv.style.transform = '';
     cv.width = W * K; cv.height = H * K;
     cv.style.left = `calc(50% + var(--u, 1px) * ${X0 - 360})`; cv.style.top = `calc(50% + var(--u, 1px) * ${Y0 - 240})`;
     cv.style.width = `calc(var(--u, 1px) * ${W})`; cv.style.height = `calc(var(--u, 1px) * ${H})`;
     const g = cv.getContext('2d')!;
     g.clearRect(0, 0, cv.width, cv.height);
     type G = { bmp: number; w: number; h: number; ox: number; oy: number };
-    this.groundReady = fetch(`/api/bmap/${no}.json`).then((r) => (r.ok ? r.json() : null)).then(async (d: { tiles: number[]; gfx: Record<string, G> } | null) => {
+    this.groundReady = (async () => {
+      const scene = await loadBattleScene(no);
+      if (this.groundNo !== no) return;
+      if (scene) {
+        // 顶边保留景物，底部给地震留足 24 行。
+        cv.style.left = '50%'; cv.style.top = '0';
+        cv.style.transform = 'translateX(-50%)';
+        cv.style.width = 'max(100vw, 144vh)'; cv.style.height = 'max(106vh, 56vw)';
+        this.wavePhase = -1;
+        g.drawImage(scene, 0, 0, cv.width, cv.height);
+        this.opaque = true;
+        return;
+      }
+      const r = await fetch(`/api/bmap/${no}.json`);
+      const d: { tiles: number[]; gfx: Record<string, G> } | null = r.ok ? await r.json() : null;
       if (!d || this.groundNo !== no) return;
       const imgs = new Map<number, Promise<HTMLImageElement | null>>();
       const img = (bmp: number) => {
@@ -695,7 +711,7 @@ export class BattleUI {
       };
       if (typeof requestIdleCallback !== 'undefined') requestIdleCallback(check, { timeout: 1500 });
       else setTimeout(check, 0);
-    }).catch(() => { /* 取不到就留着暗下去的地图 */ });
+    })().catch(() => { /* 取不到就留着暗下去的地图 */ });
   }
 
   /**
@@ -863,7 +879,7 @@ export class BattleUI {
       field: () => this.drawFieldAttr(),
     });
     this.queue = []; this.lastTick = 0; this.lastTextTick = 0;
-    for (const el of this.effEls.values()) el.remove();
+    for (const { el } of this.effEls.values()) el.remove();
     this.effEls.clear();
   }
 
@@ -1154,8 +1170,7 @@ export class BattleUI {
     if (!document.hidden) {
       this.advanceStage(false);
       this.draw();
-    }
-    this.drawFieldAttr();
+    } else this.drawFieldAttr();
     this.requestFrame();
   };
 
@@ -1198,9 +1213,8 @@ export class BattleUI {
     const st = this.stage;
     this.drawFieldAttr();
     this.drawQuake();
-    // 地震时（还有 148~150 号战场一直）单位按自己的纵坐标上下错开（原版 set_raster_pos）；跟着单位的特效一起错开
-    const wave = st.quaking || this.waveMap();
-    const qdy = (y: number) => (wave ? -RASTER_TBL[((Math.floor(y) >> 3) + st.piyoPoint + (st.quaking ? st.quakeCur : 0)) & 63] : 0);
+    // 地震时单位按自己的纵坐标上下错开（原版 set_raster_pos）；跟着单位的特效一起错开
+    const qdy = (y: number) => (st.quaking ? -RASTER_TBL[((Math.floor(y) >> 3) + st.piyoPoint + st.quakeCur) & 63] : 0);
     for (const ue of this.unitEls.values()) {
       const a = ue.actor;
       if (a.life !== ue.drawnLife || a.hidden !== ue.hidden) {
@@ -1225,11 +1239,14 @@ export class BattleUI {
       }
     }
     // 飘字：伤害数字（原版字体，颜色照调色板）、Miss/Guard/Counter 字图、打中火花
-    const live = new Set(this.stage.effects);
-    for (const [e, el] of this.effEls) if (!live.has(e)) { el.remove(); this.effEls.delete(e); }
+    if (this.effEls.size) {
+      const live = new Set(st.effects);
+      for (const [e, view] of this.effEls) if (!live.has(e)) { view.el.remove(); this.effEls.delete(e); }
+    }
     for (const e of this.stage.effects) {
-      let el = this.effEls.get(e);
-      if (!el) {
+      let view = this.effEls.get(e);
+      if (!view) {
+        let el: HTMLElement;
         if (e.kind === 'num') {
           el = document.createElement('div'); el.className = `bnum c${e.color}${e.left ? ' left' : ''}`; el.textContent = e.text ?? '';
           if (e.sub) { const s = document.createElement('div'); s.className = 'sub'; s.textContent = e.sub; el.append(s); }
@@ -1247,14 +1264,23 @@ export class BattleUI {
           el.style.position = 'absolute'; el.style.pointerEvents = 'none';
           this.fieldBox.append(el);
         } else this.effBox.append(el);
-        this.effEls.set(e, el);
+        view = { el };
+        this.effEls.set(e, view);
       }
-      pos(el, e.x, e.y + (e.kind === 'anim' && e.follow && !e.pos && e.follow.no >= 0 ? qdy(e.follow.y) : 0));
-      if (e.layer) el.style.zIndex = e.layer === 'under' ? '0' : String(Math.round(e.follow!.y) + 1);
+      const { el } = view;
+      // 缓存逻辑坐标，缩放仍由 --u 控制。跟随特效要计入地震偏移和角色前后层次。
+      const y = e.y + (e.kind === 'anim' && e.follow && !e.pos && e.follow.no >= 0 ? qdy(e.follow.y) : 0);
+      if (view.x !== e.x) { view.x = e.x; el.style.left = `calc(50% + var(--u, 1px) * ${e.x - 360})`; }
+      if (view.y !== y) { view.y = y; el.style.top = `calc(50% + var(--u, 1px) * ${y - 240})`; }
+      if (e.layer) {
+        const z = e.layer === 'under' ? 0 : Math.round(e.follow!.y) + 1;
+        if (view.z !== z) { view.z = z; el.style.zIndex = String(z); }
+      }
       if (e.kind === 'anim') {
         // 精灵、状态、倒地星星：自己的动作帧，跟单位一样摆
         const f = e.anim!.frame, im = el as HTMLImageElement;
-        el.style.display = f && !e.hide ? '' : 'none';
+        const hidden = !f || !!e.hide;
+        if (view.hidden !== hidden) { view.hidden = hidden; el.style.display = hidden ? 'none' : ''; }
         if (f && im.dataset.img !== String(f.bmp) && !imgReady.has(f.bmp)) loadImg(f.bmp);
         else if (f && im.dataset.img !== String(f.bmp)) {
           im.dataset.img = String(f.bmp);
@@ -1278,31 +1304,37 @@ export class BattleUI {
     }
   }
 
-  /** 148~150 号战场（原版水底那几张）一直像水波一样晃，和地震同一套 */
   private wavePhase = -1;
-  private waveMap() { return this.groundNo >= 148 && this.groundNo <= 150; }
   /** 地震（攻击魔法放的时候）：背景每 8 行一条，各自往上错开 piyo_tbl[(条号 + piyo_point + 地震格) & 63] + 12（原版 DrawBattleMap raster） */
   private drawQuake() {
-    const st = this.stage, on = (st.quaking || this.waveMap()) && !this.ground.hidden;
+    const st = this.stage, on = st.quaking && !this.ground.hidden;
     if (!on) {
       if (!this.quakeCv.hidden) { this.quakeCv.hidden = true; this.ground.style.visibility = ''; }
       return;
     }
-    // 水面每隔几拍才换相位，地震时按实际偏移更新。相位没变就沿用上一张画布。
+    // 地震时按实际偏移更新。相位没变就沿用上一张画布。
     const value = (st.piyoPoint + st.quakeCur) & 63;
     const cv = this.quakeCv;
     if (!cv.hidden && this.wavePhase === value) return;
+    const reset = cv.hidden || this.wavePhase < 0;
     this.wavePhase = value;
     const { Y0, W, H, K } = GROUND_BOX;
     if (cv.width !== this.ground.width) { cv.width = this.ground.width; cv.height = this.ground.height; }
-    cv.style.cssText = this.ground.style.cssText;
-    cv.style.visibility = '';
-    cv.hidden = false; this.ground.style.visibility = 'hidden';
+    if (reset) {
+      cv.style.cssText = this.ground.style.cssText;
+      cv.style.visibility = '';
+      cv.hidden = false; this.ground.style.visibility = 'hidden';
+    }
     const g = cv.getContext('2d')!;
     g.clearRect(0, 0, cv.width, cv.height);
-    for (let y = Y0; y < Y0 + H; y += 8) {
+    // 波峰、波谷相邻条带的偏移相同时，合成一次等尺寸拷贝，仍逐条按原表取值。
+    for (let y: number = Y0; y < Y0 + H;) {
       const off = RASTER_TBL[((y >> 3) + value) & 63] + 12;
-      g.drawImage(this.ground, 0, (y + off - Y0) * K, W * K, 8 * K, 0, (y - Y0) * K, W * K, 8 * K);
+      let end = y + 8;
+      while (end < Y0 + H && RASTER_TBL[((end >> 3) + value) & 63] + 12 === off) end += 8;
+      const h = (end - y) * K;
+      g.drawImage(this.ground, 0, (y + off - Y0) * K, W * K, h, 0, (y - Y0) * K, W * K, h);
+      y = end;
     }
   }
 
@@ -2469,15 +2501,15 @@ export class BattleUI {
 
     const who = this.units.get(this.actorNo)?.name ?? '';
     const pet = this.phase === 'pet' ? ' · ' + (this.units.get(this.myPetNo)?.name ?? '宠物') : '';
-    const turn = `第 ${this.turn + 1} 回合 · ${who}${pet}`;
+    const round = `第 ${Math.max(0, this.turn) + 1} 回合`;
+    const turn = `${round} · ${who}${pet}`;
     this.tip.textContent = this.ending ? '战斗结束'
-      : this.pending?.kind === 'item' && this.pending.label === '神圣驱魔咒语' ? '已选神圣驱魔咒语，请点敌方萨登'
+      : this.pending?.kind === 'item' && this.pending.label === '神圣驱魔咒语' ? round + ' · 已选神圣驱魔咒语，请点敌方萨登'
       : petInstant ? `${turn}：宠物「${this.pending!.label}」点目标或技能名释放，点取消改选`
       : this.pending ? `${turn}：${this.phase === 'pet' ? '宠物' : ''}「${this.pending.label}」点一个目标`
       : this.phase === 'player' ? `${turn}：选择指令`
       : this.phase === 'pet' ? `${turn}：给宠物下指令`
-      : '';
-    // 12-11 老板：“准备中 / 等待回合结算…”不要，没字时整条不显示
+      : round;
     this.tip.hidden = !this.tip.textContent;
   }
 

@@ -52,6 +52,12 @@ const TABS: { key: TabKey; label: string }[] = [
 const PET_BY_KEY = new Map(POKEDEX_PETS.map(p => [targetKey(p.name, p.gfx), p]));
 const KEY_CAUGHT = 'sa.pokedexCaught';
 /** 战斗见过只解锁资料，领奖和自动捕捉都看获得记录。 */
+// 存档位置 442～449 保留给已移除的八种宠物，狗年兽从 450 开始。
+function dexRecorded(words: readonly number[], index: number) {
+  const bit = index < 442 ? index : index + 8;
+  return !!(words[Math.floor(bit / 31)] & (1 << (bit % 31)));
+}
+
 const KEY_SEEN = 'sa.pokedexSeen';
 /** 图鉴收藏（按角色隔离持久化）。 */
 const KEY_FAV = 'sa.pokedexFav';
@@ -62,6 +68,7 @@ const KEY_FAV = 'sa.pokedexFav';
  * 映射表基于服务端真实地图与 encount.txt 校验，替换为同遇敌区且可走可遇敌的连通点。
  */
 const SAFE_ZONE_TARGETS = new Map<string, readonly [number, number]>([
+  ['32018:30,30', [24, 31]], // 漆黑 18 楼全层同一遇敌区，中心是墙。
   // 布伊（含 1 级）及同区宠物：萨伊那斯（fl=100）霍特尔村附近
   ['100:623,178', [608, 208]], // enc=38 (547,115)-(699,241), 原 (623,178) 落在霍特尔村外景围墙内（唯一缺口 622,190~197 全为进村传送门）不可达 -> (608,208) 开阔陆地且仍在 enc=38 内
   // 大象系：吉鲁岛（fl=300）
@@ -537,7 +544,7 @@ export class PokedexWindow {
       let changed = false;
       if (dexChanged && state.dexSeen) {
         POKEDEX_PETS.forEach((pet, i) => {
-          if (!(state.dexSeen![Math.floor(i / 31)] & (1 << (i % 31)))) return;
+          if (!dexRecorded(state.dexSeen!, i)) return;
           const key = 'id:' + pet.no;
           if (!this.caught.has(key)) { this.caught.add(key); changed = true; }
         });
@@ -666,7 +673,7 @@ export class PokedexWindow {
   private verifiedCount() {
     const words = this.circuit?.dexSeen;
     if (!words) return 0;
-    return POKEDEX_PETS.filter((_, i) => words[Math.floor(i / 31)] & (1 << (i % 31))).length;
+    return POKEDEX_PETS.filter((_, i) => dexRecorded(words, i)).length;
   }
 
   // 旧浏览器的领取记录仅保留作展示。资格和防重都以当前角色的存档为准。
@@ -777,13 +784,17 @@ export class PokedexWindow {
       const nm = el('span', 'px-nm', petLabel(p));
       const badges = el('span', 'px-mini');
       const ai = mainAttrIndex(p.attr);
-      if (known && ai >= 0) {
-        const dot = el('i', 'px-dot');
-        dot.style.background = ATTR_COLORS[ai];
-        badges.appendChild(dot);
-      }
       if (p.ride) badges.appendChild(el('span', 'px-ride', '骑'));
       if (got) badges.appendChild(el('span', 'px-gotmark', '✓'));
+      const dot = el('i', 'px-dot');
+      dot.style.flexShrink = '0';
+      if (known && ai >= 0) {
+        dot.style.background = ATTR_COLORS[ai];
+      } else {
+        dot.style.visibility = 'hidden';
+        dot.setAttribute('aria-hidden', 'true');
+      }
+      badges.appendChild(dot);
       const favBtn = el('button', 'px-fav-btn noskin' + (fav ? ' on' : ''), fav ? '★' : '☆');
       favBtn.type = 'button';
       favBtn.title = fav ? '取消收藏' : '收藏';
@@ -895,7 +906,7 @@ export class PokedexWindow {
     this.observeIcon(big, p.gfx);
     const i = POKEDEX_PETS.indexOf(p);
     const words = this.circuit?.dexSeen;
-    const localOnly = got && words && !(words[Math.floor(i / 31)] & (1 << (i % 31)));
+    const localOnly = got && words && !dexRecorded(words, i);
     const status = el('span', 'px-status ' + (got ? 'got' : 'miss'), localOnly ? '待核实' : got ? '已点亮' : known ? '见过未获得' : '没见过');
     if (localOnly) status.title = '本地图鉴已点亮，角色存档尚未确认。可重新获得后打开图鉴奖励核对。';
     stage.append(big, status);
@@ -944,6 +955,12 @@ export class PokedexWindow {
       const fill = row.querySelector('i');
       if (fill) fill.style.width = p.attr[i] + '%';
     });
+    for (const row of bars.children) {
+      const label = row.children[0] as HTMLElement | undefined;
+      const val = row.children[2] as HTMLElement | undefined;
+      if (label?.style) label.style.flexShrink = '0';
+      if (val?.style) val.style.flexShrink = '0';
+    }
     info.append(bars);
     head.append(stage, info);
 

@@ -269,3 +269,39 @@ test('三套发色只在叠色的21帧切回原图，保留相邻高清帧', asy
   }
   assert.equal(battleFrameUrl(16442), '/api/gfx/16442.png');
 });
+
+test('特效在同一位置只写一次样式，跟随、地震、显隐和结束仍逐帧生效', () => {
+  const { ui } = createBattle();
+  const follow = { no:1, y:48 };
+  const fx = { kind:'anim', x:100, y:120, layer:'over', follow, anim:{ frame:null } };
+  const num = { kind:'num', x:100, y:120, text:'321', color:1 };
+  ui.stage = {effects:[fx,num], quaking:false, piyoPoint:0, quakeCur:0};
+  ui.ground.hidden = true;
+  ui.draw();
+  const im = ui.effEls.get(fx).el, text = ui.effEls.get(num).el;
+  const writes = [];
+  im.style = new Proxy(im.style, {set(o,k,v) { writes.push(k); o[k]=v; return true; }});
+  assert.equal(im.style.display, 'none');
+  assert.equal(im.style.zIndex, '49');
+  ui.draw();
+  assert.deepEqual(writes, []);
+  follow.y = 64.5;
+  ui.stage.quaking = true;
+  num.y -= 6;
+  ui.draw();
+  assert.equal(im.style.zIndex, '66');
+  assert.match(im.style.top, /\* -128\)/);
+  assert.match(text.style.top, /\* -126\)/);
+  fx.anim.frame = {bmp:123};
+  im.dataset.img = '123';
+  ui.draw();
+  assert.equal(im.style.display, '');
+  fx.hide = true;
+  fx.pos = () => [100,120];
+  ui.draw();
+  assert.equal(im.style.display, 'none');
+  assert.match(im.style.top, /\* -120\)/);
+  ui.stage.effects = [];
+  ui.draw();
+  assert.equal(ui.effEls.size, 0);
+});

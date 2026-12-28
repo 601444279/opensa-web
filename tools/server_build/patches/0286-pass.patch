@@ -1,0 +1,14 @@
+--- a/server/gmsv/npc/npc_itemshop.c
++++ b/server/gmsv/npc/npc_itemshop.c
+@@ -1083,7 +1083,10 @@
+   size_t len = nameGBK ? strlen(nameGBK) : 0;
+   int meat = len >= 2 && (unsigned char)nameGBK[len - 2] == 0xC8 &&
+              (unsigned char)nameGBK[len - 1] == 0xE2;
+-  cost = (int)(cost * rate * (meat ? 100 : getSpGoldRate()) / 100.0);
++  int itemID = ITEM_getInt(item_index, ITEM_ID);
++  int pass = (itemID >= 19330 && itemID <= 19339) || itemID == 20809 ||
++             itemID == 2422 || itemID == 2550 || itemID == 1720;
++  cost = (int)(cost * rate * (meat || pass ? 100 : getSpGoldRate()) / 100.0);
+ 
+   if (sell != -1)
+     return cost;

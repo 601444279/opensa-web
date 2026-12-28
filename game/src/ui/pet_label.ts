@@ -32,3 +32,8 @@ export function petLabel(p: { name: string; gfx: number; freeName?: string }) {
   const variant = variants[p.gfx];
   return variant?.[0] === p.name ? variant[1] + '·' + shown : shown;
 }
+
+export function petTransText(transmigration?: number) {
+  const turns = Math.floor(transmigration ?? 0);
+  return turns > 0 ? `${turns}转` : '';
+}

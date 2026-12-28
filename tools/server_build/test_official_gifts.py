@@ -223,7 +223,15 @@ class CollectionTest(unittest.TestCase):
         import json
         path = Path(__file__).resolve().parents[2] / 'game/src/data/encounter.json'
         pets = json.loads(path.read_text())['pets']
-        self.assertEqual(len({p['no'] for p in pets}), 454)
+        self.assertEqual(len({p['no'] for p in pets}), 446)
+        self.assertFalse(any(p['no'] in (2448, 2449, 2455, 2456) or 3024 <= p['no'] <= 3031 for p in pets))
+        data = path.parent
+        self.assertTrue({104097, 104455, 104348, 104080, 104598, 104602}.isdisjoint(
+            json.loads((data / 'crowd_animations.json').read_text())))
+        retired = set('卡卡摩 西基摩 沙比基斯 沙比西奥 马普立 马普奇 阿莱德 阿基德'.split())
+        self.assertFalse(retired.intersection(name for _, name in json.loads((data / 'crowd_pets.json').read_text())))
+        self.assertEqual({p['no']: p['gfx'] for p in pets if 4008 <= p['no'] <= 4011},
+                         {4008: 104186, 4009: 104187, 4010: 104188, 4011: 104189})
         for p in pets:
             self.assertTrue(p['zones'] or p['how'], p['name'])
             # 分档按攻防敏满档期望核验，见 game/tests/pet_turns.mjs。
@@ -261,7 +269,7 @@ class CollectionTest(unittest.TestCase):
             self.assertEqual(by_id[n].get('minTrans', 0), turn, n)
         for n in (126, 755, 1095, 134):
             self.assertEqual(by_id[n]['minTrans'], 4)
-        for level, expected in [(1, 28), (2, 24), (3, 17), (4, 10), (5, 6), (6, 7)]:
+        for level, expected in [(1, 28), (2, 22), (3, 15), (4, 8), (5, 5), (6, 6)]:
             wild = [p for p in pets if p.get('minTrans') == level and
                     any('所有捕捉地点' in h['text'] for h in p['how'])]
             self.assertEqual(len(wild), expected)

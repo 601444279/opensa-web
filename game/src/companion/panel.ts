@@ -1,8 +1,9 @@
 // M9 伙伴的对话框：在村子广场点伙伴时的招募对话、伙伴解锁时的提示（几个伙伴共用一个框）。
 // 伙伴的状态、宠物、装备不再单独开窗（12-15 老板：第二版的三页签窗跟我们的界面不搭、操作不方便），
 // 改成直接用自己的人物、宠物、道具窗：窗口旁边一列成员牌，点伙伴就换成看伙伴、管伙伴（ui/panels.ts 的 setView）。
+import { iconUrl } from '../ui/panels.ts';
 import type { CompanionManager } from './manager.ts';
-import { PERSONALITIES } from './types.ts';
+import { PERSONALITIES, tiger, tigerNames } from './types.ts';
 
 export class CompanionUI {
   /** 当前对话的伙伴（几个伙伴共用这一个对话框，点谁就换成谁） */
@@ -78,6 +79,14 @@ export class CompanionUI {
       el('div', 'line', s.idx === 1 ? PERSONALITIES[s.personality].ask : PERSONALITIES[s.personality].askAny),
     );
 
+    if (s.online) {
+      const type = tiger(this.mgr.look);
+      const line = el('div', 'line', '对应骑宠：' + tigerNames[type]);
+      const img = new Image();
+      img.style.cssText = 'height:36px;vertical-align:middle;margin-left:6px';
+      void iconUrl(100327 + type).then(url => { if (url) { img.src = url; line.append(img); } });
+      this.modal.append(line);
+    }
     const renameRow = el('div', 'cp-rename');
     const lbl = el('label', '', '给他改名（可选）：');
     const input = document.createElement('input');

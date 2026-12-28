@@ -13,9 +13,10 @@
 import type { Pet } from '../net/status';
 import catalog from '../data/encounter.json' with { type: 'json' };
 
-export interface PetBase { no: number; name: string; gfx: number; init: number; lvup: number; base: number[]; rank: number }
-const RANK: [number, number][] = [[450, 500], [470, 520], [490, 540], [510, 560], [530, 580], [550, 600]];
+import { RANK, show, totalGrowth, rng, rollTransPoints, levelBenchmark } from './pet_simulation.ts';
+export { totalGrowth };
 
+export interface PetBase { no: number; name: string; gfx: number; init: number; lvup: number; base: number[]; rank: number }
 let table: Map<number, PetBase> | null = null;
 let loading: Promise<void> | null = null;
 /** 拉一次素材服务的 /api/petbase.json（运行中服务端的 enemybase），之后都用缓存 */
@@ -25,12 +26,8 @@ export function loadPetBase(): Promise<void> {
     table = new Map(d.pets.map((p) => [p.no, p]));
   }).catch(() => { loading = null; }));
 }
+export const petBaseReady = () => table !== null;
 export const petBase = (no: number) => table?.get(no);
-
-/** 四项内部值 → 显示的 血/攻/防/敏（不取整） */
-function show(v: number, s: number, t: number, d: number): number[] {
-  return [(4 * v + s + t + d) / 100, s / 100 + (t + v) / 1000 + d / 2000, t / 100 + (s + v) / 1000 + d / 2000, d / 100];
-}
 
 /** 每升一级四项内部值的期望增量（成长点 a，档 rank）：P ~ 二项(10, 1/4)，f 在档内均匀取整数 */
 function expectedStep(a: number[], rank: number): number[] {
@@ -53,9 +50,6 @@ export function refGrowth(b: PetBase, rank = b.rank) {
   return { min: at(-2), avg: at(0), max: at(2) };
 }
 
-// 三维成长用于同种排名和图鉴均评，血量单独展示。
-export const totalGrowth = (g: number[]) => g[1] + g[2] + g[3];
-
 // 按图鉴显示的两位小数并列，排名只计算分数更高的种类。
 export function growthTier(score: number, scores: number[]) {
   const higher = scores.filter(n => Number(n.toFixed(2)) > Number(score.toFixed(2))).length;
@@ -63,29 +57,9 @@ export function growthTier(score: number, scores: number[]) {
   return pct < 5 ? 'SS' : pct < 15 ? 'S' : pct < 30 ? 'A' : pct < 50 ? 'B' : pct < 75 ? 'C' : 'D';
 }
 
-// 零转穷举四项各 ±2 的组合，转宠按转数共用固定样本。用每级期望值消除样本当前等级的影响。
-function rng(seed: number) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
-
 const samples = new Map<string, { scores: number[]; ref: ReturnType<typeof refGrowth> }>();
 const levelSamples = new Map<string, number[]>();
 const steps = new Map<number, number>();
-function rollTransPoints(b: PetBase, turns: number, roll: () => number, index?: number) {
-  let points = b.base.map((x, i) => x + (index == null ? roll() : Math.floor(index / 5 ** i) % 5 - 2));
-  let rank = b.rank;
-  for (let t = 0; t < turns; t++) {
-    // NPC_PetTransManStatus / NPC_PetTransManGetAns / GetNewPet。
-    // 统一按 140 级、玛蕾总点数 150 算，整除 150/4 得 37。
-    points = points.map(x => Math.max(1, x));
-    const total = points.reduce((x, y) => x + y);
-    const bonus = 9 + Math.floor(40 / (Math.floor((5 - rank) * 1.2) + 5));
-    const budget = Math.min(t ? 200 : 150, total + bonus);
-    points = points.map(x => Math.floor(budget * (37 + x * 4) / (150 + total * 4)) + roll());
-    const sum = points.reduce((x, y) => x + y);
-    rank = [130, 100, 95, 85, 80, 0].findIndex(limit => sum >= limit);
-  }
-  return { points, rank };
-}
-
 function benchmark(b: PetBase, turns: number, cache = true) {
   const key = `${b.no}/${turns}`;
   const hit = samples.get(key); if (hit) return hit;
@@ -112,47 +86,6 @@ function benchmark(b: PetBase, turns: number, cache = true) {
   const result = { scores, ref: turns ? { min, avg, max } : refGrowth(b) };
   if (cache) samples.set(key, result);
   return result;
-}
-
-/** 2 级及以上按同转数、同起始与当前等级模拟 2000 只真实升级后的实测总成长分布，避免低等级随机波动造成高档位虚高。 */
-function levelBenchmark(b: PetBase, turns: number, fromLv: number, level: number) {
-  const key = `${b.no}/${turns}/${fromLv}/${level}`;
-  const hit = levelSamples.get(key); if (hit) return hit;
-  const random = rng((b.no * 7919 + turns * 997 + fromLv * 131 + level * 17) >>> 0);
-  const roll = () => Math.floor(random() * 5) - 2;
-  const count = 2000;
-  const levels = level - fromLv;
-  const baseScale = (fromLv - 1) * b.lvup + b.init;
-  const scores: number[] = [];
-  for (let n = 0; n < count; n++) {
-    const { points, rank } = rollTransPoints(b, turns, roll);
-    const [lo, hi] = RANK[rank] ?? RANK[0];
-    const span = hi - lo + 1;
-    const initAdd = [0, 0, 0, 0];
-    for (let j = 0; j < 10; j++) initAdd[Math.floor(random() * 4)]++;
-    let v = (points[0] + initAdd[0]) * baseScale;
-    let s = (points[1] + initAdd[1]) * baseScale;
-    let t = (points[2] + initAdd[2]) * baseScale;
-    let d = (points[3] + initAdd[3]) * baseScale;
-    const startShow = show(v, s, t, d).map(Math.floor);
-    for (let lv = 0; lv < levels; lv++) {
-      let a0 = 0, a1 = 0, a2 = 0, a3 = 0;
-      for (let j = 0; j < 10; j++) {
-        const w = Math.floor(random() * 4);
-        if (w === 0) a0++; else if (w === 1) a1++; else if (w === 2) a2++; else a3++;
-      }
-      const f = Math.fround((lo + Math.floor(random() * span)) * 0.01);
-      v += Math.max(0, Math.floor(Math.fround(Math.fround(points[0] * f) + Math.fround(a0 * f))));
-      s += Math.max(0, Math.floor(Math.fround(Math.fround(points[1] * f) + Math.fround(a1 * f))));
-      t += Math.max(0, Math.floor(Math.fround(Math.fround(points[2] * f) + Math.fround(a2 * f))));
-      d += Math.max(0, Math.floor(Math.fround(Math.fround(points[3] * f) + Math.fround(a3 * f))));
-    }
-    const nowShow = show(v, s, t, d).map(Math.floor);
-    scores.push(Math.round((totalGrowth(nowShow) - totalGrowth(startShow)) * 100 / levels + 1e-9));
-  }
-  scores.sort((a, b) => a - b);
-  levelSamples.set(key, scores);
-  return scores;
 }
 
 // 只汇总图鉴可获得的种类，每种等量采样。逐批让出主线程，不常驻保存全图鉴的个体数据。
@@ -209,9 +142,53 @@ export interface GrowthResult {
   pct?: number;
   grade?: typeof PERFECT | (typeof GRADES)[number];
   note?: string;
+  pending?: boolean;
 }
 
-export function petGrowth(pet: Pet): GrowthResult {
+type Job = { args: Parameters<typeof levelBenchmark>; callbacks: ((scores: number[]) => void)[] };
+const pending = new Map<string, Job>();
+let worker: Worker | undefined;
+let unavailable = false;
+
+function complete(key: string, scores: number[]) {
+  levelSamples.set(key, scores);
+  const job = pending.get(key);
+  pending.delete(key);
+  job?.callbacks.forEach(cb => cb(scores));
+}
+
+// 同种同转同等级段共享一份分布。后台不可用时仍用原公式，逐只让出主线程。
+function requestScores(args: Job['args'], callback?: (scores: number[]) => void) {
+  const [base, turns, from, level] = args;
+  const key = `${base.no}/${turns}/${from}/${level}`;
+  const hit = levelSamples.get(key);
+  if (hit) return hit;
+  if (!callback) {
+    const result = levelBenchmark(...args);
+    levelSamples.set(key, result);
+    return result;
+  }
+  const job = pending.get(key);
+  if (job) { job.callbacks.push(callback); return; }
+  pending.set(key, { args, callbacks: [callback] });
+  const fallback = () => setTimeout(() => complete(key, levelBenchmark(...args)), 0);
+  if (unavailable) { fallback(); return; }
+  try {
+    if (!worker) {
+      worker = new Worker(new URL('./pet_simulation.worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = ({ data }) => complete(data.key, data.scores);
+      worker.onerror = () => {
+        worker?.terminate();
+        worker = undefined;
+        unavailable = true;
+        for (const [id, j] of pending) setTimeout(() => complete(id, levelBenchmark(...j.args)), 0);
+      };
+    }
+    worker.postMessage({ key, args });
+  } catch { unavailable = true; fallback(); }
+}
+
+export function petGrowth(pet: Pet, onRated?: (result: GrowthResult) => void): GrowthResult {
   const b = pet.petId ? petBase(pet.petId) : undefined;
   const turns = Math.min(2, Math.max(0, pet.transmigration ?? 0));
   const sample = b && benchmark(b, turns);
@@ -248,12 +225,24 @@ export function petGrowth(pet: Pet): GrowthResult {
     perfect = res.speciesMax != null && res.score >= res.speciesMax;
   }
   if (sample) {
-    const rankScores = pet.level === 1 ? sample.scores : levelBenchmark(b!, turns, res.fromLv!, pet.level);
-    let i = 0;
-    while (i < rankScores.length && rankScores[i] < score) i++;
-    res.pct = i / rankScores.length;
-    const isPerfect = !turns && (pet.level === 1 ? perfect : perfect && res.pct >= 624 / 625);
-    res.grade = isPerfect ? PERFECT : GRADES.find(g => res.pct! >= g.from);
+    const rate = (rankScores: number[]) => {
+      let i = 0;
+      while (i < rankScores.length && rankScores[i] < score) i++;
+      res.pct = i / rankScores.length;
+      const isPerfect = !turns && (res.fromLv == null ? perfect : perfect && res.pct >= 624 / 625);
+      res.grade = isPerfect ? PERFECT : GRADES.find(g => res.pct! >= g.from);
+    };
+    if (pet.level === 1) rate(sample.scores);
+    else {
+      const args: Job['args'] = [b!, turns, res.fromLv!, pet.level];
+      const scores = requestScores(args, onRated && (values => {
+        delete res.pending;
+        rate(values);
+        onRated(res);
+      }));
+      if (scores) rate(scores);
+      else res.pending = true;
+    }
   }
   return res;
 }

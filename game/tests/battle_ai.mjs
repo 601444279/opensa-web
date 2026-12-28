@@ -10,9 +10,9 @@ const unit = no => ({no,hp:100,maxHp:100,flags:0,dead:false});
 const attack = skill(1,0);
 const team = () => [unit(0),unit(5),unit(10),unit(11)];
 
-test('388 个宠技编号分类互斥，权重合计为 100', () => {
+test('411 个宠技编号分类互斥，权重合计为 100', () => {
   const ids = Object.values(petGroups).flat();
-  assert.equal(ids.length,388);
+  assert.equal(ids.length,411);
   assert.equal(new Set(ids).size,ids.length);
   for (const mode of [0,1]) assert.equal(Object.values(petWeights).reduce((sum,w)=>sum+w[mode],0),100);
 });
@@ -77,6 +77,8 @@ test('异常不重复，治疗和净化选友方，群攻和一排按双方站�
   assert.equal(cast(523,2),'W|0|A');
   battleKind.fromOwner(6);
   assert.equal(cast(523,2),'W|2|14');
+  battleKind.fromOwner(6);
+  assert.equal(cast(646,2),'W|2|14');
   units[3].hp=0;
   assert.equal(cast(561,3),'W|0|A');
   const other=[unit(10),unit(15),unit(0),unit(5)];

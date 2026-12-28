@@ -68,7 +68,8 @@ int main(void){
   roll=2; assert(!BATTLE_DuckCheck(0,1));
   ids[9]=19315; points[9]=10;
   ids[3]=18478; points[3]=9;
-  assert(!BATTLE_DuckCheck(0,1));
+  roll=900; assert(BATTLE_DuckCheck(0,1));
+  roll=901; assert(!BATTLE_DuckCheck(0,1));
   for (int k=18479;k<=18530;k++) {
     ids[3]=k; points[3]=5;
     roll=500; assert(BATTLE_DuckCheck(0,1));

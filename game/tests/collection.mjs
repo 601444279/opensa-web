@@ -14,9 +14,9 @@ test('每种特殊宠都有途径，同一编号只计一次，地图和任务�
   const c = empty(6);
   for (const p of POKEDEX_PETS.filter(specialKind)) assert.ok(c.total.pets.includes(p), p.name);
   assert.equal(new Set(c.total.pets.map(p => p.no)).size, c.total.pets.length);
-  for (const [name, n] of Object.entries({来吉卡:38, 任务补抓:36, 图鉴奖励:16, 宠物融合:41, 饲养丛林:34, 焦热之地:4, 使者赠送:5, 稀有野宠:4}))
+  for (const [name, n] of Object.entries({来吉卡:38, 任务补抓:36, 图鉴奖励:16, 宠物融合:41, 饲养丛林:34, 使者赠送:5, 稀有野宠:4}))
     assert.equal(group(c, name).pets.length, n, name);
-  assert.equal(group(empty(4), '焦热之地').pets.length, 0);
+  assert.equal(group(c, '焦热之地'), undefined);
   assert.deepEqual(group(empty(2), '转生赠送').pets.map(p => p.no), [272]);
   const other = collection(1, () => false, [], {...state, village:8});
   assert.deepEqual(group(other, '转生赠送').pets.map(p => p.no), [232]);
@@ -48,10 +48,10 @@ test('积分按20分一抽估算，旧签单列，不重复计入积分', () => 
   assert.match(collection(2, () => true, [], state).summary(), /已集齐/);
 });
 
-test('454 种图鉴和 260 种收集目标无缺口，按获取方式去重核对独占数', () => {
+test('446 种图鉴和 256 种收集目标无缺口，按获取方式去重核对独占数', () => {
   const c = empty(6);
-  assert.equal(new Set(POKEDEX_PETS.map(p => p.no)).size, 454);
-  assert.equal(c.total.pets.length, 260);
+  assert.equal(new Set(POKEDEX_PETS.map(p => p.no)).size, 446);
+  assert.equal(c.total.pets.length, 256);
   const sources = pet => new Set(c.total.open.filter(r => r.pet === pet).map(r => r.source));
   for (const p of POKEDEX_PETS) {
     assert.ok(p.zones.length || sources(p).size, p.name);

@@ -448,6 +448,7 @@ export class CompanionManager {
       },
       onBattleResult: (r) => this.onCompBattleResult(r),
       onPlaceSelf: (x, y) => {
+        s.pos = { x, y };
         this.compPos.x = x;
         this.compPos.y = y;
         this.brain?.onPlaceSelf();
@@ -522,6 +523,8 @@ export class CompanionManager {
       if (list.length > 0) {
         // 账号已有角色（可能上次建过），沿用已有角色名
         charName = list[0].name;
+        const look = lookFromFace(list[0].face);
+        if (look && lookGfx(look) !== lookGfx(this.save.look)) this.updateLook(look);
         if (charName !== this.save.charName) {
           this.save.charName = charName;
           if (!this.save.displayName) this.save.displayName = charName;
@@ -758,6 +761,22 @@ export class CompanionManager {
     return false;
   }
 
+  get look() { return this.save.look; }
+
+  private updateLook(look: typeof this.save.look) {
+    this.save.look = look;
+    if (this.comp) this.comp.status.face = lookFace(look);
+    this.persist();
+  }
+
+  async style(next = -1, old = -1, fee = -1, drop = 0) {
+    const result = await this.host.ownerSession.companionStyle(this.def.idx, next, old, fee, drop);
+    const base = result === 'ok style' ? next : Number(/^style (\d+) /.exec(result)?.[1]);
+    const look = lookFromFace(30000 + (base - 100000) * 5);
+    if (Number.isFinite(base) && look && lookGfx(this.save.look) !== base) this.updateLook(look);
+    return result;
+  }
+
   /** 给伙伴改名（改本地显示名 + 同步游戏内头顶称号） */
   rename(newName: string) {
     const clean = newName.trim().slice(0, 8);
@@ -881,40 +900,27 @@ export class CompanionManager {
   }
 
   /** 把伙伴挪到老板相邻可行走格并朝向老板，返回是否就位 */
-  private async placeAdjacentAndFaceOwner(): Promise<boolean> {
-    if (!this.comp || !this.online) return false;
+  private async placeAdjacentAndFaceOwner(attempt = 0): Promise<boolean> {
+    const comp = this.comp;
     const fl = this.host.ownerFloor();
-    const opos = this.host.ownerPos();
-    if (!fl) return false;
-
-    const dxNow = opos.x - this.compPos.x;
-    const dyNow = opos.y - this.compPos.y;
-    const adjacent = this.compPos.floor === fl && Math.max(Math.abs(dxNow), Math.abs(dyNow)) === 1;
-    let dir = -1;
-
-    if (adjacent) {
-      dir = DIRS.findIndex(([x, y]) => x === Math.sign(dxNow) && y === Math.sign(dyNow));
-    } else {
-      let pick: [number, number, number] | null = null;
-      for (let i = 0; i < DIRS.length; i++) {
-        const [ddx, ddy] = DIRS[i];
-        const tx = opos.x + ddx;
-        const ty = opos.y + ddy;
-        if (this.host.walkable(tx, ty)) {
-          const faceDir = DIRS.findIndex(([x, y]) => x === -ddx && y === -ddy);
-          pick = [tx, ty, faceDir];
-          break;
-        }
-      }
-      if (!pick) pick = [opos.x + 1, opos.y, 6];
-      await this.moveCompTo(fl, pick[0], pick[1]);
-      dir = pick[2];
+    if (!comp || !this.online || !fl) return false;
+    const direction = () => {
+      const pos = this.host.ownerPos();
+      if (this.comp !== comp || !this.online || this.host.ownerFloor() !== fl || this.compPos.floor !== fl) return -1;
+      return DIRS.findIndex(([x,y]) => this.compPos.x + x === pos.x && this.compPos.y + y === pos.y);
+    };
+    if (attempt || direction() < 0) {
+      const pos = this.host.ownerPos();
+      const options = DIRS.map(([x,y]) => ({x:pos.x+x,y:pos.y+y}))
+        .filter(({x,y}) => this.host.walkable(x,y));
+      const pick = options[(this.def.idx + attempt) % options.length];
+      if (!pick || !await this.moveCompTo(fl, pick.x, pick.y)) return false;
     }
-    if (dir >= 0) {
-      this.comp.turn(dir);
-      await sleep(200);
-    }
-    return true;
+    const dir = direction();
+    if (dir < 0) return false;
+    comp.turn(dir);
+    await sleep(200);
+    return direction() === dir;
   }
 
   /** 确保老板允许组队 + 把伙伴传到老板相邻可行走格 + 伙伴朝向老板发 PR(1) */
@@ -940,7 +946,7 @@ export class CompanionManager {
     // 最多试 3 次（防止老板刚好移动了一格）
     for (let attempt = 0; attempt < 3; attempt++) {
       if (this.destroyed || !this.comp) return false;
-      if (!(await this.placeAdjacentAndFaceOwner())) { await sleep(400); continue; }
+      if (!(await this.placeAdjacentAndFaceOwner(attempt))) { await sleep(400); continue; }
       const before = Date.now();
       this.comp.party(1);
       for (let w = 0; w < 12; w++) {

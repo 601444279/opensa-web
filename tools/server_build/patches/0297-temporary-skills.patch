@@ -1,0 +1,132 @@
+--- a/server/gmsv/include/pet_skill.h
++++ b/server/gmsv/include/pet_skill.h
+@@ -74,6 +74,7 @@
+ int PETSKILL_getPetskillArray( int petskillid);
+ PETSKILL_CALLFUNC PETSKILL_getPetskillFuncPointer(char* name);
+ 
++int PETSKILL_TemplateAllowed(int array, int pet);
+ int PETSKILL_Use(
+ 	int char_index,
+ 	int toindex,
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -1443,7 +1443,7 @@
+         }
+         // Fill a missing birth skill on login. Never evict a trained skill.
+         if ((ID1 >= 35 && ID1 <= 38) || (ID1 >= 117 && ID1 <= 120) ||
+-            ID1 == 123 || ID1 == 124 || ID1 == 150 || ID1 == 335 || ID1 == 725 ||
++            ID1 == 123 || ID1 == 124 || ID1 == 150 || ID1 == 335 || ID1 == 725 || ID1 == 813 ||
+             (ID1 >= 1052 && ID1 <= 1055) || ID1 == 1060 ||
+             (ID1 >= 1116 && ID1 <= 1119) || ID1 == 1178 || ID1 == 1179 ||
+             ID1 == 1253 || ID1 == 1254 || ID1 == 1277 || ID1 == 1278 ||
+--- a/server/gmsv/npc/npc_freepetskillshop.c
++++ b/server/gmsv/npc/npc_freepetskillshop.c
+@@ -276,6 +276,8 @@
+   }
+ 
+   petID = CHAR_getInt(petindex, CHAR_PETID);
++  if (skillID >= 920 && skillID <= 936)
++    return PETSKILL_TemplateAllowed(skillindex, petID) && NPC_SkillShopPetCheck(toindex, petindex, skillID);
+   // SBC/JBA: the legacy kind codes omit several turkeys and share Wa with unrelated pets.
+   int image = CHAR_getInt(petindex, CHAR_BASEBASEIMAGENUMBER);
+   if (skillID == 210 || skillID == 541 || skillID == 702 || skillID == 918) {
+--- a/server/gmsv/battle/pet_skill.c
++++ b/server/gmsv/battle/pet_skill.c
+@@ -545,6 +545,15 @@
+   return NULL;
+ }
+ 
++// Temporary effects use an explicit list of original pet templates.
++// An empty list must never be interpreted as an unrestricted skill.
++int PETSKILL_TemplateAllowed(int array, int pet) {
++  char key[24];
++  const char *list = PETSKILL_getChar(array, PETSKILL_KINDCODE);
++  snprintf(key, sizeof(key), "|%d|", pet);
++  return list && list[0] == '@' && strstr(list + 1, key) != NULL;
++}
++
+ int PETSKILL_Use(int char_index, int havepetskill, int toindex, char *data
+                  // BOOL isCLI	// Robin 2001/02/26 if owner is player
+ ) {
+@@ -567,6 +576,9 @@
+ 
+   array = PETSKILL_getPetskillArray(petskillid);
+   if (array == -1)
++    return FALSE;
++  if (petskillid >= 920 && petskillid <= 936 &&
++      !PETSKILL_TemplateAllowed(array, CHAR_getInt(char_index, CHAR_PETID)))
+     return FALSE;
+ #ifndef _OPEN_E_PETSKILL
+   if (PETSKILL_getInt(array, PETSKILL_ILLEGAL)) {
+@@ -1078,8 +1090,8 @@
+   int id = PETSKILL_getInt(array, PETSKILL_ID);
+   CHAR_SETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3, id);
+   CHAR_SETWORKINT_HIGH(char_index, CHAR_WORKBATTLECOM3, iDuck);
+-  if (id == 651) {
+-    CHAR_setWorkInt(char_index, CHAR_WORKQUICK, CHAR_getWorkInt(char_index, CHAR_WORKFIXDEX) * 16 / 10);
++  if (id == 651 || id == 930) {
++    CHAR_setWorkInt(char_index, CHAR_WORKQUICK, CHAR_getWorkInt(char_index, CHAR_WORKFIXDEX) * (id == 930 ? 18 : 16) / 10);
+     CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM1, BATTLE_COM_ATTACK);
+   }
+   return TRUE;
+@@ -1160,6 +1172,8 @@
+ 
+ #ifdef _SKILL_ROAR // vincent宠技:大吼
+ int PETSKILL_Roar(int char_index, int toindex, int array, char *data) {
++  if (PETSKILL_getInt(array, PETSKILL_ID) == 922)
++    CHAR_setWorkInt(char_index, CHAR_WORKQUICK, CHAR_getWorkInt(char_index, CHAR_WORKFIXDEX) * 13 / 10);
+   CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM1, BATTLE_COM_S_ROAR);
+   CHAR_setWorkInt(char_index, CHAR_WORKBATTLECOM2, toindex);
+   CHAR_setWorkInt(char_index, CHAR_WORKBATTLEMODE, BATTLE_CHARMODE_C_OK);
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -4868,6 +4868,10 @@
+ 
+   if (!CHAR_CHECKINDEX(index2))
+     return iRet;
++  int roar = PETSKILL_getInt(marray, PETSKILL_ID);
++  if ((roar == 920 || roar == 922) &&
++      (attackNo / SIDE_OFFSET == defNo / SIDE_OFFSET || BattleArray[battleindex].WinFunc != NULL))
++    return FALSE;
+   if (BATTLE_Index2No(battleindex, char_index) == defNo) { //用在自身
+     return iRet;
+   }
+@@ -5619,6 +5623,10 @@
+   }
+   // ANDY_ReEdit
+   Deftype = CHAR_getInt(defindex, CHAR_WHICHTYPE);
++  if (PETSKILL_getInt(array, PETSKILL_ID) == 924 &&
++      (attackNo / SIDE_OFFSET == defNo / SIDE_OFFSET || Deftype != CHAR_TYPEPET ||
++       BattleArray[battleindex].WinFunc != NULL))
++    return FALSE;
+   if (Deftype == CHAR_TYPEPET) {
+     defoyaindex = CHAR_getWorkInt(defindex, CHAR_WORKPLAYERINDEX);
+     if (CHAR_CHECKINDEX(defoyaindex) == FALSE)
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -8951,6 +8951,16 @@
+ #ifdef _PETSKILL_ACUPUNCTURE
+     case BATTLE_COM_S_ACUPUNCTURE: // 针刺外皮
+       CHAR_setWorkInt(char_index, CHAR_WORKACUPUNCTURE, 1);
++      array = CHAR_GETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3);
++      if (PETSKILL_getInt(array, PETSKILL_ID) == 929 || PETSKILL_getInt(array, PETSKILL_ID) == 933) {
++        int target = CHAR_getWorkInt(char_index, CHAR_WORKBATTLECOM2);
++        int enemy = BATTLE_No2Index(battle_index, target);
++        if (CHAR_CHECKINDEX(enemy) && target / SIDE_OFFSET != attackNo / SIDE_OFFSET &&
++            CHAR_getWorkInt(enemy, CHAR_WORKBATTLECOM1) == BATTLE_COM_ATTACK)
++          CHAR_setWorkInt(enemy, CHAR_WORKBATTLECOM2, attackNo);
++        BATTLE_NoAction(battle_index, attackNo);
++        break;
++      }
+ #endif
+     case BATTLE_COM_S_CHARGE_OK:
+     case BATTLE_COM_S_POWERBALANCE:
+@@ -9187,6 +9197,8 @@
+           break;
+         int skill = CHAR_GETWORKINT_LOW(char_index, CHAR_WORKBATTLECOM3);
+         char *opt = PETSKILL_getChar(skill, PETSKILL_OPTION);
++        if (PETSKILL_getInt(skill, PETSKILL_ID) == 926)
++          CHAR_setWorkInt(char_index, CHAR_WORKACUPUNCTURE, 1);
+         char *duration = opt ? strstr(opt, "turn") : NULL;
+         if (duration) {
+           int status = !strncmp(opt, "\xC2\xDE", 2) ? BATTLE_ST_DRAGNET :

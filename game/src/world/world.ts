@@ -115,7 +115,7 @@ export function isPartyPathClear(
 
 const depth = (gx: number, gy: number) => (gy - gx) * 10;
 const PART_BEHIND = -1e7;   // 不盖任何人的地图物件统一排在所有人后面（它们之间再按格子深度）
-type MapImage = Sprite & { bmp: number; loading: boolean; wanted: boolean };
+type MapImage = Sprite & { edgeX: number; edgeY: number; bmp: number; loading: boolean; wanted: boolean };
 /** 地图物件（房子、树、石头）：谁挡谁每帧按原版规则排（见 partCoversChar） */
 interface MapPart { s: MapImage; gx: number; gy: number; sx: number; sy: number; ax: number; ay: number; pt: number; hit: number; base: number }
 /**
@@ -327,8 +327,9 @@ class Actor {
   /** 头上的字色：照服务端 C 包发来的 nameColor（char.c 按转生数填 CHAR_COLOR，与客户端 FONT_PAL 一一对应） */
   static labelColor(d: WorldObject) { return FONT_PAL[d.nameColor ?? 0] ?? FONT_PAL[0]; }
   /** 名字、家族、称号或名字颜色变了（加入/退出家族、改称号、转生等服务端重发 C；原版 character.cpp:1317-1331 地图头顶只画家族名和人物名，不画人物 freeName） */
-  setLabel(d: WorldObject) {
-    const t = Actor.labelText(d);
+  setLabel(d: WorldObject, name = d.name) {
+    if (this.stall) return; // 木牌显示摊位广告，刷新伙伴名字时保留招牌文字和配色。
+    const t = Actor.labelText(name === d.name ? d : { ...d, name });
     const c = Actor.labelColor(d);
     this.data.name = d.name; this.data.title = d.title; this.data.family = d.family; this.data.nameColor = d.nameColor;
     if (this.label.text !== t || this.label.style.fill !== c) this.invalidate();
@@ -449,7 +450,7 @@ class Actor {
     this.bubbleTimer = setTimeout(() => { if (this.bubble && !this.bubble.destroyed) { this.bubble.visible = false; this.invalidate(); } }, ms);
   }
 
-  // 人按脚下的屏幕 y 排（原版 setCharPrio），地图物件的前后由 World.sortParts 每帧按它排好的人插进去
+  // 人按脚下的屏幕 y 排（原版 setCharPrio），地图物件的前后由 World.sortParts 按人物位置排好
   private offsetX = 0;
   private offsetY = 0;
   private place(x: number, y: number) {
@@ -701,7 +702,7 @@ export class World {
   private ground = new Container({ isRenderGroup: true });   // 镜头平移只改整层变换，地面不跟着人物每帧重新组装
   private tiles = new Map<number, MapImage>();
   private things = new Container();   // 物件和角色混在一层里按前后排序
-  private parts: MapPart[] = [];      // 这一屏的地图物件（每帧按原版规则和人排前后）
+  private parts: MapPart[] = [];      // 这一屏的地图物件（按原版规则和人排前后）
   private marker = new Graphics();
   private map: MapData | null = null;
   private recentMaps = new Map<number, { data: MapData; tag: string }>();
@@ -1041,13 +1042,21 @@ export class World {
     this.reportPos();
   }
 
+  companionLabel = (name: string) => name;
+
+  refreshCompanionLabels() {
+    for (const a of this.actors.values()) {
+      if (a !== this.self && a.data.kind === 1) a.setLabel(a.data, this.companionLabel(a.data.name));
+    }
+  }
+
   setObjects(list: WorldObject[]) {
     for (const o of list) {
       const isSelf = !this.self && o.kind === 1 && o.name === this.selfName;
       const old = this.actors.get(o.id);
       if (old) {
         old.setGfx(o.gfx);
-        old.setLabel(o);
+        old.setLabel(o, old !== this.self && o.kind === 1 ? this.companionLabel(o.name) : o.name);
         if (old !== this.self) { if (old.gx !== o.x || old.gy !== o.y) old.teleport(o.x, o.y); old.face(o.dir); }
         else { this.selfStandIn = false; this.selfData = { ...old.data }; }
         continue;
@@ -1060,6 +1069,7 @@ export class World {
         continue;
       }
       const a = new Actor(o, this.invalidate, isSelf);
+      if (!isSelf && o.kind === 1) a.setLabel(o, this.companionLabel(o.name));
       a.setLight(this.actorTint);
       this.actors.set(o.id, a);
       this.things.addChild(a.root);
@@ -1341,10 +1351,6 @@ export class World {
   }
 
   // ---------- 地图 ----------
-  private cell(arr: number[], x: number, y: number): number {
-    const m = this.map!;
-    return x < 0 || y < 0 || x >= m.w || y >= m.h ? 0 : arr[y * m.w + x] ?? 0;
-  }
   private walkable(x: number, y: number): boolean {
     const m = this.map;
     if (!m || x < 0 || y < 0 || x >= m.w || y >= m.h) return false;
@@ -1368,25 +1374,43 @@ export class World {
       this.tiles.delete(key);
       tile.destroy();
     }
-    for (const part of this.parts) part.s.destroy();
+    // 同层折返沿用物件和在途贴图。按原扫描顺序重新挂入，确保同深度物件仍按原顺序叠放。
+    const retained = new Map<number, MapPart>();
+    for (const part of this.parts) {
+      if (reuse && Math.abs(part.gx - cx) <= R && Math.abs(part.gy - cy) <= R) {
+        this.things.removeChild(part.s);
+        retained.set(part.gy * m.w + part.gx, part);
+      } else part.s.destroy();
+    }
     this.parts = [];
     this.glowTiles = [];
     for (let y = Math.max(0, cy - R); y <= Math.min(m.h - 1, cy + R); y++) {
       for (let x = Math.min(m.w - 1, cx + R); x >= Math.max(0, cx - R); x--) {
-        const p = iso(x, y);
-        const tileNo = this.cell(m.tiles, x, y);
-        const t = tileNo > 99 ? m.gfx[String(tileNo)] : undefined;   // 原版 CG_INVISIBLE：99 以下不画（20~59 是环境音/背景乐标记，60~79 只管挡路，比如 8218 地图外的 65）
-        if (t) {
-          const key = y * m.w + x;
-          const tile = this.tiles.get(key);
-          if (tile) this.ground.addChild(tile);
-          else this.tiles.set(key, this.addImage(this.ground, t, p.x, p.y, 0, ''));
-          if (!m.block?.[key] && m.objs[key] < 100 && (Math.imul(key ^ m.floor, 2654435761) >>> 0) % 67 === 0)
-            this.glowTiles.push([key, this.tiles.get(key)!]);
+        const key = y * m.w + x;
+        let tile = this.tiles.get(key);
+        if (tile) this.ground.addChild(tile);
+        else {
+          const tileNo = m.tiles[key];
+          const t = tileNo > 99 ? m.gfx[tileNo] : undefined;
+          if (t) {
+            const p = iso(x, y);
+            tile = this.addImage(this.ground, t, p.x, p.y, 0, '');
+            this.tiles.set(key, tile);
+          }
         }
-        const objNo = this.cell(m.objs, x, y);
-        const o = objNo >= 100 ? m.gfx[String(objNo)] : undefined;   // 100 以下是看不见的挡路标记，不画
+        const objNo = m.objs[key];
+        if (tile && !m.block?.[key] && objNo < 100 && (Math.imul(key ^ m.floor, 2654435761) >>> 0) % 67 === 0)
+          this.glowTiles.push([key, tile]);
+        if (!objNo || objNo < 100) continue;
+        const part = retained.get(key);
+        if (part) {
+          this.things.addChild(part.s);
+          this.parts.push(part);
+          continue;
+        }
+        const o = m.gfx[objNo];
         if (o) {
+          const p = iso(x, y);
           const sp = this.addImage(this.things, o, p.x, p.y, PART_BEHIND + depth(x, y), 'mapobj');
           sp.tint = this.ground.tint;
           this.parts.push({ s: sp, gx: x, gy: y, sx: p.x, sy: p.y, ax: Math.max(1, o.ax ?? 1), ay: Math.max(1, o.ay ?? 1), pt: o.pt ?? 0, hit: o.hit ?? 1, base: depth(x, y) });
@@ -1397,7 +1421,7 @@ export class World {
   }
 
   private addImage(layer: Container, g: GfxMeta, x: number, y: number, z: number, label: string): MapImage {
-    const s = Object.assign(new Sprite(), { bmp: g.bmp, loading: false, wanted: false });
+    const s = Object.assign(new Sprite(), { edgeX: x + g.ox + g.w, edgeY: y + g.oy + g.h, bmp: g.bmp, loading: false, wanted: false });
     s.position.set(x + g.ox, y + g.oy); s.zIndex = z; s.label = label;
     // 先按原图尺寸占好位置。Pixi 更换贴图时保持这个尺寸，高清图不改变格子和遮挡范围。
     s.width = g.w; s.height = g.h;
@@ -1425,23 +1449,36 @@ export class World {
     }));
   }
 
-  /** 每帧：每个地图物件放到它要盖住的最靠前那个人的前面，一个都不盖就放到所有人后面（原版 setPartsPrio）。
-   *  物件之间还按原来的格子深度排（base），高清图和原图用同一套锚点和占地，所以两种画质一样 */
+  // 只换动画帧、气泡或贴图时，人物脚下的遮挡关系不变。保留走动和队伍展开时的小数坐标。
+  private sortedPositions: number[] = [];
+  private sortInvalid = true;
   private sortParts() {
-    const people: { x: number; y: number; gx: number; gy: number; z: number }[] = [];
-    for (const a of this.actors.values()) {
-      if (!a.root.visible || a.root.destroyed) continue;
-      const x = a.root.x, y = a.root.y;
-      // 屏幕坐标反推格子坐标（走路中是小数，和原版人物的 mx/my 一样）
-      people.push({ x, y, gx: (x / 32 - y / 24) / 2, gy: (x / 32 + y / 24) / 2, z: a.root.zIndex });
+    if (!this.parts.length) return;
+    const prev = this.sortedPositions;
+    let n = 0, changed = this.sortInvalid;
+    this.sortInvalid = false;
+    for (const { root } of this.actors.values()) {
+      if (!root.visible || root.destroyed) continue;
+      if (prev[n] !== root.x || prev[n + 1] !== root.y || prev[n + 2] !== root.zIndex) changed = true;
+      prev[n++] = root.x; prev[n++] = root.y; prev[n++] = root.zIndex;
     }
+    if (!changed && n === prev.length) return;
+    prev.length = n;
+    const people = [];
+    for (let i = 0; i < n; i += 3) {
+      const x = prev[i], y = prev[i + 1];
+      people.push({ x, y, gx: (x / 32 - y / 24) / 2, gy: (x / 32 + y / 24) / 2, z: prev[i + 2] });
+    }
+    // 从最前方开始，命中第一个就已找到原规则要求的最大 z。屏外人物仍可影响跨屏建筑。
+    people.sort((a, b) => b.z - a.z);
     for (const p of this.parts) {
+      if (p.s.visible === false) continue;
       // 琉璃洞窟的黑色边墙（15305）是地图边界，画在角色后面，避免截断靠边的坐骑。
       if (p.s.bmp === 5831) continue;
       let z = PART_BEHIND + p.base;
       let front = -Infinity;
       for (const c of people) {
-        if (c.z > front && Math.abs(c.x - p.sx) < 900 && partCoversChar(p, c.x, c.y, c.gx, c.gy)) front = c.z;
+        if (Math.abs(c.x - p.sx) < 900 && partCoversChar(p, c.x, c.y, c.gx, c.gy)) { front = c.z; break; }
       }
       if (front > -Infinity) z = front + 0.01 + (p.base + 1e5) * 1e-9;
       if (p.s.zIndex !== z) p.s.zIndex = z;
@@ -1859,7 +1896,7 @@ export class World {
     this.groundBounds = { left: left - pad, top: top - pad, right: right + pad, bottom: bottom + pad, w, h };
     const next: MapImage[] = [];
     const check = (s: MapImage) => {
-      const gap = Math.max(s.x - right, s.y - bottom, left - s.x - s.width, top - s.y - s.height);
+      const gap = Math.max(s.x - right, s.y - bottom, left - s.edgeX, top - s.edgeY);
       s.visible = gap <= pad;
       s.wanted = gap <= 384;
       if (!s.wanted) {
@@ -1872,6 +1909,8 @@ export class World {
       else next.push(s);
     };
     for (const t of this.tiles.values()) check(t);
+    // 镜头或缩放变化可能让旧物件重新入屏，即使没有人物也要恢复原始深度。
+    this.sortInvalid = true;
     for (const p of this.parts) check(p.s);
     for (const s of next) this.requestImage(s);
   }
@@ -2444,6 +2483,8 @@ export class World {
     }
     let region: Set<string> | undefined;
     if (m.floor === n.floor) {
+      // 18 楼两条走廊互不相通，布林帖斯在两侧都能遇到。
+      if (m.floor === 32018 && n.x === 24 && n.y === 31 && this.floodRegion().has('39,31')) n.x = 39;
       // 目标格可能站不上去（任务点落在花丛、石头上），旁边能站的也可能是被围死的孤格：
       // 从 1 格往外一圈圈放大（1、2、4、8、12），哪一圈里有走得到的格子就去那里，站进那一圈就算到
       // 12-17 实测（梦幻的洞窟）：目标旁 1~2 格有能站的地方、只是这一块走不到（隔着墙，要踩同图的传送绕过去），

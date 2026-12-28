@@ -1,0 +1,123 @@
+--- a/server/gmsv/npc/npc_petskillshop.c
++++ b/server/gmsv/npc/npc_petskillshop.c
+@@ -146,7 +146,11 @@
+ 	    !getStringFromIndexWithDelim(msg, ",", skill, buf, sizeof(buf))) goto fail;
+ 	skillID = atoi(buf);
+ 	if (skillID < 0 || CHAR_getPetSkill(petindex, slot) == skillID) goto fail;
+-	if (skillID == 572 && !NPC_CHECKFREEPETSKILL(talkerindex, petindex, skillID)) goto fail;
++	if (skillID >= 506 && skillID != 540) {
++		for (int j = 0; j < CHAR_getInt(petindex, CHAR_SLOT); ++j)
++			if (CHAR_getPetSkill(petindex, j) == skillID) goto fail;
++		if (!NPC_CHECKFREEPETSKILL(talkerindex, petindex, skillID)) goto fail;
++	}
+ 	int quoted = cost;
+ 	if( NPC_Util_GetStrFromStrWithDelim( argstr, "skill_rate", msg, sizeof( msg)) != NULL){
+ 		rate = atof( msg);
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -785,9 +785,7 @@
+   for (int slot = 0; slot < CHAR_EQUIPPLACENUM; ++slot) {
+     int item = CHAR_getItemIndex(defender, slot);
+     if (!ITEM_CHECKINDEX(item)) continue;
+-    int id = ITEM_getInt(item, ITEM_ID);
+-    if ((id >= 18479 && id <= 18530) || id == 19315)
+-      total += ITEM_getInt(item, ITEM_MODIFYAVOID);
++    total += ITEM_getInt(item, ITEM_MODIFYAVOID);
+   }
+   return total;
+ }
+@@ -1288,7 +1286,12 @@
+   At_SoubiIndex = CHAR_getItemIndex(attackindex, CHAR_ARM);
+   At_Kiryoku = CHAR_getInt(attackindex, CHAR_MP);
+ 
+-  if (ITEM_CHECKINDEX(At_SoubiIndex) == TRUE) {
++  if (CHAR_getInt(attackindex, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER) {
++    for (int slot = 0; slot < CHAR_EQUIPPLACENUM; ++slot) {
++      int item = CHAR_getItemIndex(attackindex, slot);
++      if (ITEM_CHECKINDEX(item)) At_Soubi += ITEM_getInt(item, ITEM_CRITICAL);
++    }
++  } else if (ITEM_CHECKINDEX(At_SoubiIndex) == TRUE) {
+     At_Soubi = ITEM_getInt(At_SoubiIndex, ITEM_CRITICAL);
+   }
+   if (CHAR_getInt(attackindex, CHAR_WHICHTYPE) == CHAR_TYPEPET &&
+@@ -5217,9 +5220,15 @@
+       per -= CHAR_getWorkInt(defindex, CHAR_WORKEQUITNOCAST);
+ #endif //_EQUIT_RESIST
+ #ifdef _SUIT_ADDPART3
+-    if (status == CHAR_WORKWEAKEN)
++    if (status == BATTLE_ST_NOCAST)
+       per -= CHAR_getWorkInt(defindex, CHAR_WORKRENOCAST);
+ #endif
++    if (status == BATTLE_ST_NOCAST && CHAR_getInt(defindex, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER) {
++      for (int slot = 0; slot < CHAR_EQUIPPLACENUM; ++slot) {
++        int item = CHAR_getItemIndex(defindex, slot);
++        if (ITEM_CHECKINDEX(item) && ITEM_getInt(item, ITEM_ID) == 20643) per -= 15;
++      }
++    }
+     if (per > 80)
+       per = 80;
+     *pPer = per;
+--- a/server/gmsv/battle/battle_magic.c
++++ b/server/gmsv/battle/battle_magic.c
+@@ -3943,6 +3943,17 @@
+ #ifdef _FIX_MAGIC_RESIST // WON ADD 修正魔法抗性
+   int proficiency = 0;   // 熟练度
+   int resist = 0;        // 抗性
++  int element = 0;
++  if (CHAR_getInt(defindex, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER) {
++    int armor = CHAR_getItemIndex(defindex, CHAR_BODY);
++    if (ITEM_CHECKINDEX(armor)) {
++      switch (ITEM_getInt(armor, ITEM_ID)) {
++      case 2917: case 2937: element = 1; break;
++      case 2912: case 2932: element = 2; break;
++      case 2907: case 2922: case 2927: case 2942: element = 3; break;
++      }
++    }
++  }
+   int suit = 0;          // 装备
+   int spirit = 0;
+ 
+@@ -3955,7 +3966,7 @@
+     suit = CHAR_getWorkInt(defindex, CHAR_WORK_F_SUIT) +
+            CHAR_getWorkInt(defindex, CHAR_WORKEQUITFIRE);
+ #else
+-    suit = CHAR_getWorkInt(defindex, CHAR_WORK_F_SUIT);
++    suit = CHAR_getWorkInt(defindex, CHAR_WORK_F_SUIT) + (element == 1 ? 10 : 0);
+ #endif
+ #ifdef _MAGICSTAUTS_RESIST
+     if (CHAR_getWorkInt(defindex, CHAR_MAGICFIRE) > 0)
+@@ -3977,7 +3988,7 @@
+     suit = CHAR_getWorkInt(defindex, CHAR_WORK_I_SUIT) +
+            CHAR_getWorkInt(defindex, CHAR_WORKEQUITICE);
+ #else
+-    suit = CHAR_getWorkInt(defindex, CHAR_WORK_I_SUIT);
++    suit = CHAR_getWorkInt(defindex, CHAR_WORK_I_SUIT) + (element == 2 ? 10 : 0);
+ #endif
+ #ifdef _MAGICSTAUTS_RESIST
+     if (CHAR_getWorkInt(defindex, CHAR_MAGICICE) > 0)
+@@ -3998,7 +4009,7 @@
+     suit = CHAR_getWorkInt(defindex, CHAR_WORK_T_SUIT) +
+            CHAR_getWorkInt(defindex, CHAR_WORKEQUITTHUNDER);
+ #else
+-    suit = CHAR_getWorkInt(defindex, CHAR_WORK_T_SUIT);
++    suit = CHAR_getWorkInt(defindex, CHAR_WORK_T_SUIT) + (element == 3 ? 10 : 0);
+ #endif
+ #ifdef _MAGICSTAUTS_RESIST
+     if (CHAR_getWorkInt(defindex, CHAR_MAGICTHUNDER) > 0)
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -3835,6 +3835,14 @@
+     for (i = 0; i < CHAR_EQUIPPLACENUM; i++) {
+       int id = CHAR_getItemIndex(midx, i); // 道具id
+       if (ITEM_CHECKINDEX(id)) {
++        // 19549 applies only to the owner's active front pet, after rate scaling.
++        if (ITEM_getInt(id, ITEM_ID) == 19549) {
++          int slot = CHAR_getInt(midx, CHAR_DEFAULTPET);
++          if (slot >= 0 && slot < CHAR_MAXPETHAVE && slot != CHAR_getInt(midx, CHAR_RIDEPET) &&
++              CHAR_getCharPet(midx, slot) == char_index && baseExp > 0)
++            totalAddExp = totalAddExp > 2147483647 - baseExp ? 2147483647 : totalAddExp + baseExp;
++          continue;
++        }
+         char *arg, *P;
+         arg = ITEM_getChar(id, ITEM_ARGUMENT); // 道具参数
+         if ((P = strstr(arg, "EXPUP"))) {

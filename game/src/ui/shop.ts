@@ -21,9 +21,15 @@ type Sub = 'list' | 'qty' | 'lvl' | 'confirm' | 'full' | 'rich' | 'meat';
 
 const PAGE = 8;            // 原版 MAX_SHOP_ITEM：一页 8 行
 
+/** 商店购买列表中装备/道具的最低等级文案（无等级要求时返回空串） */
+export function minLevelText(level: number): string {
+  return level > 0 ? `Lv.${level}` : '';
+}
+
 export class ShopUI {
   private box: HTMLDivElement;
   private win: ServerWindow | null = null;
+  private open = false;
   private mode: 'menu' | 'buy' | 'sell' = 'menu';
   private goods: Goods[] = [];
   private title = '';
@@ -86,6 +92,7 @@ export class ShopUI {
     }
     if (!main || p[1] !== '0') this.meatQ = [];   // 重新开了列表，旧队列作废
     this.win = w;
+    this.open = true;
     this.render();
     this.box.hidden = false;
     this.onOpenChange(true);
@@ -124,10 +131,14 @@ export class ShopUI {
   private send(data: string) { if (this.win) this.onReply(this.win, 0, data); }
 
   leave() {
-    if (!this.win) return;
-    this.send(this.mode === 'menu' ? '3' : '0');
+    if (!this.isOpen) return;
+    if (this.win) this.send(this.mode === 'menu' ? '3' : '0');
     this.win = null;
+    this.open = false;
     this.meatQ = [];
+    this.sel = null;
+    this.sub = 'list';
+    this.hover = null;
     this.box.hidden = true;
     this.onOpenChange(false);
   }
@@ -171,11 +182,14 @@ export class ShopUI {
       const name = document.createElement('span'); name.className = 'gname';
       name.textContent = this.mode === 'sell' && g.count > 1 ? `${g.name} ×${g.count}` : g.name;
       name.title = g.info;
+      const lvText = this.mode === 'buy' ? minLevelText(g.level) : '';
+      const lvEl = lvText ? Object.assign(document.createElement('span'), { className: 'glevel', textContent: lvText }) : null;
       const price = document.createElement('span'); price.className = 'price'; price.textContent = `${g.price} 石币`;
       const b = document.createElement('button'); b.textContent = this.mode === 'buy' ? '买' : '卖';   // 一次一个（原版也是一个一个点）
       if (this.mode === 'buy' && g.price > this.gold()) b.disabled = true;
       b.onclick = () => this.trade(g);
-      row.append(img, name, price, b);
+      if (lvEl) row.append(img, name, lvEl, price, b);
+      else row.append(img, name, price, b);
       list.appendChild(row);
     }
     box.appendChild(list);
@@ -235,14 +249,15 @@ export class ShopUI {
   }
 
   /** 原版样子：菜单是 4×3 格的石框小窗，列表 26138，数量 26140，提示是 6×2 格的石框小窗 */
-  private renderSkin() {
+  private renderSkin(): void {
     const box = this.box;
     box.replaceChildren();
     box.classList.add('sk-full');
     const sub = this.mode === 'menu' ? 'menu' : this.sub;
     box.dataset.mode = this.mode; box.dataset.sub = sub;
     const k = kit(box);
-    const gold = this.gold(), lv = this.status?.player.level ?? 0;
+    const gold = this.gold();
+    const lv = (this.mode === 'buy' ? this.buyer()?.status : null)?.player.level ?? this.status?.player.level ?? 0;
     const center = (t: string, y: number, w: number) => k.txt(t, 0, y, w, 'center');
     const frame = () => box.append(Object.assign(document.createElement('div'), { className: 'sk-win sk-frame' }));
     if (sub === 'menu') {
@@ -267,6 +282,8 @@ export class ShopUI {
       return;
     }
     if (sub === 'qty' && g) {
+      if (this.mode === 'sell' && !this.goods.includes(g)) { this.sel = null; this.sub = 'list'; return this.renderSkin(); }
+      this.cnt = Math.max(1, Math.min(this.maxCnt(), this.cnt));
       // 数量窗 26140：买的时候问数量写在上面，下面「单价 x 数量 = 总价」，右下金钱
       const buy = this.mode === 'buy';
       if (buy) center(this.msgs[1], 20, 440);
@@ -317,7 +334,13 @@ export class ShopUI {
       row.onpointerleave = () => { if (this.hover === it) { this.hover = null; this.renderHover(); } };
       row.onclick = () => this.pick(it);
       box.append(row);
-      k.txt(itemLabel(it.name), 34, y, 240, 'left', color).style.pointerEvents = 'none';
+      const lvText = this.mode === 'buy' ? minLevelText(it.level) : '';
+      k.txt(itemLabel(it.name), 34, y, lvText ? 222 : 240, 'left', color).style.pointerEvents = 'none';
+      if (lvText) {
+        const tag = k.txt(lvText, 258, y, 52, 'right', color);
+        tag.classList.add('sk-lv');
+        tag.style.pointerEvents = 'none';
+      }
       if (this.mode === 'sell' && it.count > 1) k.txt(`x${it.count}`, 284, y, 30, 'left', color).style.pointerEvents = 'none';
       k.txt(`${it.price} Ｓ`, 312, y, 90, 'right', color).style.pointerEvents = 'none';
     });
@@ -347,11 +370,18 @@ export class ShopUI {
     if (!g) return;
     const k = kit(hv);
     k.sprite(g.gfx, 64, 346);
-    hv.append(k.pos(Object.assign(document.createElement('div'), { className: 'sv memo', textContent: g.info }), 120, 304, 290, 64));
+    const lvText = this.mode === 'buy' ? minLevelText(g.level) : '';
+    if (lvText) {
+      const lv = (this.buyer()?.status ?? this.status)?.player.level ?? 0;
+      k.txt(`最低等级 ${lvText}`, 120, 304, 290, 'left', g.level > lv ? FONT_PAL[6] : FONT_PAL[0]);
+      hv.append(k.pos(Object.assign(document.createElement('div'), { className: 'sv memo', textContent: g.info }), 120, 322, 290, 46));
+    } else {
+      hv.append(k.pos(Object.assign(document.createElement('div'), { className: 'sv memo', textContent: g.info }), 120, 304, 290, 64));
+    }
     showBottomLine('');
   }
 
-  get isOpen() { return this.win !== null; }
+  get isOpen() { return this.open || this.win !== null || !this.box.hidden; }
 }
 
 export function holdQuantity(button: HTMLButtonElement, step: () => void) {

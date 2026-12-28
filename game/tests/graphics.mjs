@@ -87,7 +87,7 @@ test('战斗重复刷新只排下一帧一次，帧编号为 0 也一样，结�
   assert.equal(frames.length, 2);
 });
 
-test('水波相位相同时复用画面，换相位、切回水底要重画，透底时不遮地图', () => {
+test('沙地常态静止，仅魔法地震时按相位重画，透底时不遮地图', () => {
   let renders = 0;
   const ctx = { clearRect: () => renders++, drawImage() {} };
   const b = Object.assign(Object.create(BattleUI.prototype), {
@@ -98,15 +98,23 @@ test('水波相位相同时复用画面，换相位、切回水底要重画，�
   assert.equal(b.coversMap, false);
   b.opaque = true;
   assert.equal(b.coversMap, true);
+  for (const no of [148, 149, 150]) {
+    b.groundNo = no;
+    b.stage.piyoPoint++;
+    b.drawQuake();
+    assert.equal(b.quakeCv.hidden, true);
+    assert.equal(renders, 0);
+  }
+  b.stage.quaking = true;
   for (let i = 0; i < 5; i++) b.drawQuake();
   assert.equal(renders, 1);
   b.stage.piyoPoint++;
   b.drawQuake();
   assert.equal(renders, 2);
-  b.groundNo = 1;
+  b.stage.quaking = false;
   b.drawQuake();
   assert.equal(b.quakeCv.hidden, true);
-  b.groundNo = 150;
+  b.stage.quaking = true;
   b.drawQuake();
   assert.equal(renders, 3);
   b.active = false;

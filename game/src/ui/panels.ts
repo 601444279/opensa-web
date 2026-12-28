@@ -1,4 +1,4 @@
-import { petLabel } from './pet_label.ts';
+import { petLabel, petTransText } from './pet_label.ts';
 import { petElements } from './pet_elements.ts';
 import { openCraft, skillNames, type Skill } from './craft.ts';
 import { isAppraisalBook, isRefineBook, learners } from './refine.ts';
@@ -15,7 +15,7 @@ import { loadSpr } from '../sprites.ts';
 import { toGbk } from '../net/saproto.ts';
 import { claimSlot, uiUrl, meta, imgButton, showBottomLine } from './skin.ts';
 import { attrBars, setElementGems } from './bars.ts';
-import { loadPetBase, petGrowth } from './petgrowth.ts';
+import { loadPetBase, petBaseReady, petGrowth, type GrowthResult } from './petgrowth.ts';
 import { growthStrip, paw } from './pet_appraisal.ts';
 import RIDES from '../data/crowd_rides.json' with { type: 'json' };
 import { sfx } from '../sfx.ts';
@@ -310,7 +310,7 @@ export class Panels {
       if (!this.status.pets[this.petNo]) this.petNo = Math.max(0, this.status.pets.findIndex(Boolean));
       this.petPage = this.status.pets[this.petNo] ? 'status' : 'list';
       this.petTeam.parentElement!.scrollTop = 0;
-      void loadPetBase().then(() => {
+      if (!petBaseReady()) void loadPetBase().then(() => {
         if (box.hidden) return;
         this.teamKey = '';
         this.renderPets();
@@ -660,7 +660,7 @@ export class Panels {
         }
         const petItem = worn || petGearSlot(it) >= 0;
         c.onclick = e => {
-          // 选中后格子会重建，Firefox 不会在新节点上派发 dblclick。
+          // 道具数据刷新会重建格子，跨节点的双击仍按原有时间和距离判断。
           const last = this.lastItemClick;
           this.lastItemClick = undefined;
           if (!petItem) {
@@ -678,7 +678,10 @@ export class Panels {
           } else {
             this.invSel = slot;
           }
-          this.equipNote = ''; this.renderInventory();
+          this.equipNote = '';
+          box.querySelector('.sk-cell.sel')?.classList.remove('sel');
+          if (this.invSel === slot) c.classList.add('sel');
+          renderDetail();
         };
       }
       if (slot === this.invSel) c.classList.add('sel');
@@ -744,73 +747,79 @@ export class Panels {
       t.onclick = () => { this.invPage = i; this.invSel = -1; this.equipNote = ''; this.renderInventory(); };
       box.append(t);
     }
-    const worn = petPage && this.invSel >= 0 && this.invSel < EQUIP_SLOTS;
-    const it = worn ? gear[this.invSel] : items[this.invSel];
-    if (it) {
-      const level = this.gearPet !== null && (worn || petGearSlot(it) >= 0) ? this.status.pets[this.gearPet]?.level : p.level;
-      const low = (level ?? 0) < it.level;
-      const head = pos(el('div', 'sv item-head'), 35, 330, 233);
-      const label = itemLabel(it.name);
-      const nameEl = el('span', 'item-name', label);
-      nameEl.title = label;
-      nameEl.style.color = hasSet(it.name) ? '#70ff58' : low ? FONT_PAL[6] : FONT_PAL[it.color] ?? '#fff';
-      head.append(nameEl);
-      if (it.durability) {
-        const durEl = el('span', 'item-dur', `耐久度(${it.durability})`);
-        durEl.style.color = low ? FONT_PAL[6] : FONT_PAL[it.color] ?? '#fff';
-        head.append(durEl);
-      }
-      box.append(head);
-      const text = petGearSlot(it) >= 0 ? it.memo.replace('HP', '血').replace('ATK', '攻').replace('DEF', '防').replace('SPD', '敏') : it.memo;
-      const memo = pos(el('div', 'sv memo', text || ''), 35, 357, 238, 34);
-      box.append(memo);
-      const suit = this.suitPanel(it);
-      if (suit) {
-        const toggle = pos(el('button', 'noskin suit-toggle', '套装属性'), 191, 109, 82, 24);
-        const close = el('button', 'noskin suit-close', '×');
-        close.setAttribute('aria-label', '收起套装');
-        toggle.onclick = () => suit.classList.add('expanded');
-        close.onclick = () => suit.classList.remove('expanded');
-        suit.prepend(close);
-        box.append(toggle, suit);
-      }
-    }
-    // 最底下一条（我们加的）：装备对比结果，或者选中道具双击会做什么
-    const selHeal = !petPage && it && it.slot < EQUIP_SLOTS && isFieldHealMagic(this.status.magics[it.slot]) ? this.status.magics[it.slot]! : null;
-    const heals = !petPage ? fieldHealMagics(this.status.magics) : [];
-    let hint = this.equipNote;
-    if (!hint && it) {
-      const eqSlot = it.slot < EQUIP_SLOTS ? it.slot : equipSlotOf(it.type, items, this.status);
-      if (worn || petGearSlot(it) >= 0) hint = blocked(it) || (worn ? '再点一次卸下' : '再点一次给当前宠物穿戴');
-      else if (it.type >= 31 && it.type <= 37) hint = '这件宠装暂未开放穿戴';
-      else if (it.slot < EQUIP_SLOTS) hint = selHeal ? `双击卸下；可点「用精灵」施放「${selHeal.name}」（耗气 ${selHeal.mp}）` : '双击卸下';
-      else if (eqSlot >= 0) hint = equipBlockReason(it, this.status.prof.cls, p.level ?? 0) || `双击或拖到穿戴栏装到「${EQUIP_NAMES[eqSlot]}」${items[eqSlot] ? `，换下${items[eqSlot]!.name}` : ''}`;
-      // 12-17 实测：签、来吉卡这类是拿去给 NPC 的，双击没反应，别写「双击使用」
-      else if (it.name === '阿斯玛鲁矿石') hint = this.mineComplete() ? '采掘权任务已完成，余矿可清理' : '采掘权任务用，先保留';
-      else if (/长毛象签|来吉卡/.test(it.name)) hint = '不能直接用，拿去找对应的 NPC';
-      else if (isRefineBook(it)) hint = '双击选择有空技能格的宠物学习精炼';
-      else if (isAppraisalBook(it)) hint = '双击学习鉴定';
-      else hint = this.useTargets(it) ? '双击选给谁用（自己、宠物、队友）' : `双击使用（${FIELD_NAMES[it.field] ?? ''}）`;
-    }
-    txt(hint || gearHint, 35, 391, 238, 'left').classList.add('hint');
-    if (it && !worn) {
-      this.transferBtn(box, 'item', it.slot, it.name);
-      if (selHeal) {
-        const cast = this.healMagicButton([selHeal], '用精灵', 'cast-heal');
-        cast.classList.add('bag-heal-slot');
-        box.append(cast);
-      } else {
-        this.dropItemBtn(box, it.slot, it.name);
-      }
-    } else if (!petPage && heals.length) {
-      const openHeal = this.healMagicButton(heals, '回复精灵', 'open-heal');
-      openHeal.classList.add('bag-heal-bar');
-      box.append(openHeal);
-    }
     // 堆叠与清理分两个独立木牌按钮，摆在石币下方空框；看伙伴时不出
     if (!petPage && !this.viewingCompanion) box.append(this.bagActionButtons());
     // 最底下一条：原版右边是關閉钮（mx+60, y+422），左边那个“叠加”钮是私服加的（55246，高清包没有），不做
     box.append(imgButton(26042, null, 214, 421, 'abs', '关闭', '关闭道具窗', () => this.toggle(this.inv)));
+    // 单击只更新说明和操作按钮，保留格子、图标和拖放事件。换页或收到道具包仍整窗刷新。
+    const fixed = box.childElementCount;
+    const renderDetail = () => {
+      while (box.childElementCount > fixed) box.lastElementChild!.remove();
+      const worn = petPage && this.invSel >= 0 && this.invSel < EQUIP_SLOTS;
+      const it = worn ? gear[this.invSel] : items[this.invSel];
+      if (it) {
+        const level = this.gearPet !== null && (worn || petGearSlot(it) >= 0) ? this.status.pets[this.gearPet]?.level : p.level;
+        const low = (level ?? 0) < it.level;
+        const head = pos(el('div', 'sv item-head'), 35, 330, 233);
+        const label = itemLabel(it.name);
+        const nameEl = el('span', 'item-name', label);
+        nameEl.title = label;
+        nameEl.style.color = hasSet(it.name) ? '#70ff58' : low ? FONT_PAL[6] : FONT_PAL[it.color] ?? '#fff';
+        head.append(nameEl);
+        if (it.durability) {
+          const durEl = el('span', 'item-dur', `耐久度(${it.durability})`);
+          durEl.style.color = low ? FONT_PAL[6] : FONT_PAL[it.color] ?? '#fff';
+          head.append(durEl);
+        }
+        box.append(head);
+        const text = petGearSlot(it) >= 0 ? it.memo.replace('HP', '血').replace('ATK', '攻').replace('DEF', '防').replace('SPD', '敏') : it.memo;
+        const memo = pos(el('div', 'sv memo', text || ''), 35, 357, 238, 34);
+        box.append(memo);
+        const suit = this.suitPanel(it);
+        if (suit) {
+          const toggle = pos(el('button', 'noskin suit-toggle', '套装属性'), 191, 109, 82, 24);
+          const close = el('button', 'noskin suit-close', '×');
+          close.setAttribute('aria-label', '收起套装');
+          toggle.onclick = () => suit.classList.add('expanded');
+          close.onclick = () => suit.classList.remove('expanded');
+          suit.prepend(close);
+          box.append(toggle, suit);
+        }
+      }
+      // 最底下一条（我们加的）：装备对比结果，或者选中道具双击会做什么
+      const selHeal = !petPage && it && it.slot < EQUIP_SLOTS && isFieldHealMagic(this.status.magics[it.slot]) ? this.status.magics[it.slot]! : null;
+      const heals = !petPage ? fieldHealMagics(this.status.magics) : [];
+      let hint = this.equipNote;
+      if (!hint && it) {
+        const eqSlot = it.slot < EQUIP_SLOTS ? it.slot : equipSlotOf(it.type, items, this.status);
+        if (worn || petGearSlot(it) >= 0) hint = blocked(it) || (worn ? '再点一次卸下' : '再点一次给当前宠物穿戴');
+        else if (it.type >= 31 && it.type <= 37) hint = '这件宠装暂未开放穿戴';
+        else if (it.slot < EQUIP_SLOTS) hint = selHeal ? `双击卸下；可点「用精灵」施放「${selHeal.name}」（耗气 ${selHeal.mp}）` : '双击卸下';
+        else if (eqSlot >= 0) hint = equipBlockReason(it, this.status.prof.cls, p.level ?? 0) || `双击或拖到穿戴栏装到「${EQUIP_NAMES[eqSlot]}」${items[eqSlot] ? `，换下${items[eqSlot]!.name}` : ''}`;
+        // 12-17 实测：签、来吉卡这类是拿去给 NPC 的，双击没反应，别写「双击使用」
+        else if (it.name === '阿斯玛鲁矿石') hint = this.mineComplete() ? '采掘权任务已完成，余矿可清理' : '采掘权任务用，先保留';
+        else if (/长毛象签|来吉卡/.test(it.name)) hint = '不能直接用，拿去找对应的 NPC';
+        else if (isRefineBook(it)) hint = '双击选择有空技能格的宠物学习精炼';
+        else if (isAppraisalBook(it)) hint = '双击学习鉴定';
+        else hint = this.useTargets(it) ? '双击选给谁用（自己、宠物、队友）' : `双击使用（${FIELD_NAMES[it.field] ?? ''}）`;
+      }
+      txt(hint || gearHint, 35, 391, 238, 'left').classList.add('hint');
+      if (it && !worn) {
+        this.transferBtn(box, 'item', it.slot, it.name);
+        if (selHeal) {
+          const cast = this.healMagicButton([selHeal], '用精灵', 'cast-heal');
+          cast.classList.add('bag-heal-slot');
+          box.append(cast);
+        } else {
+          this.dropItemBtn(box, it.slot, it.name);
+        }
+      } else if (!petPage && heals.length) {
+        const openHeal = this.healMagicButton(heals, '回复精灵', 'open-heal');
+        openHeal.classList.add('bag-heal-bar');
+        box.append(openHeal);
+      }
+    };
+    renderDetail();
   }
   onPass: (from: string, to: string, kind: 'item' | 'pet', slot: number) => void = () => {};
   previewRiders: (source: number, slot: number, done: (mask: number) => void) => void = () => {};
@@ -1589,7 +1598,8 @@ export class Panels {
     const selected = this.petPage === 'list' ? -1 : this.petNo;
     // 走路也会触发伙伴通知，只在显示数据有变化时重建格子。
     const key = JSON.stringify([this.viewing, selected, owners.map(({ id, name, status: s }) =>
-      [id, name, s?.face, s?.pets.map(p => p && [p.gfx, p.freeName, p.name, p.level, p.petId, p.allocPoint, p.petRank, p.transmigration])])]);
+      [id, name, s?.face, s?.pets.map(p => p && [p.gfx, p.freeName, p.name, p.level, p.petId, p.allocPoint, p.petRank, p.transmigration,
+        p.ylv, p.yhp, p.yatk, p.ydef, p.yquick, p.maxHp, p.atk, p.def, p.quick, p.gearHp, p.gearAtk, p.gearDef, p.gearQuick])])]);
     if (key === this.teamKey) return;
     this.teamKey = key;
     const grid = this.petTeam;
@@ -1637,9 +1647,7 @@ export class Panels {
           continue;
         }
         const title = petLabel(pet);
-        const grade = petGrowth(pet).grade;
         const level = el('span', '', `Lv${pet.level}`);
-        if (grade) level.append(paw(grade));
         const nameTag = el('b', '', title);
         nameTag.style.color = petNameColor(pet.transmigration);
         const turns = pet.transmigration ?? 0;
@@ -1649,10 +1657,15 @@ export class Panels {
           level.prepend(mark);
         }
         cell.append(level, iconImg(pet.gfx), nameTag);
-        cell.title = `${owner} · ${title} Lv${pet.level} · ${turns ? turns + '转' : '未转生'} · ${grade?.name ?? '未评级'}`;
-        cell.setAttribute('aria-label', cell.title);
+        const label = `${owner} · ${title} Lv${pet.level} · ${turns ? turns + '转' : '未转生'} · `;
+        const showGrade = ({ grade, pending }: GrowthResult) => {
+          if (grade) level.append(paw(grade));
+          cell.title = label + (pending ? '评级中' : grade?.name ?? '未评级');
+          cell.setAttribute('aria-label', cell.title);
+          cell.title += ' · 拖到空格移动，拖到另一只宠物上交换';
+        };
+        showGrade(petGrowth(pet, showGrade));
         cell.setAttribute('aria-pressed', String(id === this.viewing && selected === slot));
-        cell.title += ' · 拖到空格移动，拖到另一只宠物上交换';
         cell.draggable = expected >= 0;
         cell.ondragstart = e => {
           if (!e.dataTransfer || !grid.contains(cell)) return e.preventDefault();
@@ -1695,6 +1708,8 @@ export class Panels {
   /** 宠物窗哪一页（原版 petWndNo）：0 一览、1 宠物状况、2 宠物技能；petNo 是状况/技能页看的那只 */
   private petPage: 'list' | 'status' | 'skills' = 'list';
   private petNo = 0;
+  private deployTried = '';
+  private deployBlocked = new Set<string>();
   /** 宠物状态：0 休息 1 等待 4 邮件，另外出战、骑乘看 battlePet / ridePetNo */
   private petStateOf(no: number) {
     if (this.rideSlot === no) return 'ride';
@@ -1708,18 +1723,26 @@ export class Panels {
     const pet = this.status.pets[no]; if (!pet) return;
     const st = this.petStateOf(no), states = this.status.petState;
     const hasMail = states.some((v, i) => v === 4 && i !== no);
-    const toRest = () => {
+    const deployKey = `${this.viewing}:${no}:${pet.petId ?? ''}:${pet.gfx}:${pet.level}:${this.status.player.transmigration ?? 0}`;
+    const toRest = (skipRide = false) => {
       const p = this.status.player;
-      if ((p.ridePetNo ?? -1) < 0 && (p.learnride ?? 0) >= pet.level && (p.level ?? 0) + 5 > pet.level && pet.ai >= 100) this.onRide(no);
+      if (!skipRide && !this.deployBlocked.has(deployKey) && (p.ridePetNo ?? -1) < 0 && (p.learnride ?? 0) >= pet.level && (p.level ?? 0) + 5 > pet.level && pet.ai >= 100) this.onRide(no);
       this.onPetState(no, 0);
     };
     if (st === 'mail') toRest();
     else if (st === 'ride') { this.onRide(-1); this.onPetState(no, 0); }
-    else if (st === 'battle') { this.onSelectPet(-1); if (!hasMail) this.onPetState(no, 4); else toRest(); }
+    else if (st === 'battle') { this.deployTried = ''; this.deployBlocked.delete(deployKey); this.onSelectPet(-1); if (!hasMail) this.onPetState(no, 4); else toRest(); }
     else if (st === 'standby') {
-      if (this.status.battlePet < 0 && pet.hp > 0) this.onSelectPet(no);
-      else if (!hasMail) this.onPetState(no, 4); else toRest();
+      if (this.status.battlePet < 0 && pet.hp > 0 && this.deployTried !== deployKey) {
+        this.deployTried = deployKey;
+        this.onSelectPet(no);
+      } else {
+        const blocked = this.deployTried === deployKey;
+        if (blocked) { this.deployBlocked.add(deployKey); this.deployTried = ''; }
+        if (!hasMail) this.onPetState(no, 4); else toRest(blocked);
+      }
     } else {
+      if (this.deployTried === deployKey) this.deployTried = '';
       const standby = states.filter((v) => v === 1).length;
       if (standby < 4) this.onPetState(no, 1); else if (!hasMail) this.onPetState(no, 4);
     }
@@ -1809,10 +1832,12 @@ export class Panels {
         });
       }
       box.append(k.pos(this.petPreview.view.canvas, 142, 78, 116, 96));
+      const transText = petTransText(pet.transmigration);
       k.txt(petLabel(pet), 15, 36, 150, 'left', petNameColor(pet.transmigration));
       k.btn(26058, 26059, 40, 61, '更改姓名', '给宠物改名字（最多 16 个字，留空恢复原名）', () => this.onClickRenamePet(this.petNo));
       k.txt(pet.level, 72, 85, 21);
-      k.txt(pet.exp < 0 ? '' : pet.exp, 46, 109, 56); k.txt(pet.maxExp, 46, 133, 56);
+      if (transText) k.txt(transText, 100, 85, 36, 'left', petNameColor(pet.transmigration)).classList.add('pet-trans');
+      k.txt(pet.exp < 0 ? '' : pet.exp, 50, 109, 88, 'right'); k.txt(pet.maxExp, 50, 133, 88, 'right');
       k.txt(pet.hp, 68, 157, 28); k.txt(pet.maxHp, 115, 157, 28, 'left');
       k.txt(pet.atk, 72, 181, 21); k.txt(pet.def, 72, 205, 21); k.txt(pet.quick, 72, 229, 21); k.txt(pet.ai, 72, 253, 21);
       drawElementGems(box, [pet.earth, pet.water, pet.fire, pet.wind], 180.5, [180, 204, 228, 252]);
@@ -1867,7 +1892,8 @@ export class Panels {
       row.dataset.no = String(no);
       const petName = el('b', '', petLabel(pet));
       petName.style.color = petNameColor(pet.transmigration);
-      row.append(iconImg(pet.gfx), petName, el('span', '', `  Lv${pet.level}`));
+      const trans = petTransText(pet.transmigration);
+      row.append(iconImg(pet.gfx), petName, el('span', '', trans ? `  ${trans} Lv${pet.level}` : `  Lv${pet.level}`));
       const rb = el('button', '', '改名'); rb.onclick = () => this.onClickRenamePet(no); row.append(rb);
       if (this.status.battlePet === no) row.append(el('em', 'tag', '出战中'));
       else if (this.rideSlot !== no && !this.battleMount(this.status)) { const b = el('button', '', '设为出战'); b.onclick = () => this.onSelectPet(no); row.append(b); }

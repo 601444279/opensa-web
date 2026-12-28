@@ -1,0 +1,159 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -1235,6 +1235,7 @@
+ 
+ #ifdef _SUIT_ITEM
+   CHAR_WORKSUITITEM,
++  CHAR_WORKSUITMAGICRESIST,
+   CHAR_WORKROUNDHP,
+   CHAR_WORKROUNDMP,
+   CHAR_WORKSUITVIT,
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -2455,6 +2455,7 @@
+   int i, j, c, item_index, same = 0, activeCount = 0;
+   int nItem[CHAR_STARTITEMARRAY];
+   int activeCodes[CHAR_STARTITEMARRAY];
++  CHAR_setWorkInt(char_index, CHAR_WORKSUITMAGICRESIST, 0);
+   int maxitem;
+   struct tagIntSuit {
+     char fun[256];
+@@ -2486,7 +2487,7 @@
+ #ifdef _SUIT_TWFWENDUM
+       ,
+       {"EARTH", CHAR_WORK_EA},  //地
+-      {"WRITER", CHAR_WORK_WR}, // 水
++      {"WATER", CHAR_WORK_WR}, // 水
+       {"FIRE", CHAR_WORK_FI},   // 火
+       {"WIND", CHAR_WORK_WI}    // 风
+ #endif
+@@ -2551,6 +2552,8 @@
+         continue;
+       if (ITEM_getInt(item_index, ITEM_SUITCODE) != activeCodes[c])
+         continue;
++      if (ITEM_getInt(item_index,ITEM_ID) == 2034 || ITEM_getInt(item_index,ITEM_ID) == 2039)
++        CHAR_setWorkInt(char_index, CHAR_WORKSUITMAGICRESIST, 40);
+       for (j = 0; j < maxitem /*MAX_SUITTYPE*/; j++) {
+         buf = ITEM_getChar(item_index, ITEM_ARGUMENT);
+         // Legacy set keys, including already saved equipment.
+@@ -2570,15 +2573,14 @@
+                         CHAR_getWorkInt(char_index, ListSuit[j].intfun) + setVals[j]);
+     }
+   }
++}
++
++void ITEM_suitEquip(int char_index, int item_index) {
+   CHAR_complianceParameter(char_index);
+ }
+ 
+-void ITEM_suitEquip(int char_index, int item_index) {
+-  ITEM_CheckSuitEquip(char_index);
+-}
+-
+ void ITEM_ResuitEquip(int char_index, int item_index) {
+-  ITEM_CheckSuitEquip(char_index);
++  CHAR_complianceParameter(char_index);
+ }
+ #endif //_SUIT_ITEM
+ 
+--- a/server/gmsv/item/item.c
++++ b/server/gmsv/item/item.c
+@@ -1726,7 +1726,10 @@
+ }
+ 
+ #define EQUIP_FIX_MAX 10000000
++void ITEM_CheckSuitEquip(int char_index);
+ void ITEM_equipEffect(int index) {
++  if (CHAR_getInt(index,CHAR_WHICHTYPE) == CHAR_TYPEPLAYER)
++    ITEM_CheckSuitEquip(index);
+   int i;
+   int attribaccum[4] = {0, 0, 0, 0};
+ #ifdef _ANGEL_SUMMON
+@@ -1756,7 +1759,7 @@
+       {ITEM_CONFUSION, CHAR_WORKMODCONFUSION, 0, -100, 100, 0},
+       {ITEM_CRITICAL, CHAR_WORKMODCRITICAL, 0, -100, 100, 0},
+ #ifdef _ADD_DEAMGEDEFC
+-      {ITEM_OTHERDAMAGE, CHAR_WORKOTHERDMAGE, 0, -100, 100, 0},
++      {ITEM_OTHERDAMAGE, CHAR_WORKOTHERDMAGE, 0, -100, EQUIP_FIX_MAX, 0},
+       {ITEM_OTHERDEFC, CHAR_WORKOTHERDEFC, 0, -100, 100, 0},
+ #endif
+ #ifdef _ITEMSET5_TXT
+--- a/server/gmsv/battle/battle_magic.c
++++ b/server/gmsv/battle/battle_magic.c
+@@ -809,7 +809,7 @@
+         (float)CHAR_getInt(charindex, CHAR_EARTH_RESIST + nFieldAttr) * 0.15;
+     fLuck += fResist;
+ #ifdef _EQUIT_DEFMAGIC
+-    Dluck = (float)(CHAR_getWorkInt(charindex, CHAR_EQUITQUIMAGIC) * 0.9);
++    Dluck = (float)((CHAR_getWorkInt(charindex, CHAR_EQUITQUIMAGIC) + CHAR_getWorkInt(charindex, CHAR_WORKSUITMAGICRESIST)) * 0.9);
+     fLuck += Dluck;
+ #endif
+   } else {
+@@ -997,7 +997,7 @@
+           def_magic_resist[j] = CHAR_getInt(charaidx, CHAR_EARTH_RESIST + j);
+ #ifdef _EQUIT_DEFMAGIC
+           def_magic_resist[j] +=
+-              CHAR_getWorkInt(charaidx, CHAR_EQUITDEFMAGIC_E + j);
++              CHAR_getWorkInt(charaidx, CHAR_EQUITDEFMAGIC_E + j) + CHAR_getWorkInt(charaidx, CHAR_WORKSUITMAGICRESIST);
+ #endif
+         }
+       } else if (defType == CHAR_TYPEENEMY) {
+@@ -4166,7 +4166,7 @@
+                 0.5;
+     }
+     fLuck += fResist;
+-    Dluck = (float)(CHAR_getWorkInt(def_index, CHAR_EQUITQUIMAGIC) * 0.4);
++    Dluck = (float)((CHAR_getWorkInt(def_index, CHAR_EQUITQUIMAGIC) + CHAR_getWorkInt(def_index, CHAR_WORKSUITMAGICRESIST)) * 0.4);
+     fLuck += Dluck;
+   } else {
+     fLuck = (float)CHAR_getInt(def_index, CHAR_LV) * 0.15;
+@@ -4558,7 +4558,7 @@
+           def_magic_resist[j] = CHAR_getInt(charaidx, CHAR_EARTH_RESIST + j);
+ #ifdef _EQUIT_DEFMAGIC
+           def_magic_resist[j] +=
+-              CHAR_getWorkInt(charaidx, CHAR_EQUITDEFMAGIC_E + j);
++              CHAR_getWorkInt(charaidx, CHAR_EQUITDEFMAGIC_E + j) + CHAR_getWorkInt(charaidx, CHAR_WORKSUITMAGICRESIST);
+ #endif
+         }
+       } else if (defType == CHAR_TYPEENEMY) {
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -747,10 +747,8 @@
+   if (CHAR_getWorkInt(defindex, CHAR_WORKBATTLEFLG) & CHAR_BATTLEFLG_ABIO) {
+     return FALSE;
+   }
+-  DEF_ARR = 0;
+-#ifdef _EQUIT_ARRANGE
+-  DEF_ARR = CHAR_getWorkInt(defindex, CHAR_WORKARRANGEPOWER);
+-#endif
++  DEF_ARR = CHAR_getInt(defindex, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER ?
++      CHAR_getWorkInt(defindex, CHAR_WORKFIXARRANGE) : 0;
+ #ifdef _PROFESSION_SKILL
+   // 格挡按千分率判定。不要把加成写进重算装备时会清空的字段。
+   if (CHAR_getInt(defindex, CHAR_WHICHTYPE) == CHAR_TYPEPLAYER) {
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -3841,7 +3841,7 @@
+           if (slot >= 0 && slot < CHAR_MAXPETHAVE && slot != CHAR_getInt(midx, CHAR_RIDEPET) &&
+               CHAR_getCharPet(midx, slot) == char_index && baseExp > 0)
+             totalAddExp = totalAddExp > 2147483647 - baseExp ? 2147483647 : totalAddExp + baseExp;
+-          continue;
++          break;
+         }
+         char *arg, *P;
+         arg = ITEM_getChar(id, ITEM_ARGUMENT); // 道具参数
+--- a/server/gmsv/char/market.inc
++++ b/server/gmsv/char/market.inc
+@@ -222,6 +222,12 @@
+           id = 29103; base = 38000;
+         } else if (i == 1 && tries < 56) {
+           id = oldGear[pick % (sizeof(oldGear) / sizeof(oldGear[0]))];
++          // The legacy table leaves late magic rings and jewelry at level zero.
++          if (id >= 19647 && id <= 19671) {
++            if (level < 90 || !NPC_EventCheckFlg(ch,4) || !NPC_EventCheckFlg(ch,81)) continue;
++          } else if (id >= 1200 && ITEM_CHECKITEMTABLE(id) && ITEMTBL_getInt(id,ITEM_LEVEL) == 0 &&
++                     level < 60) continue;
++          if (id >= 2114 && id <= 2133 && level < 110) continue;
+         } else if (kind == 4 || (rare && (pick & 1))) {
+           int rank = level >= 60 ? 4 : level / 15;
+           id = 1250 + rank * 7 + pick % 4;

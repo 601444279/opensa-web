@@ -16,7 +16,9 @@ export function profileSync(dir = fileURLToPath(new URL('../upstream/_run/saac/d
     const desktop = process.env.SA_DESKTOP_GATEWAY;
     const forwarded = desktop && req.socket.remoteAddress === desktop && !phone
       && req.headers.host === '127.0.0.1:5180';
-    if ((!local && !forwarded) || (!phone && req.headers.origin !== 'http://127.0.0.1:5180')) return reply(403);
+    const lan = process.env.SA_LAN && !phone && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(req.headers.host ?? '')
+      && /^\d+\.\d+\.\d+\.\d+:5180$/.test(req.headers.host) && req.headers.origin === 'http://' + req.headers.host;
+    if (!lan && ((!local && !forwarded) || (!phone && req.headers.origin !== 'http://127.0.0.1:5180'))) return reply(403);
     try {
       let body = '';
       for await (const part of req) {
