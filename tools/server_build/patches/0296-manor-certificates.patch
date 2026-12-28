@@ -1,0 +1,251 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -862,10 +862,17 @@
+   CHAR_MARKET_EPOCH, CHAR_MARKET_GATE,
+   CHAR_MARKET_EXTRA, CHAR_MARKET_EXTRA_LAST = CHAR_MARKET_EXTRA + 23,
++  CHAR_MANOR_RIDES,
+   CHAR_DATAINTNUM,
+ 
+ } CHAR_DATAINT;
+ int RIDEPET_previewImage(int owner, int look, int petNo);
+ void CHAR_recordTraining(int leader, int joined);
+ 
++int MANOR_index(int item, int gfx);
++int MANOR_item(int i);
++int MANOR_tier(int i);
++int MANOR_price(int i);
++void MANOR_grant(int ch, int mask, int award);
++void MANOR_status(int ch, int award);
+ void CHAR_marketSnapshot(int ch);
+ void CHAR_rememberMarketPet(int owner, int pet);
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -415,6 +415,20 @@
+ 
+ // 获取骑宠的GraphNo
++static const int manorItems[] = {19005,19006,19007,19008,20224,20225,20226,20227,20228,20766};
++int MANOR_index(int item, int gfx) {
++  static const int images[] = {100373,100372,100310,100358,100279,100283,100288,100346,100362,101532};
++  if (item == 20767) item = 20766;
++  for (int i=0; i<10; ++i)
++    if (item == manorItems[i] || gfx == images[i]) return i;
++  return -1;
++}
++int MANOR_item(int i) { return manorItems[i]; }
++int MANOR_tier(int i) { return i<4 ? 1 : i<9 ? 2 : 3; }
++int MANOR_price(int i) { return i<4 ? 100000 : i<9 ? 200000 : 500000; }
++
+ /* Permanent victories 216..219, separate from the four gift receipts. */
+ BOOL RIDEPET_locked(int owner, int petNo) {
++  int i = MANOR_index(0, petNo);
++  if (i >= 0) return !(CHAR_getInt(owner, CHAR_MANOR_RIDES) & (1<<i));
+   switch (petNo) {
+   case 100327: case 100328: case 100329: case 100330:
+@@ -422,9 +436,4 @@
+   case 100374: case 101576:
+     return FALSE;
+-  case 100373: case 100372: case 100310: case 100358:
+-  case 100362: case 100279: case 100288: case 100283: case 100346:
+-  case 101532:
+-    return CHAR_getInt(owner, CHAR_TRANSMIGRATION) < (petNo == 101532 ? 3 : 1) ||
+-           CHAR_getInt(owner, CHAR_LV) < 80;
+   case 100872:
+     return (CHAR_getInt(owner, CHAR_ENDEVENT7) & 0x0f000000) != 0x0f000000;
+@@ -1130,4 +1139,5 @@
+     "mkepoch","mkgate",
+     "mkx0","mkx1","mkx2","mkx3","mkx4","mkx5","mkx6","mkx7","mkx8","mkx9","mkx10","mkx11","mkx12","mkx13","mkx14","mkx15","mkx16","mkx17","mkx18","mkx19","mkx20","mkx21","mkx22","mkx23",
++    "manorrides",
+ };
+ 
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -3767,4 +3767,25 @@
+ }
+ 
++#include "title.h"
++void MANOR_status(int ch, int award) {
++  int fd=getfdFromCharaIndex(ch);
++  if (fd < 0) return;
++  char msg[64];
++  snprintf(msg,sizeof msg,"MANOR|%d|%d",CHAR_getInt(ch,CHAR_MANOR_RIDES)&1023,award);
++  GmsvServer_S_send(fd,msg);
++}
++
++void MANOR_grant(int ch, int mask, int award) {
++  int old=CHAR_getInt(ch,CHAR_MANOR_RIDES);
++  int next=old | (mask & 1023);
++  if (old == next) return;
++  CHAR_setInt(ch,CHAR_MANOR_RIDES,next);
++  if (next == 1023) {
++    TITLE_addtitle(ch,2);
++    CHAR_talkToCli(ch,-1,"十种庄园骑宠已集齐！获得称号「十大庄园骑乘大师」。",CHAR_COLORYELLOW);
++  }
++  MANOR_status(ch,award);
++}
++
+ void CHAR_sendAppraisal(int ch) {
+   int fd = getfdFromCharaIndex(ch);
+@@ -3821,5 +3842,5 @@
+     if (fd != -1) {
+       GmsvServer_S_send(fd, string);
+-      if (string[0] == 'I') { sendDishBook(char_index,fd); CHAR_sendAppraisal(char_index); }
++      if (string[0] == 'I') { sendDishBook(char_index,fd); CHAR_sendAppraisal(char_index); MANOR_status(char_index,-1); }
+       return TRUE;
+     }
+--- a/server/gmsv/char/char_party.c
++++ b/server/gmsv/char/char_party.c
+@@ -85,4 +85,5 @@
+   if (companion_slot(toindex, char_index)) {
+     CHAR_recordTraining(toindex, companion_slot(toindex, char_index));
++    MANOR_grant(char_index,CHAR_getInt(toindex,CHAR_MANOR_RIDES),-1);
+     CHAR_setInt(char_index, CHAR_ENDEVENT, CHAR_getInt(char_index, CHAR_ENDEVENT) | (1<<4));
+     CHAR_setInt(char_index, CHAR_NOWEVENT, CHAR_getInt(char_index, CHAR_NOWEVENT) & ~(1<<4));
+@@ -158,4 +159,5 @@
+   if (companion_slot(toindex, char_index)) {
+     CHAR_recordTraining(toindex, companion_slot(toindex, char_index));
++    MANOR_grant(char_index,CHAR_getInt(toindex,CHAR_MANOR_RIDES),-1);
+     CHAR_setInt(char_index, CHAR_ENDEVENT, CHAR_getInt(char_index, CHAR_ENDEVENT) | (1<<4));
+     CHAR_setInt(char_index, CHAR_NOWEVENT, CHAR_getInt(char_index, CHAR_NOWEVENT) & ~(1<<4));
+--- a/server/gmsv/char/family.c
++++ b/server/gmsv/char/family.c
+@@ -2551,9 +2551,6 @@
+     if (gfx == 100872)
+       msg = "白虎骑乘需通过四圣兽挑战。五转140级起，到精灵王的使者附近挑战。";
+-    else if (gfx == 101532)
+-      msg = "史卡鲁骑乘需要人物至少3转且达到80级。";
+-    else if (gfx == 100373 || gfx == 100372 || gfx == 100310 || gfx == 100358 ||
+-             gfx == 100362 || gfx == 100279 || gfx == 100288 || gfx == 100283 || gfx == 100346)
+-      msg = "庄园骑宠需要人物至少1转且达到80级。";
++    else if (MANOR_index(0,gfx)>=0)
++      msg = "请先使用对应骑宠证。打开宠物图鉴「庄园骑乘」查看购买地点和条件。";
+     CHAR_talkToCli(meindex, -1, msg, CHAR_COLORYELLOW);
+     return 0;
+@@ -2885,4 +2882,8 @@
+     }
+ 
++    if (MANOR_index(letterNo,0)>=0) {
++      CHAR_talkToCli(meindex,-1,"庄园骑宠证请向各庄园的骑乘认证官购买。",CHAR_COLORYELLOW);
++      return;
++    }
+     if (letterNo == 0) {
+       GmsvServer_WN_send(fd, WINDOW_MESSAGETYPE_MESSAGE, WINDOW_BUTTONTYPE_OK,
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -3675,4 +3675,29 @@
+     return;
+ 
++  int ride = MANOR_index(ITEM_getInt(item_index,ITEM_ID),0);
++  if (ride >= 0) {
++    int c=char_index, bit=1<<ride;
++    if (CHAR_getWorkInt(c,CHAR_WORKTRADEMODE)!=CHAR_TRADE_FREE ||
++        CHAR_getWorkInt(c,CHAR_WORKBATTLEMODE)!=BATTLE_CHARMODE_NONE) return;
++    if (CHAR_getInt(c,CHAR_MANOR_RIDES)&bit) {
++      CHAR_talkToCli(c,-1,"已习得该庄园骑乘资格，骑宠证已保留。",CHAR_COLORYELLOW);
++      return;
++    }
++    if (CHAR_getInt(c,CHAR_TRANSMIGRATION)<MANOR_tier(ride) || CHAR_getInt(c,CHAR_LV)<80) {
++      CHAR_talkToCli(c,-1,"转数或等级不足，请在图鉴「庄园骑乘」查看条件。",CHAR_COLORYELLOW);
++      return;
++    }
++    if (!CHAR_DelItem(c,haveitem_index)) return;
++    MANOR_grant(c,bit,ride);
++    if (CHAR_getWorkInt(c,CHAR_WORKPARTYMODE)!=CHAR_PARTY_NONE) {
++      int leader=CHAR_getWorkInt(c,CHAR_WORKPARTYINDEX1);
++      if (CHAR_CHECKINDEX(leader)) for (int k=0;k<5;k++) {
++        int m=CHAR_getWorkInt(leader,CHAR_WORKPARTYINDEX1+k);
++        if (CHAR_CHECKINDEX(m) && m!=c && CHAR_getInt(m,CHAR_WHICHTYPE)==CHAR_TYPEPLAYER)
++          MANOR_grant(m,bit,ride);
++      }
++    }
++    return;
++  }
+   if (getStringFromIndexWithDelim(itemarg, "|", 3, buf1, sizeof(buf1)) == FALSE)
+     ridetrans = 0;
+--- a/server/gmsv/npc/npc_riderman.c
++++ b/server/gmsv/npc/npc_riderman.c
+@@ -2,4 +2,7 @@
+ //
+ #include "npc_riderman.h"
++#include "npc_exchangeman.h"
++#include "battle.h"
++#include "item.h"
+ //
+ #include "autil.h"
+@@ -68,4 +71,11 @@
+   NPC_Util_GetArgStr(meindex, argstr, sizeof(argstr));
+ 
++  int manor=NPC_Util_GetNumFromStrWithDelim(argstr,"ManorRide");
++  if (manor>0 && manor<=10) {
++    CHAR_setWorkInt(meindex,CHAR_NPCWORKINT2,manor);
++    CHAR_setInt(meindex,CHAR_WHICHTYPE,CHAR_TYPEWINDOWMAN);
++    return TRUE;
++  }
++  CHAR_setWorkInt(meindex,CHAR_NPCWORKINT2,0);
+   if (NPC_Util_GetStrFromStrWithDelim(argstr, "conff", buf, sizeof(buf)) ==
+       NULL) {
+@@ -112,5 +122,49 @@
+ }
+ 
++static void manorSale(int npc, int c, int buy) {
++  int i=CHAR_getWorkInt(npc,CHAR_NPCWORKINT2)-1;
++  if (i<0 || i>=10 || CHAR_getInt(c,CHAR_WHICHTYPE)!=CHAR_TYPEPLAYER ||
++      CHAR_getInt(c,CHAR_FLOOR)!=CHAR_getInt(npc,CHAR_FLOOR) ||
++      !NPC_Util_charIsInFrontOfChar(c,npc,1) || NPC_Util_CharDistance(c,npc)>1 ||
++      CHAR_getWorkInt(c,CHAR_WORKBATTLEMODE)!=BATTLE_CHARMODE_NONE ||
++      CHAR_getWorkInt(c,CHAR_WORKTRADEMODE)!=CHAR_TRADE_FREE) return;
++  int id=MANOR_item(i), tier=MANOR_tier(i), price=MANOR_price(i);
++  char text[256], escaped[512], number[16];
++  char *name=ITEM_getNameFromNumber(id);
++  if (!name) return;
++  const char *reason=NULL;
++  if (CHAR_getInt(c,CHAR_MANOR_RIDES)&(1<<i)) reason="已习得，无需再买。";
++  else if (CHAR_getInt(c,CHAR_TRANSMIGRATION)<tier || CHAR_getInt(c,CHAR_LV)<80)
++    reason="转数或等级不足。";
++  for (int k=CHAR_STARTITEMARRAY; !reason && k<CheckCharMaxItem(c); ++k) {
++    int it=CHAR_getItemIndex(c,k);
++    if (ITEM_CHECKINDEX(it) && MANOR_index(ITEM_getInt(it,ITEM_ID),0)==i)
++      reason="背包里已有骑宠证，请双击使用。";
++  }
++  if (!buy || reason) {
++    snprintf(text,sizeof text,"%s  %d万石币\n%d转及以上，人物80级起。\n使用一次，全队永久习得。\n%s",
++             name,price/10000,tier,reason?reason:"确定购买吗？");
++    GmsvServer_WN_send(getfdFromCharaIndex(c),WINDOW_MESSAGETYPE_MESSAGE,
++      reason?WINDOW_BUTTONTYPE_OK:(WINDOW_BUTTONTYPE_YES|WINDOW_BUTTONTYPE_NO),
++      28760+i,CHAR_getWorkInt(npc,CHAR_WORKOBJINDEX),makeEscapeString(text,escaped,sizeof escaped));
++    return;
++  }
++  int gold=CHAR_getInt(c,CHAR_GOLD);
++  if (gold<price) {
++    CHAR_talkToCli(c,-1,"石币不足，未购买。",CHAR_COLORYELLOW);
++    return;
++  }
++  snprintf(number,sizeof number,"%d",id);
++  if (CHAR_findEmptyItemBox(c)<0 || !NPC_EventAddItem(npc,c,number)) {
++    CHAR_talkToCli(c,-1,"请留一格背包，未扣费。",CHAR_COLORYELLOW);
++    return;
++  }
++  CHAR_setInt(c,CHAR_GOLD,gold-price);
++  CHAR_send_P_StatusString(c,CHAR_P_STRING_GOLD);
++  CHAR_talkToCli(c,-1,"骑宠证已放入背包。双击使用，全队永久习得。",CHAR_COLORYELLOW);
++}
++
+ void NPC_RidermanTalked(int meindex, int talkerindex, char *szMes, int color) {
++  if (CHAR_getWorkInt(meindex,CHAR_NPCWORKINT2)>0) return manorSale(meindex,talkerindex,0);
+   NPC_Riderman_syncParty(talkerindex);   /* 补丁 0089 */
+   // print(" Rideman_fmindex:%d ", CHAR_getInt( meindex, CHAR_FMINDEX) );
+@@ -121,4 +175,5 @@
+ *********************************/
+ void NPC_RidermanLooked(int meindex, int lookedindex) {
++  if (CHAR_getWorkInt(meindex,CHAR_NPCWORKINT2)>0) return manorSale(meindex,lookedindex,0);
+   NPC_Riderman_syncParty(lookedindex);   /* 补丁 0089 */
+ 
+@@ -156,4 +211,9 @@
+ {
+ 
++  int manor=CHAR_getWorkInt(meindex,CHAR_NPCWORKINT2);
++  if (manor>0) {
++    if (seqno==28759+manor && select==WINDOW_BUTTONTYPE_YES) manorSale(meindex,talkerindex,1);
++    return;
++  }
+   int button = -1;
+   char buf[512];

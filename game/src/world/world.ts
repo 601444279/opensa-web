@@ -2579,6 +2579,15 @@ export class World {
   /** 全部地图名和无条件传送（给大地图标注地名与搜索跨图导航用） */
   floorsData() { return this.floors; }
   /** 小地图要的：当前地图、自己、周围的人、传送格、地表与物件编号 */
+  partyPoints(names: string[]) {
+    const r = this.app.canvas.getBoundingClientRect();
+    const party = [...this.actors.values()].filter(a => a !== this.self && a.data.kind === 1 && names.includes(a.data.name));
+    return (this.self ? [this.self, ...party] : party).map(a => {
+      const p = a.root.getGlobalPosition();
+      return { x: r.left + p.x * r.width / this.app.screen.width, y: r.top + p.y * r.height / this.app.screen.height };
+    });
+  }
+
   miniInfo() {
     const m = this.map;
     if (!m) return null;

@@ -86,7 +86,7 @@ export function openStyle(face: number, team: CompanionManager[], refresh: (id: 
     rides.forEach((name,i) => {
       const btn = grid.children[i] ?? rideButton(name,i);
       const status = rideFlags[i]==='2' && i<9 && !matches.includes(i) ? '3' : rideFlags[i];
-      const required = i===21 ? '四圣兽挑战' : i===20 ? '3转80级' : '1转80级';
+      const required = i===21 ? '四圣兽挑战' : '图鉴查看庄园骑宠证';
       const picked = btn.classList.contains('picked');
       btn.className = 'noskin state'+status + (picked ? ' picked' : '');
       btn.setAttribute('aria-label', name+' · '+['造型不符',required,'已解锁','满队补位'][+status]);

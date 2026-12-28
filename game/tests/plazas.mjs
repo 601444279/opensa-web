@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plazas, stallOffsets } from '../src/ui/plazas.ts';
+import { plazas, stallOffsets as layout } from '../src/ui/plazas.ts';
 
+const stallOffsets = layout(1000);
 globalThis.location = { port: '5280' };
 globalThis.window = {};
 const { crowd } = await import('../src/ui/crowd.ts');
@@ -9,11 +10,14 @@ const { MiniMap } = await import('../src/ui/minimap.ts');
 
 test('集市横牌不重叠，地图落点留空', () => {
   assert.equal(Object.keys(plazas).length, 24);
-  assert.equal(stallOffsets.length, 5);
-  for (const [i, [x, y]] of stallOffsets.entries()) {
-    assert.ok(x || y);
-    for (const [u, v] of stallOffsets.slice(0, i)) {
-      assert.ok(Math.abs(x+y-u-v)*32 >= 154 || Math.abs(y-x-v+u)*24 >= 130);
+  for (const key of Object.keys(plazas)) {
+    const slots = layout(+key);
+    assert.equal(slots.length, 10);
+    for (const [i, [x,y]] of slots.entries()) {
+      assert.ok(x || y);
+      for (const [u,v] of slots.slice(0,i)) {
+        assert.ok(Math.abs(x+y-u-v)*32 >= 192 || Math.abs(y-x-v+u)*24 >= 168, key);
+      }
     }
   }
 });
@@ -31,7 +35,7 @@ test('逛集市走远再回来、换货、开关路人', async t => {
     fakeAdd: (id, a) => { actors.set(id, a); return true; }, fakePos: id => actors.get(id),
     fakeFree: (u,v) => ![...actors.values()].some(a => a.x === u && a.y === v) && stallOffsets.some(([dx,dy]) => u === x+dx && v === y+dy),
   };
-  const market = { enter() {}, update() {}, stalls: [0,1,2,3,4], sign: String };
+  const market = { enter() {}, update() {}, stalls: [1,1,0,3,5,5,2,2,0,4], sign: String };
   const map = Object.create(MiniMap.prototype);
   const floors = {warps: [], names: {}};
   map.world = {floorsData: () => floors};
@@ -39,7 +43,7 @@ test('逛集市走远再回来、换货、开关路人', async t => {
   crowd.attach({world, market});
   tick(); await Promise.resolve(); tick();
   const original = [...actors];
-  assert.equal(original.length, 5);
+  assert.equal(original.length, 10);
   assert.deepEqual([location().x, location().y], [x,y]);
   view.x += 50; tick(); view.x -= 50; tick();
   assert.deepEqual([...actors], original);
@@ -118,7 +122,7 @@ test('集市和摊位从村内落点可达，不能隔着围栏摆在外围草�
       const x = i%w, y = Math.floor(i/w);
       for (const [u,v] of [[x-1,y],[x+1,y],[x,y-1],[x,y+1]]) if (open(u,v)) region.add(v*w+u);
     }
-    for (const [dx,dy] of stallOffsets) assert.ok(region.has((cy+dy)*w+cx+dx), key);
+    for (const [dx,dy] of layout(f)) assert.ok(region.has((cy+dy)*w+cx+dx), key);
     const landings = warps.filter(e=>e[3]===f);
     if (landings.length) assert.ok(landings.some(([,,,,x,y])=>
       [[x,y],[x-1,y],[x+1,y],[x,y-1],[x,y+1]].some(([u,v])=>region.has(v*w+u))), key);

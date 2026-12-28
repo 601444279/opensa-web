@@ -51,6 +51,7 @@ export class DialogUI {
 
   // 多选时先用方向键选定，避免回车直接卖宠、融合或接受交易。
   key(key: string) {
+    if (this.box.inert) return;
     const box = this.box;
     const options = [...box.querySelectorAll<HTMLElement>('.option, .shrine-options button:enabled')];
     const buttons = [...box.querySelectorAll<HTMLButtonElement>('.buttons button:not(:disabled)')];
@@ -87,9 +88,10 @@ export class DialogUI {
     this.current = w;
     this.windowReply = reply;
     const box = this.box;
+    box.inert = false;
+    if (w.type === WIN.POOLMAIN) { this.showPool(w); return; }
     box.replaceChildren();
     box.classList.remove('pet-dialog', 'pet-shop', 'item-pool');
-    if (w.type === WIN.POOLMAIN) { this.showPool(w); return; }
     this.poolRecipient = 0;
     if (w.type === WIN.PETFUSION) { this.showFusion(w); return; }
     const lines = w.text.split('\n');
@@ -388,10 +390,19 @@ export class DialogUI {
 
   private showPool(w: ServerWindow) {
     const box = this.box;
+    const refreshing = !box.hidden && box.classList.contains('item-pool');
+    box.classList.remove('pet-dialog', 'pet-shop');
     box.classList.add('item-pool');
+    // 换背包和翻页时保留窗口，回包前禁止操作旧格子。
+    const refresh = (data: string) => {
+      if (box.inert || this.current !== w) return;
+      box.inert = true;
+      (this.windowReply ?? this.onReply)(w, 0, data);
+    };
     const render = (requested: number) => {
       const { draw, remote, bag, total, size, page, pages, capacity, free, cells } = poolPage(w.text, requested);
       const verb = draw ? '领取' : '寄放';
+      const faces = box.querySelector<HTMLElement>('.pool-faces') ?? document.createElement('div');
       box.innerHTML = `<div class="pool-head"><b class="sk-title-plain">${verb}道具</b>
         <span>${draw ? '已寄放 ' + total + (capacity ? ' / ' + capacity : '') + ' 件' : '还能寄放 ' + free + ' 件'}</span></div>
         <div class="pool-grid"></div>
@@ -409,7 +420,6 @@ export class DialogUI {
       let owner = draw ? this.poolRecipient : bag;
       const current = () => rows.find(row => row.obj === owner);
       const target = document.createElement('span');
-      const faces = document.createElement('div');
       const updateOwner = () => {
         const row = current();
         target.textContent = row ? (draw ? '领到 ' : '来自 ') + row.name : '请重新选择角色';
@@ -424,35 +434,43 @@ export class DialogUI {
         box.append(faces);
         target.className = 'pool-target';
         title.before(target);
-        for (const { obj, name, face } of rows) {
-          const button = document.createElement('button');
-          button.className = 'sk-member noskin';
-          button.value = String(obj);
-          button.title = draw ? '领取到' + name + '的背包' : '从' + name + '的背包寄放';
-          button.setAttribute('aria-label', button.title);
-          const img = new Image(), label = document.createElement('span');
-          img.alt = ''; img.draggable = false; label.textContent = name;
-          button.append(img, label);
-          const fallback = () => {
-            const b = document.createElement('b');
-            b.textContent = name.slice(0, 1);
-            img.replaceWith(b);
-          };
-          img.onerror = fallback;
-          if (face) void iconUrl(face).then(url => { if (url) img.src = url; else fallback(); }, fallback);
-          else fallback();
-          button.onclick = () => {
-            if (obj === owner) return;
-            if (!draw) return this.reply(0, '0@0:' + obj);
-            owner = this.poolRecipient = obj;
-            updateOwner();
-            confirm.disabled = !grid.querySelector('.selected');
-          };
-          faces.append(button);
+        const key = JSON.stringify([draw, rows.map(({ obj, name, face }) => [obj, name, face])]);
+        if (faces.dataset.key !== key) {
+          faces.dataset.key = key;
+          faces.replaceChildren();
+          for (const { obj, name, face } of rows) {
+            const button = document.createElement('button');
+            button.className = 'sk-member noskin';
+            button.value = String(obj);
+            button.title = draw ? '领取到' + name + '的背包' : '从' + name + '的背包寄放';
+            button.setAttribute('aria-label', button.title);
+            const img = new Image(), label = document.createElement('span');
+            img.alt = ''; img.draggable = false; label.textContent = name;
+            button.append(img, label);
+            const fallback = () => {
+              const b = document.createElement('b');
+              b.textContent = name.slice(0, 1);
+              img.replaceWith(b);
+            };
+            img.onerror = fallback;
+            if (face) void iconUrl(face).then(url => { if (url) img.src = url; else fallback(); }, fallback);
+            else fallback();
+            faces.append(button);
+          }
         }
+        faces.onclick = e => {
+          const button = (e.target as Element).closest('button');
+          if (!button) return;
+          const obj = Number(button.value);
+          if (obj === owner) return;
+          if (!draw) return refresh('0@0:' + obj);
+          owner = this.poolRecipient = obj;
+          updateOwner();
+          confirm.disabled = !grid.querySelector('.selected');
+        };
         updateOwner();
       }
-      const flip = (to: number) => remote ? this.reply(0, String(-to - 1)) : render(to);
+      const flip = (to: number) => remote ? refresh(String(-to - 1)) : render(to);
       prev.disabled = page === 0; next.disabled = page + 1 >= pages;
       prev.onclick = () => flip(page - 1); next.onclick = () => flip(page + 1);
       back.onclick = () => this.reply(0, '0');
@@ -552,7 +570,7 @@ export class DialogUI {
     render(this.depositPage);
     this.depositPage = 0;
     box.hidden = false;
-    this.onOpenChange(true);
+    if (!refreshing) this.onOpenChange(true);
   }
 
   /**
@@ -634,6 +652,7 @@ export class DialogUI {
     this.windowReply = undefined;
     this.talkSpeaker = null;
     this.talkBody = null;
+    this.box.inert = false;
     this.box.hidden = true;
     this.onOpenChange(false);
   }

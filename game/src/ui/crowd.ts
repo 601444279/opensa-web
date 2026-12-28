@@ -306,16 +306,17 @@ function tick() {
   }
   const plaza = plazas[floor];
   if (plaza) {
-    for (let i = 0; i < activeStalls.length && i < stallOffsets.length; i++) {
+    const slots = stallOffsets(floor);
+    for (let i = 0; i < activeStalls.length && i < slots.length; i++) {
       if (people.some(p => p.stall === i)) continue;
-      const [dx, dy] = stallOffsets[i];
+      const [dx, dy] = slots[i];
       const x = plaza[0] + dx, y = plaza[1] + dy;
       // 进村时该格有人，等腾空再摆，不把摊位挪到玩家身边。
       if (w.fakeFree(x, y)) newPerson({ x, y }, null, i);
     }
     const center = { ...v, x: plaza[0], y: plaza[1] };
     const sellers = people.filter(p => p.stall != null).length;
-    if (dist(center, v) <= 12 && people.filter(p => p.state === 'shopper').length < Math.min(3, sellers)) {
+    if (dist(center, v) <= 12 && people.filter(p => p.state === 'shopper').length < Math.min(sellers, 3 + Math.floor(sellers / 8))) {
       // 从集市沿可走的直线向外找，避免隔墙生成、走不到摊位。
       const start = rnd(4);
       for (let i = 0; i < 4; i++) {

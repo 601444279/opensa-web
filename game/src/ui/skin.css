@@ -1074,21 +1074,34 @@ body:has(#battle:not([hidden])):not(:has(#pets:not([hidden]))) .sk-members { dis
   content: ""; position: absolute; left: 35%; top: 16%; width: 24%; height: 48%;
   border: solid #fff7d8; border-width: 0 .14em .14em 0; transform: rotate(45deg);
 }
-/* 12-16 老板：选使用对象按人分行，右边跟着各自的宠物（ui/panels.ts pickTarget） */
-.sk-targetgrid { min-width: calc(var(--u) * 260); max-width: min(92vw, calc(var(--u) * 560)); max-height: 80vh; overflow-y: auto; box-sizing: border-box; }
-.sk-targetgrid .tg-row { display: flex; align-items: flex-start; gap: calc(var(--u) * 6); padding-top: calc(var(--u) * 4); border-top: 1px dashed rgba(90, 60, 30, .25); }
-.sk-targetgrid .tg-row:first-of-type { border-top: none; }
-.sk-targetgrid .tg-who { flex: 0 0 calc(var(--u) * 92); width: calc(var(--u) * 92); font-weight: 700; }
-.sk-targetgrid .tg-who.off { opacity: .55; text-align: center; padding: calc(var(--u) * 6) 0; }
-.sk-targetgrid .tg-pets { flex: 1; display: flex; flex-wrap: wrap; gap: calc(var(--u) * 4); min-width: 0; }
-.sk-targetgrid .tg-pets button { width: auto; flex: 0 0 calc(50% - var(--u) * 2); min-width: calc(var(--u) * 80); }
+/* 道具、精灵选人窗：换肤后按钮尺寸会变，始终把完整石框留在屏内。 */
+.sk-targetgrid {
+  left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(calc(100vw - 16px), calc(var(--u) * 560 + 100px));
+  min-width: 0; max-height: calc(100dvh - 16px);
+}
+.sk-targetgrid .tg-head { display: flex; align-items: center; gap: 4px; }
+html.skin body .sk-targetgrid .title {
+  margin: 0 auto; min-width: 0; height: auto; line-height: 1.35;
+  padding-block: calc(var(--u) * 5); overflow-wrap: anywhere;
+}
+.sk-targetgrid .tg-close { flex: none; width: auto; }
+.sk-targetgrid .tg-list { overflow: auto; overscroll-behavior: contain; }
+.sk-targetgrid .tg-row { display: flex; gap: calc(var(--u) * 4); padding-block: calc(var(--u) * 3); }
+.sk-targetgrid .tg-row + .tg-row { border-top: 1px dashed rgba(255, 232, 183, .45); }
+.sk-targetgrid .tg-who { flex: 0 0 15%; min-width: 72px; font-weight: 700; align-self: flex-start; }
+.sk-targetgrid .tg-who.off { opacity: .65; text-align: center; padding-top: calc(var(--u) * 6); }
+.sk-targetgrid .tg-pets {
+  flex: 1; min-width: 0; display: grid; gap: calc(var(--u) * 4);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(17%, 94px, var(--u) * 78)), 1fr));
+}
+.sk-targetgrid .tg-pets button { min-width: 0; }
+.sk-targetgrid .tg-row button { white-space: normal; overflow-wrap: anywhere; }
 .sk-targetgrid button small { display: block; font-size: .78em; opacity: .7; font-weight: 400; }
 @media (max-width: 588px) {
   .sk-targetpop { max-width: calc(100vw - 8px); box-sizing: border-box; }
-  .sk-targetgrid { min-width: min(240px, calc(100vw - 16px)); }
-  .sk-targetgrid .tg-row { flex-wrap: wrap; }
-  .sk-targetgrid .tg-who { flex: 0 0 auto; width: auto; min-width: 72px; }
-  .sk-targetgrid .tg-pets button { flex: 1 1 92px; min-width: 0; }
+  .sk-targetgrid .tg-who { flex-basis: 22%; }
+  html.skin .sk-targetgrid .tg-row button.sk-plain { padding-inline: 2px !important; }
 }
 /* 商店卖东西列表：一键卖肉（ui/shop.ts） */
 html.skin body #shop .sk-meatall { position: absolute; font-size: calc(var(--u) * 9); padding: 0; cursor: pointer; }
@@ -1363,7 +1376,7 @@ html.skin body .team-bags .sk-foot button { width: auto; font-size: inherit; }
 #hudLayer .bar-btn.reward-ready::after { background: #ff1712; border-color: white; width: max(11px, calc(var(--u) * 8)); }
 
 
-/* 原版买方窗 35240，620 × 405，右侧两处石槽分别为持有石币和总价。 */
+/* 原版买方窗 35240，620 × 405，右侧两处石槽依次为售价和持有石币。 */
 .village-market {
   position: fixed; z-index: 60; top: 50%; left: 50%; transform: translate(-50%,-50%);
   width: min(94vw, 108dvh, 900px); aspect-ratio: 620/405;
@@ -1402,17 +1415,31 @@ html.skin body .team-bags .sk-foot button { width: auto; font-size: inherit; }
 .trade-view img { image-rendering: auto; width: 9.5cqw; height: 9.5cqw; object-fit: contain; min-height: 0; }
 .trade-view b { width: 90%; font-size: 2.55cqw; }
 .trade-view span { max-width: 91%; max-height: 15.4cqw; overflow-wrap: anywhere; overflow: auto; }
+.trade-view.market-preview { gap: .8cqw; }
+.trade-view.market-preview span { white-space: pre-line; max-height: 22cqw; font-size: 2.28cqw; line-height: 1.45; }
+.market-preview > span { width: 91%; }
+.market-rating { font-size: 2.6cqw; }
+.market-rating strong:first-child, .trade-price { color: #ffdb86; font-weight: bold; }
+.trade-price.poor { color: #ff9280; }
+.market-growth {
+  display: grid; grid-template-columns: 15cqw 1fr 1fr; grid-template-rows: repeat(2,1fr);
+  align-items: center; font-variant-numeric: tabular-nums; color: #ffda92;
+}
+.market-growth strong { color: #fff6df; }
+.market-chart { grid-row: span 2; }
+.market-chart .pg-carving { width: 15cqw; height: 12.5cqw; max-height: none; }
+.market-skills { color: #ffe8c6; }
 .trade-view small { font-size: 2.2cqw; color: #ffdb86; }
 .trade-note { bottom: 3.5%; left: 2%; width: 44%; background: #392b20; line-height: 5.5cqw; font-size: 2.2cqw; pointer-events: none; }
 .trade-wallet,.trade-cost {
   top: 81.3%; width: 10.5%; line-height: 4.2cqw; font-size: 2.2cqw; font-weight: bold;
   background: url(/api/ui/game/blank_plank.png) center/100% 100%; color: #432615; text-shadow: 0 1px #ffedbb;
 }
-.trade-wallet { left: 51.1%; }
-.trade-cost { left: 74.8%; }
+.trade-cost { left: 51.1%; }
+.trade-wallet { left: 74.8%; }
 .trade-gold,.trade-price { top: 82%; width: 14%; }
-.trade-gold { left: 60.7%; }
-.trade-price { left: 84.3%; }
+.trade-price { left: 60.7%; }
+.trade-gold { left: 84.3%; }
 .trade-buttons { left: 51.5%; top: 89.7%; width: 47%; height: 7%; display: flex; justify-content: space-evenly; }
 .trade-buttons button {
   background: url(/api/ui/game/blank_btn.png) center/100% 100% no-repeat; border: 0;
@@ -1440,15 +1467,20 @@ html.skin body .team-bags .sk-foot button { width: auto; font-size: inherit; }
   .trade-view { left: 5%; top: 51%; width: 91%; height: 25%; gap: .8cqw; }
   .trade-view img { width: 14cqw; height: 14cqw; }
   .trade-view span { max-height: 10cqw; }
+  .trade-view.market-preview img { display: none; }
+  .trade-view.market-preview span { font-size: 3.55cqw; max-height: 25cqw; line-height: 1.32; }
+  .market-rating { font-size: 3.9cqw; }
+  .market-growth { grid-template-columns: 25cqw 1fr 1fr; font-size: 4cqw; }
+  .market-chart .pg-carving { width: 24cqw; height: 14cqw; }
   .trade-view small { font-size: 3.5cqw; }
   .trade-view b { font-size: 4cqw; line-height: 6cqw; }
   .trade-note { left: 5%; width: 91%; bottom: 20%; background: none; font-size: 3.4cqw; }
   .trade-wallet,.trade-cost { width: 20%; line-height: 9.4cqw; font-size: 4cqw; }
-  .trade-wallet { left: 4%; }
-  .trade-cost { left: 50.6%; }
+  .trade-cost { left: 4%; }
+  .trade-wallet { left: 50.6%; }
   .trade-gold,.trade-price { width: 27%; top: 82.4%; }
-  .trade-gold { left: 23%; }
-  .trade-price { left: 69%; }
+  .trade-price { left: 23%; }
+  .trade-gold { left: 69%; }
   .trade-buttons { left: 5%; width: 91%; }
   .trade-buttons button { font-size: 4.6cqw; }
 }

@@ -161,7 +161,7 @@ test('五兄弟：结晶不等于接了31号，先接挑战，再找传送员，
   assert.equal(state().kind, 'done');
 });
 
-test('签到独立于追踪，保留旧奖励，跨天恢复置顶且兑换导航始终可用', t => {
+test('签到仅保留单个前往，签完隐藏、跨天恢复，手册保留旧奖励', t => {
   const p = panel([], [], [], []);
   p.box = {hidden:true};
   p.updateTracker = () => {};
@@ -188,20 +188,23 @@ test('签到独立于追踪，保留旧奖励，跨天恢复置顶且兑换导�
     const list = node();
     p.renderBody(list);
     const cards = list.children.filter(n => n.className === 'qcard qcheckin');
-    assert.equal(cards.length,1);
+    assert.equal(cards.length,mask ? 0 : 1);
     const index = list.children.findIndex(n => n.textContent?.startsWith('可重复（'));
     repeat ??= list.children[index].textContent;
     assert.equal(list.children[index].textContent,repeat);
-    assert.equal(list.children[mask ? index+1 : 0],cards[0]);
-    const lines = cards[0].children;
-    assert.equal(lines[0].children[1].textContent, mask ? '今日已签到' : '今日未签到');
-    assert.ok(lines.some(n => n.textContent?.includes('当前积分 120')));
-    assert.ok(lines.some(n => n.textContent?.includes('星光2件、月光3件、白虎4件')));
+    assert.ok(list.children[mask ? 0 : 1].className !== 'qcard qcheckin');
+    const manual = p.checkinCard(true);
+    assert.ok(manual.children.some(n => n.textContent?.includes('当前积分 120')));
+    assert.ok(manual.children.some(n => n.textContent?.includes('星光2件、月光3件、白虎4件')));
+    if (mask) continue;
+    assert.equal(list.children[0],cards[0]);
+    assert.equal(cards[0].children.length,1);
+    const row = cards[0].children[0];
+    assert.deepEqual(row.children.map(n=>n.textContent), ['每日签到','前往']);
+    assert.equal(row.children[0].children[0].textContent, '萨姆吉尔村（110,28）');
     target = null;
-    lines.at(-2).children.at(-1).onclick();
+    row.children[1].onclick();
     assert.deepEqual(target.slice(0,3),[1000,110,28]);
-    lines.at(-1).children.at(-1).onclick();
-    assert.deepEqual(target.slice(0,3),[1000,62,92]);
   }
 });
 
@@ -960,4 +963,31 @@ test('火精灵从拉多拉三楼直接上山，落地保持本区目标，看�
   assert.equal(goal().x,46);
   p.currentFloor = () => 20304;
   assert.equal(goal().x,46);
+});
+
+test('跟随主线可先追踪火洞，前往后保持，完成后恢复推荐', t => {
+  const storage = globalThis.localStorage;
+  globalThis.localStorage = {getItem:()=>null,setItem(){}};
+  t.after(() => { globalThis.localStorage = storage; });
+  const p = panel([], [], [], [4]);
+  const node = () => ({ children: [], classList: { add() {} }, setAttribute() {}, append(...items) { this.children.push(...items); } });
+  const previous = globalThis.document;
+  globalThis.document = {createElement: node};
+  t.after(() => { globalThis.document = previous; });
+  Object.assign(p, {box:{hidden:true}, list:node(), daily:true, updateTracker(){}, floorName:String, tipOpen:new Set(), rate:()=>null, stepCard:node, trackedFor:'', trackedId:'perfect'});
+  p.status.player.level = 69;
+  const list = node();
+  p.renderBody(list);
+  const fire = list.children.find(n => n.children?.[1]?.textContent?.includes('火') && n.children.at(-1).onclick);
+  fire.children.at(-1).onclick();
+  assert.equal(p.debugTracked().qid, 'tfire');
+  const row = node();
+  let target;
+  p.onGuide = (...args) => { target = args; };
+  p.appendGuide(row, p.debugTracked().step, false, 'tfire');
+  row.children[0].onclick();
+  assert.equal(target[4], 'tfire');
+  assert.equal(p.tracked, 'tfire');
+  p.end[1] = 1 << 8;
+  assert.equal(p.debugTracked().qid, 'e2');
 });

@@ -113,11 +113,17 @@ export class StatusStore {
   proSkills: (ProSkill | null)[] = [];
   /** 当前区域的遇敌概率（百分比）：每走一步不遇敌，概率慢慢从 min 涨到 max（原版 map.cpp _checkEncount） */
   encounter = { min: 0, max: 0 };
+  manorMask = 0;
   private text: (s: string) => string;
   constructor(text: (s: string) => string) { this.text = text; }
 
   /** 处理一条 S 消息，返回变化的种类（'P' / 'I' / 'K'），不认识的返回 '' */
   apply(s: string): string {
+    if (s.startsWith('MANOR|')) {
+      const [, mask, award] = s.split('|').map(Number);
+      this.manorMask = mask & 1023;
+      return award >= 0 && award < 10 ? 'MANOR:' + award : 'MANOR';
+    }
     if (s.startsWith('REFINE|')) {
       // 服务端按固定成分顺序发送。-1 未学，0 到 100 为已学鉴定的熟练度。
       const atoms = ['石','木','骨','牙','皮','爪','贝壳','壳','线','花','黏土','鳞','叶','水晶'];

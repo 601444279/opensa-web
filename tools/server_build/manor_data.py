@@ -179,9 +179,43 @@ def write_fmpoint(data: Path) -> str:
     return "新写入 10 行"
 
 
+def riding_officers(data: Path) -> None:
+    import json
+    rows = json.loads((Path(__file__).resolve().parents[2] / 'game/src/data/manor_rides.json').read_text())
+    create = ['NPCCREATE']
+    certs = {}
+    for i, row in enumerate(rows, 1):
+        certs[str(row['item'])] = row['name']
+        create.extend(['{', 'name=骑乘认证官', f"floorid={row['floor']}", f"borncenter={row['x']},{row['y']}",
+                       'createnum=1', 'time=0', 'dir=4', 'ignoreinvincible=1', 'graphicname=16017',
+                       f'enemy=riderman|ManorRide:{i}', '}'])
+    (data / 'npc/family/npc/manor_rides.create').write_bytes(('\n'.join(create)+'\n').encode('gbk'))
+    certs['20767'] = certs['20766']
+    items = data / 'itemset6.txt'
+    lines = items.read_bytes().splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        fields = line.split(b',')
+        if len(fields) < 18 or line.startswith(b'#'):
+            continue
+        name = certs.get(fields[16].decode('ascii', 'ignore'))
+        if name:
+            fields[0] = fields[1] = (name + '骑宠证').encode('gbk')
+            fields[2] = ('双击使用，全队永久获得骑乘' + name + '的资格。').encode('gbk')
+            lines[i] = b','.join(fields)
+    items.write_bytes(b''.join(lines))
+    titles = data / 'titlename.txt'
+    raw = titles.read_bytes()
+    title = '2,十大庄园骑乘大师'.encode('gbk')
+    if title not in raw.splitlines():
+        if any(line.startswith(b'2,') for line in raw.splitlines()):
+            raise ValueError('庄园骑乘称号编号冲突')
+        titles.write_bytes(raw.rstrip() + b'\n' + title + b'\n')
+
+
 def main(data: Path) -> None:
     n = copy_files(data)
     village_shop(data)
+    riding_officers(data)
     w = fix_mapwarp(data)
     e = fix_noexit(data)
     fp = write_fmpoint(data)

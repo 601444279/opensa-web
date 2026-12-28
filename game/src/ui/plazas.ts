@@ -1,4 +1,4 @@
-// 集市导航落点在两排摊位之间。坐标按各村可通行空地选取，避开固定 NPC 和传送格。
+// 集市导航落点在摊位之间。坐标按各村可通行空地选取，避开固定 NPC 和传送格。
 export const plazas: Partial<Record<number, [number, number]>> = {
   1000: [71, 88], // 萨姆吉尔村
   1100: [77, 81], // 柯奥村
@@ -26,5 +26,31 @@ export const plazas: Partial<Record<number, [number, number]>> = {
   8114: [208, 286], // 亚特兰蒂斯
 };
 
-// 地图斜投影，同增 3 格是画面横向 192 像素，两排错开 168 像素。
-export const stallOffsets = [[2, -2], [-1, -5], [5, 1], [-1, 2], [-4, -1]] as const;
+// 前五位沿用老集市。后五位按地图避开墙、传送点和固定 NPC。
+const originalSlots = [[2,-2], [-1,-5], [5,1], [-1,2], [-4,-1]] as const;
+const defaultSlots = [...originalSlots, [2,5], [-4,-8], [5,8], [8,4], [-7,-4]] as const;
+const layouts: Partial<Record<number, readonly (readonly [number, number])[]>> = {
+  1200: [...originalSlots, [4,7], [-4,-8], [7,10], [8,4], [-7,-4]],
+  1400: [...originalSlots, [2,5], [-3,-9], [5,8], [8,4], [-7,-4]],
+  2000: [...originalSlots, [2,5], [-4,-8], [6,7], [9,3], [-7,-4]],
+  3000: [...originalSlots, [2,5], [-4,-8], [5,8], [8,4], [-9,-6]],
+  3200: [...originalSlots, [2,5], [-4,-8], [8,8], [8,-3], [-7,-4]],
+  3300: [...originalSlots, [2,5], [-4,-8], [6,9], [8,4], [-9,-6]],
+  3400: [...originalSlots, [0,8], [-4,-8], [8,4], [8,-3], [-7,-4]],
+  4000: [...originalSlots, [2,5], [-5,-7], [5,8], [10,2], [-8,-3]],
+  5000: [...originalSlots, [2,5], [-4,-8], [0,10], [7,-4], [-7,-4]],
+  5100: [...originalSlots, [2,5], [-4,-8], [6,7], [9,3], [-7,-4]],
+  6000: [...originalSlots, [5,7], [-5,-7], [9,9], [9,3], [-8,-3]],
+  7000: [...originalSlots, [2,5], [-3,-9], [5,8], [8,4], [-9,-2]],
+  7200: [...originalSlots, [3,6], [-4,-8], [6,9], [9,5], [-9,-6]],
+  7300: [...originalSlots, [2,5], [-4,-8], [6,7], [9,3], [-7,-4]],
+  7350: [...originalSlots, [2,5], [-3,-9], [5,8], [8,4], [-7,-4]],
+  7351: [...originalSlots, [1,6], [-4,-8], [7,7], [10,3], [-7,-4]],
+  7400: [...originalSlots, [2,5], [-4,-8], [7,6], [10,2], [-7,-4]],
+  7402: [...originalSlots, [2,5], [-4,-8], [8,5], [10,-1], [-7,-4]],
+  7455: [...originalSlots, [2,5], [-5,-7], [5,8], [8,4], [-8,-3]],
+};
+
+export function stallOffsets(floor: number) {
+  return layouts[floor] ?? defaultSlots;
+}

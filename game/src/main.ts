@@ -34,6 +34,8 @@ import { Sound } from './audio.ts';
 import { PartyUI } from './ui/party.ts';
 import { TradeUI } from './ui/trade.ts';
 import { QuestPanel, restingQuestPets } from './ui/quest.ts';
+import { manors } from './ui/manors.ts';
+import { showManorAward, showManorBook } from './ui/manor_award.ts';
 import { Guide } from './ui/guide.ts';
 import { gameKey } from './ui/game_keys.ts';
 import { escInstall, escIdle, escOpen, escRegister } from './ui/esc.ts';
@@ -134,6 +136,22 @@ let questUI: QuestPanel | null = null;
 escInstall();   // Esc 统一管，要最先装（ui/esc.ts）
 const guide = new Guide(document.body);
 let guideIn = false;
+function openManorBook() {
+  const p = session.status.player;
+  const available = manors.reduce((bits, m, i) => (p.level ?? 0) >= 80 && (p.transmigration ?? 0) >= m.trans ? bits | (1 << i) : bits, 0);
+  showManorBook(session.status.manorMask, available, i => {
+    const m = manors[i];
+    pokedexWin?.close();
+    guide.onGo(m.floor, m.x, m.y, m.manor + '骑乘认证官');
+  });
+}
+function manorNotice() {
+  const p = session.status.player;
+  if (!inGame || !p.name || !((p.level ?? 0) >= 80 && (p.transmigration ?? 0) >= 1)) return;
+  const tier = Math.min(3, p.transmigration ?? 0);
+  const group = manors.filter(m => m.trans === tier);
+  guide.manor(tier, group.map(m => m.manor).join('、'), group[0].price, openManorBook);
+}
 let hudBar: Hud | null = null;
 let actionWin: ActionPanel | null = null;
 let noEnemyHooked = false;
@@ -310,6 +328,13 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       pokedexWin?.syncCollection(habitats, circuit);
       lastQuestFlags = [end, now]; questUI?.setFlags(end, now, habitats, circuit?.daily, circuit?.gear, circuit?.angel, circuit?.circuitGear, circuit?.guildGear, circuit?.points, circuit?.rebirth); eachCm((m) => m.onQuestFlags(end, now)); },
     onStatus: (k) => {
+      if (k.startsWith('MANOR:')) {
+        const i = Number(k.slice(6));
+        const names = session.status.party.flatMap(m => m ? [m.name] : []);
+        chat.add('全队永久习得「' + manors[i].name + '」骑乘资格。');
+        showManorAward(i, session.status.manorMask, world.partyPoints(names));
+        return;
+      }
       if (k === 'I') { noEnemy.sync(session.status.items); pokedexWin?.refreshCollection(); }
       if (k === 'E') world.setEncounterRate(session.status.encounter.min, session.status.encounter.max);
       if (k === 'N') syncParty();
@@ -328,6 +353,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
           shrineStage = stage;
         }
         if (p.level) { if (!guideIn && p.name) { guideIn = true; guide.enter(p.name, p.level); } else guide.level(p.level); }
+        manorNotice();
         questUI?.updateTracker();
       }
       if (shop.isOpen) shop.render();
@@ -784,6 +810,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     pendingAutoIdle = autoIdle;
     void world.navigateTo(zone.fl, zone.x, zone.y, `${zone.label}（抓${pet.name}）`);
   };
+  pxWin.onManor = openManorBook;
   pxWin.getTrans = () => session.status.player.transmigration ?? 0;
   pxWin.getItems = () => session.status.items.concat(partyBags().flatMap(b => b.items));
   pxWin.requestCollection = () => session.requestQuestFlags();
@@ -1013,6 +1040,8 @@ async function enterGame(charName: string, face = 0) {
   shrineStage = '';
   await session.charLogin(charName);
   inGame = true;
+  guide.enter(charName, session.status.player.level ?? 0);
+  manorNotice();
   stopBackground?.();
   stopBackground = backgroundClock(elapsed => {
     if (!inGame) return;

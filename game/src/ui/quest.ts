@@ -988,7 +988,7 @@ export class QuestPanel {
       this.appendGuide(line, { text: where.who, where }, false);
       list.append(line);
     }
-    if (page.checkin && this.got) list.append(this.checkinCard());
+    if (page.checkin && this.got) list.append(this.checkinCard(true));
     if (!this.got && (page.quests || page.checkin)) list.append(el('div', 'note', '正在读取任务进度…'));
     for (const id of page.quests ?? []) {
       const r = rows.find(row => row.q.id === id);
@@ -1006,32 +1006,23 @@ export class QuestPanel {
     }
   }
 
-  private checkinCard() {
+  private checkinCard(handbook = false) {
     const card = el('div', 'qcard qcheckin');
-    const title = el('div', 'qtitle');
-    title.append(el('span', 'qname', '每日签到与神社抽奖'),
-      el('span', this.daily ? 'qkind doing' : 'qkind', this.daily ? '今日已签到' : '今日未签到'));
-    card.append(title);
-    if (!this.daily) card.append(el('div', 'qtext', questReward('checkin', this.status.player.transmigration ?? 0)!.label));
-    if (this.points != null) card.append(el('div', 'qtext', '当前积分 ' + this.points + ' · 可抽 ' + Math.floor(this.points / 20) + ' 次'));
-    const pending = circuitSets.map((name,i) => name + ((this.circuitGear >>> (10*i)) & 1023) + '件');
-    if (this.circuitGear) card.append(el('div', 'qtext', '旧奖励待领 · ' + pending.join('、')));
     const row = el('div', 'qact');
-    const open = this.tipOpen.has('checkin');
-    const tip = el('button', 'noskin qexchange', open ? '收起' : '抽奖说明');
-    tip.setAttribute('aria-expanded', String(open));
-    tip.onclick = () => {
-      if (open) this.tipOpen.delete('checkin'); else this.tipOpen.add('checkin');
-      this.render();
-    };
-    row.append(el('span', 'qplace', '萨姆吉尔村（110,28）'), tip);
-    this.appendGuide(row, {text:'每日签到', where:at(1000,110,28,'每日签到员')}, false);
+    const title = el('span', 'qname', this.daily ? '今日已签到' : '每日签到');
+    row.append(title);
+    if (!this.daily) {
+      const where = at(1000, 110, 28, '每日签到员');
+      title.append(el('span', 'qaddress', `萨姆吉尔村（${where.x},${where.y}）`));
+      this.appendGuide(row, { text: '每日签到', where }, false);
+    }
     card.append(row);
-    const shrine = el('div', 'qact');
-    shrine.append(el('span', 'qplace', '神社交换所（62,92）'));
-    this.appendGuide(shrine, {text:'积分抽奖', where:at(1000,62,92,'神社交换所')}, false);
-    card.append(shrine);
-    if (open) card.append(el('div', 'qtip', '北京时间零点刷新签到，积分可累积。神社20积分单抽、200积分十连。当前转数还有缺项时，最多5抽补一只新宠或一件新装备。旧签仍可在神社使用。'));
+    if (!handbook) return card;
+    if (this.points != null) card.append(el('div', 'qtext', '当前积分 ' + this.points + ' · 可抽 ' + Math.floor(this.points / 20) + ' 次'));
+    if (this.circuitGear) {
+      const pending = circuitSets.map((name,i) => name + ((this.circuitGear >>> (10*i)) & 1023) + '件');
+      card.append(el('div', 'qtext', '旧奖励待领 · ' + pending.join('、')));
+    }
     return card;
   }
 
@@ -1093,6 +1084,13 @@ export class QuestPanel {
       list.append(line);
       if (!part.done && !described.has(q.id)) {
         const item = el('div', 'qcard ' + task.s.kind);
+        if (task.s.step && (task.s.kind === 'doing' || task.s.kind === 'todo')) {
+          const on = this.tracked === q.id;
+          const b = el('button', 'qtrackbtn noskin' + (on ? ' on' : ''), on ? '取消追蹤' : '追蹤');
+          b.setAttribute('aria-pressed', String(on));
+          b.onclick = () => { this.track(on ? null : q.id); this.list.scrollTop = 0; };
+          line.append(b);
+        }
         this.appendMainStep(item, task);
         if (item.childElementCount) list.append(item);
         described.add(q.id);
@@ -1232,7 +1230,6 @@ export class QuestPanel {
       }
     }
     heading('可重复', reps.length);
-    if (this.daily) list.append(this.checkinCard());
     const category = (id: string) => id.startsWith('gear-') ? '魔王挑战' : id.startsWith('activity-') ? '活动与委托' : '可重复委托';
     for (const name of ['魔王挑战', '活动与委托', '可重复委托']) {
       const group = reps.filter(r => category(r.q.id) === name);

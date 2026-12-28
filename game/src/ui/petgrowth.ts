@@ -188,7 +188,8 @@ function requestScores(args: Job['args'], callback?: (scores: number[]) => void)
   } catch { unavailable = true; fallback(); }
 }
 
-export function petGrowth(pet: Pet, onRated?: (result: GrowthResult) => void): GrowthResult {
+type GrowthPet = Pick<Pet, 'level' | 'maxHp' | 'atk' | 'def' | 'quick'> & Partial<Pet>;
+export function petGrowth(pet: GrowthPet, onRated?: (result: GrowthResult) => void): GrowthResult {
   const b = pet.petId ? petBase(pet.petId) : undefined;
   const turns = Math.min(2, Math.max(0, pet.transmigration ?? 0));
   const sample = b && benchmark(b, turns);
