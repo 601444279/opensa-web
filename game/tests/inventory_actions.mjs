@@ -466,6 +466,31 @@ test('非战斗从道具栏手动施放滋润/治愈回复精灵：未接线提�
   assert.deepEqual(casts, [[3, 1], [3, 7], [4, 0]]);
 });
 
+test('道具和精灵选人窗可独立关闭，满队能选到最后一只宠物', () => {
+  document.body.replaceChildren();
+  const st = makeStatus();
+  st.party = st.party.map((m, i) => m ?? { ...st.party[1], name: '队友' + i, slot: i });
+  st.pets = st.pets.map((_, no) => ({ ...st.pets[0], no }));
+  st.magics[3] = { slot: 3, mp: 10, field: 0, target: 1, name: '滋润的精灵', memo: '' };
+  const panels = new Panels(document.body, st);
+  panels.members = () => st.party.slice(1).map(m => ({ id: m.name, name: m.name }));
+  panels.statusOf = () => st;
+  const hits = [];
+  panels.onUseMagic = panels.onUseItem = (slot, target) => hits.push([slot, target]);
+  for (const open of [() => panels.pickTarget(makeItem({ slot: 9, target: 1 })), () => panels.pickMagicTarget(st.magics[3])]) {
+    open();
+    document.querySelector('.tg-head').querySelector('.tg-close').dispatch('click');
+    assert.equal(document.querySelector('.sk-targetgrid'), null);
+    open();
+    const list = document.querySelector('.tg-list');
+    assert.equal(list.querySelectorAll('.tg-row').length, 5);
+    assert.equal(list.querySelectorAll('.tg-pet').length, 25);
+    list.querySelectorAll('.tg-pet')[24].dispatch('click');
+    assert.equal(document.querySelector('.sk-targetgrid'), null);
+  }
+  assert.deepEqual(hits, [[9, 35], [3, 35]]);
+});
+
 test('skin.css 复用木牌风格且按钮坐标在窄屏下不重叠', () => {
   const css = fs.readFileSync(new URL("../src/ui/skin.css",import.meta.url), 'utf8');
   assert.match(css, /#inventory button\.bag-wood-btn[\s\S]*blank_btn\.png/, '应复用 blank_btn.png 木牌风格');

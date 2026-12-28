@@ -36,7 +36,7 @@ const RIDE_WHO = {
   100396: ['赛亚人', '熊皮男', '辣妹'],
 };
 // 0274 仅开放经典骑宠和白虎。三种鸟的特殊骑乘造型不开放。
-const CERT_MANOR = { 100358: '卡鲁它那', 100362: '亚伊欧', 100279: '伊甸', 100288: '尼克斯', 100283: '塔耳塔', 100346: '弗烈顿', 100310: '加加', 100372: '玛丽娜丝', 100373: '萨姆吉尔', 101532: '瑞尔亚斯' };
+const CERT_MANOR = Object.fromEntries(JSON.parse(readFileSync(resolve(ROOT,'game/src/data/manor_rides.json'),'utf8')).map(m => [m.gfx, m]));
 // 四种老虎按人物颜色分（char_base.c ridePetTable）：每个人物每种颜色只能骑其中一种。造型 100000+人物×20+颜色×5，颜色从 1 数
 const TIGER_COLOR = {
   100327: '豆丁2色、赛亚人3色、辫子男孩3色、酷哥2色、熊皮男2色、大个4色、豆丁妹1色、熊皮妹1色、帽子妹3色、短发夹妹4色、手套女3色、辣妹2色',
@@ -47,7 +47,7 @@ const TIGER_COLOR = {
 function rideHow(gfx, no) {
   if (no === 524) return ''; // 卡特利奴与格鲁西斯共用造型
   const manor = CERT_MANOR[gfx];
-  if (manor) return `原${manor}庄园家族坐骑。人物至少${gfx === 101532 ? 3 : 1}转且达到80级，学会骑乘，免同意书。`;
+  if (manor) return `要先使用${manor.name}骑宠证。满${manor.trans}转80级，到${manor.manor}（${manor.x},${manor.y}）找骑乘认证官，${manor.price/10000}万石币，全队永久习得。仍需学会骑乘。`;
   if (gfx === 100872) return '五转140级起，在精灵王的使者旁战胜四圣兽，再学会骑乘即可骑白虎。';
   if (TIGER_COLOR[gfx]) return `学会骑乘，适配造型：${TIGER_COLOR[gfx]}。五人队缺对应造型时，伙伴可借用骑乘外观。`;
   if (RIDE_WHO[gfx]) return `学会骑乘，适配造型：${RIDE_WHO[gfx].join('、')}。五人队缺对应造型时，伙伴可借用骑乘外观。`;

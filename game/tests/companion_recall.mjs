@@ -21,3 +21,17 @@ test('异地召回须确认实际落点，队长走开后不发送入队申请',
   assert.equal(await mgr.placeAdjacentAndFaceOwner(1),false);
   assert.equal(turns,2);
 });
+
+test('五兄弟挑战通道不反复传送，过传送点后恢复入队', async()=>{
+  let y=64, moves=0, joined=false;
+  const mgr=Object.assign(Object.create(CompanionManager.prototype),{
+    online:true,comp:{party:()=>{joined=true;}},
+    host:{ownerSession:{status:{flags:65535}},ownerFloor:()=>31706,ownerPos:()=>({x:15,y})},
+    isInOwnerParty:()=>joined,placeAdjacentAndFaceOwner:async()=>{moves++;return true;},
+  });
+  assert.equal(await mgr.joinOwnerPartyNow(),false);
+  assert.equal(moves,0);
+  y=15;
+  assert.equal(await mgr.joinOwnerPartyNow(),true);
+  assert.equal(moves,1);
+});

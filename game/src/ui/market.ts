@@ -1,6 +1,8 @@
 import { iconUrl } from './panels.ts';
+import { carving } from './pet_chart.ts';
+import { gameGrowth, loadPetBase, petGrowth } from './petgrowth.ts';
 
-const signs = ['本村特产', '装备清仓', '好宠找主人', '补给便宜卖', '识货的来', '材料散卖'];
+const signs = ['本村特产', '装备清仓', '宠物与宠装', '补给便宜卖', '识货的来', '材料散卖'];
 const errors: Record<string, string> = {
   expired: '货已换新，请重新看摊', busy: '请结束战斗或交易后由队长购买',
   sold: '这件已经卖完了', gold: '石币不够', pet: '请先腾出一个宠物栏', bag: '请先腾出一格背包',
@@ -15,6 +17,36 @@ export function parseOffer(line: string) {
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = '') {
   const e = document.createElement(tag); e.className = cls; e.textContent = text; return e;
+}
+
+function showPreview(info: HTMLElement, memo: string) {
+  const [kind, ...fields] = memo.split(' ');
+  if (kind === 'G') {
+    const stats = fields.map((v, i) => '血攻防敏'[i] + (+v > 0 ? '+' : '') + v).join('  ');
+    info.textContent = '基础属性  ' + stats + '\n购买时非零属性上下浮动 5%～8%，取整\n需宠物等级达标、驯服度满且部位相符';
+    return;
+  }
+  const [petId, petRank, allocPoint, maxHp, atk, def, quick, ...elements] = fields.slice(0, 11).map(Number);
+  const growth = petGrowth({ petId, petRank, allocPoint, level: 1, maxHp, atk, def, quick });
+  const attrs = elements.map((v,i) => v ? '地水火风'[i] + v/10 : '').filter(Boolean).join(' ');
+  const grade = el('strong', '', growth.grade?.name ?? '未评级');
+  if (growth.grade) grade.style.color = growth.grade.color;
+  const score = growth.theoryScore?.toFixed(2) ?? '—';
+  const summary = el('div', 'market-rating');
+  summary.append('预估成长 ', el('strong', '', score), '　评级 ', grade);
+  const stats = el('div', 'market-growth');
+  const chart = el('div', 'market-chart');
+  stats.append(chart);
+  for (const [i, label] of ['血', '攻', '防', '敏'].entries()) {
+    const cell = el('div', '', label + ' ');
+    cell.append(el('strong', '', growth.theory?.[i].toFixed(2) ?? '—'));
+    stats.append(cell);
+  }
+  info.replaceChildren(summary, stats, el('div', 'market-skills',
+    ['1 级', attrs, fields.slice(11).join('、')].filter(Boolean).join(' · ')));
+  void gameGrowth(0).then(ref => {
+    if (ref && growth.theory && chart.isConnected) chart.innerHTML = carving(growth.theory, ref);
+  });
 }
 
 // 位置和外观由路人系统生成，商品、报价和售罄状态都由游戏服返回。
@@ -43,7 +75,7 @@ export class VillageMarket {
     this.next = Date.now() + 10000;
     this.send('@market ' + this.floor);
   }
-  sign(i: number) { return '『石币』' + ['尝尝本村特产', '装备清仓啦', '好宠找主人', '出门备点药', '识货的来看看', '缺啥材料来挑'][this.types[i]]; }
+  sign(i: number) { return '『石币』' + ['尝尝本村特产', '装备清仓啦', '宠物与宠装', '出门备点药', '识货的来看看', '缺啥材料来挑'][this.types[i]]; }
   visit(i: number, seller: string) {
     this.close(); this.stall = i; this.seller = seller;
     this.send(`@market ${this.floor} ${this.batch} ${i}`);
@@ -80,8 +112,8 @@ export class VillageMarket {
     const note = el('span', 'trade-note', refresh + ' 换货');
     const foot = el('div', 'trade-buttons');
     foot.append(buy, leave);
-    box.append(title, list, detail, note, el('span', 'trade-wallet', '石币'),
-      el('span', 'trade-gold', String(this.gold())), el('span', 'trade-cost', '售价'), total, foot);
+    box.append(title, list, detail, note, el('span', 'trade-cost', '售价'), total,
+      el('span', 'trade-wallet', '持有'), el('span', 'trade-gold', String(this.gold())), foot);
     const key = [floor, batch, args[0]].join(' ');
     const offers = lines.map(parseOffer);
     const sold = (i: number) => !!(+args[1] & (1 << i));
@@ -97,8 +129,16 @@ export class VillageMarket {
       const info = g.id < 0 ? '1 级宠物' : (g.level ? 'Lv.' + g.level + '  ' : '') + g.memo;
       const hint = el('small', '', sold(i) ? '已售罄' : g.price > gold ? '石币不足' :
         g.id < 0 ? '限购一只，请留一个宠物栏' : '限购一件，回售为 0 石币');
-      detail.replaceChildren(icon, el('b', '', g.name), el('span', '', info), hint);
+      const description = el('span', '', info);
+      const preview = g.memo.startsWith('P ') || g.memo.startsWith('G ');
+      detail.classList.toggle('market-preview', preview);
+      if (preview) {
+        showPreview(description, g.memo);
+        if (g.id < 0) void loadPetBase().then(() => showPreview(description, g.memo));
+      }
+      detail.replaceChildren(icon, el('b', '', g.name), description, hint);
       total.textContent = String(g.price);
+      total.classList.toggle('poor', g.price > gold);
       buy.disabled = sold(i) || g.price > gold;
       buy.textContent = '购买';
       leave.textContent = '关闭';

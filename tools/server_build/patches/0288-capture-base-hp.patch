@@ -1,0 +1,16 @@
+--- a/server/gmsv/char/pet.c
++++ b/server/gmsv/char/pet.c
+@@ -386,5 +386,13 @@
+   CHAR_setMaxExpFromLevel(newindex, CHAR_getInt(enemy_index, CHAR_LV));
+   CHAR_complianceParameter(newindex);
++  /* Keep the original roll and the fraction of HP left, not bonus battle HP. */
++  int battleMax = CHAR_getWorkInt(enemy_index, CHAR_WORKMAXHP);
++  int petMax = CHAR_getWorkInt(newindex, CHAR_WORKMAXHP);
++  int remaining = CHAR_getInt(enemy_index, CHAR_HP);
++  if (battleMax > petMax && petMax > 0 && remaining > 0 && remaining < battleMax) {
++    int hp = (int)((long long)remaining * petMax / battleMax);
++    CHAR_setInt(newindex, CHAR_HP, hp > 0 ? hp : 1);
++  }
+ #ifdef _PETCOM_
+   CHAR_setInt(newindex, CHAR_YHP, CHAR_getWorkInt(newindex, CHAR_WORKMAXHP));
+   CHAR_setInt(newindex, CHAR_YATK, CHAR_getWorkInt(newindex, CHAR_WORKFIXSTR));

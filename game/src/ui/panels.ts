@@ -388,8 +388,17 @@ export class Panels {
     const noLeft = this.charBox.hidden && this.petBox.hidden;
     // 伙伴走一步也会通知一次，内容没变就不重画（免得鼠标指着的牌一闪一闪）
     const faces = list.map(m => m.id === 'self' ? this.selfStatus.face : this.statusOf(m.id)?.face);
-    const key = JSON.stringify([list, faces, this.viewing, noLeft, shortcut?.label]);
-    if (key === this.memberKey) return;
+    const key = JSON.stringify([list, faces, noLeft, shortcut?.label]);
+    if (key === this.memberKey) {
+      list.forEach(({ id }, i) => {
+        const button = this.memberBar.children[i];
+        const on = id === this.viewing;
+        if (button.classList.contains('on') === on) return;
+        button.classList.toggle('on', on);
+        button.setAttribute('aria-pressed', String(on));
+      });
+      return;
+    }
     this.memberKey = key;
     this.memberBar.classList.toggle('no-left', noLeft);
     this.memberBar.replaceChildren();
@@ -1299,11 +1308,21 @@ export class Panels {
     }
     this.onUseMagic(magic.slot, target);
   }
+  // 道具和精灵共用选人窗，只有名单随队伍长度滚动。
+  private mountTargets(title: string, list: HTMLElement) {
+    const pop = el('div', 'sk-win sk-targetpop sk-targetgrid');
+    const head = el('div', 'tg-head');
+    const close = el('button', 'tg-close', '关闭');
+    close.type = 'button';
+    close.onclick = () => this.closePopup();
+    head.append(el('div', 'title', title), close);
+    pop.append(head, list);
+    document.body.append(pop);
+    this.mountPopup(pop);
+  }
   private pickMagicTarget(magic: Magic) {
     this.closePopup();
-    const pop = document.createElement('div');
-    pop.className = 'sk-win sk-targetpop sk-targetgrid';
-    const h = document.createElement('div'); h.className = 'title'; h.textContent = `「${magic.name}」给谁用？（耗气 ${magic.mp}）`; pop.append(h);
+    const list = el('div', 'tg-list');
     const close = () => this.closePopup();
     const btn = (label: string, sub: string, cls: string, fn: () => void) => {
       const b = document.createElement('button'); b.type = 'button'; b.className = cls;
@@ -1316,7 +1335,7 @@ export class Panels {
     const row = (who: HTMLButtonElement | HTMLSpanElement, pets: HTMLButtonElement[]) => {
       const r = document.createElement('div'); r.className = 'tg-row';
       const ps = document.createElement('div'); ps.className = 'tg-pets'; ps.append(...pets);
-      r.append(who, ps); pop.append(r);
+      r.append(who, ps); list.append(r);
     };
     const withPets = magic.target !== 7;
     const me = this.status.player;
@@ -1343,23 +1362,12 @@ export class Panels {
       row(btn(comp?.name ?? m.name, m.maxHp ? `${m.hp}/${m.maxHp}` : '', 'tg-who', () => this.castFieldHealMagic(magic, partyTarget(i))), pets);
       rows++;
     });
-    if (!rows) { const n = document.createElement('div'); n.textContent = '身边没有能用的对象'; pop.append(n); }
-    document.body.append(pop);
-    const [x, y] = this.lastXY;
-    const r = pop.getBoundingClientRect();
-    pop.style.left = `${Math.max(4, Math.min(x + 8, innerWidth - r.width - 4))}px`;
-    pop.style.top = `${popTop(y, r.height)}px`;
-    this.mountPopup(pop);
+    if (!rows) { const n = document.createElement('div'); n.textContent = '身边没有能用的对象'; list.append(n); }
+    this.mountTargets(`「${magic.name}」给谁用？（耗气 ${magic.mp}）`, list);
   }
-  /**
-   * 选使用对象的小窗：原版是打开状态窗“使用对象”页（menu.cpp 14897）去点名字，这里直接在鼠标旁边弹（12-11 老板要更快）。
-   * 12-16 老板：队友多了、各自带宠物，一列排不下 → 一人一行：左边是人，右边跟着他的宠物（带血量）。
-   */
   private pickTarget(it: Item) {
     this.closePopup();
-    const pop = document.createElement('div');
-    pop.className = 'sk-win sk-targetpop sk-targetgrid';
-    const h = document.createElement('div'); h.className = 'title'; h.textContent = `「${it.name}」给谁用？`; pop.append(h);
+    const list = el('div', 'tg-list');
     const close = () => this.closePopup();
     const btn = (label: string, sub: string, cls: string, fn: () => void) => {
       const b = document.createElement('button'); b.type = 'button'; b.className = cls;
@@ -1372,7 +1380,7 @@ export class Panels {
     const row = (who: HTMLButtonElement | HTMLSpanElement, pets: HTMLButtonElement[]) => {
       const r = document.createElement('div'); r.className = 'tg-row';
       const ps = document.createElement('div'); ps.className = 'tg-pets'; ps.append(...pets);
-      r.append(who, ps); pop.append(r);
+      r.append(who, ps); list.append(r);
     };
     const teaching = isRefineBook(it);
     const withPets = it.target !== 7;
@@ -1402,13 +1410,8 @@ export class Panels {
       if (withPets && comp && st) st.pets.forEach((pet, j) => { if (pet && j < 5) pets.push(btn(petLabel(pet), hp(pet), 'tg-pet', () => this.onUseItem(it.slot, partyTarget(i, j)))); });
       row(btn(comp?.name ?? m.name, m.maxHp ? `${m.hp}/${m.maxHp}` : '', 'tg-who', () => this.onUseItem(it.slot, partyTarget(i))), pets); rows++;
     });
-    if (!rows) { const n = document.createElement('div'); n.textContent = teaching ? '需要未学精炼且有空技能格的随身宠物' : '身边没有能用的对象'; pop.append(n); }
-    document.body.append(pop);
-    const [x, y] = this.lastXY;
-    const r = pop.getBoundingClientRect();
-    pop.style.left = `${Math.max(4, Math.min(x + 8, innerWidth - r.width - 4))}px`;
-    pop.style.top = `${popTop(y, r.height)}px`;
-    this.mountPopup(pop);
+    if (!rows) { const n = document.createElement('div'); n.textContent = teaching ? '需要未学精炼且有空技能格的随身宠物' : '身边没有能用的对象'; list.append(n); }
+    this.mountTargets(`「${it.name}」给谁用？`, list);
   }
   /** 道具要选对象时列出能选的（原版 pc.h ITEM_TARGET_*：1 OTHER 自己/宠物/队友，6 不含自己，7 不含自己和宠物）；不用选返回 null */
   private useTargets(it: Item): [string, number][] | null {
@@ -1597,10 +1600,17 @@ export class Panels {
     const owners = this.petOwners();
     const selected = this.petPage === 'list' ? -1 : this.petNo;
     // 走路也会触发伙伴通知，只在显示数据有变化时重建格子。
-    const key = JSON.stringify([this.viewing, selected, owners.map(({ id, name, status: s }) =>
+    const key = JSON.stringify([owners.map(({ id, name, status: s }) =>
       [id, name, s?.face, s?.pets.map(p => p && [p.gfx, p.freeName, p.name, p.level, p.petId, p.allocPoint, p.petRank, p.transmigration,
         p.ylv, p.yhp, p.yatk, p.ydef, p.yquick, p.maxHp, p.atk, p.def, p.quick, p.gearHp, p.gearAtk, p.gearDef, p.gearQuick])])]);
-    if (key === this.teamKey) return;
+    if (key === this.teamKey) {
+      this.petTeam.querySelectorAll<HTMLButtonElement>('button[aria-pressed]').forEach(button => {
+        const on = button.dataset.owner === this.viewing &&
+          (button.dataset.slot === undefined || Number(button.dataset.slot) === selected);
+        if (button.getAttribute('aria-pressed') !== String(on)) button.setAttribute('aria-pressed', String(on));
+      });
+      return;
+    }
     this.teamKey = key;
     const grid = this.petTeam;
     let drag: { id: string; slot: number; pet: number } | undefined;
@@ -1611,6 +1621,7 @@ export class Panels {
       const owner = id === 'self' ? '自己' : name;
       const face = el('button', 'noskin pt-owner');
       face.title = `查看${owner}的宠物一览，调整出战、骑乘等状态`;
+      face.dataset.owner = id;
       face.setAttribute('aria-pressed', String(id === this.viewing));
       if (status?.face) face.append(iconImg(status.face));
       face.append(el('b', '', owner));
@@ -1666,6 +1677,8 @@ export class Panels {
         };
         showGrade(petGrowth(pet, showGrade));
         cell.setAttribute('aria-pressed', String(id === this.viewing && selected === slot));
+        cell.dataset.owner = id;
+        cell.dataset.slot = String(slot);
         cell.draggable = expected >= 0;
         cell.ondragstart = e => {
           if (!e.dataTransfer || !grid.contains(cell)) return e.preventDefault();

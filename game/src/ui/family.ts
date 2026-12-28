@@ -243,7 +243,7 @@ export class FamilyUI {
     w.link(' 家族邀请函 ', 22, 137, WHITE, '制作家族参观邀请函。', go('L|L|1'));
     if (leader) w.link('  族长让位  ', 22, 173, WHITE, '把族长的位子交给别的成员。', go('L|CHANGE|L'));
     else {
-      w.link(' 学习同意书 ', 22, 173, WHITE, '制作学习骑乘同意书。', go('L|L|2'));
+      w.link(' 庄园骑宠证 ', 22, 173, WHITE, '请到庄园找骑乘认证官，图鉴里可查地点。', null);
       w.link('  族长让位  ', 22, 209, WHITE, '', null);
     }
   }

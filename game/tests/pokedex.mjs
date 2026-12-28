@@ -362,7 +362,7 @@ test('图鉴详情大图与宠物面板状况页预览单击切换朝向，列�
       earth: 50, water: 50, fire: 0, wind: 0, maxSkill: 7,
     };
     const panels = Object.assign(Object.create(Panels.prototype), {
-      petBox: makeNode('div', 'panel'), petTeam: makeNode('div'),
+      petBox: makeNode('div', 'panel'), petTeam: Object.assign(makeNode('div'), {querySelectorAll: () => []}),
       petPage: 'status',
       petNo: 0,
       viewing: 'self',

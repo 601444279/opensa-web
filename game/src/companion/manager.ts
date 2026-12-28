@@ -946,6 +946,8 @@ export class CompanionManager {
     // 最多试 3 次（防止老板刚好移动了一格）
     for (let attempt = 0; attempt < 3; attempt++) {
       if (this.destroyed || !this.comp) return false;
+      // 五兄弟山寨的挑战通道禁止组队，传送后由 onOwnerSelf 重新调度。
+      if (this.host.ownerFloor() === 31706 && this.host.ownerPos().y >= 58) return false;
       if (!(await this.placeAdjacentAndFaceOwner(attempt))) { await sleep(400); continue; }
       const before = Date.now();
       this.comp.party(1);

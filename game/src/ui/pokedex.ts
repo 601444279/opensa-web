@@ -182,6 +182,7 @@ export class PokedexWindow {
   /** 领图鉴奖励：返回 false 表示没发出去（宠物栏满、不在线），原因自己提示 */
   onClaim: (enemy: number) => boolean = () => false;
   /** 现在几转 */
+  onManor = () => {};
   getTrans: () => number = () => 0;
   private listEl = el('div', 'px-list');
   private detailEl = el('div', 'px-detail');
@@ -292,7 +293,10 @@ export class PokedexWindow {
     const close = el('button', 'px-close noskin', '关闭');
     close.type = 'button';
     close.onclick = () => this.close();
-    foot.append(autoWrap, close);
+    const manor = el('button', 'px-switch noskin', '庄园骑乘');
+    manor.type = 'button';
+    manor.onclick = () => this.onManor();
+    foot.append(autoWrap, manor, close);
 
     const progress = el('div', 'px-main px-collection');
     progress.append(this.sources, this.missing);
