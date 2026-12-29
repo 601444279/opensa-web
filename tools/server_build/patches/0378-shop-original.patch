@@ -1,0 +1,15 @@
+--- a/server/gmsv/npc/npc_itemshop.c
++++ b/server/gmsv/npc/npc_itemshop.c
+@@ -37,4 +37,4 @@
+ static int shopMinLevel(int itemID) {
+-  if (itemID == 20128 || itemID == 18548) return 80;
++  if (itemID == 20128 || itemID == 18548) return ITEM_getlevelFromITEMtabl(itemID);
+   if (itemID == 20579) return 120;
+   return 0;
+@@ -677,5 +677,5 @@
+   if (minLevel && (CHAR_getInt(talker, CHAR_LV) < minLevel ||
+       (SHOP_buyReceiver >= 0 && CHAR_getInt(SHOP_buyReceiver, CHAR_LV) < minLevel))) {
+-    CHAR_talkToCli(talker, -1, minLevel == 120 ? "购买经验豆需要120级。" : "购买三级首饰需要80级。", CHAR_COLORYELLOW);
++    CHAR_talkToCli(talker, -1, itemID == 20579 ? "购买经验豆需要120级。" : "购买等级不足，请查看商店标示等级。", CHAR_COLORYELLOW);
+     return FALSE;
+   }

@@ -40,7 +40,7 @@ export class Guide {
   manor(tier: number, place: string, price: number, open: () => void) {
     if (!this.who || tier < 1 || this.seen('manor' + tier)) return;
     for (let t = 1; t <= tier; t++) this.mark('manor' + t);
-    this.show(`到${place}找骑乘认证官，每张骑宠证${price / 10000}万石币。背包双击使用，全队永久习得。图鉴「庄园骑乘」可查位置并带路。`,
+    this.show(`到${place}找骑乘认证官，每张骑宠证${price / 10000}万石币。背包双击使用，全队永久习得。相簿「庄园坐骑」可查位置并带路。`,
       `${tier}转80级 · 庄园骑宠证开放购买`, [['查看地点', () => { this.hide(); open(); }], ['知道了', () => this.hide()]]);
   }
 

@@ -35,7 +35,7 @@ import { PartyUI } from './ui/party.ts';
 import { TradeUI } from './ui/trade.ts';
 import { QuestPanel, restingQuestPets } from './ui/quest.ts';
 import { manors } from './ui/manors.ts';
-import { showManorAward, showManorBook } from './ui/manor_award.ts';
+import { showManorAward } from './ui/manor_award.ts';
 import { Guide } from './ui/guide.ts';
 import { gameKey } from './ui/game_keys.ts';
 import { escInstall, escIdle, escOpen, escRegister } from './ui/esc.ts';
@@ -138,13 +138,7 @@ escInstall();   // Esc 统一管，要最先装（ui/esc.ts）
 const guide = new Guide(document.body);
 let guideIn = false;
 function openManorBook() {
-  const p = session.status.player;
-  const available = manors.reduce((bits, m, i) => (p.level ?? 0) >= 80 && (p.transmigration ?? 0) >= m.trans ? bits | (1 << i) : bits, 0);
-  showManorBook(session.status.manorMask, available, i => {
-    const m = manors[i];
-    pokedexWin?.close();
-    guide.onGo(m.floor, m.x, m.y, m.manor + '骑乘认证官');
-  });
+  pokedexWin?.openManors();
 }
 function manorNotice() {
   const p = session.status.player;
@@ -827,7 +821,11 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     pendingAutoIdle = autoIdle;
     void world.navigateTo(zone.fl, zone.x, zone.y, `${zone.label}（抓${pet.name}）`);
   };
-  pxWin.onManor = openManorBook;
+  pxWin.getManor = () => ({ mask: session.status.manorMask, level: session.status.player.level ?? 0 });
+  pxWin.onManor = m => {
+    pxWin.close();
+    guide.onGo(m.floor, m.x, m.y, m.manor + '骑乘认证官');
+  };
   pxWin.getTrans = () => session.status.player.transmigration ?? 0;
   pxWin.getItems = () => session.status.items.concat(partyBags().flatMap(b => b.items));
   pxWin.requestCollection = () => session.requestQuestFlags();
