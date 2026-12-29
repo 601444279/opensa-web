@@ -16,7 +16,7 @@ jobs:
         shell: powershell
         run: |
           $html = Get-Content game/index.html -Raw -Encoding UTF8
-          if ($html -notmatch 'id="loginVersion">[^<]*v(\d+)\.(\d+)\.(\d+)</span>') { throw 'Missing login version' }
+          if ($html -notmatch 'id="loginVersion"[^>]*>[^<]*v(\d+)\.(\d+)\.(\d+)</span>') { throw 'Missing login version' }
           $folder = "Update$($Matches[1])$($Matches[3])"
           if ($Matches[2] -ne '0' -or !(Select-String -SimpleMatch "$folder\start.sh" -Path Start-Windows.cmd)) { throw 'Login version does not match launcher' }
       - name: Run real cmd files with a simulated Docker CLI and local page
