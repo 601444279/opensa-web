@@ -417,6 +417,28 @@ export class Panels {
       b.setAttribute('aria-pressed', String(m.id === this.viewing));
       b.title = m.id === 'self' ? '看自己的状况、宠物、道具' : `看${m.name}的状况、宠物、道具${m.inParty ? '' : '（不在队里）'}`;
       b.onclick = () => { if (m.id !== this.viewing) { sfx.no(202); this.setView(m.id); } };
+      const validDrop = () => {
+        const d = this.draggingItem;
+        return d && this.inventoryOpen && d.owner === this.status && d.slot >= EQUIP_SLOTS &&
+          d.owner.items[d.slot] === d.item && m.id !== this.viewing &&
+          this.members().some(target => target.id === m.id && (target.id === 'self' || target.inParty)) ? d : null;
+      };
+      b.ondragover = e => {
+        if (!validDrop()) return;
+        e.preventDefault();
+        b.classList.add('drop-over');
+      };
+      b.ondragleave = () => b.classList.remove('drop-over');
+      b.ondrop = e => {
+        e.preventDefault();
+        b.classList.remove('drop-over');
+        const d = validDrop();
+        if (!d) return;
+        this.draggingItem = null;
+        if (this.viewing === 'self') this.onGiveItem(d.slot, m.id);
+        else if (m.id === 'self') this.onTakeItem(this.viewing, d.slot);
+        else this.onPass(this.viewing, m.id, 'item', d.slot);
+      };
       this.memberBar.append(b);
     }
     if (shortcut) {
@@ -667,6 +689,12 @@ export class Panels {
         if (slot >= EQUIP_SLOTS) {
           c.draggable = true;
           c.ondragstart = e => this.dragItem(e, c, it);
+          c.oncontextmenu = e => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.confirmDrop(it, e, true);
+          };
+          c.title += it.pile > 1 ? ' · 右键拆分或整格丢弃' : ' · 右键丢弃';
         }
         const petItem = worn || petGearSlot(it) >= 0;
         c.onclick = e => {
@@ -987,6 +1015,7 @@ export class Panels {
     const { signal } = drag;
     const cleanup = () => {
       drag.abort();
+      this.memberBar.querySelectorAll('.drop-over').forEach(b => b.classList.remove('drop-over'));
       this.draggingItem = null;
       this.clearEquipDropHints();
     };
@@ -1063,11 +1092,43 @@ export class Panels {
       this.onMoveItem(drag.slot, toSlot);
     };
   }
-  private confirmDrop(item: Item, e: MouseEvent) {
+  private confirmDrop(item: Item, e: MouseEvent, stack = false) {
     const owner = this.status, { slot, name } = item;
     const valid = () => this.inventoryOpen && slot >= EQUIP_SLOTS && this.status === owner && owner.items[slot] === item;
     if (!valid()) return;
     this.lastXY = [e.clientX, e.clientY];
+    if (stack && item.pile > 1) {
+      const n = item.pile;
+      const current = () => valid() && item.pile === n;
+      this.popPick(`「${name}」×${n}`, [
+        ['拆分', () => {
+          if (!current()) return;
+          const qty = el('input', 'noskin');
+          qty.type = 'number'; qty.min = '1'; qty.max = String(n - 1);
+          qty.value = String(Math.floor(n / 2));
+          qty.style.cssText = 'width:7em;font:inherit;text-align:center;align-self:center';
+          const pop = this.popPick(`拆出几个？（1 至 ${n - 1}）`, [
+            ['确定拆分', () => {
+              const amount = qty.valueAsNumber;
+              if (!Number.isInteger(amount) || amount < 1 || amount >= n) return showBottomLine('拆分数量不正确');
+              if (current()) this.onBagStack(item, owner, amount);
+            }], ['取消', () => {}],
+          ], qty);
+          pop.dataset.split = '1';
+          qty.focus(); qty.select();
+        }],
+        ['整格丢弃', () => {
+          if (!current()) return;
+          const pop = this.popPick(`丢弃全部 ${n} 个「${name}」？其他人也能捡走。`, [
+            ['取消', () => {}],
+            [`确认丢弃 ×${n}`, () => { if (current()) this.onBagStack(item, owner, 0); }],
+          ]);
+          pop.dataset.dropConfirm = '1';
+        }],
+        ['取消', () => {}],
+      ]);
+      return;
+    }
     const question = vanishesOnDrop(name) ? `丢弃 1 个「${name}」？丢弃后会消失。` : `把「${name}」丢在附近？`;
     const pop = this.popPick(question, [['丢掉', () => {
       if (valid()) this.onDropItem(slot, owner);
@@ -1075,13 +1136,15 @@ export class Panels {
     pop.dataset.dropConfirm = '1';
   }
   onDropItem: (slot: number, owner: StatusStore) => void = () => {};
+  onBagStack: (item: Item, owner: StatusStore, count: number) => void = () => {};
   onCleanBag: () => void = () => {};
   /** 鼠标旁边弹一列名字选（跟选道具使用对象同一种小窗） */
-  private popPick(title: string, opts: [string, () => void][]) {
+  private popPick(title: string, opts: [string, () => void][], input?: HTMLInputElement) {
     this.closePopup();
     const pop = document.createElement('div');
     pop.className = 'sk-win sk-targetpop';
     const h = document.createElement('div'); h.className = 'title'; h.textContent = title; pop.append(h);
+    if (input) pop.append(input);
     const close = () => this.closePopup();
     for (const [label, fn] of opts) {
       const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
@@ -1453,6 +1516,41 @@ export class Panels {
   /** 人物窗当前是哪一页：原版人物窗下面有“队伍”钮（26080），点了换成伙伴窗，伙伴窗有“返回” */
   private charPage: 'main' | 'group' = 'main';
   /** 人物面板：数值以服务端为准；有升级点数时每项后面出 + 按钮 */
+  // 属性回包会重建按钮，按住期间跟踪窗口上的指针和原角色。
+  private repeatStat(b: HTMLButtonElement, stat: number, id?: string) {
+    let repeated = false;
+    b.addEventListener('click', e => {
+      if (repeated && e.detail) e.stopImmediatePropagation();
+    }, true);
+    b.dataset.stat = String(stat);
+    b.style.touchAction = 'none';
+    b.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      repeated = false;
+      const owner = this.status, view = this.viewing;
+      let remaining = owner.skillUpPoints;
+      const events = new AbortController(), opts = { signal: events.signal, capture: true };
+      const rect = b.getBoundingClientRect();
+      let timer = window.setTimeout(tick, 400);
+      const stop = () => { clearTimeout(timer); events.abort(); };
+      const panels = this;
+      function tick() {
+        if (panels.status !== owner || panels.viewing !== view || panels.charBox.hidden ||
+            !owner.skillUpPoints || !panels.charBox.querySelector('[data-stat="' + stat + '"]')) return stop();
+        if (owner.skillUpPoints <= remaining) {
+          remaining = owner.skillUpPoints - 1;
+          repeated = true;
+          panels.onSkillUp(stat, id);
+        }
+        timer = window.setTimeout(tick, 120);
+      }
+      window.addEventListener('pointermove', p => {
+        if (p.pointerId === e.pointerId && (p.clientX < rect.left || p.clientX > rect.right ||
+            p.clientY < rect.top || p.clientY > rect.bottom)) stop();
+      }, opts);
+      for (const name of ['pointerup', 'pointercancel', 'blur', 'keydown']) window.addEventListener(name, stop, opts);
+    });
+  }
   private renderChar() {
     if (this.charPage === 'group') return this.renderGroup();
     if (document.documentElement.classList.contains('skin') && meta(26386)) return this.renderCharSkin();
@@ -1472,7 +1570,7 @@ export class Panels {
     const grid = el('div', 'stats');
     const row = (label: string, v: unknown, stat = -1) => {
       grid.append(el('span', 'k', label), el('span', 'v', String(v ?? '—')));
-      if (stat >= 0 && pts > 0) { const b = el('button', 'plus', '+'); b.title = `加一点${label}`; b.onclick = () => this.onSkillUp(stat); grid.append(b); }
+      if (stat >= 0 && pts > 0) { const b = el('button', 'plus', '+'); b.title = `加一点${label}`; b.onclick = () => this.onSkillUp(stat); this.repeatStat(b, stat); grid.append(b); }
       else grid.append(el('span', ''));
     };
     row('耐久力', `${p.hp}/${p.maxHp}`); row('气力', `${p.mp}/${p.maxMp}`); row('经验', `${p.exp}/${p.maxExp}`);
@@ -1542,7 +1640,7 @@ export class Panels {
       box.append(plate);
       txt(pts, 196, 338, 30, 'right', 'yel');
       const names = ['体力', '腕力', '耐力', '速度'];
-      [[110, 357], [230, 357], [110, 377], [230, 377]].forEach(([x, y], k) => btn(26076, 26077, x, y, `加${names[k]}`, `把一点能力点加到${names[k]}上（还剩 ${pts} 点）`, () => this.onSkillUp(k, me?.id)));
+      [[110, 357], [230, 357], [110, 377], [230, 377]].forEach(([x, y], k) => this.repeatStat(btn(26076, 26077, x, y, `加${names[k]}`, `把一点能力点加到${names[k]}上（还剩 ${pts} 点）`, () => this.onSkillUp(k, me?.id)), k, me?.id));
     }
     const prof = this.status.prof;
     if (prof.cls >= 1 && prof.cls <= 3) {
@@ -1865,7 +1963,7 @@ export class Panels {
       box.append(k.pos(this.petPreview.view.canvas, 142, 78, 116, 96));
       const transText = petTransText(pet.transmigration);
       k.txt(petLabel(pet), 15, 36, 150, 'left', petNameColor(pet.transmigration));
-      k.btn(26058, 26059, 40, 61, '更改姓名', '给宠物改名字（最多 16 个字，留空恢复原名）', () => this.onClickRenamePet(this.petNo));
+      k.btn(26058, 26059, 15, 61, '更改姓名', '给宠物改名字（最多 16 个字，留空恢复原名）', () => this.onClickRenamePet(this.petNo));
       k.txt(pet.level, 72, 85, 21);
       if (transText) k.txt(transText, 100, 85, 36, 'left', petNameColor(pet.transmigration)).classList.add('pet-trans');
       k.txt(pet.exp < 0 ? '' : pet.exp, 50, 109, 88, 'right'); k.txt(pet.maxExp, 50, 133, 88, 'right');
@@ -1959,15 +2057,9 @@ export class Panels {
     if (this.mergeNote) box.append(el('div', 'bonus', this.mergeNote));
   }
 
-  /** 点宠物改名按钮（原版 menu.cpp:11480-11515：changeNameFlag==0 时播 220 拒绝） */
+  // 登录时伙伴尚未组队，旧 K 包的改名标记可能已过期。提交时由服务端核验当前归属。
   private onClickRenamePet(no: number) {
-    const pet = this.status.pets[no];
-    if (!pet) return;
-    if (pet.changeName === 0) {
-      sfx.no(220);
-      showBottomLine('这只宠物不能改名');
-      return;
-    }
+    if (!this.status.pets[no]) return;
     this.toggleName({ mode: 'pet', petNo: no });
   }
 
@@ -2018,6 +2110,7 @@ export class Panels {
         : companion && val && this.members().some(c => c.id !== companion.id && (c.name === val || c.charName === val)) ? '队伍里已经有人用这个名字'
         : validateNameInput(companion ? 'pet' : m.mode, val);
       if (err) { sfx.no(220); setErr(err); input.focus(); return; }
+      if (isPet && !this.canControlPet(this.status)) return setErr('请在战斗结束、队员归队后改名');
       if (isPet) this.onRenamePet(m.petNo, val);
       else if (companion) {
         this.onRenameCompanion(companion.id, val || companion.charName || companion.name);

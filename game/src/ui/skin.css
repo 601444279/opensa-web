@@ -1,3 +1,4 @@
+@import "./shrine_menu.css";
 @import "./pet_team.css";
 /* 方向 D 正式界面（M6）：窗口一律用石框九宫格（原版 MakeWindowDisp 的 26001-26009），商店用木杆框（26021-26029），
    按钮用石钮图，固定的字是图（skin.ts 换）。尺寸都按原版像素 × --u（skin.ts 按窗口大小算）。
@@ -401,6 +402,8 @@ html.skin body #systemWin[data-page="record"], html.skin body #systemWin[data-pa
 html.skin body #systemWin .sk-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; font-size: calc(var(--fs) * var(--sys-fs-scale, 1)); display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; justify-content: safe space-evenly; gap: calc(var(--u) * 2); padding: calc(var(--u) * 2) 0; }
 html.skin body #systemWin .sk-body > * { flex-shrink: 0; }
 html.skin body #systemWin .sk-opt { min-width: calc(var(--u) * 120); max-width: 100%; box-sizing: border-box; padding: calc(var(--u) * 3) calc(var(--u) * 8); font: inherit; line-height: 1.35; color: var(--txt); background: none; border: 1px solid transparent; cursor: pointer; white-space: pre-wrap; overflow-wrap: anywhere; text-align: center; }
+html.skin body #systemWin .sk-body .sk-opt { font-size: 1.18em; line-height: 1.22; padding-block: calc(var(--u) * 2); }
+html.skin body .sk-member.drop-over { outline: 2px solid #ffdf74; }
 html.skin body #systemWin .sk-opt:hover:not(:disabled) { border-color: var(--txt); }
 html.skin body #systemWin .sk-opt:disabled { opacity: .45; cursor: default; }
 html.skin body #systemWin .sk-opt.lit { color: var(--gold); }
@@ -968,7 +971,7 @@ html.skin body #navBar[hidden] { display: none; }
 html.skin body:has(#idleBar:not([hidden])) #navBar { top: calc(var(--u) * 48); }
 /* 回合提示：左上一小条 */
 #dialog .shrine-options {
-  display: grid; grid-template-columns: auto 1fr 1fr; align-items: center;
+  display: grid; align-items: center;
   gap: .35em; margin-top: .5em; font-size: min(1em, 3.5vw);
 }
 #dialog .shrine-options button {

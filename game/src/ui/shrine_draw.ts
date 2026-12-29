@@ -86,3 +86,31 @@ export function paintLots(c:Ctx,t:number,rewards:Reward[]) {
     c.restore();
   });
 }
+
+export function paintWheel(c:Ctx,t:number,prize:string) {
+  const sector = prize.startsWith('宠物') ? 0 : prize.startsWith('装备') ? 1 : prize.includes('石币') ? 3 : 2;
+  const steps = (16 - sector) * ease(t / 1.5);
+  c.save();
+  c.translate(0, 32);
+  c.rotate(steps * Math.PI / 4);
+  c.font = 'bold 22px sans-serif';
+  c.textAlign = 'center';
+  for (let i=0;i<8;i++) {
+    c.beginPath();
+    c.moveTo(0,0);
+    c.arc(0,0,152,-5*Math.PI/8,-3*Math.PI/8);
+    c.closePath();
+    c.fillStyle = i%2 ? '#713616' : '#97351b';
+    c.fill();
+    c.strokeStyle = '#ffd579';
+    c.lineWidth = 3;
+    c.stroke();
+    c.fillStyle = '#fff5cc';
+    c.fillText(['宠物','装备','道具','石币'][i%4],0,-99);
+    c.rotate(Math.PI/4);
+  }
+  c.restore();
+  c.fillStyle = '#ffda77';
+  c.beginPath(); c.moveTo(-14,-135); c.lineTo(14,-135); c.lineTo(0,-98); c.fill();
+  return Math.floor(steps + .5);
+}

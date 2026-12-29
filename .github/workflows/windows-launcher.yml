@@ -16,7 +16,7 @@ jobs:
         shell: powershell
         run: |
           $html = Get-Content game/index.html -Raw -Encoding UTF8
-          if ($html -notmatch 'id="loginVersion">[^<]*v(\d+)\.(\d+)\.(\d+)</span>') { throw 'Missing login version' }
+          if ($html -notmatch 'id="loginVersion"[^>]*>[^<]*v(\d+)\.(\d+)\.(\d+)</span>') { throw 'Missing login version' }
           $folder = "Update$($Matches[1])$($Matches[3])"
           if ($Matches[2] -ne '0' -or !(Select-String -SimpleMatch "$folder\start.sh" -Path Start-Windows.cmd)) { throw 'Login version does not match launcher' }
       - name: Run real cmd files with a simulated Docker CLI and local page
@@ -28,6 +28,7 @@ jobs:
           mkdir 'test directory/Update842'
           mkdir 'test directory/Update842/linux'
           New-Item -ItemType Directory -Force 'test directory/Update842/app/game'
+          Copy-Item game/index.html 'test directory/Update842/app/game/'
           Copy-Item game/asset_server.py 'test directory/Update842/app/game/'
           Copy-Item tools/update/Install-Windows.cmd 'test directory/Update842/'
           Copy-Item Start-Windows.cmd 'test directory/Update842/'
@@ -49,7 +50,7 @@ jobs:
               switch(args[0]){
                 case "info": Console.WriteLine("linux");break;
                 case "exec":
-                  Console.WriteLine(File.ReadAllText("active.txt")+"  /play/game/asset_server.py");break;
+                  Console.WriteLine(File.ReadAllText(args[args.Length-1].EndsWith("index.html") ? "web.txt" : "active.txt")+"  "+args[args.Length-1]);break;
                 case "image": return 1;
                 case "run": File.WriteAllText("running","1");break;
                 case "ps": if(File.Exists("running")) Console.WriteLine("fab123");break;
@@ -70,9 +71,13 @@ jobs:
           $rates = Get-Content "Update842/$config" -Encoding UTF8
           if ($rates -notcontains 'SP_BATTLEGOLD=1' -or $rates -notcontains 'SP_EXPRATE=1700') { throw 'Rates migration failed' }
           $asset = 'Update842/app/game/asset_server.py'
+          Set-Content web.txt (Get-FileHash 'Update842/app/game/index.html').Hash.ToLower() -NoNewline
           Set-Content active.txt (Get-FileHash $asset).Hash.ToLower() -NoNewline
           cmd /d /c 'Start-Windows.cmd <nul'
           if ($LASTEXITCODE) { throw 'Current service incorrectly rejected' }
+          Set-Content web.txt ('0' * 64) -NoNewline
+          cmd /d /c 'echo N|Start-Windows.cmd'
+          if (!$LASTEXITCODE) { throw 'Old web revision was reused' }
           Set-Content active.txt ('0' * 64) -NoNewline
           cmd /d /c 'echo N|Start-Windows.cmd'
           if (!$LASTEXITCODE -or (Select-String 'stop -t' calls.txt)) { throw 'Stale service was reused or stopped without consent' }

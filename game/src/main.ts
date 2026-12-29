@@ -302,7 +302,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
         return;
       }
       dialog.show(w);
-      if (w.seqno === 28751 && (session.status.player.transmigration ?? 6) < 6) shrine.draw(w.text, w.prizeArt);
+      if (w.seqno === 28751) shrine.draw(w.text, w.prizeArt);
     },
     onLearningPoints: gain => learningTip('你', gain),
     onSkillProgress: (name, level) => {
@@ -349,8 +349,10 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
         const p = session.status.player;
         if (inGame && p.level) {
           const stage = p.transmigration + '/' + Math.floor(p.level / 50);
-          if ((p.transmigration ?? 0) >= 6) shrine.reset();
-          else if (stage !== shrineStage) questUI?.refresh(true);
+          if (stage !== shrineStage) {
+            if ((p.transmigration ?? 0) >= 6) shrine.reset();
+            else questUI?.refresh(true);
+          }
           shrineStage = stage;
         }
         if (p.level) { if (!guideIn && p.name) { guideIn = true; guide.enter(p.name, p.level); } else guide.level(p.level); }
@@ -657,6 +659,11 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     (member === 'self' ? session : cmOf(member)?.session)?.dropPet(no);
   };
   panels.isGroundDrop = e => active() && world.isGroundDrop(e);
+  panels.onBagStack = (item, owner, count) => {
+    const source = act();
+    if (active() && source.status === owner && owner.items[item.slot] === item)
+      source.talk(`@bagstack ${item.slot} ${(item.flags >>> 11) - 1} ${item.pile} ${count}`);
+  };
   panels.onDropItem = (slot, owner) => {
     const source = act();
     if (active() && source.status === owner) source.dropItem(slot);

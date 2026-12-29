@@ -2,7 +2,7 @@ import { petLabel } from './pet_label.ts';
 // 0252 的 @QS 只读快照。低两位为来吉卡、积分，余下为宠物模板号。
 import catalog from '../data/encounter.json' with { type: 'json' };
 import { loadSpr, type Frame } from '../sprites.ts';
-import { goldFeather, paintBox, paintLots, prepareShrine } from './shrine_draw.ts';
+import { goldFeather, paintWheel, prepareShrine } from './shrine_draw.ts';
 
 export class ShrineSeen {
   private known?: Set<number>;
@@ -21,7 +21,7 @@ export function drawResult(text: string) {
   const single = lines.length === 3 && lines[1].includes('使用了1张来吉卡') && lines[2].startsWith('全队还可使用');
   const card = single || summary?.[3] === '张来吉卡';
   if (!single && !(count > 0 && count <= 10 && count === lines.length - 1)) return;
-  if (!single && card && Number(summary?.[2]) !== count) return;
+  if (!single && Number(summary?.[2]) !== count * (card ? 1 : 20)) return;
   const rewards = lines.slice(0, single ? 1 : count).map(raw => ({
     name: raw.split(/ · 代收 |（[^（）]*收取）/)[0].replace(/^【(极品|稀有)】/, ''),
     grade: raw.startsWith('【极品】') ? 2 : raw.startsWith('【稀有】') ? 1 : 0,
@@ -253,7 +253,7 @@ export class ShrineFX {
     const multi = rewards.length>1;
     const spots=highlights(rewards,ids);
     const extra=spots.at(-1)?.end ?? 0;
-    let played=-1;
+    let played=-1, step=0, landed=false;
     const painters = new Map<number,Paint>();
     if (ids && ids.length===rewards.length) {
       for (const id of new Set(ids)) {
@@ -265,7 +265,12 @@ export class ShrineFX {
     this.stop?.();
     prepareShrine();
     this.drawing = true;
-    this.show(card?'来吉卡盲盒':'神 社 羽 签',card?'shrine_box':'shrine_lot',multi?4.6+extra:3.15,(c,t)=>{
+    this.show(card?'来吉卡转盘':'神社积分转盘',card?'shrine_box':'shrine_lot',multi?5.2+extra:3.75,(c,elapsedTime)=>{
+      let t = elapsedTime - .6;
+      if (!landed && elapsedTime >= 1.5) {
+        this.play('shrine_stop');
+        landed = true;
+      }
       if (extra && t>=1.16) {
         const elapsed=t-1.16;
         const spot=spots.find(s=>elapsed<s.end);
@@ -279,10 +284,13 @@ export class ShrineFX {
       }
       const reveal = extra && t<1.16 ? 0 : smooth((t-1.08)/.34);
       c.save(); c.translate(0,-36);
-      light(c,t,Math.exp(-(((t-.81)/.12)**2)));
+      light(c,elapsedTime,Math.exp(-(((t-.94)/.12)**2)));
       if (reveal<1 && (!extra || t<1.16)) {
         c.scale(1-.85*reveal,1-.85*reveal);
-        if (card) paintBox(c,t); else paintLots(c,t,rewards);
+        const next = paintWheel(c,elapsedTime,rewards[0].name);
+        if (next !== step && elapsedTime < 1.5) this.play('shrine_tick');
+        step = next;
+        title(c, (card ? '来吉卡' : '积分') + ' · 已抽 ' + rewards.length + ' 次', 236, 23, '#ffe4a6');
       }
       c.restore();
       if (!reveal) return;
@@ -330,7 +338,7 @@ export class ShrineFX {
     layer.className = 'shrine-fx';
     layer.dataset.popup = 'shrine';
     layer.style.cssText='position:fixed;inset:0;z-index:49;display:grid;place-items:center;background:#100904a8;cursor:pointer';
-    panel.style.cssText='position:relative;width:min(520px,91vw,78vh);aspect-ratio:520/552;border-image:url(/api/ui/game/frame_stone.png) 64 fill / 9% stretch;container-type:inline-size';
+    panel.style.cssText='position:relative;width:min(520px,91vw,78vh);aspect-ratio:520/552;border-image:url(/api/ui/game/frame_stone.png) var(--stone-cut, 48) fill / 9% stretch;container-type:inline-size';
     plaque.style.cssText='position:absolute;left:23%;top:-5%;width:54%;height:13%;display:grid;place-items:center;background:url(/api/ui/game/blank_plank.png) center/100% 100%;font-size:6.25cqw;font-weight:bold;color:#fff2b5;text-shadow:1px 2px 2px #321a0c,-1px -1px #45200a';
     plaque.textContent=heading;
     canvas.width=520; canvas.height=552; canvas.style.cssText='display:block;width:100%;height:100%';
@@ -352,11 +360,11 @@ export class ShrineFX {
     layer.onpointerdown=e=>e.stopPropagation();
     layer.onclick=e=>{ e.stopPropagation(); finish(); };
     window.addEventListener('keydown',key,true);
-    // 慢连接下短暂停在羽签展开处，加载失败也能继续看结算。
+    // 慢连接下短暂停在转盘停下时，加载失败也能继续看结算。
     let held=0;
     const tick=(now:number)=>{
-      if (ready && now-start>=1150 && held<1200 && !ready()) {
-        const delay=Math.min(now-start-1150,1200-held);
+      if (ready && now-start>=1750 && held<1200 && !ready()) {
+        const delay=Math.min(now-start-1750,1200-held);
         start+=delay; held+=delay;
       }
       const t=Math.max(0,(now-start)/1000);
