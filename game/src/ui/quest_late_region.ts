@@ -158,12 +158,13 @@ function laskiStep(c: Ctx): QState {
     if (stage === 10) return { kind: 'doing', step: { text: '带第 10 段白萝卜，从伊甸园（21,63）进地下通道，单人找少年', where: at(60040, 21, 10, '少年') } }
     return { kind: 'doing', step: { text: '带' + (stage ? '第 ' + stage + ' 段白萝卜' : bite ? '咬过的白萝卜' : '上等白萝卜') + '和贝壳找里拉拉说“啦啦”', where: at(7000, 83, 37, '里拉拉') } }
   }
+  const radishTip = '可提前准备柯奥产的红萝卜（红萝卜4），1～3号也能交。红白各一根，白萝卜普通的即可。留一个空格，伯特会收回铲子。'
   const white = c.has('白萝卜')
   const red = ZOO_RED_RADISHES.some(n => c.has(n))
-  if (white && red) return { kind: 'doing', step: { text: '红白萝卜齐了，找园丁伯特说“啦啦”换上等白萝卜', where: at(7000, 171, 72, '园丁伯特'), tip: '每种只需一根，伯特会收回随身的铲子。' } }
-  if (!c.has('可以挖萝卜的铲子') && !c.has('伯特的铲子')) return { kind: 'doing', step: { text: '找园丁伯特借铲子（说“铲子”）', where: at(7000, 171, 72, '园丁伯特') } }
-  if (!white) return { kind: 'doing', step: { text: '点白萝卜（176,73），普通的也能交', where: at(7000, 176, 73, '白萝卜') } }
-  return { kind: 'doing', step: { text: '点旁边的红萝卜（176,71），任意品种都能交', where: at(7000, 176, 71, '红萝卜') } }
+  if (white && red) return { kind: 'doing', step: { text: '红白萝卜齐了，找园丁伯特说“啦啦”换上等白萝卜', where: at(7000, 171, 72, '园丁伯特'), tip: radishTip } }
+  if (!c.has('可以挖萝卜的铲子') && !c.has('伯特的铲子')) return { kind: 'doing', step: { text: '找园丁伯特借铲子（说“铲子”）', where: at(7000, 171, 72, '园丁伯特'), tip: radishTip } }
+  if (!white) return { kind: 'doing', step: { text: '点白萝卜（176,73），普通的也能交', where: at(7000, 176, 73, '白萝卜'), tip: radishTip } }
+  return { kind: 'doing', step: { text: '点旁边的红萝卜（176,71），任意品种都能交', where: at(7000, 176, 71, '红萝卜'), tip: radishTip } }
 }
 
 export const LATE_REGION_QUESTS: QuestDef[] = [
@@ -319,9 +320,9 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
           return { kind: 'doing', step: { text: '对带路人说「出发」，到站后找老人装水', tip: '到站后在 (407,298) 找老人，说「很多」「一半」或「一点点」。' } };
         }
         if (c.inParty ?? c.companion?.joined) {
-          return { kind: 'doing', step: { text: '先解散队伍，再找巴那姆湖带路人去老人处装水', where: at(300, 394, 340, '巴那姆湖带路人'), tip: '带路人一次只带一人，组队无法乘坐；解散后面向带路人点「组队」，说「出发」，到站后找 (407,298) 老人处说「很多 / 一半 / 一点点」装水，之后再组队进深红洞窟 1、4、5、8 楼找多洛加，交 9 楼火的使者 30016(29,36)' } };
+          return { kind: 'doing', step: { text: '点巴那姆湖带路人解散队伍，再点他确认组队', where: at(300, 394, 340, '巴那姆湖带路人'), tip: '带路人一次只带一人，组队无法乘坐；解散后再次点击带路人确认组队，说「出发」，到站后找 (407,298) 老人处说「很多 / 一半 / 一点点」装水，之后再组队进深红洞窟 1、4、5、8 楼找多洛加，交 9 楼火的使者 30016(29,36)' } };
         }
-        return { kind: 'doing', step: { text: '加入巴那姆湖带路人的队伍，说「出发」过湖装水', where: at(300, 394, 340, '巴那姆湖带路人'), tip: '带路人一次只带一人，面向带路人点「组队」，说「出发」，到站后找 (407,298) 老人处说「很多 / 一半 / 一点点」装水；多洛加在深红洞窟 1、4、5、8 楼（喝完会换地方）；喝过的壶交 9 楼火的使者 30016(29,36) 随机换装备' } };
+        return { kind: 'doing', step: { text: '点击巴那姆湖带路人确认组队，说「出发」过湖装水', where: at(300, 394, 340, '巴那姆湖带路人'), tip: '带路人一次只带一人，点带路人确认组队，说「出发」，到站后找 (407,298) 老人处说「很多 / 一半 / 一点点」装水；多洛加在深红洞窟 1、4、5、8 楼（喝完会换地方）；喝过的壶交 9 楼火的使者 30016(29,36) 随机换装备' } };
       }
       if (inBanamCave) {
         return { kind: 'todo', step: { text: '先上楼出洞（不要下楼），从吉鲁岛 (388,337) 进看守者房间买水壶', where: at(300, 388, 337, '巴那姆湖看守者房间入口'), tip: potHint } };
@@ -483,7 +484,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
       if (c.floor === 5511) return { kind: 'doing', step: { text: '见龙王' + warning, where: at(5511, 17, 12, '龙王'), tip: '带着不可思议的贝壳' } };
       if (c.floor === 5510) return { kind: 'doing', step: { text: '打赢龙王的守卫' + warning, where: at(5510, 53, 17, '龙王的守卫'), tip: '硬仗：120 级红暴、成长 6，加 9 只随从。带不可思议的贝壳' } };
       if (c.floor >= 5501 && c.floor <= 5509) return { kind: 'doing', step: { text: '上波拉山顶找黑乌力去龙穴' + warning, where: at(5509, 37, 35, '黑乌力'), tip: '水坝南方洞窟 (43,5) 的萨姆吉尔可直接领五块勾玉，无需准备补品' } };
-      return { kind: 'doing', step: { text: '进水坝南方洞窟往山顶走', where: at(500, 599, 469, '水坝南方洞窟入口'), tip: '洞内普通怪 114~125 级' } };
+      return { kind: 'doing', step: { text: '进水坝南方洞窟往山顶走', where: at(500, 599, 469, '水坝南方洞窟入口'), tip: '南方洞窟至水坝底层的雷龙为 95～105 级。' } };
     },
   },
   // poru/samugiru 只在 NOWEV=63 时给勾玉。poru/girl 在 ENDEV=63 后按五种编号兑换。

@@ -11,7 +11,7 @@ function panel(self, mates, now, end) {
   const flags = ns => ns.reduce((a,n) => { a[n>>5] |= 1 << (n&31); return a; }, []);
   return Object.assign(Object.create(QuestPanel.prototype), {
     status: { player: { level: 100 }, pets: [], items: self },
-    history: new QuestHistory(), areaOpen: new Map(), now: flags(now), end: flags(end), got: true,
+    rate: () => null, history: new QuestHistory(), areaOpen: new Map(), now: flags(now), end: flags(end), got: true,
     partyItems: () => mates.flat(), companionHolding: () => '', companionInfo: () => null,
     currentFloor: () => 31907, currentPos: () => ({x:30,y:25}), seen: () => false,
   });
@@ -161,7 +161,7 @@ test('五兄弟：结晶不等于接了31号，先接挑战，再找传送员，
   assert.equal(state().kind, 'done');
 });
 
-test('签到仅保留单个前往，签完隐藏、跨天恢复，手册保留旧奖励', t => {
+test('看板不放签到入口，手册保留签到、跨天恢复与旧奖励', t => {
   const p = panel([], [], [], []);
   p.box = {hidden:true};
   p.updateTracker = () => {};
@@ -187,19 +187,17 @@ test('签到仅保留单个前往，签完隐藏、跨天恢复，手册保留�
     assert.equal(p.tracked, null);
     const list = node();
     p.renderBody(list);
-    const cards = list.children.filter(n => n.className === 'qcard qcheckin');
-    assert.equal(cards.length,mask ? 0 : 1);
-    const index = list.children.findIndex(n => n.textContent?.startsWith('可重复（'));
-    repeat ??= list.children[index].textContent;
-    assert.equal(list.children[index].textContent,repeat);
-    assert.ok(list.children[mask ? 0 : 1].className !== 'qcard qcheckin');
-    const manual = p.checkinCard(true);
+    assert.ok(!list.children.some(n => n.className === 'qcard qcheckin'));
+    const count = list.children.find(n => n.children[0]?.textContent === '可重复').children.length;
+    repeat ??= count;
+    assert.equal(count, repeat);
+    assert.equal(list.children[0].textContent, '主线');
+    const manual = p.checkinCard();
     assert.ok(manual.children.some(n => n.textContent?.includes('当前积分 120')));
     assert.ok(manual.children.some(n => n.textContent?.includes('星光2件、月光3件、白虎4件')));
+    const row = manual.children[0];
+    assert.equal(row.children.length, mask ? 1 : 2);
     if (mask) continue;
-    assert.equal(list.children[0],cards[0]);
-    assert.equal(cards[0].children.length,1);
-    const row = cards[0].children[0];
     assert.deepEqual(row.children.map(n=>n.textContent), ['每日签到','前往']);
     assert.equal(row.children[0].children[0].textContent, '萨姆吉尔村（110,28）');
     target = null;
@@ -325,7 +323,7 @@ test('沿途均级决定指引和警色，Boss 等级随职业分支单列', () 
     assert.deepEqual(labels('tjob',145), ['沿途平均 80 级','Boss 最高 80 级']);
     assert.deepEqual(labels('tjob',146), ['沿途平均 80 级','Boss 最高 100 级']);
     assert.deepEqual(labels('tjob',147), ['沿途平均 80 级']);
-    assert.deepEqual(labels('tearth',145), ['沿途平均 75 级','Boss 最高 82 级']);
+    assert.deepEqual(labels('tearth',145), ['沿途平均 59 级','Boss 最高 73 级']);
     assert.deepEqual(labels('lr191',145), ['参考 140 级','Boss 最高 300 级']);
     const p = panel([],[],[146],[4]);
     assert.equal(p.debugStates().find(r => r.id === 'tjob').lv,80);
@@ -727,29 +725,31 @@ test('精灵王共用导航，领过两代后无须携带，缺守护兽时分�
   assert.equal(p.debugStates().find(r => r.id === 'tpet').kind, 'locked');
 });
 
-test('可以接按接取地点汇总，室内归村，公会与战场不混进野外', t => {
+test('可接支线按等级平铺，跨村不分组，任务行不重复状态', t => {
   const p = panel([], [], [], []);
-  const node = () => ({ children: [], classList: { add() {} }, append(...items) { this.children.push(...items); } });
+  const node = () => ({ children: [], classList: { add() {} }, setAttribute() {}, append(...items) { this.children.push(...items); } });
   const previous = globalThis.document;
   globalThis.document = {createElement: node};
   t.after(() => { globalThis.document = previous; });
   p.updateTracker = () => {};
   p.currentFloor = () => 1001;
   p.floorName = f => ({100:'萨伊那斯', 1000:'萨姆吉尔村', 1001:'萨姆吉尔的武器店', 8200:'英雄战场', 8216:'白狼勇士公会'})[f];
-  p.current = () => ({qid:'test100', title:'测试'});
+  p.routeTarget = () => ({qid:'test100', title:'测试'});
   p.rows = () => [100,8200,8216,1001,1000].map(f => ({
-    q: {id:'test'+f, level:f}, s:{kind:'todo', step:{where:{floor:f}}}
+    q: {id:'test'+f, title:'任务'+f, level:f}, s:{kind:'todo', step:{where:{floor:f}}}
   }));
-  p.stepCard = r => r.q.id;
+  p.stepCard = r => r?.q.id ?? node();
   p.checkinCard = node;
   const list = node();
   p.renderBody(list);
-  const groups = list.children.filter(n => n.className?.startsWith('qarea'));
-  assert.equal(list.children.filter(n => n.className === 'qisland').length, 1);
-  assert.deepEqual(groups.map(g => g.children[0].textContent), ['萨姆吉尔村','野外','英雄战场','白狼勇士公会']);
-  assert.deepEqual(groups[0].children.slice(1), ['test1000','test1001']);
-  assert.equal(groups[0].children[0].children.at(-1).textContent, '2');
-  assert.deepEqual(groups.map(g => g.open), [true,false,false,false]);
+  const groups = list.children.filter(n => n.className === 'qarea');
+  assert.equal(groups.length, 1);
+  const [summary, ...entries] = groups[0].children;
+  assert.equal(summary.textContent, '可接');
+  assert.equal(summary.children[0].textContent, '5');
+  assert.deepEqual(entries.map(b => b.value), ['test100','test1000','test1001','test8200','test8216']);
+  assert.ok(entries.every(b => !b.children[1].textContent));
+  assert.equal(groups[0].open, true);
 });
 
 test('猜谜塔查克等三十关直接对话只取一张通用券，优先主角已有的券', () => {
@@ -974,20 +974,56 @@ test('跟随主线可先追踪火洞，前往后保持，完成后恢复推荐',
   const previous = globalThis.document;
   globalThis.document = {createElement: node};
   t.after(() => { globalThis.document = previous; });
-  Object.assign(p, {box:{hidden:true}, list:node(), daily:true, updateTracker(){}, floorName:String, tipOpen:new Set(), rate:()=>null, stepCard:node, trackedFor:'', trackedId:'perfect'});
+  Object.assign(p, {box:{hidden:true}, list:node(), daily:true, updateTracker(){}, floorName:String, tipOpen:new Set(), rate:()=>null, trackedFor:'', trackedId:'perfect'});
   p.status.player.level = 69;
-  const list = node();
-  p.renderBody(list);
-  const fire = list.children.find(n => n.children?.[1]?.textContent?.includes('火') && n.children.at(-1).onclick);
-  fire.children.at(-1).onclick();
+  p.detail = node();
+  p.render = () => {
+    p.list = node(); p.detail = node();
+    p.renderBody(p.list, p.detail);
+  };
+  const spirits = () => p.list.children.find(g => g.children?.[0]?.textContent === '四大精灵').children;
+  const find = (n, text) => n.textContent === text ? n : n.children?.map(child => find(child, text)).find(Boolean);
+  p.render();
+  assert.equal(spirits()[0].children[0].textContent, '0/4');
+  spirits()[4].onclick();
+  assert.equal(find(p.detail, '追踪'), undefined);
+  assert.match(p.detail.children[1].children.at(-1).textContent, /65|任意一个/);
+  spirits()[3].onclick();
+  assert.match(p.detail.children[1].children.at(-1).textContent, /70/);
+  spirits()[2].onclick();
+  assert.equal(p.debugTracked().qid, 'e2');
+  find(p.detail, '追踪').onclick();
   assert.equal(p.debugTracked().qid, 'tfire');
-  const row = node();
   let target;
   p.onGuide = (...args) => { target = args; };
-  p.appendGuide(row, p.debugTracked().step, false, 'tfire');
-  row.children[0].onclick();
+  find(p.detail, '前往').onclick();
   assert.equal(target[4], 'tfire');
   assert.equal(p.tracked, 'tfire');
   p.end[1] = 1 << 8;
   assert.equal(p.debugTracked().qid, 'e2');
+  p.render();
+  assert.equal(spirits()[0].children[0].textContent, '1/4');
+
+});
+
+test('任务看板共用物品图号，缺件和复杂条件保留原意', async t => {
+  const { preparation } = await import('../src/ui/quest_prep.ts');
+  const p = panel(bag(item('拉鲁的项链')), [], [39], [4]);
+  const node = () => ({ children: [], append(...items) { this.children.push(...items); } });
+  const previous = globalThis.document;
+  globalThis.document = { createElement: node };
+  t.after(() => { globalThis.document = previous; });
+  const display = (id, prep) => {
+    const card = node();
+    p.appendGoods(card, {q:{id}, s:{kind:'doing'}, prep});
+    const flatten = n => [n, ...n.children.flatMap(flatten)];
+    return flatten(card);
+  };
+  const earth = display('tearth', preparation('tearth', p.ctx()));
+  assert.deepEqual(earth.filter(n => n.src).map(n => n.src.split('?')[0]),
+    [22039,24222,22026].map(id => '/api/gra/' + id + '.png'));
+  assert.deepEqual(earth.filter(n => ['held','missing'].includes(n.className)).map(n => n.textContent), ['1/1','0/1']);
+  const optional = '女神之泪 0/1（可选）';
+  assert.ok(display('lj165', optional).some(n => n.textContent === optional));
+  assert.equal(display('m53', '').filter(n => n.src).length, 5);
 });

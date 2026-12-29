@@ -1,0 +1,10 @@
+#dialog .shrine-panel { text-align: center; line-height: 1.5; color: #ffe5af; }
+#dialog .shrine-panel :is(.shrine-tabs, .shrine-status, .shrine-actions, .shrine-footer) {
+  display: flex; align-items: center; justify-content: center; gap: .5em; margin: .6em 0;
+}
+#dialog .shrine-panel button { flex: 1; min-height: 2.4em; }
+#dialog .shrine-panel button[aria-pressed=true] {
+  color: #442606; text-shadow: none; background: #ffda89; border-color: #fff1b6;
+}
+#dialog .shrine-status { flex-wrap: wrap; }
+#dialog .shrine-rewards { white-space: pre-line; font-size: .94em; padding: .5em; background: #251604b0; }

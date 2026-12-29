@@ -1,0 +1,92 @@
+--- a/server/gmsv/char/char_item.c
++++ b/server/gmsv/char/char_item.c
+@@ -1217,7 +1217,7 @@
+   return FALSE;
+ }
+ 
+-void CHAR_DropItem(int char_index, int itemchar_index) {
++static void dropBagItem(int char_index, int itemchar_index, BOOL whole) {
+   int item_index, fl, x, y, ret, objindex, beDropOne = 1;
+ 
+   if (!CHAR_CHECKINDEX(char_index))
+@@ -1283,7 +1283,7 @@
+   }
+ 
+ #ifdef _ITEM_PILENUMS
+-  if (ITEM_getInt(item_index, ITEM_CANBEPILE) == 1 &&
++  if (!whole && ITEM_getInt(item_index, ITEM_CANBEPILE) == 1 &&
+       ITEM_getInt(item_index, ITEM_USEPILENUMS) > 1) {
+     int ret;
+     int nums = ITEM_getInt(item_index, ITEM_USEPILENUMS);
+@@ -1326,6 +1326,61 @@
+     CHAR_sendWatchEvent(objindex, CHAR_ACTSTAND, NULL, 0, TRUE);
+   }
+   CHAR_SendDropItem_Stats(char_index, item_index, itemchar_index, beDropOne);
++}
++void CHAR_DropItem(int ch, int slot) {
++  dropBagItem(ch, slot, FALSE);
++}
++
++/* One request acts on one unchanged stack. Zero means drop the full stack. */
++void CHAR_bagStack(int ch, const char *args) {
++  int slot, id, before, count;
++  char extra;
++  if (sscanf(args, "%3d %6d %6d %6d%c", &slot, &id, &before, &count, &extra) != 4 ||
++      slot < CHAR_STARTITEMARRAY || slot >= CheckCharMaxItem(ch) ||
++      before <= 1 || count < 0 || count >= before ||
++      CHAR_getWorkInt(ch, CHAR_WORKTRADEMODE) != CHAR_TRADE_FREE ||
++      CHAR_getWorkInt(ch, CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_NONE) return;
++#ifdef _STREET_VENDOR
++  if (CHAR_getWorkInt(ch, CHAR_WORKSTREETVENDOR) != -1) return;
++#endif
++#ifdef _ITEM_PET_LOCKED
++  if (CHAR_getInt(ch, CHAR_LOCKED)) return;
++#endif
++  int from = CHAR_getItemIndex(ch, slot);
++  if (!ITEM_CHECKINDEX(from) || ITEM_getInt(from, ITEM_ID) != id ||
++      ITEM_getInt(from, ITEM_USEPILENUMS) != before || !ITEM_getInt(from, ITEM_CANBEPILE)) return;
++  if (!count) {
++    if (id == CASINOTOKENID || ITEM_getChar(from, ITEM_NAME)[0] == '*' ||
++        ITEM_getInt(from, ITEM_VANISHATDROP) || ITEM_getChar(from, ITEM_DROPFUNC)[0] ||
++        ITEM_getChar(from, ITEM_FORUSERCDKEY)[0]) {
++      CHAR_talkToCli(ch, -1, "特殊道具不能整格丢弃。", CHAR_COLORYELLOW);
++      return;
++    }
++    dropBagItem(ch, slot, TRUE);
++    return;
++  }
++  int to = CHAR_findEmptyItemBox(ch);
++  if (to < CHAR_STARTITEMARRAY) {
++    CHAR_talkToCli(ch, -1, "拆分需要一个空格。", CHAR_COLORYELLOW);
++    return;
++  }
++  int other = ITEM_makeItemAndRegist(id);
++  if (!ITEM_CHECKINDEX(other)) return;
++  ITEM_Item *src = ITEM_getItemPointer(from), *dst = ITEM_getItemPointer(other);
++  /* Keep the allocated item's runtime pointers. Copy the saved quality and bindings. */
++  memcpy(dst->data, src->data, sizeof(dst->data));
++  memcpy(dst->string, src->string, sizeof(dst->string));
++#ifdef _UNIQUE_P_I
++  ITEM_setChar(other, ITEM_UNIQUECODE, "");
++  ITEM_setItemUniCode(other);
++#endif
++  ITEM_setInt(other, ITEM_USEPILENUMS, count);
++  ITEM_setWorkInt(other, ITEM_WORKCHARAINDEX, ch);
++  ITEM_setWorkInt(other, ITEM_WORKOBJINDEX, -1);
++  CHAR_setItemIndex(ch, to, other);
++  ITEM_setInt(from, ITEM_USEPILENUMS, before - count);
++  CHAR_sendItemDataOne(ch, slot);
++  CHAR_sendItemDataOne(ch, to);
+ }
+ #else
+ void CHAR_DropItem(int char_index, int itemchar_index) {
+--- a/server/gmsv/char/char_talk.c
++++ b/server/gmsv/char/char_talk.c
+@@ -1286,2 +1286,7 @@
+   if (!strncmp(messageeraseescape, "@market ", 8)) { marketRequest(index, messageeraseescape+8); return; }
++  if (!strncmp(messageeraseescape, "@bagstack ", 10)) {
++    extern void CHAR_bagStack(int, const char *);
++    CHAR_bagStack(index, messageeraseescape + 10);
++    return;
++  }
+   if (strcmp(messageeraseescape, "@bagpile") == 0) {

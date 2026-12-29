@@ -42,6 +42,7 @@ test('动物园和里拉拉按背包显示名、白萝卜品质及咬痕同步�
       memo: () => memo ? [memo] : [], compHas: () => '' }).step;
     const bag = ['可以挖萝卜的铲子','普通的红萝卜'];
     check(next(bag),7000,176,73);
+    assert.match(next(bag).tip,/红萝卜4.*1～3号也能交.*红白各一根/);
     for (const white of ['普通白萝卜','伯特需要的白萝卜']) {
       check(next([bag[0]],white),7000,176,71);
       for (const red of ['普通的红萝卜','大的红萝卜','有光泽的红萝卜','柯奥产的红萝卜'])

@@ -60,3 +60,17 @@ test('来吉卡十连按已发奖励结算，部分完成时不多报', () => {
   }
   assert.equal(drawResult('奖励\n已抽1次，扣10张来吉卡，剩余0张。'),undefined);
 });
+
+test('神社两池余额和保底分列，六转沿用补缺提示，未知菜单回退原对话', async () => {
+  const {shrineMenu} = await import('../src/ui/shrine_menu.ts');
+  const choices = ['抽一次（20积分）','十连抽（200积分）','使用来吉卡（1张）'];
+  const first = ['神社 · 180积分　保底剩余（优/稀/极）','积分 10/30/280　通用卡 10/32/230','两池极品各0.5%，转生保留次数',...choices];
+  const menu = shrineMenu([...first,'兑换背包里的长毛象签','来吉卡十连（10张） · 可用10张']);
+  assert.deepEqual(menu.pools,[['10','30','280'],['10','32','230']]);
+  assert.deepEqual([menu.points,menu.cards,menu.ticket],[180,10,true]);
+  const six = shrineMenu(['神社交换所 · 积分 0','普通抽奖：宠物40%  装备35%  道具25%','还有缺件时，最多再抽3次必得新宠或新装备',...choices,'来吉卡十连（10张） · 可用0张']);
+  assert.deepEqual([six.points,six.cards,six.pools],[0,0,undefined]);
+  assert.match(six.note,/再抽3次/);
+  assert.equal(shrineMenu([...first,'新增选项']),undefined);
+  assert.equal(drawResult('奖励\n已抽1次，扣0积分，剩余0积分。'),undefined);
+});

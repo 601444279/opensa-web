@@ -105,12 +105,24 @@ try {
   await wait(300);
   assert.equal(b.status.pets[0].freeName,'SortA');
   assert.equal(a.status.pets[4].freeName,'SortB');
+  // 主角和伙伴都能对队内交接的宠物重新命名。
+  assert.equal(b.status.pets[0].changeName,1);
+  assert.equal(a.status.pets[4].changeName,1);
+  a.renamePet(4,'Leader');
+  b.renamePet(0,'Partner');
+  await wait(500);
+  assert.equal(a.status.pets[4].freeName,'Leader');
+  assert.equal(b.status.pets[0].freeName,'Partner');
   assert.equal(await sort(dest,0,pet,-1,2,-1),'ok sort');
   assert.equal(await sort(-1,2,pet,-1,4,272),'ok sort');
   await close();
   const saved = await open(id);
-  assert.equal(saved.status.pets[2].freeName,'SortB');
-  assert.equal(saved.status.pets[4].freeName,'SortA');
+  assert.equal(saved.status.pets[2].freeName,'Leader');
+  // 原命名伙伴尚未入队，不允许越权覆盖。
+  assert.equal(saved.status.pets[4].changeName,0);
+  saved.renamePet(4,'ShouldNotChange');
+  await wait(400);
+  assert.equal(saved.status.pets[4].freeName,'Partner');
   // 重登后验证伙伴下骑和出战宠收回再丢弃的顺序。
   const partner = await open(id+'c1');
   assert.equal(partner.status.player.ridePetNo,1);
@@ -129,6 +141,6 @@ try {
   await wait(500);
   assert.equal(saved.status.pets[2],null);
   assert.equal(saved.status.battlePet,-1);
-  assert.equal(saved.status.pets[4].freeName,'SortA');
+  assert.equal(saved.status.pets[4].freeName,'Partner');
   console.log('pet sorting and drop OK');
 } finally { await close(); }

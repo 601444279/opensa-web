@@ -1,0 +1,122 @@
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -2845,6 +2845,29 @@
+ 
+ static char CHAR_statusSendBuffer[STRINGBUFSIZ];
+ 
++#include "quest_pet.h"
++
++// Only the current holder and a verified companion sharing the same leader
++// can continue one another's names. Never trust party membership alone.
++static BOOL petNameAllowed(int holder, int pet) {
++  const char *owner = CHAR_getChar(holder, CHAR_CDKEY);
++  const char *author = CHAR_getChar(pet, CHAR_CDKEY);
++  if (!owner || !*owner || !author || CHAR_getInt(pet, CHAR_PETFAMILY) == 1) return FALSE;
++  if (!*author || !strcmp(owner, author)) return TRUE;
++  if (CHAR_getWorkInt(pet, CHAR_WORKPLAYERINDEX) != holder) return FALSE;
++  int leader = CHAR_getWorkInt(holder, CHAR_WORKPARTYINDEX1);
++  if (!CHAR_CHECKINDEX(leader) || CHAR_getWorkInt(leader, CHAR_WORKPARTYMODE) != CHAR_PARTY_LEADER)
++    return FALSE;
++  BOOL knownHolder = FALSE, knownAuthor = FALSE;
++  for (int pos = 0; pos < QUEST_SLOTS; pos += CHAR_MAXPETHAVE) {
++    int member = questOwner(leader, pos);
++    if (member < 0) continue;
++    if (member == holder) knownHolder = TRUE;
++    if (!strcmp(CHAR_getChar(member, CHAR_CDKEY), author)) knownAuthor = TRUE;
++  }
++  return knownHolder && knownAuthor;
++}
++
+ char *CHAR_makeStatusString(int index, char *category) {
+   char c = tolower(category[0]);
+   int strlength = 0;
+@@ -3166,27 +3189,12 @@
+       return CHAR_statusSendBuffer;
+     } else {
+       int attr[4];
+-      BOOL changenameflg = FALSE;
+-      char *mycdkey;
+-      char *cdkey = NULL;
++      BOOL changenameflg = petNameAllowed(index, pindex);
+       for (i = 0; i < 4; i++) {
+         attr[i] = CHAR_getWorkInt(pindex, CHAR_WORKFIXEARTHAT + i);
+         if (attr[i] < 0)
+           attr[i] = 0;
+       }
+-      mycdkey = CHAR_getChar(index, CHAR_CDKEY);
+-      {
+-        cdkey = CHAR_getChar(pindex, CHAR_CDKEY);
+-        if (cdkey == "\0") {
+-          print("can't get CDKEY\n");
+-        } else {
+-
+-          if (strlen(cdkey) == 0 || strcmp(cdkey, mycdkey) == 0) {
+-            changenameflg = TRUE;
+-          }
+-        }
+-      }
+-
+       snprintf(
+           CHAR_statusSendBuffer, sizeof(CHAR_statusSendBuffer),
+ // Syu ADD 改变交易时宠物转生颜色
+@@ -6342,10 +6350,7 @@
+ 
+ void CHAR_inputUserPetName(int index, int havepetindex, char *name) {
+   int petindex;
+-  // char  category[3];
+-  char *mycdkey = NULL, *cdkey = NULL;
+-  BOOL changenameflg = FALSE;
+-
++  if (!CHAR_CHECKPETINDEX(havepetindex)) return;
+   if (!CHAR_CHECKINDEX(index))
+     return;
+ 
+@@ -6358,16 +6363,7 @@
+     return;
+   }
+ 
+-  mycdkey = CHAR_getChar(index, CHAR_CDKEY);
+-  cdkey = CHAR_getChar(petindex, CHAR_CDKEY);
+-  if (cdkey == "\0") {
+-    print("can't get CDKEY\n");
+-  } else {
+-    if (strlen(cdkey) == 0 || strcmp(cdkey, mycdkey) == 0) {
+-      changenameflg = TRUE;
+-    }
+-  }
+-  if (!changenameflg) {
++  if (!petNameAllowed(index, petindex)) {
+     CHAR_talkToCli(index, -1, "无法为宠物命名。", CHAR_COLORYELLOW);
+     return;
+   }
+@@ -6378,7 +6374,7 @@
+       strcmp(CHAR_getChar(petindex, CHAR_NAME), name) == 0) {
+     CHAR_setChar(petindex, CHAR_CDKEY, "");
+   } else {
+-    CHAR_setChar(petindex, CHAR_CDKEY, mycdkey);
++    CHAR_setChar(petindex, CHAR_CDKEY, CHAR_getChar(index, CHAR_CDKEY));
+   }
+   CHAR_send_K_StatusString(index, havepetindex, CHAR_K_STRING_USERPETNAME);
+ }
+@@ -7951,20 +7947,7 @@
+           found = TRUE;
+         }
+         if (indextable & CHAR_K_STRING_CHANGENAMEFLG) {
+-          BOOL changenameflg = FALSE;
+-          char *mycdkey, *cdkey = NULL;
+-          mycdkey = CHAR_getChar(char_index, CHAR_CDKEY);
+-          {
+-            cdkey = CHAR_getChar(pindex, CHAR_CDKEY);
+-            if (cdkey == "\0") {
+-              print("can't get CDKEY\n");
+-            } else {
+-              if (strlen(cdkey) == 0 || strcmp(cdkey, mycdkey) == 0) {
+-                changenameflg = TRUE;
+-              }
+-            }
+-          }
+-          snprintf(tmp, sizeof(tmp), "%d|", changenameflg);
++          snprintf(tmp, sizeof(tmp), "%d|", petNameAllowed(char_index, pindex));
+           found = TRUE;
+         }
+       }

@@ -84,6 +84,7 @@ function createDom() {
       node.parentNode = null;
       node.parentElement = null;
     }
+    replaceWith(node) { const p = this.parentNode; if (p) { p.removeChild(this); p.append(node); } }
     replaceChildren(...nodes) {
       for (const c of [...this.childNodes]) this.removeChild(c);
       this.append(...nodes);
@@ -536,4 +537,55 @@ test('集市保留装备数值后面的精灵及等级，帽子妹仅叠色的�
     for (let n=-1; n<=17; n++) assert.equal(mixedHatFrame(base+n),
       base>=60707 && base<=63763 && ((n>=0 && n<=2) || (n>=11 && n<=16)));
   }
+});
+
+test('头像接收背包物品，切人、失效格和离队不触发', () => {
+  const st = makeStatus(), ui = new Panels(document.body, st);
+  const mate = {id:'a', name:'阿石', inParty:true, level:10};
+  ui.members = () => [{id:'self', inParty:true, level:10}, mate];
+  ui.toggleItems();
+  ui.renderMembers();
+  const b = ui.memberBar.children[1];
+  const sent = [];
+  ui.onGiveItem = (...args) => sent.push(args);
+  const item = st.items[9] = makeItem({slot:9});
+  const drop = () => b.ondrop({preventDefault(){}});
+  ui.draggingItem = {owner:st, slot:9, item};
+  mate.inParty = false;
+  drop();
+  mate.inParty = true;
+  st.items[9] = makeItem({slot:9});
+  drop();
+  st.items[9] = item;
+  ui.viewing = 'a';
+  drop();
+  assert.equal(sent.length,0);
+  ui.viewing = 'self';
+  drop(); drop();
+  assert.deepEqual(sent,[[9,'a']]);
+});
+
+test('长按等待点数回包，松开或换人立即停止', () => {
+  const { win, listeners } = createDom();
+  const ui = Object.create(Panels.prototype), sent = [];
+  ui.viewing = 'self';
+  ui.status = {skillUpPoints:3};
+  ui.charBox = { hidden:false, querySelector:()=>true };
+  ui.onSkillUp = stat => sent.push(stat);
+  let press, tick;
+  win.setTimeout = fn => { tick = fn; return 0; };
+  const b = { dataset:{}, style:{}, getBoundingClientRect:()=>({}), addEventListener:(_,fn)=>{press=fn;} };
+  ui.repeatStat(b,1);
+  press({button:0,isPrimary:true});
+  tick(); tick();
+  assert.deepEqual(sent,[1]);
+  ui.status.skillUpPoints--;
+  tick();
+  assert.deepEqual(sent,[1,1]);
+  ui.viewing='a';
+  tick();
+  assert.equal(listeners.get('pointerup').length,0);
+  press({button:0,isPrimary:true});
+  listeners.get('pointerup')[0]();
+  assert.equal(listeners.get('pointermove').length,0);
 });

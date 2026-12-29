@@ -18,6 +18,8 @@ const MAP_TONE: Record<number, number> = {
 // 音效：用途 -> [文件名, 音量]（编号见 sndcnf.h）
 const SE: Record<string, [string, number]> = {
   click: ['sas_17', 85],     // 217 按钮（原版用得最多的一声）
+  shrine_tick: ['shrine_tick', 97],
+  shrine_stop: ['shrine_stop', 112],
   shrine_unlock: ['shrine_unlock', 113],
   shrine_box: ['shrine_box', 100],
   shrine_jackpot: ['shrine_jackpot', 106],

@@ -10,8 +10,9 @@ if errorlevel 1 goto desktop
 docker ps -q --filter "name=^/opensa-web-80$" --filter "label=opensa.version=8.0.3" | findstr . >nul
 if errorlevel 1 goto prepare
 powershell.exe -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $local=(Get-FileHash -LiteralPath 'Update842\app\game\asset_server.py' -Algorithm SHA256).Hash; $active=docker exec opensa-web-80 sha256sum /play/game/asset_server.py; if($LASTEXITCODE -ne 0 -or !$active){exit 2}; if(($active -split '\s+')[0] -ne $local){exit 3}; exit 0"
+if not errorlevel 1 powershell.exe -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $local=(Get-FileHash -LiteralPath 'Update842\app\game\index.html' -Algorithm SHA256).Hash; $active=docker exec opensa-web-80 sha256sum /play/game/index.html; if($LASTEXITCODE -ne 0 -or !$active){exit 2}; if(($active -split '\s+')[0] -ne $local){exit 3}; exit 0"
 if not errorlevel 1 goto ready
-echo 当前素材服务与补丁不一致或无法核对。请先让角色安全下线。
+echo 当前服务与补丁不一致或无法核对。请先让角色安全下线。
 choice /C YN /M "是否保存进度并重启服务以应用当前补丁"
 if not "%errorlevel%"=="1" exit /b 1
 call Stop-Windows.cmd

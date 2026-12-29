@@ -1,3 +1,4 @@
+import { renderShrine, shrineMenu } from './shrine_menu.ts';
 import { petLabel } from './pet_label.ts';
 // 服务端弹窗（NPC 对话、选项、输入框）的临时界面。只求能用，正式界面以后由设计岗位做。
 // 规则照原版客户端 system/login.cpp 的 serverWindowType0 / serverWindowType1：
@@ -23,6 +24,7 @@ interface PetCard {
 
 export class DialogUI {
   private box: HTMLDivElement;
+  private shrineCard = false;
   private current: ServerWindow | null = null;
   /** NPC 普通说话（CHAR_talkToCli）复用同一个石框时记下说话人和正文容器 */
   private talkSpeaker: string | null = null;
@@ -53,7 +55,7 @@ export class DialogUI {
   key(key: string) {
     if (this.box.inert) return;
     const box = this.box;
-    const options = [...box.querySelectorAll<HTMLElement>('.option, .shrine-options button:enabled')];
+    const options = [...box.querySelectorAll<HTMLElement>('.option, .shrine-options button:enabled:not(.shrine-actions[hidden] button)')];
     const buttons = [...box.querySelectorAll<HTMLButtonElement>('.buttons button:not(:disabled)')];
     const choices = [...options, ...buttons];
     const at = choices.findIndex(el => el === document.activeElement);
@@ -101,34 +103,17 @@ export class DialogUI {
       else start = 1;
     }
     if (w.seqno === 261 || w.seqno === 269) this.destination = -1;
-    const cards = w.seqno === 28750 && start === 3
-      ? lines.at(-1)?.match(/来吉卡十连.*可用(\d+)张/)?.[1] : undefined;
+    const shrine = w.seqno === 28750 && start === 3 ? shrineMenu(lines) : undefined;
     const petPool = this.showPetPool(w, lines, start);
-    if (!petPool && (w.text || w.type !== WIN.PETSELECT)) lines.forEach((line, i) => {
-      if (cards !== undefined && i >= start) {
-        if (i === start) {
-          const grid = document.createElement('div');
-          grid.className = 'shrine-options';
-          const points = Number(lines[0].match(/积分 *(\d+)|(\d+)积分/)?.[0].replace(/\D/g, ''));
-          for (const [label, balance, unit, cost, one, ten] of [
-            ['积分', points, '分', 20, '1', '2'], ['来吉卡 ×' + cards, Number(cards), '张', 1, '3', '10'],
-          ] as const) {
-            const title = document.createElement('span');
-            title.textContent = label;
-            grid.append(title);
-            for (const [action, price, choice] of [['单抽', cost, one], ['十连', cost * 10, ten]] as const) {
-              const button = document.createElement('button');
-              button.type = 'button';
-              button.textContent = action + ' ' + price + unit;
-              button.disabled = balance < price;
-              button.onclick = () => { if (this.current === w) this.reply(0, choice); };
-              grid.append(button);
-            }
-          }
-          box.append(grid);
-        }
-        if (i !== start + 3 || i === lines.length - 1) return;
-      }
+    if (shrine) {
+      box.append(renderShrine(shrine, this.shrineCard, (choice, card) => {
+        if (this.current !== w) return;
+        this.shrineCard = card;
+        if (choice) this.reply(0, choice);
+        else this.reply(BTN.CANCEL, '0');
+      }));
+      box.scrollTop = 0;
+    } else if (!petPool && (w.text || w.type !== WIN.PETSELECT)) lines.forEach((line, i) => {
       const div = document.createElement('div');
       div.className = 'line';
       div.textContent = line || ' ';
@@ -190,7 +175,7 @@ export class DialogUI {
       b.onclick = () => this.reply(bit, input ? input.value : '0');
       bar.appendChild(b);
     }
-    box.appendChild(bar);
+    if (!shrine) box.appendChild(bar);
     box.hidden = false;
     this.onOpenChange(true);
   }
@@ -466,7 +451,7 @@ export class DialogUI {
           if (!draw) return refresh('0@0:' + obj);
           owner = this.poolRecipient = obj;
           updateOwner();
-          confirm.disabled = !grid.querySelector('.selected');
+          confirm.disabled = !grid.querySelector('.selected:not(.blocked)') || (!draw && !free);
         };
         updateOwner();
       }
@@ -547,6 +532,10 @@ export class DialogUI {
           const qty = document.createElement('small');
           qty.textContent = '×' + item.qty; cell.append(qty);
         }
+        cell.ondblclick = e => {
+          e.preventDefault();
+          if (this.current === w && !box.inert && grid.contains(cell) && cell.classList.contains('selected') && !item.blocked && (draw || free)) confirm.click();
+        };
         cell.onclick = () => {
           grid.querySelector('.selected')?.classList.remove('selected');
           cell.classList.add('selected');
