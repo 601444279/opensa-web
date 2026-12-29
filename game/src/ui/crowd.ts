@@ -312,7 +312,7 @@ function tick() {
       const [dx, dy] = slots[i];
       const x = plaza[0] + dx, y = plaza[1] + dy;
       // 进村时该格有人，等腾空再摆，不把摊位挪到玩家身边。
-      if (w.fakeFree(x, y)) newPerson({ x, y }, null, i);
+      if (w.fakeFree(x, y, true)) newPerson({ x, y }, null, i);
     }
     const center = { ...v, x: plaza[0], y: plaza[1] };
     const sellers = people.filter(p => p.stall != null).length;

@@ -1,3 +1,4 @@
+import { mixedHatFrame } from '../hat_frames.ts';
 import { phoenixEntrance } from './phoenix.ts';
 // 画面：按服务端给的位置画地图、角色和 NPC。图片全部按原版编号向素材服务要。
 import { blend, daylight, gameHour } from './daylight.ts';
@@ -139,7 +140,7 @@ function partCoversChar(p: MapPart, cx: number, cy: number, cgx: number, cgy: nu
 }
 // 画质：高清（素材服务优先给 data/hd_pack 里的重绘图）或原图（?orig=1 只要原版图）。记在浏览器里
 let hdMode = (() => { try { return localStorage.getItem(skey('sa.hd')) !== '0'; } catch { return true; } })();
-const gfxUrl = (bmp: number) => `/api/gfx/${bmp}.png${hdMode ? '' : '?orig=1'}`;
+const gfxUrl = (bmp: number) => `/api/gfx/${bmp}.png${hdMode && !mixedHatFrame(bmp) ? '' : '?orig=1'}`;
 
 const textures = new WorldTextures();
 const loadTexture = (bmp: number) => textures.load(gfxUrl(bmp));
@@ -257,6 +258,7 @@ class Actor {
   }
 
   private stall?: Sprite[];
+  get isStall() { return !!this.stall; }
   // 原版 character.cpp 的摆摊图层，编号取自界面图集，和人物动画图集不同。
   showStall(sign: string) {
     this.setAction(ACT.SIT);
@@ -778,6 +780,7 @@ export class World {
   onWalk: (x: number, y: number, dir: number) => void = () => {};
   /** 走到 NPC 旁边后，朝它"看"一下（服务端会回对话框或聊天说话） */
   onPickPet: (dir: number) => void = () => {};
+  onLakeGuide: (dir: number, adjacent: () => boolean) => void = () => {};
   onLook: (dir: number, npcName: string, x: number, y: number) => void = () => {};
   onInfo: (text: string) => void = () => {};
   /** 附近有“音乐格”（地图里看不见的 40~55 号地表或物件，原版靠它换地图音乐） */
@@ -1508,6 +1511,13 @@ export class World {
       if (!body && !label) continue;
       const npc = a.data.kind !== 1 && !isGroundObj(a.data.kind) ? 1 : 0;
       const key = body === 2 ? [3, a.root.zIndex] : label ? [2, a.root.zIndex] : [1, npc, -a.distTo(sx, sy)];
+      if (id.startsWith('crowd')) {
+        if (!label && body !== 2) continue;
+        if (!a.isStall && (!this.self || Math.max(Math.abs(a.gx - this.self.gx), Math.abs(a.gy - this.self.gy)) > 2)) continue;
+        const { cx, cy } = this.tileAt({ x: sx, y: sy });
+        if (this.isWarp(cx, cy)) continue;
+        key[0] -= 3; // NPC 和其他真实对象在路人前面
+      }
       let better = !best;
       for (let i = 0; !better && i < key.length; i++) {
         if (key[i] !== bestKey[i]) { better = key[i] > bestKey[i]; break; }
@@ -1519,6 +1529,9 @@ export class World {
 
   /** 走到对方旁边一格，然后朝它"看"。原版要求在 2 格以内、并且正对着（server CHAR_Look） */
   /** 返回 false = 走不到它旁边（点地时就改成走到点的那格） */
+  private isLakeGuide(a: Actor) {
+    return this.map?.floor === 300 && a.data.kind !== 1 && a.data.name === '巴那姆湖带路人';
+  }
   private talkTo(a: Actor): boolean {
     const me = this.self;
     if (!me || !this.map) return false;
@@ -1531,7 +1544,7 @@ export class World {
     const straight2 = a.data.kind !== 1 && !pickable && dist === 2 && (ddx === 0 || ddy === 0 || Math.abs(ddx) === Math.abs(ddy));
     let best: number[] | null = null;
     const find = this.pathsFrom(me.gx, me.gy);
-    for (const reach of a.data.kind === 1 || pickable ? [1] : [1, 2]) {
+    for (const reach of a.data.kind === 1 || pickable || this.isLakeGuide(a) ? [1] : [1, 2]) {
       if (reach === 2 && straight2) { this.path = []; this.finishTalk(); return true; }
       for (const [dx, dy] of DIRS) {
         const p = find(a.gx + dx * reach, a.gy + dy * reach);
@@ -1564,6 +1577,13 @@ export class World {
       this.onTurn(dir);
       const b = a.root.getBounds();
       this.onPlayerMenu(a.data.id, a.data.name, b.x + b.width, b.y);
+      return;
+    }
+    if (this.isLakeGuide(a)) {
+      // PR 只找正前方一格，确认时复查带路人没有离站。
+      const adjacent = () => this.self === me && this.actors.get(a.data.id) === a && !this.isFollower &&
+        !me.moving && !this.path.length && a.gx === me.gx + dx && a.gy === me.gy + dy;
+      if (adjacent()) this.onLakeGuide(dir, adjacent);
       return;
     }
     this.onLook(dir, a.data.name, a.gx, a.gy);
@@ -1970,9 +1990,15 @@ export class World {
     return { kind: /洞|窟|塔|楼|樓|层|層|地下|迷宫|遗迹|遺跡|神殿|基地|巢|牢|坑/.test(name) ? 'cave' : 'field', name };
   }
   /** 这格能不能站路人：能走、不是传送格、没人站着（真的人、NPC、别的路人、自己） */
-  fakeFree(x: number, y: number): boolean {
+  fakeFree(x: number, y: number, stall = false): boolean {
     if (!this.walkable(x, y) || this.isWarp(x, y)) return false;
-    for (const a of this.actors.values()) if (a.gx === x && a.gy === y) return false;
+    // 固定摊位仍用集市布局，普通路人生成、走动都给入口和 NPC 留出一圈。
+    if (!stall) for (const [dx, dy] of DIRS) if (this.isWarp(x + dx, y + dy)) return false;
+    for (const a of this.actors.values()) {
+      if (a.gx === x && a.gy === y) return false;
+      if (!stall && Math.abs(a.gx - x) <= 1 && Math.abs(a.gy - y) <= 1 &&
+          a.root.visible && a.data.kind !== 1 && a.data.kind !== 3 && !isGroundObj(a.data.kind)) return false;
+    }
     return true;
   }
   fakeAdd(id: string, o: { x: number; y: number; dir: number; gfx: number; name: string; sign?: string }): boolean {

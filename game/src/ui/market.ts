@@ -12,7 +12,7 @@ export function parseOffer(line: string) {
   const [fields, memo = ''] = line.split('^');
   const [id, price, gfx, level, ...name] = fields.split(' ');
   return { id: +id, price: +price, gfx: +gfx, level: +level, name: name.join(' ').trim(),
-    memo: memo.trim().split(/\s{3,}/)[0].replace(/前後/g, '左右') };
+    memo: memo.trim().replace(/\s{3,}/g, '　').replace(/前後/g, '左右') };
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = '') {

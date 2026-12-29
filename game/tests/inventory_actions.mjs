@@ -526,3 +526,14 @@ test('二刀流只给已学技能的白狼补副手，弓和已有盾牌不覆�
   bag[2]={type:1};user.prof.cls=2;assert.equal(slot(),2);
   user.prof.cls=1;user.proSkills=[];assert.equal(slot(),2);
 });
+
+test('集市保留装备数值后面的精灵及等级，帽子妹仅叠色的帧回退', async () => {
+  const { parseOffer } = await import('../src/ui/market.ts');
+  const { mixedHatFrame } = await import('../src/hat_frames.ts');
+  assert.equal(parseOffer('2 76 20032 0 威金尼尔Lv1斧头^攻 +7 防 -2 敏 -2           硬化的精灵 Lv1').memo,
+    '攻 +7 防 -2 敏 -2　硬化的精灵 Lv1');
+  for (const base of [59179,60707,62235,63763,65291]) {
+    for (let n=-1; n<=17; n++) assert.equal(mixedHatFrame(base+n),
+      base>=60707 && base<=63763 && ((n>=0 && n<=2) || (n>=11 && n<=16)));
+  }
+});

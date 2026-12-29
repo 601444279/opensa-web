@@ -25,16 +25,16 @@ jobs:
           $ErrorActionPreference = 'Stop'
           mkdir 'test directory'
           Copy-Item *.cmd 'test directory'
-          mkdir 'test directory/Update841'
-          mkdir 'test directory/Update841/linux'
-          New-Item -ItemType Directory -Force 'test directory/Update841/app/game'
-          Copy-Item game/asset_server.py 'test directory/Update841/app/game/'
-          Copy-Item tools/update/Install-Windows.cmd 'test directory/Update841/'
-          Copy-Item Start-Windows.cmd 'test directory/Update841/'
-          Copy-Item tools/windows/start.sh 'test directory/Update841/'
-          New-Item 'test directory/Update841/linux/gmsv' -ItemType File
+          mkdir 'test directory/Update842'
+          mkdir 'test directory/Update842/linux'
+          New-Item -ItemType Directory -Force 'test directory/Update842/app/game'
+          Copy-Item game/asset_server.py 'test directory/Update842/app/game/'
+          Copy-Item tools/update/Install-Windows.cmd 'test directory/Update842/'
+          Copy-Item Start-Windows.cmd 'test directory/Update842/'
+          Copy-Item tools/windows/start.sh 'test directory/Update842/'
+          New-Item 'test directory/Update842/linux/gmsv' -ItemType File
           $config = (Get-Item *.cf).Name
-          Copy-Item $config 'test directory/Update841/'
+          Copy-Item $config 'test directory/Update842/'
           cd 'test directory'
           mkdir Update815
           Set-Content "Update815/$config" @('SP_BATTLEGOLD=0','SP_EXPRATE=1700') -Encoding UTF8
@@ -65,11 +65,11 @@ jobs:
           Set-Content api/floors.json ('1' * 1200)
           Start-Process python -ArgumentList '-m http.server 5180 --bind 127.0.0.1'
           Start-Sleep 2
-          cmd /d /c 'Update841\Install-Windows.cmd <nul'
+          cmd /d /c 'Update842\Install-Windows.cmd <nul'
           if ($LASTEXITCODE) { throw "Start failed" }
-          $rates = Get-Content "Update841/$config" -Encoding UTF8
+          $rates = Get-Content "Update842/$config" -Encoding UTF8
           if ($rates -notcontains 'SP_BATTLEGOLD=1' -or $rates -notcontains 'SP_EXPRATE=1700') { throw 'Rates migration failed' }
-          $asset = 'Update841/app/game/asset_server.py'
+          $asset = 'Update842/app/game/asset_server.py'
           Set-Content active.txt (Get-FileHash $asset).Hash.ToLower() -NoNewline
           cmd /d /c 'Start-Windows.cmd <nul'
           if ($LASTEXITCODE) { throw 'Current service incorrectly rejected' }
@@ -79,7 +79,7 @@ jobs:
           cmd /d /c 'Stop-Windows.cmd <nul'
           if ($LASTEXITCODE) { throw "Stop failed" }
           Get-Content calls.txt
-          foreach ($line in @('load -i opensa-linux.tar.gz','run -d','--entrypoint bash opensa-local:8.0.3 /bundle/Update841/start.sh','stop -t 60 fab123')) {
+          foreach ($line in @('load -i opensa-linux.tar.gz','run -d','--entrypoint bash opensa-local:8.0.3 /bundle/Update842/start.sh','stop -t 60 fab123')) {
             if (!(Select-String -SimpleMatch $line calls.txt)) { throw $line }
           }
           if (Test-Path HD-Windows.cmd) { throw 'Old installer still active' }

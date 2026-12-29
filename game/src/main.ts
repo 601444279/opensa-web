@@ -62,6 +62,7 @@ import { CompanionManager } from './companion/manager.ts';
 import { CompanionUI } from './companion/panel.ts';
 import { PERSONALITIES } from './companion/types.ts';
 import { ask } from './ui/windows.ts';
+import { requestLakeGuide } from './ui/lake_guide.ts';
 import { noEnemy, noEnemyTip } from './ui/no_enemy.ts';
 import { VillageMarket } from './ui/market.ts';
 import { ShrineFX } from './ui/shrine.ts';
@@ -489,6 +490,13 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     session.look(d);
     setTimeout(() => { if (lastWindowAt < sentAt) session.talk('hi'); }, 700);
   };
+  world.onLakeGuide = (dir, adjacent) => {
+    void requestLakeGuide(companionMgrs, ask, () => active() && adjacent(),
+      () => !!partyUI?.inParty, request => {
+        if (request) session.turn(dir);
+        session.party(request);
+      }, text => chat.add(text));
+  };
   world.onLook = (d, name, x, y) => {
     const start = world.miniInfo();
     const need = start ? questUI?.supplies(start.floor, x, y) : undefined;
@@ -577,6 +585,8 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     sound.playNo(211);
     (id ? m?.session : session)?.skillUp(stat);
   };
+  panels.canControlPet = status => active() && act().status === status &&
+    (status === ownerSession.status || !!cmOf(panels!.viewing)?.state.inParty && !cmOf(panels!.viewing)?.state.inBattle);
   panels.onSelectPet = (no) => act().selectPet(no);
   panels.onPetState = (no, st) => act().petState(no, st);
   panels.onRenamePet = (no, name) => act().renamePet(no, name);

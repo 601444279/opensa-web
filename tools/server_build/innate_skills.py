@@ -13,7 +13,7 @@ BIRTH = {
     1060: (101501,612,0),
     **{i: (101572+i-1116,917,0) for i in range(1116,1120)},
     1178: (101867,641,638), 1179: (101868,641,638),
-    1253: (101999,702,0), 1254: (102000,918,0),
+    1254: (102000,918,0),
     1277: (101885,643,0), 1278: (101884,643,0),
 }
 
@@ -78,7 +78,7 @@ def apply(data):
             option = rows[source][1][3].decode('gbk')
         additions.append((no,source,name+'(代用)','代用：'+desc,option))
     for no,source,name,desc,option in additions:
-        c=rows[source][1].copy()
+        c=rows[918 if source == 703 and 703 not in rows else source][1].copy()
         c[0],c[1],c[3],c[5],c[6]=name.encode('gbk'),desc.encode('gbk'),option.encode('gbk'),b'',str(no).encode()
         if no in SUBSTITUTES:
             pets = SUBSTITUTES[no][-1]
@@ -118,7 +118,7 @@ def apply(data):
         path.write_bytes(b''.join(lines))
 
     for name in ('psks_1003_18_13', 'psks_10920_41_51', 'psks_20712_20_4'):
-        offered = TEACHABLE if name == 'psks_1003_18_13' else (210,541,702,918)
+        offered = TEACHABLE if name == 'psks_1003_18_13' else (210,541,918)
         path = data/'npc/genout'/name
         if not path.is_file():
             continue
@@ -127,7 +127,7 @@ def apply(data):
             if not line.startswith(b'pet_skill:'):
                 continue
             body = line.rstrip(b'\r\n')
-            skills = body[10:].split(b',')
+            skills = [v for v in body[10:].split(b',') if v.strip() != b'702']
             for number in offered:
                 skill = str(number).encode()
                 if skill not in skills:
@@ -135,3 +135,28 @@ def apply(data):
             lines[j] = b'pet_skill:' + b','.join(skills) + line[len(body):]
         if b''.join(lines) != path.read_bytes():
             path.write_bytes(b''.join(lines))
+
+
+REMOVED = {b'515', b'701', b'702', b'703', b'704', b'707', b'708', b'709', b'710'}
+
+
+def remove_obsolete(data):
+    # Keep the derived skill 918, and leave all other slots in place.
+    for filename in ('petskill2.txt', 'enemybase1.txt'):
+        path = data / filename
+        raw = path.read_bytes()
+        out = []
+        for line in raw.splitlines(keepends=True):
+            c = line.split(b',')
+            if len(c) > 6 and c[6].isdigit() and not line.lstrip().startswith(b'#'):
+                if filename == 'petskill2.txt':
+                    if c[6] in REMOVED:
+                        continue
+                elif len(c) >= 36 and REMOVED.intersection(c[25:32]):
+                    c[25:32] = [b'-1' if v in REMOVED else v for v in c[25:32]]
+                    if not any(v.isdigit() and int(v) > 0 for v in c[25:32]):
+                        c[25] = b'1'
+                    line = b','.join(c)
+            out.append(line)
+        if raw != b''.join(out):
+            path.write_bytes(b''.join(out))

@@ -104,3 +104,26 @@ html.skin body #pets .pg-strip {
   html.skin body .pet-layout #pets.sk-full { --u: min(1.6px, calc(100vw / 280)); }
   html.skin body .pet-layout #pets[data-page="status"] { margin-bottom: calc(110 * var(--u)); }
 }
+
+#pets .pet-state-button { position: absolute; z-index: 9; }
+html.skin body .pet-state-menu {
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: max(5px, calc(4 * var(--u)));
+  min-width: 0; padding: max(11px, calc(9 * var(--u)));
+}
+html.skin body .pet-state-menu:has(button:only-child) { grid-template-columns: 1fr; }
+html.skin body .pet-state-menu button { width: max(44px, calc(30 * var(--u))); aspect-ratio: 1; }
+html.skin body button.pet-medallion {
+  padding: 0; min-width: 0; min-height: 0; border: 0; border-radius: 50%; cursor: pointer;
+  background: radial-gradient(circle, #67452c 0%, #392417 57%, #25170d 59%, #bc8651 62%, #ffe09b 67%, #67432a 70%);
+  box-shadow: 0 1px 3px #170b05;
+}
+.pet-medallion::before {
+  content: ''; display: block; width: 100%; height: 100%;
+  background: url('./pet-states.svg') 0 0 / 400% 100% no-repeat;
+}
+.pet-medallion[data-state="骑乘"]::before { background-position-x: 33.3333%; }
+.pet-medallion[data-state="等待"]::before { background-position-x: 66.6667%; }
+.pet-medallion:is([data-state="休息"],[data-state="收回"])::before { background-position-x: 100%; }
+html.skin body .pet-medallion[aria-pressed=true] { outline: 2px solid #ffd249; box-shadow: 0 0 8px #ffc644; }
+.pet-medallion:is(:hover,:focus-visible) { filter: brightness(1.23); }
+.pet-medallion:active { transform: translateY(1px); }

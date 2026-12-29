@@ -13,8 +13,10 @@ export const totalGrowth = (g: number[]) => g[1] + g[2] + g[3];
 // 零转穷举四项各 ±2 的组合，转宠按转数共用固定样本。用每级期望值消除样本当前等级的影响。
 export function rng(seed: number) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
 
+export const growthByte = (n: number) => Math.max(0, Math.min(255, n));
+
 export function rollTransPoints(b: PetBase, turns: number, roll: () => number, index?: number) {
-  let points = b.base.map((x, i) => x + (index == null ? roll() : Math.floor(index / 5 ** i) % 5 - 2));
+  let points = b.base.map((x, i) => growthByte(x + (index == null ? roll() : Math.floor(index / 5 ** i) % 5 - 2)));
   let rank = b.rank;
   for (let t = 0; t < turns; t++) {
     // NPC_PetTransManStatus / NPC_PetTransManGetAns / GetNewPet。
@@ -23,7 +25,7 @@ export function rollTransPoints(b: PetBase, turns: number, roll: () => number, i
     const total = points.reduce((x, y) => x + y);
     const bonus = 9 + Math.floor(40 / (Math.floor((5 - rank) * 1.2) + 5));
     const budget = Math.min(t ? 200 : 150, total + bonus);
-    points = points.map(x => Math.floor(budget * (37 + x * 4) / (150 + total * 4)) + roll());
+    points = points.map(x => growthByte(Math.floor(budget * (37 + x * 4) / (150 + total * 4)) + roll()));
     const sum = points.reduce((x, y) => x + y);
     rank = [130, 100, 95, 85, 80, 0].findIndex(limit => sum >= limit);
   }

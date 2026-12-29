@@ -1,0 +1,36 @@
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -2549,7 +2549,7 @@
+     int setVals[32];
+     memset(setVals, 0, sizeof(setVals));
+     for (i = 0; i < CHAR_STARTITEMARRAY; i++) {
+-      char *buf, buf1[256];
++      char *buf;
+       item_index = CHAR_getItemIndex(char_index, i);
+       if (!ITEM_CHECKINDEX(item_index))
+         continue;
+@@ -2562,12 +2562,18 @@
+         // Legacy set keys, including already saved equipment.
+         if (strcmp(buf, "FTGH:20") == 0) buf = "SUITTGHP:20";
+         else if (strcmp(buf, "FDEX:20") == 0) buf = "SUITDEXP:20";
+-        if (strstr(buf, ListSuit[j].fun) == NULL)
+-          continue;
+-        if (NPC_Util_GetStrFromStrWithDelim(buf, ListSuit[j].fun, buf1,
+-                                            sizeof(buf1)) == NULL)
+-          continue;
+-        setVals[j] = atoi(buf1);
++        // Match the complete key: SUITTGHP is defense, not HP regeneration.
++        const char *key = ListSuit[j].fun;
++        size_t len = strlen(key);
++        for (const char *part = buf; part && *part; ) {
++          if (!strncmp(part, key, len) && part[len] == ':') {
++            setVals[j] = atoi(part + len + 1);
++            break;
++          }
++          const char *next = strchr(part, '|');
++          if (!next) break;
++          part = next + 1;
++        }
+       }
+     }
+     for (j = 0; j < maxitem; j++) {
