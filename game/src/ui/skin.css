@@ -1245,7 +1245,8 @@ html.skin body #pokedexWin {
 #pokedexWin .px-prog::after { content: ""; display: block; height: calc(var(--u) * 4); margin-top: calc(var(--u) * 3); border: 1px solid #33200f; background: linear-gradient(to right, #ffd674 var(--lit), #392a1c var(--lit)); box-shadow: 0 1px #ae9061; }
 #pokedexWin:not(.reward-page) :is(.px-reward,.px-hint,.px-reward-title),
 #pokedexWin.reward-page :is(.px-search,.px-main,.px-tabs,.px-autoidle) { display: none; }
-#pokedexWin.reward-page .px-foot { justify-content: flex-end; }
+#pokedexWin.manor-page .px-autoidle { display: none; }
+#pokedexWin.manor-page .px-foot, #pokedexWin.reward-page .px-foot { justify-content: flex-end; }
 #pokedexWin.reward-page .px-prog { max-width: 43%; }
 #pokedexWin.reward-page .px-bar { justify-content: space-between; }
 #pokedexWin .px-reward-title { color: var(--gold); font-size: calc(var(--u) * 12); }
@@ -1264,7 +1265,8 @@ html.skin body #pokedexWin {
 @media (max-width: 535px) {
   #pokedexWin .px-reward { grid-template-columns: repeat(2,minmax(0,1fr)); grid-auto-rows: minmax(calc(var(--u) * 62),1fr); }
   #pokedexWin .px-bar { flex-wrap: wrap; }
-  #pokedexWin .px-tab { padding: 0 .3em; min-height: 28px; }
+  #pokedexWin .px-tab { flex-basis: 15%; padding: 0 .3em; min-height: 28px; }
+  #pokedexWin .px-tab:last-child { flex-basis: 23%; }
   #pokedexWin .px-switch { min-height: 32px; }
   #pokedexWin .px-reward-title { font-size: 12px; }
   #pokedexWin .px-rw { font-size: 13px; }

@@ -1,3 +1,4 @@
+import { manors } from './manors.ts';
 import { petLabel } from './pet_label.ts';
 // 宠物图鉴石框窗（12-11 老板方案：底部「相簿」直接改成宠物图鉴）。
 // 功能：
@@ -31,7 +32,7 @@ const dexAliases = new Map([
   ['艾德摩米', '艾尔摩米'], ['卡芙娜', '卡芙丽'],
 ]);
 
-type TabKey = 'all' | 'earth' | 'water' | 'fire' | 'wind' | 'ride' | 'wild' | 'special' | 'caught' | 'fav';
+type TabKey = 'all' | 'earth' | 'water' | 'fire' | 'wind' | 'ride' | 'wild' | 'special' | 'caught' | 'fav' | 'manor';
 
 function hasSpecialPets() { return POKEDEX_PETS.some((p) => specialKind(p)); }
 
@@ -47,6 +48,7 @@ const TABS: { key: TabKey; label: string }[] = [
   ...(hasSpecialPets() ? [{ key: 'special' as TabKey, label: '特殊宠' }] : []),
   { key: 'caught', label: '已亮' },
   { key: 'fav', label: '收藏' },
+  { key: 'manor', label: '庄园坐骑' },
 ];
 
 const PET_BY_KEY = new Map(POKEDEX_PETS.map(p => [targetKey(p.name, p.gfx), p]));
@@ -182,7 +184,9 @@ export class PokedexWindow {
   /** 领图鉴奖励：返回 false 表示没发出去（宠物栏满、不在线），原因自己提示 */
   onClaim: (enemy: number) => boolean = () => false;
   /** 现在几转 */
-  onManor = () => {};
+  getManor = () => ({ mask: 0, level: 0 });
+  onManor: (m: typeof manors[number]) => void = () => {};
+  private selectedManor = -1;
   getTrans: () => number = () => 0;
   private listEl = el('div', 'px-list');
   private detailEl = el('div', 'px-detail');
@@ -293,10 +297,7 @@ export class PokedexWindow {
     const close = el('button', 'px-close noskin', '关闭');
     close.type = 'button';
     close.onclick = () => this.close();
-    const manor = el('button', 'px-switch noskin', '庄园骑乘');
-    manor.type = 'button';
-    manor.onclick = () => this.onManor();
-    foot.append(autoWrap, manor, close);
+    foot.append(autoWrap, close);
 
     const progress = el('div', 'px-main px-collection');
     progress.append(this.sources, this.missing);
@@ -436,6 +437,12 @@ export class PokedexWindow {
     if (source === '图鉴奖励') this.showRewards(true);
     else if (source !== '野外') this.showProgress(source);
   }
+  openManors() {
+    this.query = this.searchInput.value = '';
+    this.tab = 'manor';
+    this.selectedManor = -1;
+    this.open();
+  }
   openRide() {
     this.query = this.searchInput.value = '';
     this.tab = 'ride';
@@ -499,6 +506,7 @@ export class PokedexWindow {
       b.type = 'button';
       b.onclick = () => {
         if (this.tab === t.key) return;
+        if (this.tab === 'manor' || t.key === 'manor') this.query = this.searchInput.value = '';
         this.tab = t.key;
         this.detailEl.scrollTop = 0;
         this.render();
@@ -751,7 +759,65 @@ export class PokedexWindow {
     }
   }
 
+  private renderManors() {
+    const { mask, level } = this.getManor();
+    const got = (i: number) => !!(mask & (1 << i));
+    const ready = (i: number) => !got(i) && level >= 80 && this.getTrans() >= manors[i].trans;
+    const count = manors.filter((_, i) => got(i)).length;
+    const ids = manors.map((_, i) => i).filter(i => (manors[i].name + manors[i].manor).includes(this.query));
+    this.releaseIcons(this.detailEl);
+    this.listEl.replaceChildren();
+    if (!ids.length) {
+      this.detailEl.replaceChildren(el('div', 'px-empty', '没有符合条件的庄园坐骑'));
+      return;
+    }
+    const select = (i: number) => {
+      this.selectedManor = i;
+      const m = manors[i];
+      Array.from(this.listEl.children).forEach((r, k) => r.classList.toggle('on', ids[k] === i));
+      this.releaseIcons(this.detailEl);
+      const head = el('div', 'px-dhead'), stage = el('div', 'px-stage'), info = el('div', 'px-info');
+      const big = el('span', 'px-big' + (got(i) ? '' : ' silhouette'));
+      this.observeIcon(big, m.gfx);
+      stage.append(big);
+      info.append(el('div', 'px-dname', m.name),
+        el('div', got(i) || ready(i) ? 'px-tag diff-easy' : 'px-tag', got(i) ? '已习得' : ready(i) ? '可购证' : '未达购证条件'),
+        el('div', 'px-grow', m.trans + '转 · 80级'),
+        el('div', 'px-grow', m.price.toLocaleString() + ' 石币'));
+      head.append(stage, info);
+      const place = el('div', 'px-sec'), row = el('div', 'px-zrow');
+      const go = el('button', 'px-go noskin', '带路');
+      go.onclick = () => this.onManor(m);
+      row.append(el('span', 'px-zlabel px-howtxt', m.manor + '（' + m.x + ', ' + m.y + '）'), go);
+      place.append(el('div', 'px-sec-t', '骑乘认证官 · 地图 ' + m.floor), row,
+        el('div', 'px-ridenote', '买到骑宠证后，在背包双击使用，全队永久习得。'));
+      const progress = el('div', 'px-sec');
+      progress.append(el('div', 'px-sec-t', '已习得 ' + count + '/' + manors.length + '　可购证 ' + availableCount),
+        el('div', 'px-ridenote', (count === manors.length ? '已获得' : '集齐获得') + '「十大庄园骑乘大师」'));
+      this.detailEl.replaceChildren(head, place, progress);
+      this.detailEl.scrollTop = 0;
+    };
+    const availableCount = manors.filter((_, i) => ready(i)).length;
+    for (const i of ids) {
+      const row = el('div', 'px-item' + (got(i) ? ' got' : ''));
+      const wrap = el('span', 'px-thumb-wrap'), img = el('span', 'px-thumb' + (got(i) ? '' : ' silhouette'));
+      this.observeIcon(img, manors[i].gfx);
+      wrap.append(img);
+      row.append(wrap, el('span', 'px-nm', manors[i].name),
+        el('span', got(i) || ready(i) ? 'px-gotmark' : 'px-no', got(i) ? '✓' : ready(i) ? '可购' : manors[i].trans + '转'));
+      row.onclick = () => select(i);
+      this.listEl.append(row);
+    }
+    select(ids.includes(this.selectedManor) ? this.selectedManor : ids.find(ready) ?? ids.find(got) ?? ids[0]);
+    this.listEl.children[ids.indexOf(this.selectedManor)]?.scrollIntoView({ block: 'nearest' });
+  }
+
   private renderList() {
+    const manor = this.tab === 'manor';
+    if (manor || this.box.classList.contains('manor-page')) this.releaseIcons(this.listEl);
+    this.box.classList.toggle('manor-page', manor);
+    this.searchInput.placeholder = manor ? '搜索坐骑或庄园' : '搜索宠物名或编号';
+    if (manor) return this.renderManors();
     const list = this.filtered();
 
     if (!list.length) {
