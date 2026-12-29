@@ -1,0 +1,13 @@
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -2725,6 +2725,10 @@
+     int stage = floor - 32001;
+     static const int base[] = {96, 101, 108, 114};
+     lo = base[stage / 5] + stage % 5;
++  } else if ((floor >= 5501 && floor <= 5504 && id >= 1444 && id <= 1447) ||
++             (floor == 5507 && id == 1459)) {
++    /* South dam sauropods and the wind stone flock use their own rolls. */
++    return 0;
+   } else if (floor >= 5501 && floor <= 5510 && id >= 1444 && id <= 1474)
+     lo = 114 + (floor - 5501);
+   else if ((floor == 60009 || floor == 60010 || floor == 60035 || floor == 60036)

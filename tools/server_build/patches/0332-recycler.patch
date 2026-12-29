@@ -1,0 +1,23 @@
+--- a/server/gmsv/npc/npc_itemshop.c
++++ b/server/gmsv/npc/npc_itemshop.c
+@@ -927,2 +927,8 @@
+     if (ITEM_CHECKINDEX(item_index)) {
++      if (strstr(argstr, "RECYCLER") &&
++          (ITEM_getChar(item_index, ITEM_NAME)[0] == '*' ||
++           ITEM_getChar(item_index, ITEM_FORUSERCDKEY)[0] ||
++           ITEM_getInt(item_index, ITEM_VANISHATDROP) ||
++           ITEM_getInt(item_index, ITEM_DROPATLOGOUT) ||
++           ITEM_getInt(item_index, ITEM_COST) <= 0)) continue;
+       if (NPC_Util_GetStrFromStrWithDelim(argstr, "LimitItemType", buff,
+--- a/server/gmsv/npc/npc_itemshop.c
++++ b/server/gmsv/npc/npc_itemshop.c
+@@ -144,4 +144,9 @@
+   if (NPC_Util_GetArgStr(meindex, argstr, sizeof(argstr)) == NULL) {
+     print("itemshopGetArgStrErr");
++    return;
++  }
++
++  if (strstr(argstr, "RECYCLER")) {
++    NPC_ItemShop_selectWindow(meindex, talker, 2, -1);
+     return;
+   }

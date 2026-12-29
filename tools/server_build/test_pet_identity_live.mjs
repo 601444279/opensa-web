@@ -39,7 +39,7 @@ try {
     const s = await open(id);
     const pets = s.status.pets.slice(0,3);
     console.log(pets.map(p => p && [p.petId,p.name,p.freeName,p.level,p.gfx,p.earth,p.water,p.fire,p.wind]));
-    assert.deepEqual(pets.map(p => p.name), ['翟贝里恩','雷帝斯洛','利则诺顿改']);
+    assert.deepEqual(pets.map(p => p.name), ['翟貝','雷帝斯洛','利则诺顿改']);
     assert.deepEqual(pets.map(p => p.petId), [335,1060,2061]);
     assert.ok(pets.every(p => p.level===70 && p.freeName==='Buddy'));
     assert.equal(pets[1].fire,0);

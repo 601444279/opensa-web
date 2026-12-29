@@ -679,7 +679,7 @@ def main(data_dir: str) -> None:
     if codes.is_file():
         raw = codes.read_bytes()
         if not re.search(rb'(?m)^\S+\s+\d+\s+335\s+', raw):
-            codes.write_bytes(raw.rstrip(b'\r\n') + '\n翟贝里恩 15412 335 La&\n'.encode('gbk'))
+            codes.write_bytes(raw.rstrip(b'\r\n') + '\n翟貝 15412 335 La&\n'.encode('gbk'))
     trainer = Path(data_dir) / 'npc/genout/psks_1003_18_13'
     if trainer.is_file():
         raw = trainer.read_bytes()
@@ -748,6 +748,7 @@ def main(data_dir: str) -> None:
             changed += 1
     changed += fix_stone_pets(data_dir)
     changed += fix_meat_shops(data_dir)
+    changed += add_recycler(data_dir)
     changed += fix_pet_trans(data_dir)
     changed += fix_pet_trans2(data_dir)
     changed += fix_mine_access(data_dir)
@@ -793,6 +794,7 @@ def main(data_dir: str) -> None:
     refine_data.apply(Path(data_dir))
     refine_drops.apply(Path(data_dir))
     craft_ingredients.apply(Path(data_dir))
+    innate_skills.remove_obsolete(Path(data_dir))
 
 
 def fix_delivery_quests(data):
@@ -871,7 +873,8 @@ PET_BASE.update({
 
 # 原版图鉴 245、411～414、423。限定模板和造型，避免改到共用造型的敌人。
 PET_NAMES = {
-    (335, 101437): '翟贝里恩',
+    (335, 101437): '翟貝', (985, 101438): '赫拉',
+    (1047, 101442): '洛奇', (1048, 101443): '繆那',
     (2061, 101820): '利则诺顿改', (2062, 101821): '扬奇洛斯改',
     (2063, 101822): '邦奇诺改', (2064, 101823): '布鲁顿改', (2065, 101874): '邦浦洛斯改',
 }
@@ -879,6 +882,15 @@ PET_NAMES = {
 
 def fix_pet_elements(data_dir):
     n = 0
+    codes = Path(data_dir) / 'skillcode.txt'
+    if codes.exists():
+        raw = updated = codes.read_bytes()
+        for (pet, _), species in PET_NAMES.items():
+            if pet in (335, 985, 1047, 1048):
+                updated = re.sub(rb'(?m)^\S+(?=[ \t]+\d+[ \t]+%d\s)' % pet,
+                                 lambda _: species.encode('gbk'), updated)
+        if updated != raw:
+            codes.write_bytes(updated)
     for name in ('enemybase.txt', 'enemybase1.txt'):
         path = os.path.join(data_dir, name)
         if not os.path.exists(path):
@@ -1597,6 +1609,46 @@ def fix_errands(data_dir):
 MEAT_IDS = ('1234-1249,1612-1617,1642-1647,1684-1689,1708-1713,1732-1737,1762-1773,1798-1803,1846-1851,1864-1869,'
             '1882-1887,1900-1905,1930-1941,1990-2001,2014-2019,2044-2049,2062-2067,2134-2139,2200-2205,2212-2223,'
             '2230-2235,2248-2253,2320-2325,2344-2347')
+
+
+def add_recycler(data_dir):
+    """萨村神社旁只收常规商店可出售的装备、肉、药品和材料。"""
+    folder = Path(data_dir) / 'npc'
+    if not folder.is_dir():
+        return 0
+    folder = folder / 'recycler'
+    folder.mkdir(exist_ok=True)
+    create = """NPCCREATE
+{
+floorid=1000
+borncorner=65,92,65,92
+time=0
+createnum=1
+dir=6
+ignoreinvincible=1
+graphicname=16207
+name=回收商人
+enemy=npcgen_limitshop|file:recycler/buyer.arg
+}
+"""
+    arg = f"""LIMITSHOP
+RECYCLER
+sell_rate:0.3
+main_msg:回收常用装备、肉、药品和材料。
+sell_main:选好要卖的物品，确认价格和数量。
+stone_msg:你的金额已满。
+realy_msg:确定出售吗？
+LimitItemType:OFFENCE,DEFENCE,ACCESSORY
+LimitItemNo:{MEAT_IDS},1500-1550,11800-12213
+"""
+    changed = 0
+    for name, text in [('buyer.arg', arg), ('buyer.create', create)]:
+        path = folder / name
+        data = text.encode('gbk')
+        if not path.exists() or path.read_bytes() != data:
+            path.write_bytes(data)
+            changed += 1
+    return changed
 
 
 def fix_meat_shops(data_dir):

@@ -7,7 +7,22 @@ const store = new Map();
 globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
 const { PokedexWindow, DEX_REWARDS } = await import('../src/ui/pokedex.ts');
 const { Panels, previewDirs, bindPreviewTurn } = await import('../src/ui/panels.ts');
-const { POKEDEX_PETS } = await import('../src/ui/auto_catch.ts');
+const { POKEDEX_PETS, autoCatch } = await import('../src/ui/auto_catch.ts');
+
+test('北方洞窟地下二楼只采用生效的 645 区，保留地下一楼低等级雷龙', () => {
+  for (const name of ['布洛多斯', '布拉奇多斯', '斯天多斯', '邦恩多斯']) {
+    const pet = POKEDEX_PETS.find(p => p.name === name);
+    for (const [fl, low] of [[5505, 95], [5506, 90]]) {
+      const caught = autoCatch.encountersOf(fl).filter(p => p.name === name);
+      const zones = pet.zones.filter(z => z.fl === fl);
+      for (const list of [caught, zones])
+        assert.deepEqual(list.map(e => [e.lvMin, e.lvMax]), [[low, 105]], name + ' ' + fl);
+    }
+  }
+  const green = POKEDEX_PETS.find(p => p.name === '奥卡洛斯');
+  assert.deepEqual(green.how.filter(h => h.fl === 5505 && h.kind === 'item').map(h => [h.x, h.y]), [[31, 51]]);
+});
+
 
 function album() {
   const w = Object.assign(Object.create(PokedexWindow.prototype), {

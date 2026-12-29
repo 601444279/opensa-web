@@ -1,6 +1,7 @@
 // 原版图鉴 245、306、411～414、423。旧档和寄放记录可能仍传来旧名。
 const originalNames: Record<number, [string, string]> = {
-  101437: ['雷帝斯洛', '翟贝里恩'], 101501: ['雷帝斯洛', '雷帝斯洛'],
+  101438: ['赫拉克勒斯', '赫拉'], 101442: ['洛奇斯德', '洛奇'], 101443: ['缪那', '繆那'],
+  101437: ['雷帝斯洛', '翟貝'], 101501: ['雷帝斯洛', '雷帝斯洛'],
   101820: ['利则诺顿', '利则诺顿改'], 101821: ['扬奇洛斯', '扬奇洛斯改'],
   101822: ['邦奇诺', '邦奇诺改'], 101823: ['布鲁顿', '布鲁顿改'],
   101874: ['邦浦洛斯', '邦浦洛斯改'],
@@ -8,6 +9,7 @@ const originalNames: Record<number, [string, string]> = {
 
 // 图鉴进度、收藏、定向捕捉沿用旧键，防止更新后丢失。
 export function legacyPetName(name: string, gfx: number) {
+  if (gfx === 101437 && name === '翟贝里恩') return originalNames[gfx][0];
   const pair = originalNames[gfx];
   return pair?.[1] === name ? pair[0] : name;
 }
@@ -23,7 +25,7 @@ const variants: Record<number, [string, string]> = {
 
 export function petLabel(p: { name: string; gfx: number; freeName?: string }) {
   const pair = originalNames[p.gfx];
-  if (pair && pair.includes(p.name)) {
+  if (pair && (pair.includes(p.name) || (p.gfx === 101437 && p.name === '翟贝里恩'))) {
     const species = pair[1];
     return p.freeName && p.freeName !== species ? species + '·' + p.freeName : species;
   }

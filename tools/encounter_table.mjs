@@ -243,8 +243,13 @@ const accessibleSpots = new Map([
 ]);
 const rawZones = [];
 const zoneCountByFloor = new Map();
-for (const l of lines('encount.txt')) {
-  const p = l.split(',').map((t) => t.trim());
+// 北方洞窟地下二楼：同优先级取先出现的区域。645 完整覆盖 646 时，
+// 普通遇敌和道具遇敌都不能把后者并入图鉴或自动捉宠。
+const encounterRows = lines('encount.txt').map(l => l.split(',').map(t => t.trim()))
+  .filter((p, index, rows) => +p[1] !== 5505 || !rows.some((q, i) =>
+    +q[1] === 5505 && (+q[9] > +p[9] || (+q[9] === +p[9] && i < index)) &&
+    +q[2] <= +p[2] && +q[3] <= +p[3] && +q[4] >= +p[4] && +q[5] >= +p[5]));
+for (const p of encounterRows) {
   const fl = +p[1];
   if (!fl || !(+p[7] > 0) || !realMaps.has(fl)) continue;
   const x1 = +p[2], y1 = +p[3], x2 = +p[4], y2 = +p[5];
@@ -454,8 +459,7 @@ for (const l of lines('group1.txt')) {
   for (let i = 0; i < 10; i++) { const e = enemyAll.get(+p[4 + i]); if (e && e.petFlg) temps.add(e.tempNo); }
   if (temps.size) itemGroups.set(gid, { item: itemName.get(+p[2]) ?? `道具 ${p[2]}`, temps });
 }
-for (const l of lines('encount.txt')) {
-  const p = l.split(',').map((x) => x.trim());
+for (const p of encounterRows) {
   const fl = +p[1];
   if (!fl || !(+p[7] > 0) || !realMaps.has(fl)) continue;
   const cx = Math.round((+p[2] + +p[4]) / 2), cy = Math.round((+p[3] + +p[5]) / 2);
@@ -464,10 +468,16 @@ for (const l of lines('encount.txt')) {
     if (!g) continue;
     for (const tn of g.temps) {
       // 花田、伊甸园水边和山崖的中心有障碍，选同一遇敌区内可达的空地。
-      const [x, y] = fl === 200 && tn === 524 ? [276, 922]
+      const [x, y] = +p[0] === 659 && tn === 252 ? [218, 320]
+        : +p[0] === 660 && tn === 252 ? [207, 329]
+        : +p[0] === 648 && tn === 21 ? [51, 46]
+        : fl === 200 && tn === 524 ? [276, 922]
         : fl === 7000 && tn === 786 ? [165, 173]
         : fl === 7000 && tn === 905 && g.item === '草食性饲料一号' ? [123, 68] : [cx, cy];
-      addHow(tn, { kind: 'item', text: `身上带着「${g.item}」在${mapNames.get(fl) ?? `地图 ${fl}`}（${x},${y} 一带）遇敌才会出现`, fl, x, y });
+      const hint = +p[10 + i] === 780 ? '可遇到 105～120 级布林帖斯'
+        : +p[10 + i] === 788 ? `可遇到 95～105 级和 120 级加美，每场最多 ${Math.min(6, +p[8])} 只`
+        : '遇敌才会出现';
+      addHow(tn, { kind: 'item', text: `身上带着「${g.item}」在${mapNames.get(fl) ?? `地图 ${fl}`}（${x},${y} 一带）${hint}`, fl, x, y });
     }
   }
 }

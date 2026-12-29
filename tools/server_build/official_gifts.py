@@ -210,7 +210,7 @@ def add_enemies(data: Path, rid, info):
     lines = [l for l in lines if not l.startswith('圣战·')]
     # 已安装的羊年卡保留奖励怪号，更新旧行的物种名。
     for i, line in enumerate(lines):
-        if line.startswith('雷帝斯洛,') and line.split(',')[3:5] == ['15412', '335']:
+        if line.startswith(('雷帝斯洛,', '翟贝里恩,')) and line.split(',')[3:5] == ['15412', '335']:
             lines[i] = info[335][0] + ',' + line.split(',', 1)[1]
     occupied = {c[3].strip() for c in (l.split(',') for l in lines) if len(c) > 3}
     for i, (_, *team) in enumerate(BEAST_TRIALS):

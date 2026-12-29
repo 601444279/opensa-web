@@ -1,0 +1,11 @@
+--- a/server/gmsv/npc/npc_bus.c
++++ b/server/gmsv/npc/npc_bus.c
+@@ -190,7 +190,7 @@
+ 	else {
+ 		if( CHAR_getWorkInt( meindex, NPC_WORK_MODE) == 0 ) {
+ 			int i;
+-			if( strstr( szMes, "出发" )  ||
++			if( strstr( szMes, "\xB3\xF6\xB7\xA2" )  ||
+ 				strstr( szMes, "出发" )  ||
+ 				strstr( szMes, "Go" )  ||
+ 				strstr( szMes, "go" ))

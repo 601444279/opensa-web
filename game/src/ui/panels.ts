@@ -1,3 +1,4 @@
+import { petActions, setPetAction } from './pet_actions.ts';
 import { petLabel, petTransText } from './pet_label.ts';
 import { petElements } from './pet_elements.ts';
 import { openCraft, skillNames, type Skill } from './craft.ts';
@@ -1721,47 +1722,66 @@ export class Panels {
   /** 宠物窗哪一页（原版 petWndNo）：0 一览、1 宠物状况、2 宠物技能；petNo 是状况/技能页看的那只 */
   private petPage: 'list' | 'status' | 'skills' = 'list';
   private petNo = 0;
-  private deployTried = '';
-  private deployBlocked = new Set<string>();
-  /** 宠物状态：0 休息 1 等待 4 邮件，另外出战、骑乘看 battlePet / ridePetNo */
   private petStateOf(no: number) {
     if (this.rideSlot === no) return 'ride';
     if (this.status.battlePet === no) return 'battle';
     return ({ 1: 'standby', 4: 'mail' } as Record<number, string>)[this.status.petState[no]] ?? 'rest';
   }
-  /** 点状态钮：照原版 menu.cpp 宠物一览窗的切换顺序
-   *  休息 → 等待（最多 4 只）→ 出战（没有出战的、血大于 0）→ 邮件（还没有邮件宠物）→ 休息；回休息时能骑就骑上（原版 checkRidePet） */
-  private cyclePet(no: number) {
-    if (this.battleMount(this.status)) { showBottomLine('战斗结束后才能调整宠物状态'); return; }
-    const pet = this.status.pets[no]; if (!pet) return;
-    const st = this.petStateOf(no), states = this.status.petState;
-    const hasMail = states.some((v, i) => v === 4 && i !== no);
-    const deployKey = `${this.viewing}:${no}:${pet.petId ?? ''}:${pet.gfx}:${pet.level}:${this.status.player.transmigration ?? 0}`;
-    const toRest = (skipRide = false) => {
-      const p = this.status.player;
-      if (!skipRide && !this.deployBlocked.has(deployKey) && (p.ridePetNo ?? -1) < 0 && (p.learnride ?? 0) >= pet.level && (p.level ?? 0) + 5 > pet.level && pet.ai >= 100) this.onRide(no);
-      this.onPetState(no, 0);
-    };
-    if (st === 'mail') toRest();
-    else if (st === 'ride') { this.onRide(-1); this.onPetState(no, 0); }
-    else if (st === 'battle') { this.deployTried = ''; this.deployBlocked.delete(deployKey); this.onSelectPet(-1); if (!hasMail) this.onPetState(no, 4); else toRest(); }
-    else if (st === 'standby') {
-      if (this.status.battlePet < 0 && pet.hp > 0 && this.deployTried !== deployKey) {
-        this.deployTried = deployKey;
-        this.onSelectPet(no);
-      } else {
-        const blocked = this.deployTried === deployKey;
-        if (blocked) { this.deployBlocked.add(deployKey); this.deployTried = ''; }
-        if (!hasMail) this.onPetState(no, 4); else toRest(blocked);
-      }
-    } else {
-      if (this.deployTried === deployKey) this.deployTried = '';
-      const standby = states.filter((v) => v === 1).length;
-      if (standby < 4) this.onPetState(no, 1); else if (!hasMail) this.onPetState(no, 4);
-    }
-    setTimeout(() => this.renderPets(), 50);
-  }
   onPetState: (no: number, st: number) => void = () => {};
+
+  canControlPet: (s: StatusStore) => boolean = () => false;
+
+  private petStateButton(no: number, x: number, y: number) {
+    const status = this.status, pet = status.pets[no];
+    if (!pet) return;
+    const state = this.petStateOf(no);
+    const id = [pet.petId, pet.gfx, pet.allocPoint, pet.freeName].join('/');
+    const label = state === 'mail' ? '收回' : petActions[state as keyof typeof petActions];
+    const b = el('button', 'noskin pet-medallion pet-state-button');
+    b.title = petLabel(pet) + ' · ' + label + '（点击切换）';
+    b.dataset.state = label;
+    b.setAttribute('aria-label', b.title);
+    this.petBox.append(kit(this.petBox).pos(b, x, y, 26, 26));
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const valid = () => {
+        if (this.status !== status || status.pets[no] !== pet || this.petStateOf(no) !== state ||
+            [pet.petId, pet.gfx, pet.allocPoint, pet.freeName].join('/') !== id) {
+          showBottomLine('宠物状态已变化，请重新选择'); return false;
+        }
+        if (!this.canControlPet(status)) {
+          showBottomLine('请在战斗结束、队员归队后调整宠物状态'); return false;
+        }
+        return true;
+      };
+      if (!valid()) return;
+      const r = b.getBoundingClientRect();
+      this.closePopup();
+      const menu = el('div', 'sk-win sk-targetpop pet-state-menu');
+      menu.setAttribute('role', 'group');
+      menu.setAttribute('aria-label', petLabel(pet));
+      for (const target of ['battle', 'ride', 'standby', 'rest'] as const) {
+        if (state === 'mail' && target !== 'rest') continue;
+        const choice = el('button', 'noskin pet-medallion');
+        choice.title = choice.dataset.state = petActions[target];
+        choice.setAttribute('aria-label', choice.title);
+        choice.setAttribute('aria-pressed', String(target === state));
+        choice.onclick = () => {
+          this.closePopup();
+          if (!valid() || target === state) return;
+          const error = setPetAction(status, no, target, this);
+          if (error) showBottomLine(error);
+          else this.renderPets();
+        };
+        menu.append(choice);
+      }
+      document.body.append(menu);
+      const left = r.left - menu.offsetWidth - 8;
+      menu.style.left = Math.max(4, Math.min(left >= 4 ? left : r.right + 8, innerWidth - menu.offsetWidth - 4)) + 'px';
+      menu.style.top = popTop(r.top, menu.offsetHeight) + 'px';
+      this.mountPopup(menu);
+    };
+  }
 
   private stopPetPreview() {
     this.petPreview?.view.stop();
@@ -1797,15 +1817,13 @@ export class Panels {
     this.renderPetTeam();
     if (this.petPage === 'list') {
       // 一览：每只两行，名字一行、Lv/耐久一行，按有的宠物往下排（原版 y 每只加 51）；左边状态钮，右边地水火风小图标
-      const BTN: Record<string, number> = { rest: 26052, battle: 26053, standby: 26054, mail: 26055, ride: 26247 };
       const COL: Record<string, string> = { rest: FONT_PAL[0], standby: FONT_PAL[1], battle: FONT_PAL[4], mail: FONT_PAL[5], ride: FONT_PAL[4] };
-      const TIP: Record<string, string> = { rest: '休息中，点一下改成等待', standby: '等待中，点一下设为出战', battle: '出战中，点一下收回', mail: '邮件宠物，点一下改回休息', ride: '骑乘中，点一下下来' };
       have.forEach((no, row) => {
         const pet = pets[no]!, st = this.petStateOf(no), y = 31 + row * 51, col = COL[st];
         const name = k.txt(petLabel(pet), 69, y, 140, 'center', petNameColor(pet.transmigration));
         name.classList.add('link'); name.title = '看这只宠物的状况';
         name.onclick = () => { this.petNo = no; this.petPage = 'status'; this.renderPets(); };
-        k.btn(BTN[st], null, 11, y - 2, `宠物${no + 1}状态`, TIP[st], () => this.cyclePet(no));
+        this.petStateButton(no, 22, y + 1);
         // 地水火风：有的属性按顺序最多画两个，大于 50 用大图标
         petElements(pet).forEach((g, j) => { const m = meta(g) ?? { w: 16, h: 16 }; k.pic(g, 228 + j * 16 - m.w / 2, y + 8 - m.h / 2); });
         k.txt(pet.level, 119, y + 24, 21, 'right', col);
@@ -1859,6 +1877,7 @@ export class Panels {
       k.btn(26182, 26183, 90, 312, '下一只', '下一只宠物', () => this.stepPet(1));
       k.btn(26043, null, 152, 312, '回上一页', '回到宠物一览', () => { if (this.nameMode?.mode === 'pet') this.closeName(true); this.petPage = 'list'; this.renderPets(); });
       box.append(growthStrip(pet));
+      this.petStateButton(this.petNo, 118, 53);
       this.transferBtn(box, 'pet', this.petNo, petLabel(pet));
       this.dropPetBtn(box, this.petNo, petLabel(pet));
       if (this.viewingCompanion) this.compPetTransBtn(box, this.petNo, pet);

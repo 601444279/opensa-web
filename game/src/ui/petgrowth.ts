@@ -13,7 +13,7 @@
 import type { Pet } from '../net/status';
 import catalog from '../data/encounter.json' with { type: 'json' };
 
-import { RANK, show, totalGrowth, rng, rollTransPoints, levelBenchmark } from './pet_simulation.ts';
+import { growthByte, RANK, show, totalGrowth, rng, rollTransPoints, levelBenchmark } from './pet_simulation.ts';
 export { totalGrowth };
 
 export interface PetBase { no: number; name: string; gfx: number; init: number; lvup: number; base: number[]; rank: number }
@@ -46,7 +46,7 @@ function expectedStep(a: number[], rank: number): number[] {
 
 /** 同种宠物每升一级 血/攻/防/敏 的 下限（四项都 -2）、平均（不加不减）、上限（四项都 +2） */
 export function refGrowth(b: PetBase, rank = b.rank) {
-  const at = (d: number) => { const e = expectedStep(b.base.map((x) => x + d), rank); return show(e[0], e[1], e[2], e[3]); };
+  const at = (d: number) => { const e = expectedStep(b.base.map((x) => growthByte(x + d)), rank); return show(e[0], e[1], e[2], e[3]); };
   return { min: at(-2), avg: at(0), max: at(2) };
 }
 
@@ -208,7 +208,7 @@ export function petGrowth(pet: GrowthPet, onRated?: (result: GrowthResult) => vo
     res.theory = show(v, s, t, d);
     score = Math.round(totalGrowth(res.theory) * 100);
     res.theoryScore = score / 100;
-    perfect = !!b && points.every((x, i) => x === b.base[i] + 2);
+    perfect = !!b && points.every((x, i) => x === growthByte(b.base[i] + 2));
   } else {
     if (!pet.ylv || pet.yatk == null || pet.ydef == null || pet.yquick == null || pet.yhp == null) {
       res.note = '缺少起始属性，无法计算实际成长';

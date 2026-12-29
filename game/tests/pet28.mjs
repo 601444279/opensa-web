@@ -127,8 +127,6 @@ function makePanelsStub(status, viewing = 'self') {
     petNo: 0,
     petIdentity: '',
     petPreview: { gfx: status.pets[0]?.gfx ?? 0, view: { canvas: new FakeEl('canvas'), stop() {} } },
-    deployTried: '',
-    deployBlocked: new Set(),
     battleMount: () => undefined,
     inBattle: () => false,
     members: () => [
@@ -173,44 +171,33 @@ test('旧档红暴不达出战门槛被服务端拒绝时，点状态钮可从�
   p.onRide = (no) => { rideCalls.push(no); };
   p.onPetState = (no, st) => { stateCalls.push([no, st]); status.petState[no] = st; };
 
-  // 1. 休息 -> 等待
-  p.cyclePet(0);
-  assert.equal(status.petState[0], 1);
-
-  // 2. 等待 -> 首次尝试出战（保留原门槛校验与提示）
-  p.cyclePet(0);
+  p.canControlPet = () => true;
+  let opts;
+  globalThis.innerWidth = 390;
+  globalThis.innerHeight = 844;
+  p.mountPopup = menu => { opts = Object.fromEntries(menu.children.map(b => [b.title, b.onclick])); };
+  const open = () => {
+    p.petStateButton(0, 11, 29);
+    const b = p.petBox.children.at(-1);
+    b.getBoundingClientRect = () => ({right: 20, top: 20});
+    b.onclick({stopPropagation() {}});
+    return opts;
+  };
+  assert.deepEqual(Object.keys(open()), ['战斗','骑乘','等待','休息']);
+  opts.休息();
+  assert.deepEqual(stateCalls, []);
+  opts.等待();
+  open().战斗();
   assert.deepEqual(selectCalls, [0]);
   assert.equal(status.battlePet, -1);
-  assert.equal(status.petState[0], 1);
-
-  // 3. 再次点击：不再卡死在等待，切到邮件
-  p.cyclePet(0);
-  assert.deepEqual(selectCalls, [0]);
-  assert.equal(status.petState[0], 4);
-
-  // 4. 邮件 -> 休息（状态 0 = PET_STAT_NONE，可宠物店入库，且不再误触发骑乘）
-  p.cyclePet(0);
-  assert.equal(status.petState[0], 0);
+  open().等待();
+  open().休息();
   assert.deepEqual(rideCalls, []);
-  assert.deepEqual(stateCalls, [[0, 1], [0, 4], [0, 0]]);
-
-  // 5. 若已有其他邮件宠：等待二次点击直接回休息
-  status.petState = [1, 4, 0, 0, 0];
-  p.deployTried = '';
-  p.cyclePet(0); // 首次尝试出战被拒
-  assert.equal(status.petState[0], 1);
-  p.cyclePet(0); // 二次点击直接回休息
+  assert.deepEqual(stateCalls, [[0,1],[0,0],[0,1],[0,0]]);
+  status.petState[0] = 4;
+  assert.deepEqual(Object.keys(open()), ['休息']);
+  opts.休息();
   assert.equal(status.petState[0], 0);
-  assert.deepEqual(rideCalls, []);
-
-  // 6. 一转后达标可正常出战并收回
-  status.player.transmigration = 1;
-  status.petState = [1, 0, 0, 0, 0];
-  p.onSelectPet = (no) => { status.battlePet = no; };
-  p.cyclePet(0);
-  assert.equal(status.battlePet, 0);
-  p.cyclePet(0);
-  assert.equal(status.battlePet, -1);
 });
 
 test('伙伴宠物详情显示转生字，且宠物经验值加宽右对齐不重叠', () => {

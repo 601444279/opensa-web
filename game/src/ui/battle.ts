@@ -1,3 +1,4 @@
+import { mixedHatFrame } from '../hat_frames.ts';
 import { loadBattleScene } from './battle_scenes.ts';
 import { petLabel } from './pet_label.ts';
 import { petElements } from './pet_elements.ts';
@@ -19,7 +20,7 @@ export function battleFrameUrl(bmp: number) {
   const offset = bmp - 17970;
   const frame = offset % 1528;
   const original = offset >= 0 && offset < 3 * 1528 && (frame === 0 || (frame >= 11 && frame <= 16));
-  return `/api/gfx/${bmp}.png${original ? '?orig=1' : ''}`;
+  return `/api/gfx/${bmp}.png${original || mixedHatFrame(bmp) ? '?orig=1' : ''}`;
 }
 import { aiMode } from './ai_mode.ts';
 import { idle } from './idle.ts';
