@@ -1,4 +1,4 @@
-import { loadSpr, type Frame, type SprData } from '../sprites.ts';
+import { HD_QUERY, loadSpr, PET_PREVIEW_DIRS, pickPreviewSeq, type Frame, type SprData } from '../sprites.ts';
 import { sfx } from '../sfx.ts';
 import { manors } from './manors.ts';
 
@@ -66,22 +66,13 @@ function addFangs(panel: HTMLElement): void {
   );
 }
 
-/** 选出最合适的朝向动画数据（正面朝向优先 0 -> 1 -> 7 -> 首个可用方向） */
-function pickActionFrames(
+/** 选出最合适的朝向动画数据（默认斜向 45° 优先 1 -> 7 -> 0 -> 首个可用方向，可传 preferredDirs 手动覆盖） */
+export function pickActionFrames(
   spr: SprData | null,
   action: number,
-  preferredDirs: readonly number[] = [0, 1, 7],
+  preferredDirs: readonly number[] = PET_PREVIEW_DIRS,
 ): { time: number; frames: Frame[] } | null {
-  const actions = spr?.actions;
-  if (!actions) return null;
-  const dirs = actions[String(action)];
-  if (!dirs) return null;
-  for (const d of preferredDirs) {
-    const seq = dirs[String(d)];
-    if (seq?.frames?.length) return seq;
-  }
-  const first = Object.values(dirs).find((seq) => seq?.frames?.length);
-  return first ?? null;
+  return pickPreviewSeq(spr, action, preferredDirs[0], preferredDirs);
 }
 
 /** 复用项目 loadSpr + /api/gfx/{bmp}.png{HD_QUERY} 的动态宠物播放器 */

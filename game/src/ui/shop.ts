@@ -175,12 +175,13 @@ export class ShopUI {
       return;
     }
     const list = document.createElement('div'); list.className = 'goods';
-    if (!this.goods.length) list.textContent = this.mode === 'sell' ? '身上没有能卖的东西' : '没有商品';
+    if (!this.goods.length) list.textContent = this.mode === 'sell' ? '这家店没有可收购的背包物品' : '没有商品';
     for (const g of this.goods) {
       const row = document.createElement('div'); row.className = 'good';
       const img = document.createElement('img'); iconUrl(g.gfx).then((u) => { if (u) img.src = u; });
       const name = document.createElement('span'); name.className = 'gname';
       name.textContent = this.mode === 'sell' && g.count > 1 ? `${g.name} ×${g.count}` : g.name;
+      if (this.mode === 'buy' && this.buyers().length > 1) name.textContent += '（' + this.stock(g) + '）';
       name.title = g.info;
       const lvText = this.mode === 'buy' ? minLevelText(g.level) : '';
       const lvEl = lvText ? Object.assign(document.createElement('span'), { className: 'glevel', textContent: lvText }) : null;
@@ -198,6 +199,8 @@ export class ShopUI {
     // 列表里关掉相当于回复 "0"，服务端会回到店铺菜单（npc_itemshop.c 买/卖失败分支），所以叫"返回"
     const close = document.createElement('button'); close.textContent = '返回'; close.onclick = () => this.leave();
     bar.appendChild(close);
+    const receiver = this.receiverButton();
+    if (receiver) bar.appendChild(receiver);
     if (this.mode === 'sell' && this.meats().length) {
       const mb = document.createElement('button'); mb.textContent = `卖掉所有肉（${this.meatTotal()} 石币）`;
       mb.onclick = () => { if (this.gold() + this.meatTotal() > GOLD_MAX) { showBottomLine('钱太多了，卖不了'); return; } if (confirm(`把${this.meatWho()} ${this.meats().length} 格肉全卖掉，一共 ${this.meatTotal()} 石币？`)) this.startSellMeat(); };
@@ -207,6 +210,36 @@ export class ShopUI {
   }
 
   /** 现在买给谁：找不到（离队了）就退回自己 */
+  private receiverButton() {
+    const list = this.mode === 'buy' ? this.buyers() : [];
+    if (list.length < 2) return null;
+    const cur = this.buyer();
+    const button = document.createElement('button');
+    button.textContent = `买给：${cur?.name ?? '你'}`;
+    button.title = '点一下换人：买的东西放进他的背包，钱从你身上扣';
+    button.onclick = () => {
+      const i = list.findIndex(b => b.idx === cur?.idx);
+      this.buyFor = list[(i + 1) % list.length].idx;
+      this.render();
+    };
+    return button;
+  }
+
+  // 商店列表没有道具 ID，按名称和图号统计背包，不计穿戴栏。
+  private stock(g: Goods) {
+    const cur = this.buyer();
+    let total = 0, own = 0;
+    for (const b of this.buyers()) {
+      for (const item of b.status.items.slice(EQUIP_SLOTS)) {
+        if (!item || item.gfx !== g.gfx || item.name !== g.name) continue;
+        const n = Math.max(1, item.pile || 1);
+        total += n;
+        if (b.idx === cur?.idx) own += n;
+      }
+    }
+    return `全队已有 ${total}　${cur?.name}有 ${own}`;
+  }
+
   private buyer() {
     const list = this.buyers();
     return list.find((b) => b.idx === this.buyFor) ?? list[0] ?? null;
@@ -323,7 +356,7 @@ export class ShopUI {
     k.btn(26180, 26181, 16, 88, '上一页', '上一页', () => { if (this.page > 0) { this.page--; this.render(); } });
     k.btn(26182, 26183, 184, 88, '下一页', '下一页', () => { if (this.page + 1 < pages) { this.page++; this.render(); } });
     k.txt(`${this.page + 1} / ${pages} 页`, 40, 88, 144, 'center');
-    if (!this.goods.length) k.txt(this.mode === 'sell' ? '身上没有能卖的东西' : '没有商品', 34, 114, 300, 'left', FONT_PAL[7]);
+    if (!this.goods.length) k.txt(this.mode === 'sell' ? '这家店没有可收购的背包物品' : '没有商品', 34, 114, 300, 'left', FONT_PAL[7]);
     this.goods.slice(this.page * PAGE, this.page * PAGE + PAGE).forEach((it, i) => {
       const y = 114 + i * 21;
       let color = FONT_PAL[0];
@@ -349,12 +382,10 @@ export class ShopUI {
     this.renderHover();
     k.btn(26043, null, 176, 390, '返回', '回到店铺菜单', () => this.leave());
     // 买给谁（补丁 0085）：队里有伙伴时出这个钮，点一下换人；钱都从你身上扣，等级和背包空位按那个人算
-    const bl = this.mode === 'buy' ? this.buyers() : [];
-    if (bl.length > 1) {
-      const cur = this.buyer();
-      const bb = k.pos(Object.assign(document.createElement('button'), { className: 'sk-meatall sk-buyfor', textContent: `买给：${cur?.name ?? '你'}`, title: '点一下换人：买的东西放进他的背包，钱从你身上扣' }), 300, 390, 112, 22);
-      bb.onclick = () => { const i = bl.findIndex((b) => b.idx === cur?.idx); this.buyFor = bl[(i + 1) % bl.length].idx; this.render(); };
-      box.append(bb);
+    const receiver = this.receiverButton();
+    if (receiver) {
+      receiver.className = 'sk-meatall sk-buyfor';
+      box.append(k.pos(receiver, 300, 390, 112, 22));
     }
     if (this.mode === 'sell' && this.meats().length) {
       const mb = k.pos(Object.assign(document.createElement('button'), { className: 'sk-meatall', textContent: '卖掉所有肉', title: '名字以“肉”结尾的全部卖掉（会先问一次）' }), 300, 390, 112, 22);
@@ -378,6 +409,7 @@ export class ShopUI {
     } else {
       hv.append(k.pos(Object.assign(document.createElement('div'), { className: 'sv memo', textContent: g.info }), 120, 304, 290, 64));
     }
+    if (this.mode === 'buy' && this.buyers().length > 1) k.txt(this.stock(g), 120, 369, 290, 'left');
     showBottomLine('');
   }
 

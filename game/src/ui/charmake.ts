@@ -91,9 +91,10 @@ export class SpritePreview {
     this.warm();
   }
   // 图鉴一屏会同时打开多只预览，只请求正在播放的动作，切换时保留上一帧。
+  fallbackDirs: readonly number[] = [];
   private resolveSeq() {
-    return pickPreviewSeq(this.spr, this.action, this.dir)
-      ?? (this.action !== 3 ? pickPreviewSeq(this.spr, 3, this.dir) : null);
+    return pickPreviewSeq(this.spr, this.action, this.dir, this.fallbackDirs)
+      ?? (this.action !== 3 ? pickPreviewSeq(this.spr, 3, this.dir, this.fallbackDirs) : null);
   }
   private warm() {
     const actions = this.spr?.actions;

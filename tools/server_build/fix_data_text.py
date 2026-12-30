@@ -794,6 +794,8 @@ def main(data_dir: str) -> None:
     refine_data.apply(Path(data_dir))
     refine_drops.apply(Path(data_dir))
     craft_ingredients.apply(Path(data_dir))
+    import express_cleanup
+    express_cleanup.apply(data_dir)
     innate_skills.remove_obsolete(Path(data_dir))
 
 

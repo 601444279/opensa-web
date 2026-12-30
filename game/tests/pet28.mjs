@@ -93,6 +93,7 @@ globalThis.document = {
   documentElement: new FakeEl('html'),
   body: new FakeEl('body'),
   createElement: (tag) => new FakeEl(tag),
+  createComment: () => new FakeEl('#comment'),
   getElementById: () => null,
 };
 

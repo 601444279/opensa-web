@@ -1,0 +1,26 @@
+--- a/server/gmsv/npc/npc_itemchange.c
++++ b/server/gmsv/npc/npc_itemchange.c
+@@ -115,6 +115,23 @@
+ 	}
+ 	memset( token, 0, sizeof( token));
+ 
++    if (CHAR_getInt(meindex,CHAR_FLOOR)==7300 && CHAR_getInt(meindex,CHAR_X)==110 &&
++        CHAR_getInt(meindex,CHAR_Y)==22 && strstr(npcarg,"CHANGEITEM:20285") &&
++        strstr(npcarg,"CHANGEITEM:20286") && !strstr(npcarg,"CHANGEITEM:20234") &&
++        !strstr(npcarg,"CHANGEITEM:20235")) {
++      const char *extra =
++        "|{|CHANGEITEM:20234|NeedItem:11801|FREE:ENDEV=4&ENDEV=81&ITEM=11801*1&reITEM>=1|DelItem:11801*1|AddItem:20234|}"
++        "|{|CHANGEITEM:20235|NeedItem:11801|FREE:ENDEV=4&ENDEV=81&ITEM=11801*1&reITEM>=1|DelItem:11801*1|AddItem:20235|}|"
++        "FAIL_MSG:请先满足提炼条件，带上所需材料并留一个背包空格。|";
++      if (strlen(npcarg)+strlen(extra)>=sizeof(npcarg)) return;
++      strcat(npcarg,extra);
++      if (num==ITEMCHANGE_START) {
++        GmsvServer_WN_send(fd,windowtype,WINDOW_BUTTONTYPE_YESNO,NPC_ITEMCHANGE_SELECT,
++            CHAR_getWorkInt(meindex,CHAR_WORKOBJINDEX),
++            "交一块光滑的石可换一块铜矿或铁矿，可以重复交付。提炼一块金属需要两块同种矿石和150石币。");
++        return;
++      }
++    }
+ 	switch( num)	{
+ 	case ITEMCHANGE_START:
+ 		if( NPC_Util_GetStrFromStrWithDelim( npcarg, "START_MSG", token, sizeof( token) ) == NULL) {

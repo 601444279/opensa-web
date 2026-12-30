@@ -1,0 +1,24 @@
+--- a/server/gmsv/npc/npc_petshop.c
++++ b/server/gmsv/npc/npc_petshop.c
+@@ -1023,11 +1023,19 @@
+     petindex = CHAR_getCharPoolPet(toindex, i);
+     if (!CHAR_CHECKINDEX(petindex))
+       break;
+-    snprintf(buf, sizeof(buf), "LV.%3d MaxHP %3d %s #%d\n",
++    snprintf(buf, sizeof(buf), "LV.%3d MaxHP %3d %s #%d @%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%u,%.6f\n",
+              CHAR_getInt(petindex, CHAR_LV),
+              CHAR_getWorkInt(petindex, CHAR_WORKMAXHP),
+              CHAR_getUseName(petindex),
+-             CHAR_getInt(petindex, CHAR_BASEBASEIMAGENUMBER));
++             CHAR_getInt(petindex, CHAR_BASEBASEIMAGENUMBER),
++             CHAR_getInt(petindex,CHAR_PETID), CHAR_getInt(petindex,CHAR_TRANSMIGRATION),
++             CHAR_getWorkInt(petindex,CHAR_WORKATTACKPOWER), CHAR_getWorkInt(petindex,CHAR_WORKDEFENCEPOWER),
++             CHAR_getWorkInt(petindex,CHAR_WORKQUICK), CHAR_getInt(petindex,CHAR_YLV),
++             CHAR_getInt(petindex,CHAR_YHP), CHAR_getInt(petindex,CHAR_YATK),
++             CHAR_getInt(petindex,CHAR_YDEF), CHAR_getInt(petindex,CHAR_YQUICK),
++             CHAR_getInt(petindex,CHAR_PETRANK), (unsigned)CHAR_getInt(petindex,CHAR_ALLOCPOINT),
++             CHAR_getInt(petindex,CHAR_PEAK_LEVELS)>0 ?
++               (double)CHAR_getInt(petindex,CHAR_PEAK_GAIN)/CHAR_getInt(petindex,CHAR_PEAK_LEVELS) : 0.0);
+     if (strlen(token) + strlen(buf) + 1 >= 4096)
+       break;
+     strcat(token, buf);

@@ -1,3 +1,4 @@
+import { sparkleLayer } from './pet_sparkle.ts';
 import { petActions, setPetAction } from './pet_actions.ts';
 import { petLabel, petTransText } from './pet_label.ts';
 import { petElements } from './pet_elements.ts';
@@ -12,7 +13,7 @@ import { vanishesOnDrop } from './bag_clean.ts';
 import { bagSlots as sortedSlots, category, groups } from './bag_view.ts';
 import { EQUIP_SLOTS } from '../net/status.ts';
 import { SpritePreview } from './charmake.ts';
-import { loadSpr } from '../sprites.ts';
+import { gfxFrameUrl, loadSpr, PET_PREVIEW_DIR, PET_PREVIEW_DIRS, pickPreviewSeq, pickStillOrPreviewFrame } from '../sprites.ts';
 import { toGbk } from '../net/saproto.ts';
 import { claimSlot, uiUrl, meta, imgButton, showBottomLine } from './skin.ts';
 import { attrBars, setElementGems } from './bars.ts';
@@ -160,11 +161,10 @@ function iconInfo(no: number): Promise<IconInfo | null> {
   let p = iconInfoCache.get(no);
   if (!p) {
     p = loadSpr(no).then((d) => {
-      const act = d?.actions && Object.values(d.actions)[0];
-      const f = d?.still ?? (act && Object.values(act)[0]?.frames[0]);
+      const f = pickStillOrPreviewFrame(d);
       if (!f) { iconInfoCache.delete(no); return null; }
       // 南瓜、南瓜派与披风同造型 101777 共用位图，不能覆盖其动画帧。
-      const url = no >= 28550 && no <= 28552 ? `/item-icons/${no}.png` : `/api/gfx/${f.bmp}.png`;
+      const url = no >= 28550 && no <= 28552 ? `/item-icons/${no}.png` : gfxFrameUrl(f.bmp);
       return { url, w: f.w, h: f.h, ox: f.ox, oy: f.oy };
     });
     iconInfoCache.set(no, p);
@@ -254,7 +254,7 @@ export class Panels {
   onSelectPet: (no: number) => void = () => {};
   /** 骑上第 no 只宠物；-1 是下来 */
   battleMount: (s: StatusStore) => { slot: number; hp: number } | undefined = () => undefined;
-  private get rideSlot() { return this.battleMount(this.status)?.slot ?? this.status.player.ridePetNo ?? -1; }
+  private rideSlotOf(s: StatusStore) { return this.battleMount(s)?.slot ?? s.player.ridePetNo ?? -1; }
   onRide: (no: number) => void = () => {};
   onTraining: (id: string) => void = () => {};
   onSkillUp: (stat: number, id?: string) => void = () => {};
@@ -871,7 +871,7 @@ export class Panels {
     const comp = this.viewingCompanion;
     const label = '给伙伴', g = 99110;
     // imgButton 以中心定位，宠物技能用的是左上角坐标。
-    const [bx, by] = kind === 'item' ? [62, 421] : [52, PET_ACTION_Y - (meta(g)?.oy ?? 0)];
+    const [bx, by] = kind === 'item' ? [62, 421] : [47, PET_ACTION_Y - (meta(g)?.oy ?? 0)];
     const b = imgButton(g, null, bx, by, 'abs', label, '', () => {}) as HTMLButtonElement;
     b.classList.add('sk-transfer', `sk-transfer-${kind}`);
     b.title = `转交「${name}」`;
@@ -946,8 +946,8 @@ export class Panels {
 
   private dropPetBtn(box: HTMLElement, slot: number, name: string) {
     const member = this.viewing, status = this.status, pet = status.pets[slot];
-    // 伙伴的转生按钮在改名右侧，丢宠物放在它上方。
-    const b = imgButton(99114, null, member === 'self' ? 225 : 200, member === 'self' ? 69 : 42, 'abs', '丢宠物', '', () => {});
+    // 与给伙伴、宠物技能同排，避开右上角状态钮。
+    const b = imgButton(99114, null, 116, PET_ACTION_Y - (meta(99114)?.oy ?? 0), 'abs', '丢宠物', '', () => {});
     b.classList.add('sk-drop-pet');
     b.title = `把「${name}」丢在脚下（丢了别人也能捡）`;
     const state = this.petStateOf(slot), template = pet?.petId;
@@ -1700,7 +1700,7 @@ export class Panels {
     const selected = this.petPage === 'list' ? -1 : this.petNo;
     // 走路也会触发伙伴通知，只在显示数据有变化时重建格子。
     const key = JSON.stringify([owners.map(({ id, name, status: s }) =>
-      [id, name, s?.face, s?.pets.map(p => p && [p.gfx, p.freeName, p.name, p.level, p.petId, p.allocPoint, p.petRank, p.transmigration,
+      [id, name, s?.face, s?.pets.map((p, slot) => p && [this.petStateOf(slot, s), p.gfx, p.freeName, p.name, p.level, p.petId, p.allocPoint, p.petRank, p.transmigration,
         p.ylv, p.yhp, p.yatk, p.ydef, p.yquick, p.maxHp, p.atk, p.def, p.quick, p.gearHp, p.gearAtk, p.gearDef, p.gearQuick])])]);
     if (key === this.teamKey) {
       this.petTeam.querySelectorAll<HTMLButtonElement>('button[aria-pressed]').forEach(button => {
@@ -1757,27 +1757,31 @@ export class Panels {
           continue;
         }
         const title = petLabel(pet);
-        const level = el('span', '', `Lv${pet.level}`);
-        const nameTag = el('b', '', title);
-        nameTag.style.color = petNameColor(pet.transmigration);
         const turns = pet.transmigration ?? 0;
-        if (turns > 0) {
-          const mark = el('strong', '', `${turns}转`);
-          mark.style.color = nameTag.style.color;
-          level.prepend(mark);
-        }
+        const level = el('span', '', `Lv${pet.level}`);
+        if (turns) level.prepend(el('strong', '', petTransText(turns)));
+        const nameTag = el('b', '', title);
+        nameTag.style.color = petNameColor(turns);
+        const state = this.petStateOf(slot, status);
+        const action = state === 'mail' ? '收回' : petActions[state];
         cell.append(level, iconImg(pet.gfx), nameTag);
-        const label = `${owner} · ${title} Lv${pet.level} · ${turns ? turns + '转' : '未转生'} · `;
-        const showGrade = ({ grade, pending }: GrowthResult) => {
+        if (state !== 'rest') {
+          const badge = el('i', 'pt-state', { battle:'战', ride:'骑', standby:'待', mail:'邮' }[state]);
+          badge.dataset.state = state;
+          badge.setAttribute('aria-hidden', 'true');
+          cell.append(badge);
+        }
+        const label = `${owner} · ${title} · ${action} Lv${pet.level} · ${turns ? turns + '转' : '未转生'} · `;
+        const showGrade = ({ grade }: GrowthResult) => {
           if (grade) level.append(paw(grade));
-          cell.title = label + (pending ? '评级中' : grade?.name ?? '未评级');
+          cell.title = label + (grade?.name ?? '未评级');
           cell.setAttribute('aria-label', cell.title);
           cell.title += ' · 拖到空格移动，拖到另一只宠物上交换';
         };
-        showGrade(petGrowth(pet, showGrade));
-        cell.setAttribute('aria-pressed', String(id === this.viewing && selected === slot));
+        showGrade(petGrowth(pet));
         cell.dataset.owner = id;
         cell.dataset.slot = String(slot);
+        cell.setAttribute('aria-pressed', String(id === this.viewing && selected === slot));
         cell.draggable = expected >= 0;
         cell.ondragstart = e => {
           if (!e.dataTransfer || !grid.contains(cell)) return e.preventDefault();
@@ -1820,10 +1824,10 @@ export class Panels {
   /** 宠物窗哪一页（原版 petWndNo）：0 一览、1 宠物状况、2 宠物技能；petNo 是状况/技能页看的那只 */
   private petPage: 'list' | 'status' | 'skills' = 'list';
   private petNo = 0;
-  private petStateOf(no: number) {
-    if (this.rideSlot === no) return 'ride';
-    if (this.status.battlePet === no) return 'battle';
-    return ({ 1: 'standby', 4: 'mail' } as Record<number, string>)[this.status.petState[no]] ?? 'rest';
+  private petStateOf(no: number, s = this.status) {
+    if (this.rideSlotOf(s) === no) return 'ride';
+    if (s.battlePet === no) return 'battle';
+    return s.petState[no] === 1 ? 'standby' : s.petState[no] === 4 ? 'mail' : 'rest';
   }
   onPetState: (no: number, st: number) => void = () => {};
 
@@ -1834,12 +1838,14 @@ export class Panels {
     if (!pet) return;
     const state = this.petStateOf(no);
     const id = [pet.petId, pet.gfx, pet.allocPoint, pet.freeName].join('/');
-    const label = state === 'mail' ? '收回' : petActions[state as keyof typeof petActions];
+    const label = state === 'mail' ? '收回' : petActions[state];
     const b = el('button', 'noskin pet-medallion pet-state-button');
     b.title = petLabel(pet) + ' · ' + label + '（点击切换）';
     b.dataset.state = label;
     b.setAttribute('aria-label', b.title);
-    this.petBox.append(kit(this.petBox).pos(b, x, y, 26, 26));
+    const full = this.petPage === 'status';
+    if (full) b.textContent = state === 'mail' ? '邮件' : state === 'standby' ? '待机' : label;
+    this.petBox.append(kit(this.petBox).pos(b, x, y, full ? 76 : 26, 26));
     b.onclick = (e) => {
       e.stopPropagation();
       const valid = () => {
@@ -1943,14 +1949,16 @@ export class Panels {
       // 状态更新时复用画布，避免每次收到属性包都从第一帧开始。
       if (!this.petPreview) {
         const view = new SpritePreview(116, 96);
+        view.dir = PET_PREVIEW_DIR;
+        view.fallbackDirs = PET_PREVIEW_DIRS;
         view.action = 3;
         view.canvas.className = 'sk-spr';
         this.petPreview = { gfx: pet.gfx, view };
         void loadSpr(pet.gfx).then((spr) => {
           if (this.petPreview?.view !== view) return;
-          const idle = spr?.actions?.[3]?.[0];
+          const idle = pickPreviewSeq(spr, 3, view.dir, view.fallbackDirs);
           if (!idle?.frames.some(f => f.bmp !== idle.frames[0].bmp)) view.action = 4;
-          if (!spr?.actions?.[view.action] && !spr?.actions?.[3]) {
+          if (!pickPreviewSeq(spr, view.action, view.dir, view.fallbackDirs) && !pickPreviewSeq(spr, 3, view.dir, view.fallbackDirs)) {
             this.stopPetPreview();
             view.canvas.remove();
             k.sprite(pet.gfx, 200, 144);
@@ -1974,8 +1982,11 @@ export class Panels {
       k.btn(26180, 26181, 46, 312, '上一只', '上一只宠物', () => this.stepPet(-1));
       k.btn(26182, 26183, 90, 312, '下一只', '下一只宠物', () => this.stepPet(1));
       k.btn(26043, null, 152, 312, '回上一页', '回到宠物一览', () => { if (this.nameMode?.mode === 'pet') this.closeName(true); this.petPage = 'list'; this.renderPets(); });
-      box.append(growthStrip(pet));
-      this.petStateButton(this.petNo, 118, 53);
+      const anchor = document.createComment("宠物闪光"); box.append(anchor);
+      box.append(growthStrip(pet, () => {
+        if (anchor.parentNode) anchor.replaceWith(sparkleLayer(200, 166));
+      }));
+      this.petStateButton(this.petNo, 182, 30);
       this.transferBtn(box, 'pet', this.petNo, petLabel(pet));
       this.dropPetBtn(box, this.petNo, petLabel(pet));
       if (this.viewingCompanion) this.compPetTransBtn(box, this.petNo, pet);
@@ -2026,10 +2037,10 @@ export class Panels {
       row.append(iconImg(pet.gfx), petName, el('span', '', trans ? `  ${trans} Lv${pet.level}` : `  Lv${pet.level}`));
       const rb = el('button', '', '改名'); rb.onclick = () => this.onClickRenamePet(no); row.append(rb);
       if (this.status.battlePet === no) row.append(el('em', 'tag', '出战中'));
-      else if (this.rideSlot !== no && !this.battleMount(this.status)) { const b = el('button', '', '设为出战'); b.onclick = () => this.onSelectPet(no); row.append(b); }
+      else if (this.rideSlotOf(this.status) !== no && !this.battleMount(this.status)) { const b = el('button', '', '设为出战'); b.onclick = () => this.onSelectPet(no); row.append(b); }
       // 骑宠：服务端只认学过骑乘（learnride ≥ 宠物等级）、忠诚 100、人物造型有对应骑乘图的宠物，不行会在聊天框说原因
-      if (this.rideSlot === no) { row.append(el('em', 'tag', '骑乘中')); const b = el('button', '', '下来'); b.disabled = !!this.battleMount(this.status); b.onclick = () => this.onRide(-1); row.append(b); }
-      else if (this.status.battlePet !== no && this.rideSlot < 0 && !this.battleMount(this.status)) { const b = el('button', '', '骑乘'); b.onclick = () => this.onRide(no); row.append(b); }
+      if (this.rideSlotOf(this.status) === no) { row.append(el('em', 'tag', '骑乘中')); const b = el('button', '', '下来'); b.disabled = !!this.battleMount(this.status); b.onclick = () => this.onRide(-1); row.append(b); }
+      else if (this.status.battlePet !== no && this.rideSlotOf(this.status) < 0 && !this.battleMount(this.status)) { const b = el('button', '', '骑乘'); b.onclick = () => this.onRide(no); row.append(b); }
       card.append(row);
       card.append(el('div', 'petstats', `血 ${pet.hp}/${pet.maxHp}　气 ${pet.mp}/${pet.maxMp}　经验 ${pet.exp < 0 ? "—" : pet.exp}/${pet.maxExp}`));
       card.append(el('div', 'petstats', `攻 ${pet.atk}　防 ${pet.def}　敏 ${pet.quick}`));
@@ -2271,6 +2282,9 @@ export function previewDirs(spr: { actions?: Record<string, Record<string, { fra
 /** 给宠物预览画布绑单击转向（只在实际存在的方向间循环，保持动画） */
 export function bindPreviewTurn(view: SpritePreview, spr: Parameters<typeof previewDirs>[0]): number[] {
   const dirs = previewDirs(spr, view.action);
+  if (dirs.length && !dirs.includes(view.dir) && view.fallbackDirs?.length) {
+    view.dir = view.fallbackDirs.find(dir => dirs.includes(dir)) ?? dirs[0];
+  }
   if (dirs.length <= 1) return dirs;
   const canvas = view.canvas;
   canvas.style.pointerEvents = 'auto';

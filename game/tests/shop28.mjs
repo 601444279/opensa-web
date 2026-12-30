@@ -252,3 +252,42 @@ test('核实商店通行证 1000买2000卖 根因与 tools/server_build/patches/
   assert.equal(newSellPrice(200, 0.5, false, true), 100);
   assert.equal(newSellPrice(100, 0.2, false, false), 80);
 });
+
+test('普通商店统计全队背包，主角满包能买给伙伴，同格出售只扣对应伙伴', () => {
+  const shop = new ShopUI(new FakeElement('div'));
+  const replies = [];
+  shop.onReply = (_, __, data) => replies.push(data);
+  shop.gold = () => 5000;
+  const item = { name: '羽毛', gfx: 24076, pile: 2 };
+  shop.status = { player: { level: 50 }, items: Array(24).fill({ ...item, gfx: 1 }) };
+  shop.status.items[9] = item;
+  const partner = { player: { level: 50 }, items: [] };
+  partner.items[0] = item;
+  partner.items[9] = { ...item, pile: 3 };
+  shop.buyers = () => [{ idx: 0, name: '你', status: shop.status }, { idx: 4, name: '小明', status: partner }];
+  shop.memberName = () => '小明';
+  shop.handle({ type: 7, text: '0|1|0|道具店|你好|买|数量|等级|确认|包满|羽毛|0|0|100|24076|传送|0' });
+  assert.equal(shop.freeSlots(), 0);
+  assert.match(shop.box.querySelector('.gname').textContent, /全队已有 5　你有 2/);
+  const click = label => shop.box.querySelectorAll('button').find(b => b.textContent === label).onclick();
+  click('买给：你');
+  assert.ok(shop.freeSlots() > 0);
+  assert.match(shop.box.querySelector('.gname').textContent, /小明有 3/);
+  click('买');
+  shop.handle({ type: 7, text: '1|1|0|道具店|你好|卖|钱满|确认|羽毛|0|50|24076||9|2|羽毛|0|50|24076||409|3|不可卖|1|0|1||410|1|' });
+  assert.deepEqual(shop.goods.map(g => g.name), ['羽毛', '小明·羽毛']);
+  shop.pick(shop.goods[1]);
+  shop.commit();
+  assert.deepEqual(replies, ['1|1|4', '409|1']);
+  assert.deepEqual(shop.goods.map(g => g.count), [2, 2]);
+});
+
+test('素材屋保留保护标记，伙伴的皮毛与普通皮都能卖', () => {
+  const shop = new ShopUI(new FakeElement('div'));
+  shop.memberName = () => '青川';
+  const text = '1|1|0|素材屋(牙、皮)|欢迎光临。|要卖什么呢？|钱满|确认|受保护物品|1|0|24127||110|1|';
+  shop.handle({ type: 7, text });
+  assert.equal(shop.box.querySelector('.goods').textContent, '这家店没有可收购的背包物品');
+  shop.handle({ type: 7, text: text + '贝鲁卡的皮毛|0|1|24127||111|1|破烂的皮|0|44|24124||112|1|' });
+  assert.deepEqual(shop.goods.map(g => g.name), ['青川·贝鲁卡的皮毛', '青川·破烂的皮']);
+});

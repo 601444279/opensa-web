@@ -1,0 +1,90 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -871,3 +871,4 @@
+   CHAR_MANOR_RIDES,
++  CHAR_PEAK_GAIN, CHAR_PEAK_LEVELS,
+   CHAR_DATAINTNUM,
+ 
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -1145,3 +1145,4 @@
+     "manorrides",
++    "peakgain","peaklevels",
+ };
+ 
+--- a/server/gmsv/include/char_data.h
++++ b/server/gmsv/include/char_data.h
+@@ -63,4 +63,5 @@
+ int CHAR_LevelUpCheck(int char_index, int toindex);
+ 
++void CHAR_recordPetGrowth(int pet, int level);
+ int CHAR_PetLevelUp(int petindex);
+ 
+--- a/server/gmsv/char/char_data.c
++++ b/server/gmsv/char/char_data.c
+@@ -1439,8 +1439,31 @@
+ }
+ 
++// Keep the exact best ratio for this rebirth. Match the bare stats in
++// CHAR_complianceParameter, before equipment or battle modifiers.
++void CHAR_recordPetGrowth(int pet, int level) {
++  if (level < 100 || CHAR_getInt(pet, CHAR_WHICHTYPE) != CHAR_TYPEPET) return;
++  int start = CHAR_getInt(pet, CHAR_YLV), levels = level - start;
++  if (start < 1 || levels <= 0) return;
++  double v = CHAR_getInt(pet, CHAR_VITAL) * 0.01;
++  double s = CHAR_getInt(pet, CHAR_STR) * 0.01;
++  double t = CHAR_getInt(pet, CHAR_TOUGH) * 0.01;
++  double d = CHAR_getInt(pet, CHAR_DEX) * 0.01;
++  int gain = (int)(s + t * 0.1 + v * 0.1 + d * 0.05)
++           + (int)(t + s * 0.1 + v * 0.1 + d * 0.05) + (int)d
++           - CHAR_getInt(pet, CHAR_YATK) - CHAR_getInt(pet, CHAR_YDEF)
++           - CHAR_getInt(pet, CHAR_YQUICK);
++  int old = CHAR_getInt(pet, CHAR_PEAK_LEVELS);
++  if (gain > 0 && (old <= 0 || (long long)gain * old >
++                   (long long)CHAR_getInt(pet, CHAR_PEAK_GAIN) * levels)) {
++    CHAR_setInt(pet, CHAR_PEAK_GAIN, gain);
++    CHAR_setInt(pet, CHAR_PEAK_LEVELS, levels);
++  }
++}
++
+ int CHAR_PetTakeLevelUp(int petindex, int lv) {
+   int k;
+   for (k = 1; k < lv; ++k) {
+     CHAR_PetLevelUp(petindex);
++    CHAR_recordPetGrowth(petindex, CHAR_getInt(petindex, CHAR_LV) + 1);
+     CHAR_PetAddVariableAi(petindex, AI_FIX_PETLEVELUP);
+     CHAR_setInt(petindex, CHAR_LV, CHAR_getInt(petindex, CHAR_LV) + 1);
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -4295,4 +4295,5 @@
+             for (j = 0; j < UpLevel; j++) {
+               CHAR_PetLevelUp(petindex);
++              CHAR_recordPetGrowth(petindex, CHAR_getInt(petindex, CHAR_LV) - UpLevel + j + 1);
+               CHAR_PetAddVariableAi(petindex, AI_FIX_PETLEVELUP);
+             }
+@@ -4412,4 +4413,5 @@
+       for (j = 0; j < UpLevel; j++) {
+         CHAR_PetLevelUp(petindex);
++        CHAR_recordPetGrowth(petindex, CHAR_getInt(petindex, CHAR_LV) - UpLevel + j + 1);
+         CHAR_PetAddVariableAi(petindex, AI_FIX_PETLEVELUP);
+       }
+--- a/server/gmsv/char/enemy.c
++++ b/server/gmsv/char/enemy.c
+@@ -2952,4 +2952,6 @@
+   CHAR_setInt(petindex, CHAR_YQUICK,
+               CHAR_getWorkInt(petindex, CHAR_WORKFIXDEX));
++  CHAR_setInt(petindex, CHAR_PEAK_GAIN, 0);
++  CHAR_setInt(petindex, CHAR_PEAK_LEVELS, 0);
+   CHAR_setInt(petindex, CHAR_YLV, CHAR_getInt(petindex, CHAR_LV));
+ #endif
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -3356,4 +3356,8 @@
+                "%d|%s|", slot, ITEM_makeItemStatusString(-1, item));
+     }
++    CHAR_recordPetGrowth(pindex, CHAR_getInt(pindex, CHAR_LV));
++    strlength = strlen(CHAR_statusSendBuffer);
++    snprintf(CHAR_statusSendBuffer+strlength,sizeof CHAR_statusSendBuffer-strlength,
++             "P%d/%d|", CHAR_getInt(pindex, CHAR_PEAK_GAIN), CHAR_getInt(pindex, CHAR_PEAK_LEVELS));
+     return CHAR_statusSendBuffer;
+     break;

@@ -29,9 +29,14 @@ export function observeItems<T extends Inventory>(c: T, run: (view: T) => void) 
 
 const gates: Record<string, Record<string, number>> = ACCESS.gates;
 const deliveries: Record<string, Record<string, number>> = ACCESS.deliveries;
-const areas = ACCESS.areas as unknown as Record<string, [number, number, number, number, string][]>;
+const areas = ACCESS.areas as unknown as Record<string, [number, number, number, number, ...string[]][]>;
 export function areaItems(floor: number, x: number, y: number) {
-  return (areas[floor] ?? []).filter(([a,b,c,d]) => x >= a && x <= c && y >= b && y <= d).map(row => row[4]);
+  const row = areas[floor]?.find(([a,b,c,d]) => x >= a && x <= c && y >= b && y <= d);
+  if (!row) return [];
+  const items = row.slice(4) as string[];
+  // 艾蜜的遇敌和捕获分别检查不同的指南。
+  if (items.includes('玛丽娜丝庄园旅游指南')) items.push('柯奥海底隧道通行指南');
+  return items;
 }
 export function neededAt(c: Inventory, floor: number, x: number, y: number, steps: Needs[], encounterOnly = false) {
   const key = [floor, x, y].join(',');
