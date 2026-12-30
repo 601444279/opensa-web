@@ -1,3 +1,4 @@
+import { petGrowth } from './petgrowth.ts';
 import { mixedHatFrame } from '../hat_frames.ts';
 import { loadBattleScene } from './battle_scenes.ts';
 import { petLabel } from './pet_label.ts';
@@ -132,11 +133,40 @@ export class CatchHistory {
   caught = false;
   locked?: number;
 
+  // 只关联主角实际发出的自动培养指令。手动捕捉、失败或新战斗不能沿用。
+  training?: { no:number; name:string; gfx:number; filter:number; owner:StatusStore; before:StatusStore['pets']; success:boolean };
+  attempt(target: BattleUnit, owner: StatusStore) {
+    const filter = autoCatch.filter;
+    this.training = filter && target.level === 1 && autoCatch.isTrain(target.name, target.gfx)
+      ? { no:target.no, name:target.name, gfx:target.gfx, filter, owner, before:owner.pets.slice(), success:false }
+      : undefined;
+  }
+
+  release(owner: StatusStore) {
+    const t = this.training;
+    this.training = undefined;
+    if (!t?.success || t.owner !== owner || !autoCatch.on || !autoCatch.isTrain(t.name,t.gfx)) return;
+    const changed = owner.pets.flatMap((pet,i) => pet !== t.before[i] ? [i] : []);
+    if (changed.length !== 1) return;
+    const slot = changed[0], pet = owner.pets[slot];
+    if (t.before[slot] || !pet || pet.level !== 1 || pet.name !== t.name || pet.gfx !== t.gfx ||
+        pet.freeName || pet.transmigration || owner.battlePet === slot || owner.player.ridePetNo === slot ||
+        owner.petGear[slot]?.some(Boolean)) return;
+    const grade = petGrowth(pet).grade?.name;
+    const rank = grade ? ['孱弱','普通'].indexOf(grade) : -1;
+    if (rank >= 0 && rank < Math.min(t.filter, autoCatch.filter)) return { slot, name:pet.name, grade };
+  }
+
   record(line: string, units: Map<number, BattleUnit>, myNo: number) {
     for (const [, actor, target, ok] of line.matchAll(/(?:^|\|)BT\|a([\dA-F]+)\|r([\dA-F]+)\|f([01])(?=\||$)/gi)) {
       if ((hex(actor) < SIDE_OFFSET) !== (myNo < SIDE_OFFSET)) continue;
       const u = units.get(hex(target));
       if (!u) continue;
+      const t = this.training;
+      if (t && hex(actor) === myNo) {
+        if (ok === '1' && u.no === t.no && u.name === t.name && u.gfx === t.gfx && u.level === 1) t.success = true;
+        else this.training = undefined;
+      }
       if (ok === '0') this.failures.set(u.no, (this.failures.get(u.no) ?? 0) + 1);
       else if (u.level === 1 || autoCatch.hasTarget(u.name, u.gfx)) this.caught = true;
     }
@@ -342,7 +372,8 @@ export class BattleUI {
   private expired = false;
   private get actorNo() { return this.partner?.no ?? this.myNo; }
   private get actorMp() { return this.partner?.mp ?? this.mp; }
-  private sendPick(cmd: string) {
+  private sendPick(cmd: string, target?: BattleUnit) {
+    if (!this.partner && target && cmd.startsWith("T|")) this.catches.attempt(target, this.s);
     if (this.partner) this.partner.send(cmd);
     else this.onCommand(cmd);
   }
@@ -517,6 +548,7 @@ export class BattleUI {
   onEnd: () => void = () => {};
   /** 战斗里右下角的图鉴钮（main.ts 接到 PokedexWindow.toggle） */
   onPokedex: () => void = () => {};
+  trainingRelease(owner: StatusStore) { return this.catches.release(owner); }
   private catches = new CatchHistory();
 
   catchTeam: () => CatchTeam = () => ({ owner: this.s, helpers: [] });
@@ -1693,7 +1725,7 @@ export class BattleUI {
         }
       }
     }
-    if (r.player && (!playerOff || this.bpFlag & BP_PLAYER_MENU_OFF)) this.sendPick(r.player);
+    if (r.player && (!playerOff || this.bpFlag & BP_PLAYER_MENU_OFF)) this.sendPick(r.player, plan?.target);
     if (this.needPet && r.pet !== null) this.sendPick(pet >= 0 && this.petInBattle() ? r.pet : 'W|FF|FF');
     for (const n of r.notes) this.log(n);
     this.phase = 'none'; this.pending = null;

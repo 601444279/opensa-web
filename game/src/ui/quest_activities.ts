@@ -85,17 +85,17 @@ function moon(c: Ctx): QState {
   if (!c.end(4)) return adult();
   const cook = at(6004,19,15,'圆煮'), wood = at(8255,9,22,'无干');
   if (c.has('很钝的斧')) return step('带着很钝的斧到梦幻的洞窟遇奇兽', at(41,11,8,'梦幻的洞窟入口'), '保留斧头，走动遇敌。也可回奇努伊肉店向圆煮打听。');
+  if (c.floor >= 8253 && c.floor <= 8255) {
   if (c.has('装满水的碗') && c.has('锋利的斧头')) return step('将水和锋利的斧头一起交给无干，换很钝的斧', wood);
   if (c.has('完好的碗')) return step('到水缸装水', at(8255,33,38,'水缸'));
   if (c.has('破掉的碗')) return step('找玉兔的同类换完好的碗', at(8255,29,51,'玉兔的同类'));
   if (c.has('锋利的斧头')) return step('带斧头找无干拿破掉的碗', wood);
-  if (c.floor >= 8253 && c.floor <= 8255) {
     if (!c.has('中秋宠的骨头')) return step('地下二层打七逃狼拿中秋宠的骨头', at(8253,16,43,'七逃狼出没区'));
     const need = missing(c,['柔韧的绳子','黝黑的石头']);
     if (need.length) return step('地下一层收集' + need.join('、'), at(8254,13,41,'月亮魔兽出没区'), '月亮火魔兽掉绳子，月亮克克尔掉石头。');
     return step('交骨头、绳子和石头换锋利的斧头', at(8255,28,24,'嫦娥的好朋友'));
   }
-  if (c.has('神奇的月饼')) return step('双击神奇的月饼进入月之幻境', undefined, '进入后从（38,45）下楼打材料。');
+  if (c.has('神奇的月饼')) return step('双击神奇的月饼进入月之幻境', undefined, '回到幻境后按已有斧头和碗继续，缺材料从（38,45）下楼。');
   const need = missing(c,['苦涩的调味粉','辛辣的大蒜','大福']);
   if (need.length && need[0] !== '大福') return step('到梦幻的洞窟收集' + need.join('、'), need[0] === '苦涩的调味粉' ? at(41,10,61,'调味粉出没区') : at(41,10,44,'大蒜出没区'),
     '梦幻的洞窟一层打粉和蒜，另备料理大福和2万石币。交到奇努伊肉店（19,15）。', 'todo');

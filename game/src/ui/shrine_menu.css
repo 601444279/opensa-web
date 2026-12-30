@@ -8,3 +8,27 @@
 }
 #dialog .shrine-status { flex-wrap: wrap; }
 #dialog .shrine-rewards { white-space: pre-line; font-size: .94em; padding: .5em; background: #251604b0; }
+#dialog .shrine-poster strong {
+  display: block; box-sizing: border-box; width: 100%; text-align: center;
+  line-height: 2; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+#dialog .shrine-status { min-height: 3em; }
+#dialog .shrine-rewards:not([hidden]) {
+  max-height: min(8em, 22vh); overflow-y: auto;
+}
+#dialog .shrine-info { display: grid; grid-template-rows: auto auto auto auto; }
+#dialog .shrine-panel { align-self: start; }
+#dialog .shrine-poster strong {
+  display: flex; align-items: center; justify-content: center; gap: .6em;
+}
+#dialog .shrine-poster .shrine-wheel {
+  flex: none; width: 3.3em; height: 3.3em; border-radius: 50%;
+  border: .2em solid #dda850; box-shadow: inset 0 0 0 .13em #70411e, 0 .1em .2em #180d08;
+  background: radial-gradient(circle, #ffd984 0 15%, #80502a 16% 21%, transparent 22%),
+    repeating-conic-gradient(#ac4226 0deg 45deg, #ffe09a 45deg 90deg);
+}
+#dialog .shrine-actions[hidden] { display: flex !important; visibility: hidden; }
+#dialog .shrine-info:has(.shrine-actions[hidden])::before {
+  content: '点击转盘选择抽数'; grid-area: 2 / 1; align-self: center;
+}
+#dialog .shrine-actions { grid-area: 2 / 1; }

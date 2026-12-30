@@ -14,7 +14,7 @@ interface Where { floor: number; x: number; y: number; who: string }
 interface Step { subquest?: string; text: string; useCrystal?: boolean; requires?: string; where?: Where; tip?: string; /** 练级点的短名 */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 interface QState { kind: Kind; step?: Step; reward?: string }
-interface Ctx { inParty?: boolean; partyLeader?: string; ownItems?: Pick<Ctx, 'has' | 'memo'>; petSpace?: boolean; gfx?: number; dragonGuard?: number; documentSpot?: Where; habitats?: number; trans?: number; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { holder?: string; name: string; shown: string; petId?: number; level: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string }
+interface Ctx { movingSpot?: (name:string)=>Where; pure80?:boolean; inParty?: boolean; partyLeader?: string; ownItems?: Pick<Ctx, 'has' | 'memo'>; petSpace?: boolean; gfx?: number; dragonGuard?: number; documentSpot?: Where; habitats?: number; trans?: number; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; pets: { holder?: string; name: string; shown: string; petId?: number; level: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string }
 interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 
 const at = (floor: number, x: number, y: number, who: string): Where => ({ floor, x, y, who });
@@ -118,7 +118,7 @@ function zooRadishConflict(c: Ctx): QState | null {
 
 function laskiStep(c: Ctx): QState {
   if (!c.end(81)) return edenPrerequisite(c)
-  if (!c.now(82)) return { kind: 'todo', step: { text: '先向沙利斯园长接动物园任务', where: at(7001, 29, 8, '沙利斯园长') } }
+  if (!c.now(82)) return { kind: 'todo', step: { text: '先向沙利斯园长接动物园任务', where: c.movingSpot?.('沙利斯园长') ?? at(7001, 29, 8, '沙利斯园长') } }
   if (!c.now(71)) {
     // 伙伴快捷转生不会设置 NOWEV=71。只跟随主角去精灵王的路线。
     const requires = !c.end(4) ? 'e4' : !c.end(70) ? 'tmaley'
@@ -141,7 +141,7 @@ function laskiStep(c: Ctx): QState {
     return { kind: 'doing', step: { text: '先在地下通道 1～3 层打不良少年拿黑色的旗，再往下走找席格打一场（70~80 级）', where: at(60044, 8, 7, '席格'), tip: '席格开战前会检查并收走黑色的旗（19718），没旗子会被拒战；沿路在 60041～60043 遇敌打不良少年掉落。' } }
   }
   const shell = shellNeed(c); if (shell) return shell;
-  if (!c.now(83)) return { kind: 'todo', step: { text: '找伊甸园的里拉拉，说“啦啦”', where: at(7000, 83, 37, '里拉拉') } }
+  if (!c.now(83)) return { kind: 'todo', step: { text: '找伊甸园的里拉拉，说“啦啦”', where: c.movingSpot?.('里拉拉') ?? at(7000, 83, 37, '里拉拉') } }
   const whites = c.memo('白萝卜')
   // 旧存档可能同时有几段，里拉拉按从后到前的顺序判断。
   const bite = whites.some(m => m.includes('咬过'))
@@ -150,19 +150,19 @@ function laskiStep(c: Ctx): QState {
     const conflict = zooRadishConflict(c); if (conflict) return conflict
     if (stage >= 1 && stage < 7) return { kind: 'doing', step: {
       text: `第 ${stage}/11 段，对里拉拉说“啦啦”，点“是”再确认，到第 7 段去打项圈`,
-      where: at(7000, 83, 37, '里拉拉'), tip: '每轮选“是”，点完最后的“确定”。出现“拿到白萝卜”才算推进，旧段会自动收回，不用丢。' } }
+      where: c.movingSpot?.('里拉拉') ?? at(7000, 83, 37, '里拉拉'), tip: '每轮选“是”，点完最后的“确定”。出现“拿到白萝卜”才算推进，旧段会自动收回，不用丢。' } }
     if (stage === 7 && !c.has('格尔希洛的项圈'))
       return { kind: 'doing', step: { text: '带第 7 段白萝卜在伊甸园走动，打凶悍的格尔希洛拿项圈', where: at(7000, 25, 157, '格尔希洛出没处') } }
     if (stage === 9 && !c.has('黑色的服'))
       return { kind: 'doing', step: { text: '带第 9 段白萝卜在伊甸园走动，打不良少年拿黑色的服', where: at(7000, 108, 144, '不良少年出没处') } }
     if (stage === 10) return { kind: 'doing', step: { text: '带第 10 段白萝卜，从伊甸园（21,63）进地下通道，单人找少年', where: at(60040, 21, 10, '少年') } }
-    return { kind: 'doing', step: { text: '带' + (stage ? '第 ' + stage + ' 段白萝卜' : bite ? '咬过的白萝卜' : '上等白萝卜') + '和贝壳找里拉拉说“啦啦”', where: at(7000, 83, 37, '里拉拉') } }
+    return { kind: 'doing', step: { text: '带' + (stage ? '第 ' + stage + ' 段白萝卜' : bite ? '咬过的白萝卜' : '上等白萝卜') + '和贝壳找里拉拉说“啦啦”', where: c.movingSpot?.('里拉拉') ?? at(7000, 83, 37, '里拉拉') } }
   }
   const radishTip = '可提前准备柯奥产的红萝卜（红萝卜4），1～3号也能交。红白各一根，白萝卜普通的即可。留一个空格，伯特会收回铲子。'
   const white = c.has('白萝卜')
   const red = ZOO_RED_RADISHES.some(n => c.has(n))
-  if (white && red) return { kind: 'doing', step: { text: '红白萝卜齐了，找园丁伯特说“啦啦”换上等白萝卜', where: at(7000, 171, 72, '园丁伯特'), tip: radishTip } }
-  if (!c.has('可以挖萝卜的铲子') && !c.has('伯特的铲子')) return { kind: 'doing', step: { text: '找园丁伯特借铲子（说“铲子”）', where: at(7000, 171, 72, '园丁伯特'), tip: radishTip } }
+  if (white && red) return { kind: 'doing', step: { text: '红白萝卜齐了，找园丁伯特说“啦啦”换上等白萝卜', where: c.movingSpot?.('园丁伯特') ?? at(7000, 171, 72, '园丁伯特'), tip: radishTip } }
+  if (!c.has('可以挖萝卜的铲子') && !c.has('伯特的铲子')) return { kind: 'doing', step: { text: '找园丁伯特借铲子（说“铲子”）', where: c.movingSpot?.('园丁伯特') ?? at(7000, 171, 72, '园丁伯特'), tip: radishTip } }
   if (!white) return { kind: 'doing', step: { text: '点白萝卜（176,73），普通的也能交', where: at(7000, 176, 73, '白萝卜'), tip: radishTip } }
   return { kind: 'doing', step: { text: '点旁边的红萝卜（176,71），任意品种都能交', where: at(7000, 176, 71, '红萝卜'), tip: radishTip } }
 }
@@ -413,7 +413,8 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
       if (c.end(34)) return { kind: 'done', reward: '空想三件套' };
       if (!c.end(4)) return { kind: 'locked', step: { text: '先做完成人仪式' } };
       const [no, gift] = c.end(33) ? [34, '空想的衣服'] : c.end(32) ? [33, '空想的帽子'] : [32, '空想的竖琴'];
-      if (c.has('先见之光')) return { kind: 'doing', step: { text: `先见之光交给梦见的仙人（${no} 号，给${gift}）`, where: at(41, 34, 25, '梦见的仙人（梦幻的洞窟）'), tip: '洞口 400(97,120)，晚上走另一个洞口；仙人前面两只恐龙挡路要打一场（54~56 级）' } };
+      if (c.has('先见之光')) return { kind: 'doing', step: dreamStep(c, `把先见之光交给梦见的仙人（${no} 号，给${gift}）`) };
+      if (c.now(no)) return { kind: 'doing', step: { text: '先见之光已丢失，找老人放弃再重接', where: at(6000, 73, 54, '村中的老人（奇努伊村）'), tip: '老人问是否放弃时选是，再对话重新领取。先见之光下线消失。' } };
       return { kind: 'todo', step: { text: `找村中的老人拿先见之光（${no} 号）`, where: at(6000, 73, 54, '村中的老人（奇努伊村）') } };
     },
   },
@@ -738,13 +739,13 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
     state: (c) => {
       if (c.end(82)) return { kind: 'done', reward: '找动物园看守员（39,5）进入饲养丛林，不限时，转生后仍可进入' }
       if (!c.end(81)) return edenPrerequisite(c)
-      if (!c.now(82)) return { kind: 'todo', step: { text: '找动物园的沙利斯园长', where: at(7001, 29, 8, '沙利斯园长') } }
+      if (!c.now(82)) return { kind: 'todo', step: { text: '找动物园的沙利斯园长', where: c.movingSpot?.('沙利斯园长') ?? at(7001, 29, 8, '沙利斯园长') } }
       const [lei, bo, laski] = zooPets(c)
       if (lei && bo && laski) {
         const readyArmor = c.has('里拉拉铠') || c.memo('白萝卜').some(m => m.includes('(11/11)'))
         return { kind: 'doing', step: readyArmor
-          ? { text: '三只齐了，交给沙利斯园长（留一个宠物空位）', where: at(7001, 29, 8, '沙利斯园长') }
-          : { text: '三只齐了，交给园长。想拿里拉拉铠，交宠前先跟踪「里拉拉和拉拉」', tip: '带动物园养的拉斯基、贝壳和咬过的白萝卜找里拉拉说“啦啦”，换完最后的白萝卜再交宠；交宠时留一个宠物空位。', where: at(7001, 29, 8, '沙利斯园长') }, reward: '宠物布依胖' }
+          ? { text: '三只齐了，交给沙利斯园长（留一个宠物空位）', where: c.movingSpot?.('沙利斯园长') ?? at(7001, 29, 8, '沙利斯园长') }
+          : { text: '三只齐了，交给园长。想拿里拉拉铠，交宠前先跟踪「里拉拉和拉拉」', tip: '带动物园养的拉斯基、贝壳和咬过的白萝卜找里拉拉说“啦啦”，换完最后的白萝卜再交宠；交宠时留一个宠物空位。', where: c.movingSpot?.('沙利斯园长') ?? at(7001, 29, 8, '沙利斯园长') }, reward: '宠物布依胖' }
       }
       if (!lei) return { kind: 'doing', step: c.has('雷尔胖专用饲料')
         ? { text: '带雷尔胖专用饲料去伊甸园砂地（83,177）抓雷尔胖', where: at(7000, 83, 177, '雷尔胖出没处') }
@@ -766,14 +767,14 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
         if (!c.memo('白萝卜').some(m => m.includes('(11/11)') || m === '咬过的白萝卜')) return { kind: 'doing', step: { text: c.compHas('白萝卜') ? `先从伙伴${c.compHas('白萝卜')}身上取回白萝卜，确认说明是“咬过的白萝卜”` : '先找回最后那根咬过的白萝卜', tip: '要任务最后留下的咬过的白萝卜（19715），普通萝卜不能代替；丢失后不确定从哪拿' } };
         const conflict = zooRadishConflict(c); if (conflict) return conflict
         const shell = shellNeed(c); if (shell) return shell;
-        return { kind: 'doing', step: { text: '带最后那根白萝卜找里拉拉说“啦啦”', where: at(7000, 83, 37, '里拉拉'), tip: '带着不可思议的贝壳和说明为“咬过的白萝卜”的白萝卜' }, reward: '里拉拉铠' }
+        return { kind: 'doing', step: { text: '带最后那根白萝卜找里拉拉说“啦啦”', where: c.movingSpot?.('里拉拉') ?? at(7000, 83, 37, '里拉拉'), tip: '带着不可思议的贝壳和说明为“咬过的白萝卜”的白萝卜' }, reward: '里拉拉铠' }
       }
       if (c.end(83) && c.memo('白萝卜').some(m => m.includes('(11/11)')))
         return { kind: 'doing', step: { text: '保留最后一根咬过的白萝卜，先完成动物园交宠', requires: 'ld82' } }
       if (c.end(83)) {
         const conflict = zooRadishConflict(c); if (conflict) return conflict
         const shell = shellNeed(c); if (shell) return shell;
-        return { kind: 'doing', step: { text: '带拉斯基和贝壳找里拉拉说“啦啦”，换完最后的白萝卜后跟踪「动物园跑掉的动物」', where: at(7000, 83, 37, '里拉拉') } }
+        return { kind: 'doing', step: { text: '带拉斯基和贝壳找里拉拉说“啦啦”，换完最后的白萝卜后跟踪「动物园跑掉的动物」', where: c.movingSpot?.('里拉拉') ?? at(7000, 83, 37, '里拉拉') } }
       }
       return laskiStep(c)
     },
@@ -785,16 +786,16 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
       if (c.end(84) && c.end(85)) return { kind: 'done' }
       if (c.end(84)) return { kind: 'doing', step: c.has('奇特的石头')
         ? { text: '奇特的石头交给流浪铸造师', where: at(7000, 147, 153, '流浪铸造师') }
-        : { text: '再进幻影之界捡一颗奇特的石头', where: at(60016, 6, 6, '奇特的石头') }, reward: '加工投掷石' }
+        : { text: '再进幻影之界捡一颗奇特的石头', where: c.movingSpot?.('奇特的石头') ?? at(60016, 6, 6, '奇特的石头') }, reward: '加工投掷石' }
       if (!c.end(82) || !c.end(83) || !c.end(71) || !c.end(72)) return { kind: 'locked', step: { text: '完成动物园和里拉拉（82、83 号），以及天空之岛（71、72 号）' } }
       if (!c.now(84)) return { kind: 'todo', step: { text: '找伊甸园的神秘老人', where: at(7000, 105, 96, '神秘老人') } }
       if (c.floor >= 60011 && c.floor <= 60034) return { kind: 'doing', step: c.floor >= 60032
         ? { text: '打黑暗精灵王的守卫（佩露夏 100 级领头），再和黑暗精灵王说话', where: at(60034, 17, 12, '黑暗精灵王'), tip: '硬仗：阵容还含 120 级黑暗精灵王，成长最高 9、共 10 只' }
         : c.has('奇特的石头')
           ? { text: '石头放到入口的石柱上，传到深处', where: at(60011, 7, 4, '石柱') }
-          : { text: '找到奇特的石头捡起来', where: at(60016, 6, 6, '奇特的石头') } }
+          : { text: '找到奇特的石头捡起来', where: c.movingSpot?.('奇特的石头') ?? at(60016, 6, 6, '奇特的石头') } }
       if (c.has('园长通行证')) return { kind: 'doing', step: { text: '拿园长通行证找守门人进幻影之界', where: at(7000, 181, 52, '幻影界守门人') } }
-      return { kind: 'doing', step: { text: '抓一只塔斯夫给找宠物的小孩换通行证', where: at(7000, 115, 157, '找宠物的小孩'), tip: '伊甸园区野外 130,65~80 有 1 级塔斯夫' } }
+      return { kind: 'doing', step: { text: '抓一只塔斯夫给找宠物的小孩换通行证', where: c.movingSpot?.('找宠物的小孩') ?? at(7000, 115, 157, '找宠物的小孩'), tip: '伊甸园区野外 130,65~80 有 1 级塔斯夫' } }
     },
   },
   // 86/87 塔耳塔盐矿：npc/eden2/salt/salt86_01~04；香草 2401 来自 jaruga/event/event01_2（20105 咍罗山的医生）
@@ -818,11 +819,12 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
       if (!c.end(81)) return { kind: 'locked', step: { text: '91 级以上，完成伊甸寻根' } }
       if (c.level < 91) return { kind: 'locked', step: { text: '91 级以上才能接' } }
       if (c.end(89)) return { kind: 'doing', step: { text: '回尼克斯找近卫长邬莉叶', where: at(7200, 104, 27, '近卫长邬莉叶') }, reward: '双头叉' }
-      if (!c.now(88) && !c.end(88)) return { kind: 'todo', step: { text: '找尼克斯的近卫长邬莉叶', where: at(7200, 104, 27, '近卫长邬莉叶') } }
+      if (!c.now(88) && !c.end(88)) return { kind: 'todo', step: { text: '找尼克斯的近卫长邬莉叶', where: at(7200, 104, 27, '近卫长邬莉叶'), tip: '两条路线都能拿尤里蛙。先找巴克再见克拉肯，最后回报邬莉叶还可拿双头叉。' } }
       // 战后仓库与战斗房间同名。再与巴克对话才发 1802 并开启 89。
       if (!c.now(89) && (c.floor === 60212 || c.floor === 60210)) {
-        return { kind: 'doing', step: { text: !(c.petSpace ?? c.pets.length < 5) ? '先留一个空宠位，再找巴克领小水怪' : '已打赢，再和仓库里的巴克对话领小水怪', where: at(c.floor, 7, 11, '副园长巴克'), tip: '领取前别离开仓库。小水怪是莫拉司，领到后带去找克拉肯' } }
+        return { kind: 'doing', step: { text: !(c.petSpace ?? c.pets.length < 5) ? '先留一个空宠位，再找巴克领小水怪' : '已打赢，再和仓库里的巴克对话领小水怪', where: at(c.floor, 7, 11, '副园长巴克'), tip: '小水怪是莫拉司，领到后带去找克拉肯。' } }
       }
+      if (c.now(214) && !c.now(89)) return { kind: 'doing', step: { text: '已打赢巴克，回动物园找他补领小水怪', where: at(7001, 41, 4, '副园长巴克'), tip: '留一个空宠位，无需再战。' } }
       if (!c.has('不可思议的贝壳')) return { kind: 'doing', step: { text: '要带不可思议的贝壳才听得懂克拉肯' } }
       if (c.now(89)) {
         if (!c.pets.some(p => p.petId ? p.petId === 908 : p.name === '莫拉司' || p.name === '小水怪')) return { kind: 'doing', step: { text: '已领过小水怪，请把莫拉司带回身上', tip: '检查伙伴和宠物寄放处' } }
@@ -832,7 +834,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
           : { text: '带小水怪找近卫队员卡麦叶进地下水路', where: at(7200, 97, 26, '近卫队员卡麦叶') }, reward: '宠物尤里蛙' }
       }
       if (c.floor === 60211 || c.floor === 60209) return { kind: 'doing', step: { text: '打副园长巴克（100 级 + 4 个 75 级跟班）', where: at(c.floor, 7, 11, '副园长巴克'), tip: '硬仗：跟班成长 8，共 5 只' } }
-      return { kind: 'doing', step: { text: '找动物园的副园长巴克，打赢拿小水怪', where: at(7001, 41, 4, '副园长巴克'), tip: '先找巴克再去找克拉肯，最后邬莉叶才会给双头叉' } }
+      return { kind: 'doing', step: { text: '找动物园的副园长巴克，打赢拿小水怪', where: at(7001, 41, 4, '副园长巴克'), tip: c.end(88) ? '已先见过克拉肯，送还小水怪可领尤里蛙。' : '先找巴克再去找克拉肯，可领尤里蛙和双头叉。先见克拉肯只领尤里蛙。' } }
     },
   },
   // 90~97、107 尼克斯的恋爱：npc/eden2/love/*（喀尔斯 7200(55,51)、莉娜 7200(83,32)、麦特 7207(5,6)、卡蜜儿 7210(3,3)、信 7213(5,6)）
@@ -905,7 +907,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
           const shop = name === '香味浓厚的香草' ? at(7409, 20, 14, '料理商人') : name === '新米' ? at(7409, 23, 14, '料理商人') : at(7202, 11, 7, '尼克斯鱼店');
           const need = itemNeed(c, name, shop, '商店可重复购买；五样食材都带齐再交给古瓜'); if (need) return need;
         }
-        return { kind: c.now(98) ? 'doing' : 'todo', step: { text: c.now(98) ? '五样食材交给餐厅的古瓜' : '找塔耳塔餐厅的古瓜接委托', where: at(7130, 14, 6, '古瓜'), tip: '交付时五样食材都要带在自己身上' } }
+        return { kind: c.now(98) ? 'doing' : 'todo', step: { text: c.now(98) ? '五样食材交给餐厅的古瓜' : '找塔耳塔餐厅的古瓜接委托', where: c.movingSpot?.('古瓜') ?? at(7130, 14, 6, '古瓜'), tip: '交付时五样食材都要带在自己身上' } }
       }
       if (c.end(102) && !c.end(104)) return { kind: 'doing', step: { text: '找英嘉领地魔法戒指3', where: eng } }
       if (c.end(102)) return { kind: 'doing', step: { text: '找汉斯领战士铠或卡尔夫领战士枪', where: hans, tip: '卡尔夫在（35,21）。可选：带尼斯特产找塔耳塔餐厅的古瓜换五样料理。' }, reward: '战士铠或战士枪' }
@@ -1038,7 +1040,7 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
     state: (c) => {
       if (c.end(115)) return { kind: 'done', reward: '风魔法戒指3' };
       if (!c.end(114)) return { kind: 'locked', step: { text: '先做完寻找王子（114 号）' } };
-      const windy = at(7449, 62, 27, '风精灵弗斯温蒂');
+      const windy = at(c.pure80 ? 7450 : 7449, 62, 27, '风精灵弗斯温蒂');
       if (!c.now(115)) return { kind: 'todo', step: { text: '去迷雾森林见风精灵', where: windy } };
       if (c.has('林务局长悔过书')) return { kind: 'doing', step: { text: '悔过书交给风精灵', where: windy } };
       if (c.has('伐木命令书')) {
@@ -1108,3 +1110,46 @@ export const LATE_REGION_QUESTS: QuestDef[] = [
   },
 
 ];
+
+const edenSpots: Record<string, number[][]> = {
+  // jaruga/event/ruri03 交日记后随机换位，出生点优先。
+  伊布: [[200,158,1005],[200,215,1017],[200,198,1001],[200,186,1032],[200,173,1008],[200,99,1085],[200,115,1011],[200,218,953]],
+  沙利斯园长: [[7001,29,8],[7001,29,9],[7001,30,8],[7001,30,9],[7001,31,8],[7001,31,9],[7001,29,10],[7001,30,10],[7001,31,10]],
+  布伊太郎: [[7001,19,46],[7001,19,47],[7001,20,46],[7001,20,47],[7001,21,46],[7001,21,47],[7001,19,48],[7001,20,48],[7001,21,48]],
+  里拉拉: [
+    [7000,83,37],[7000,81,69],[7000,44,60],[7000,35,97],[7000,21,115],[7000,58,139],
+    [7000,102,180],[7000,132,180],[7000,166,161],[7000,147,141],[7000,179,119],[7000,171,101],
+    [7000,132,95],[7000,122,137],[7000,107,97],[7000,109,50],[7010,14,2],[7011,0,12],
+    [7012,10,9],[7013,7,3],[7016,8,11],[7017,13,2],[7018,2,2],
+  ],
+  园丁伯特: [[7000,171,72],[7000,134,90],[7000,184,107],[7000,146,143],[7000,186,57]],
+  找宠物的小孩: [[7000,115,157],[7000,101,70],[7000,160,112],[7000,44,117],[7000,23,96]],
+  奇特的石头: [
+    [60016,6,6],[60017,9,8],[60018,21,4],[60019,20,19],[60020,4,17],[60021,8,3],
+    [60022,19,4],[60023,6,6],[60024,5,20],[60025,19,18],[60026,10,8],[60027,6,4],
+    [60028,20,19],[60029,4,17],[60030,9,8],[60031,19,4],
+  ],
+  古瓜: [[7130,14,6],[7130,5,12],[7130,14,13]],
+};
+export function edenTarget(name: string, last: Where | undefined, floor: number, pos: {x:number; y:number},
+  seen: (who: string, spot?: {x:number; y:number}) => boolean) {
+  const spots = edenSpots[name];
+  const npc = name === '园丁伯特' ? '园丁' : name;
+  const visible = seen(npc) && spots.find(([f,x,y]) => f === floor && seen(npc, {x,y}));
+  if (visible) return at(floor, visible[1], visible[2], name);
+  const index = last ? spots.findIndex(([f,x,y]) => f === last.floor && x === last.x && y === last.y) : 0;
+  const [f,x,y] = spots[index];
+  if (floor !== f || Math.max(Math.abs(pos.x-x), Math.abs(pos.y-y)) > 3) return at(f,x,y,name);
+  const next = spots[(index+1) % spots.length];
+  return at(next[0], next[1], next[2], name);
+}
+import { gameHour } from '../world/daylight.ts';
+function dreamStep(c: Ctx, text: string): Step {
+  const inside = c.floor === 41 || c.floor === 42;
+  if (inside && c.x >= 22 && c.x <= 47 && c.y >= 23 && c.y <= 39)
+    return { text, where: at(c.floor, 34, 25, '梦见的仙人') };
+  const hour = gameHour();
+  const floor = inside ? c.floor : hour > 300 && hour <= 700 ? 42 : 41;
+  return { text: '先打败奇卡洛斯，再' + text, where: at(floor, 34, 41, '奇卡洛斯'),
+    tip: '白天从沙姆岛（97,120）进洞，晚上走（87,101）。打赢任一守卫后向北走，别踩回身后的传送格。' };
+}

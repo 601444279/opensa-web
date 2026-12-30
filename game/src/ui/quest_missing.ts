@@ -7,7 +7,7 @@ interface Ctx {
   end: (n: number) => boolean; now: (n: number) => boolean;
   has: (name: string) => boolean; count: (name: string) => number;
   memo: (name: string) => string[]; compHas: (name: string) => string;
-  pets: { name: string; level: number }[]; level: number; floor: number; gold: number;
+  pets: { petId?: number; name: string; level: number }[]; level: number; floor: number; gold: number;
 }
 interface QState { kind: 'doing' | 'todo' | 'done' | 'locked'; step?: { text: string; where?: Where; tip?: string }; reward?: string }
 interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
@@ -15,11 +15,28 @@ const at = (floor: number, x: number, y: number, who: string): Where => ({ floor
 const katan = at(100, 230, 180, '卡坦');
 const katanTip = '到萨伊那斯（230,180）找卡坦对话。人物 1 级可接，所交宠物不限等级；交付时会收走第一只休息中的同种宠物，想留下的请先寄存。';
 const hasPet = (c: Ctx, name: string) => c.pets.some((p) => p.name === name);
-function dinosaurs(c: Ctx, names: string[], reward: string): QState {
-  const missing = names.filter((n) => !hasPet(c, n) && !(n === '克克洛斯' && hasPet(c, '材料克克洛斯')));
-  return { kind: 'doing', step: { text: missing.length ? `收集${missing.join('、')}` : `把${names.join('、')}交给卡坦${reward}`, where: katan, tip: katanTip } };
+const katanPets: Record<string, [number, number, number, number]> = {
+  加格: [223,10201,23,36], 邦恩吉: [224,200,183,723],
+  克邦凯斯: [221,200,222,564], 加克拉: [222,10201,23,36],
+  火鸡: [291,100,608,208], 奇宝: [294,100,608,208],
+  霍尔克: [293,200,561,540], 克克洛斯: [292,200,561,540],
+};
+export const hasKatanPet = (c: Pick<Ctx, 'pets'>, name: string) => c.pets.some(p => p.petId
+  ? p.petId === katanPets[name][0] || (name === '克克洛斯' && p.petId === 558)
+  : p.name === name || (name === '克克洛斯' && p.name === '材料克克洛斯'));
+function katanGoal(missing: string[]) {
+  if (!missing.length) return katan;
+  const [,floor,x,y] = katanPets[missing[0]];
+  return at(floor,x,y,missing[0] + '出没区');
 }
-const spiritTokens = ['大地的羁绊[地]', '火的羽毛饰品[火]', '风的锁 [风]', '水的戒指[水]'];
+function dinosaurs(c: Ctx, names: string[], reward: string, tip = katanTip): QState {
+  const missing = names.filter((n) => !hasKatanPet(c, n));
+  // 奇努伊海底通路（遇敌区 335）四种都有，35～38 级。低等级仍用分开的低级区域。
+  const together = missing.length && names.every(n => katanPets[n][0] <= 224) && c.level >= 35;
+  const where = together ? at(31501,32,5,missing[0] + '出没区') : katanGoal(missing);
+  const hint = together ? '单程过关 300 石币，往返备 600。这里能抓加格、邦恩吉、克邦凯斯和加克拉，空位够可一次抓齐，分两批交。' : '';
+  return { kind: 'doing', step: { text: missing.length ? `收集${missing.join('、')}` : `把${names.join('、')}交给卡坦${reward}`, where, tip: missing.length ? hint + '捕捉后设为休息，凑齐再交卡坦。' + tip : tip } };
+}
 export const MISSING_QUESTS: QuestDef[] = [
   // npc/seimu/event/event02_1、event02_n.create；2607 实际名称为火难的戒指。
   {
@@ -145,3 +162,4 @@ export const MISSING_QUESTS: QuestDef[] = [
     },
   },
 ];
+const spiritTokens = ['大地的羁绊[地]', '火的羽毛饰品[火]', '风的锁 [风]', '水的戒指[水]'];

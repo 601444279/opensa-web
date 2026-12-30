@@ -6,6 +6,90 @@ from pathlib import Path
 from special_pets import rd, wr
 
 
+def buck_reward(data: Path):
+    """214 只记录本轮打赢巴克、尚未领宠。88 区分路线，89 防止重复发宠。"""
+    zoo = data / 'npc/eden2/kraken'
+    for script, room in (('05', 60210), ('07', 60212)):
+        battle = zoo / f'ev88_{script}.arg'
+        if not battle.is_file():
+            continue
+        text = battle.read_text(encoding='gbk')
+        if 'Event_Now:214' not in text:
+            warp = f'WARP:{room},7,12'
+            battle.write_text(text.replace(warp, f'Event_Now:214\n{warp}'), encoding='gbk')
+
+    door = zoo / 'kraken88_04'
+    text = door.read_text(encoding='gbk')
+    if 'WARP:60211,' in text and 'NOWEV=214' not in text:
+        # 已还小水怪但未回报邬莉叶时，88 仍可处于进行中。
+        text = text.replace('ENDEV=81&ENDEV=88&ENDEV=89', 'ENDEV=81&ENDEV=89')
+        # 守卫传送会带上全队。离开仓库后凭本人胜利记录当场补领，避免带未参战者进领奖房。
+        text = text.replace('TALKEVENT5', 'TALKEVENT6').replace('TALKEVENT4', '''TALKEVENT4
+FREE:LV>90&ENDEV=81&ENDEV=88&NOWEV=214,LV>90&ENDEV=81&NOWEV=88&NOWEV=214
+FreeMsg:我已经认输了。要带走小水怪，把它送回克拉肯身边吗？
+AddPet:1802
+Event_Now:89
+EvClr:214
+OVER
+
+TALKEVENT5''')
+        door.write_text(text, encoding='gbk')
+
+    # 已先打败巴克，尚未领宠或把莫拉司寄放时，不可误入另一条路线提前结束 88。
+    mother = zoo / 'kraken88_03'
+    if mother.is_file():
+        text = mother.read_text(encoding='gbk')
+        gate = 'EventNo:88\nTYPE:ACCEPT\nEVENT:LV>90&ITEM=2414&ENDEV=81&NOWEV=88'
+        if gate in text and 'NOWEV=88&NOWEV=214' not in text:
+            reminder = '''EventNo:-1
+TYPE:MESSAGE
+EVENT:LV>90&ITEM=2414&ENDEV=81&NOWEV=88&NOWEV=214
+NomalWindowMsg:你已经打赢巴克了？快回伊甸动物园找他带走我的孩子莫拉司吧！
+EventEnd
+
+EventNo:-1
+TYPE:MESSAGE
+EVENT:LV>90&ITEM=2414&ENDEV=81&NOWEV=88&NOWEV=89
+NomalWindowMsg:你已经救出了我的孩子？请把莫拉司带在身上再来找我吧！
+EventEnd
+
+'''
+            mother.write_text(text.replace(gate, reminder + gate), encoding='gbk')
+
+    for name in ('kraken88_06', 'kraken88_08'):
+        desk = zoo / name
+        if not desk.is_file():
+            continue
+        text = desk.read_text(encoding='gbk')
+        if 'EvClr:214' in text:
+            continue
+        # 不移动共用 NPC。先按本人的 89 拦截，AddPet 成功后引擎才写 89 并清 214。
+        head, reward = text.split('TALKEVENT3', 1)
+        head = head.split('OVER', 1)[0]
+        reward = reward.replace('NPCPOINT:100,0,0\n', '').replace('AddPet:1802', 'AddPet:1802\nEvClr:214')
+        desk.write_text(head + '''OVER
+
+TALKEVENT1
+FREE:ENDEV=89
+FreeMsg:小水怪已经回家了，谢谢你！
+OVER
+
+TALKEVENT2
+FREE:NOWEV=89
+FreeMsg:你已经带走小水怪了，快把它送回克拉肯身边吧！
+OVER
+
+TALKEVENT3''' + reward, encoding='gbk')
+
+    # 上版在领奖房间下线的角色还没有 214，保留胜利后的落点。两间仓库都有步行出口。
+    noexit = data / 'map/map_noexit.txt'
+    if noexit.is_file():
+        raw = noexit.read_bytes()
+        fixed = b''.join(line for line in raw.splitlines(True) if line.split()[:1] != [b'60212'])
+        if fixed != raw:
+            noexit.write_bytes(fixed)
+
+
 def entrances(data: Path):
     d = data / 'npc' / 'pet_access'
     d.mkdir(exist_ok=True)
@@ -20,6 +104,7 @@ def entrances(data: Path):
         for i in range(2, 7):
             s = s.replace(f'TALKEVENT{i}', f'TALKEVENT{i - 1}')
         p.write_text(s, encoding='gbk')
+    buck_reward(data)
     p = zoo / 'dreampet'
     s = p.read_text(encoding='gbk')
     if '参观券' in s:

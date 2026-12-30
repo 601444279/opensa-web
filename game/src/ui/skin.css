@@ -1557,3 +1557,8 @@ html.original-ui .task-plank::after {
 }
 html.original-ui .task-plank::after { content: attr(aria-label); }
 html.original-ui .sk-ib[data-original-label]:active { filter: brightness(.75); }
+
+html.skin body #autoCatchWin .ac-filter { display: flex; flex-wrap: wrap; background: #24160966; }
+html.skin body #autoCatchWin .ac-filter .sk-opt { flex: auto; padding-inline: calc(var(--u) * 2); font-size: calc(var(--u) * 10); }
+html.skin body #autoCatchWin .ac-filter [aria-pressed=true] { color: #ffe08a; border-color: #bc9053; background: #81553499; }
+html.skin body #autoCatchWin .ac-filter [aria-pressed=true]::before { content: '✓'; }

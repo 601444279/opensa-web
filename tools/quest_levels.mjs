@@ -1,3 +1,5 @@
+const checkGuides = process.argv.includes('--check-guides');
+import activities from '../game/src/data/quest_activities.json' with {type:'json'};
 // 任务建议等级（12-11 老板：“刚进游戏推荐送花送贝壳，路上 1 级肯定被打死”）。
 // 每个任务：先把它会去的地方都找出来（把 game/src/ui/quest.ts 里每个任务的 state() 用各种标记组合跑一遍，收集每一步的 where），
 // 再从出发点（第一个岛萨姆吉尔村、第二个岛海底通路出口）走到起点、从起点走到每个地方，按地图能不能走的格子和无条件传送算真正的最短路，
@@ -127,37 +129,221 @@ async function route(a, b) {
 // ---------- 找每个任务会去哪 ----------
 globalThis.document = new Proxy({}, { get: () => () => ({ style: {}, classList: { add() {}, remove() {}, toggle() {} }, append() {}, appendChild() {} }) });
 globalThis.window = globalThis; globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
-const { QUESTS } = await import(resolve(ROOT, 'game/src/ui/quest.ts'));
+const { QUESTS, QuestPanel } = await import(resolve(ROOT, 'game/src/ui/quest.ts'));
 function stopsOf(q) {
-  const keys = new Set(), stops = new Map();
+  const keys = new Set(), stops = new Map(), samples = new Map();
   let start = null;
-  const run = (on) => {
+  let seed = 148, roundTrans = 0;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const run = (on, extra = {}) => {
     const c = {
       end: (n) => { keys.add(`e${n}`); return on.has(`e${n}`); },
       now: (n) => { keys.add(`n${n}`); return on.has(`n${n}`); },
       has: (s) => { keys.add(`h${s}`); return on.has(`h${s}`); },
       count: (s) => { keys.add(`h${s}`); return on.has(`h${s}`) ? 99 : 0; },
-      memo: () => [], pets: [], level: 140, floor: 1000, x: 0, y: 0, hp: 1, maxHp: 1,
+      palaceCount: (n) => { keys.add(`i${n}`); return Number(on.has(`i${n}`)); },
+      pure80: !!floors.pure80, trans: roundTrans, prof: 0, gold: 100000, learnride: 0,
+        name: '', companion: null, compHas: () => '', seen: () => false, equipped: () => false,
+      memo: () => [], pets: [], level: 140, floor: 1000, x: 0, y: 0, hp: 1, maxHp: 1, ...extra,
     };
-    let st; try { st = q.state(c); } catch { return; }
+    let st; try { st = q.state(c); } catch (error) { if (checkGuides) throw error; return; }
     const w = st?.step?.where;
-    if (w && (st.kind === 'doing' || st.kind === 'todo')) { stops.set(`${w.floor},${w.x},${w.y}`, w); if (on.size === 0) start = w; }
+    if (w && (st.kind === 'doing' || st.kind === 'todo')) {
+      const key = `${w.floor},${w.x},${w.y}`;
+      stops.set(key, w);
+      if (checkGuides) samples.set(key, { c, step: st.step });
+      if (on.size === 0) start = w;
+    }
   };
+  if (checkGuides) {
+    // 单靠事件和物品开关采不到职业、养成、装备资格和室内分支。
+    if(q.id.startsWith('activity-pet-')) for(const order of activities.orders.filter(o=>q.id==='activity-pet-'+o.floor)){
+      // 不同委托和剩余目标的捕捉区不同，包含准备交单的情况。
+      for(let mask=0;mask<1<<order.targets.length;mask++){
+        const pets=order.targets.flatMap((t,k)=>mask&(1<<k)?Array(t.count).fill({petId:t.id,orderOk:true}):[]);
+        for(const flags of [['e4'],['e4','n40']])run(new Set(flags), {floor:order.floor,has:n=>n===order.name,pets});
+      }
+    }
+    if(q.id==='activity-banquet'){
+      for(const ready of [0,1,2,3])run(new Set(),{banquet:true,has:()=>ready>=2,
+        palaceCount:id=>Number(ready===3 || ready>0 && id<12500)});
+    }
+    if(q.id==='lj165'){
+      for(const floor of [5106,9355,9356,9357])run(new Set(['e4']),{floor,x:floor===9356?7:1,y:floor===9356?23:6});
+      for(const n of [0,1,2,3])run(new Set(['e4','e25','e27','e29','e30','n165']),{
+        palaceCount:id=>Number([2391,...[2393,2394,2392].slice(0,n)].includes(id))});
+    }
+    if(q.id==='pureBrother') for(const item of [0,1986,1987,1988])
+      for(const event of [145,148]) run(new Set(['e4','n'+event]),{palaceCount:id=>Number(id===item)});
+    if(q.id==='pureShrine') for(const floor of [31603,31606,31609,31610]){
+      for(let n=0;n<=4;n++)run(new Set(),{floor,palaceCount:id=>Number(id>=2528&&id<2528+n)});
+    }
+    if(q.id==='pureOle'){
+      for(let n=0;n<=4;n++)run(new Set(['n227','h指引信'+n]));
+      run(new Set(['h觐见书','h双鱼宫钥匙']));
+      run(new Set(['e227','h觐见书','h双鱼宫钥匙']));
+      run(new Set(['e227','e236','h双鱼宫钥匙']));
+      const base=['e227','e236'];
+      for(const floor of [51001,51003,51005])run(new Set(base),{floor});
+      run(new Set([...base,'n228']),{floor:51103});
+      const herbs=['郁草芯','烟黄根','鱼皮枝','水蓝叶','泪云芽','慧灵原'];
+      for(let n=0;n<=6;n++)run(new Set([...base,'n228','n235',...herbs.slice(0,n).map(s=>'h'+s)]),{floor:51105});
+    }
+    if(q.id==='pureGan') {
+      for(const items of [['手电筒'],['加加村旅游指南'],['乌鲁力村旅游指南'],['柯奥海底隧道通行指南'],
+        ['柯奥海底隧道通行指南','玛丽娜丝庄园旅游指南'],['布伊比的牙'],['借据'],['借据','讦谯龙写的信']])
+        run(new Set(['e4',...items.map(s=>'h'+s)]));
+      for(const petId of [961,953,962])run(new Set(['e4']),{pets:[{petId,level:79}]});
+    }
+    if(q.id==='pure138') for(let n=0;n<=4;n++)
+      run(new Set(['e4','n138','h唤蛇之石',...[...'地水火风'].slice(0,n).map(s=>'h'+s+'蛇之鳞')]));
+    if(q.id==='pure213'){
+      const base=['e4','e81','e112','e116','e186'];
+      run(new Set([...base,'n213','i22855']),{floor:7523});
+      for(const items of [[],[22847],[22848],[22849],[22849,22850,22851,22852,22853],
+        [22854],[22854,12122,12118],[22854,12122,12118,12070],[22854,12700],[22854,12700,12752],
+        [22854,12700,12752,12208,12144,12212,12064],[22854,12700,12752,12903],[22856],[22855]])
+        run(new Set(items.length?[...base,'n213']:base),{palaceCount:id=>Number(items.includes(id))});
+      for(const level of [50,79]){
+        const pets=[{petId:215,level}];
+        run(new Set([...base,'e213']),{carriedPets:pets,ownPets:pets});
+      }
+    }
+    if(q.id==='pure195'){
+      for(const [floor,x,y] of [[8121,20,32],[8122,23,67],[8123,22,70],[8123,75,73],[8123,14,8]])
+        for(const items of [[21630],[21630,21633],[21630,21633,21632]])
+          run(new Set(['e4','e81','e186','n223']),{floor,x,y,palaceCount:id=>Number(items.includes(id))});
+    }
+    if(q.id==='pure199')for(const point of [[40,16,13],[31501,11,26],[1214,43,37],[5001,20,20],[31301,29,12],[3020,13,15],[4020,13,15],[10103,32,33]])
+      run(new Set(['e4','e31','e48']),{sideSpots:[...Array(69).fill(0),...point]});
+    const full = Array(5).fill(20 * 0x8421);
+    const pets = [0,1,2].map(trans => ({name:'凯比',level:100,trans}));
+    for (const prof of [1,2,3]) run(new Set(), { end:()=>true, trans:6, gear:0xff0000, prof, profLevel:26 });
+    for (const trans of [0,5]) run(new Set(), { end:n=>n!==180, trans, pets, maley:full });
+    if (q.id === 'tpet2') run(new Set(), { end:()=>true, trans:5, pets, maley:full });
+    if (q.id === 'activity-reception') run(new Set(), {floor:887,x:59,y:15});
+    if (q.id === 'activity-angel') {
+      for (const [id,floor] of [158,160,162,164].entries()) {
+        const active={angel:[id+1,2],has:s=>!s.endsWith('牙'),now:()=>true,end:()=>true};
+        run(new Set(), {...active,now:()=>false,end:()=>false});
+        run(new Set(), active);
+        run(new Set(), {...active,count:()=>5});
+        run(new Set(), {...active,floor});
+        run(new Set(), {...active,has:()=>true});
+      }
+      for (const zoo of [false,true]) for (let n=0; n<=3; n++) for (const floor of [1000,60201]) {
+        run(new Set(), {angel:[2,2],has:s=>!s.endsWith('牙'),now:k=>k===224,end:k=>k===207&&zoo,
+          pets:[221,242,322].slice(0,n).map(petId=>({petId})),floor});
+      }
+      run(new Set(), {angel:[3,3]});
+    }
+    if (q.id === 'pure199') for (let n=0;n<=5;n++)
+      run(new Set(['e4','e31','e48','e199','n200']),{pets:[91,92,93,94,95].slice(0,n).map(petId=>({petId,orderOk:true}))});
+    if (q.id === 'pure200') run(new Set(['e4','e199','e206']), {palaceCount:id=>Number(id!==21787)});
+    if (q.id === 'pure198') for (const n of [0,21637,21638])
+      run(new Set(['e4','e81','e186','e196','e197','n198','i21639','i21640','i21641','i'+n]), {prof:1});
+    if (q.id === 'pure185') for(let n=0;n<=5;n++)
+      for(const pets of [[],[44,23,88,766,252].map(petId=>({petId,level:1}))])
+        for(const spirits of [[],['e39','e42','e46']])
+          run(new Set(['e4','e40','e81','e48','n185',...spirits]), {trans:2,pets,palaceCount:id=>Number(id<21475+n)});
+    if (q.id === 'pure193') {
+      // 喊入口咒语、两次战斗胜利才分别进入这三张地图，指引只从当前落脚点开始。
+      for(const [floor,x,y] of [[7600,159,139],[80,1,7],[78,12,18],[79,13,9]])
+        run(new Set(['n221']), {floor,x,y,end:n=>n!==222});
+      for(const level of [10,20,36,66,70]) run(new Set(['n221']), {
+        end:n=>![221,222].includes(n),pets:[{petId:1216,level}],floor:level===20?110:1000});
+    }
+  }
+  roundTrans = 6; run(new Set()); roundTrans = 0;
   run(new Set());
   for (let round = 0; round < 4; round++) {
     const k = [...keys], before = keys.size;
     const n = k.length <= 12 ? 1 << k.length : 4096;
     for (let i = 0; i < n; i++) {
       const on = new Set();
-      k.forEach((key, j) => { if (k.length <= 12 ? (i >> j) & 1 : Math.random() < 0.5) on.add(key); });
-      run(on);
+      k.forEach((key, j) => { if (k.length <= 12 ? (i >> j) & 1 : random() < 0.5) on.add(key); });
+      for (const t of [0, 5, 6]) { roundTrans = t; run(on); }
     }
     if (keys.size === before) break;
   }
   // 还不能接的（要先做完前一个任务）没有“全没做”那一步：拿找到的第一个地方当起点
-  return { start: start ?? [...stops.values()][0] ?? null, stops: [...stops.values()] };
+  return { start: start ?? [...stops.values()][0] ?? null, stops: [...stops.values()], samples };
 }
+if (checkGuides) {
+  globalThis.location = { port: '5180' };
+  const { World } = await import('../game/src/world/world.ts');
+  const world = new World();
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => ({ json: async () => floors });
+  try { await world.loadFloors(); } finally { globalThis.fetch = original; }
+  if (!world.floors) throw Error('传送表加载失败');
+  const panel = Object.assign(Object.create(QuestPanel.prototype), {
+    currentFloor: () => 1000, floorName: f => world.floorName(f),
+    ctx: () => ({}),
+  });
+  let count = 0, failed = 0, tasks = 0;
+  for (const q of QUESTS) {
 
+    const { stops, samples } = stopsOf(q);
+    if (stops.length) tasks++;
+    else { failed++; console.log('未采到坐标', q.id); }
+    for (const w of stops) {
+      count++;
+      const { c, step } = samples.get([w.floor,w.x,w.y].join());
+      panel.ctx = () => c;
+      panel.currentFloor = () => c.floor;
+      panel.got = true;
+      panel.pure80 = world.pure80;
+      panel.status = {items:[],sideSpots:c.sideSpots};
+      panel.rows = () => [{q,s:q.state(c)}];
+      for (const compact of [true, false]) {
+        let button, sent, navigation;
+        panel.onGuide = (f,x,y,label,id) => {
+          sent = [f,x,y,id];
+          panel.supplies(f,x,y,id);
+          navigation = world.navigateTo(f,x,y,label,!!id);
+        };
+        panel.appendGuide({append: b => { button = b; }}, step, compact, q.id);
+        button.onclick();
+        await navigation;
+        if (!navigation || !world.nav || sent?.join() !== [w.floor,w.x,w.y,q.id].join()) throw Error(q.id + ' 前往按钮未传出目标');
+      }
+      const m = await map(w.floor);
+      const from = c.floor;
+      let error = !m ? '缺地图' : w.x < 0 || w.y < 0 || w.x >= m.w || w.y >= m.h ? '越界'
+        : w.floor !== from && !world.nextFloor(from,w.floor) ? '无传送路径' : '';
+      if (!error) {
+        world.map = { ...m, floor: w.floor };
+        const entries = new Set(floors.warps.filter(e => e[3] === w.floor)
+          .map(e => e[5]*m.w + e[4]));
+        if (w.floor === 1000) entries.add(124*m.w+57);
+        if (from === w.floor && c.x && c.y) entries.add(c.y*m.w+c.x);
+        world.eventAt.clear();
+        for (const e of world.warpsFrom(w.floor)) if (!e[6]) world.eventAt.set(e[2]*m.w+e[1],3);
+        // 贝特汉的足迹在同层内室。取足迹前踩西门会去内室，取得后才按常规传送表出洞。
+        // 两段都要有路，不能仅凭内室落脚点判定可达。
+        if (q.id==='pure198' && w.floor===8119 && w.x===48 && w.y===52) {
+          world.self={gx:16,gy:36};
+          if (!world.farPath(entries)) throw Error('沉睡洞窟西门与入口隔断');
+          entries.clear();
+          entries.add(56*m.w+48);
+        }
+        // 反向寻路，检查至少一个落脚点与目标邻格相通。
+        error = '周围无法站立';
+        for (const [dx,dy] of [...DIRS,[0,0],...DIRS.map(([x,y])=>[2*x,2*y])]) {
+          const gx=w.x+dx, gy=w.y+dy;
+          if (!world.idleWalkable(gx,gy)) continue;
+          world.self={gx,gy};
+          if (world.farPath(entries)) { error=''; break; }
+          error = '入口与目标隔断';
+        }
+      }
+      if (error) { failed++; console.log(error, q.id, w.floor, w.x, w.y, w.who); }
+    }
+  }
+  console.log({definitions:QUESTS.length,tasks,count,clicks:count*2,failed});
+  process.exit(failed ? 1 : 0);
+}
 const island2 = (f) => f === 200 || f === 201 || (f >= 3000 && f < 5000);
 const ORIGIN1 = { floor: 1000, x: 57, y: 124, who: '萨姆吉尔村' }, ORIGIN2 = { floor: 200, x: 174, y: 402, who: '海底通路出口' };
 const out = {};

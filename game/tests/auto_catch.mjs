@@ -497,3 +497,63 @@ test('手动捕捉分别检查主角及当前伙伴，满栏时不能沿用捕�
   ui.partner={status:status(4),no:1};
   assert.equal(ui.canTarget(p,unit(10,'乌力')),true);
 });
+
+test('三转乌力王和六转十三精灵印分别解锁培养筛选', async () => {
+  const {filterLimit}=await import('../src/ui/auto_catch.ts');
+  const bits = [];
+  assert.equal(filterLimit(6,bits),0);
+  bits[5]=1<<28;
+  assert.equal(filterLimit(6,bits),0);
+  bits[5]|=1<<10;
+  assert.deepEqual([0,1,2,3,4,5,6].map(t=>filterLimit(t,bits)),[0,0,0,1,1,1,2]);
+});
+test('自动培养只释放本场主角新抓的低品级宠，625 组资质逐一对照宠物窗', async t => {
+  const {petGrowth,loadPetBase}=await import('../src/ui/petgrowth.ts');
+  const data=(await import('../src/data/encounter.json',{with:{type:'json'}})).default;
+  t.mock.method(globalThis,'fetch',async()=>({json:async()=>data}));
+  await loadPetBase();
+  const {owner,target,units}=encounter(50,'train');
+  let choice=0;
+  const old=globalThis.localStorage;
+  const trans=autoCatch.getTrans;
+  t.after(()=>{autoCatch.progress=[];autoCatch.getTrans=trans;globalThis.localStorage=old;});
+  globalThis.localStorage={getItem:()=>String(choice)};
+  autoCatch.progress=Array(7).fill(0x3fffffff);
+  autoCatch.getTrans=()=>6;
+  owner.petGear=[];
+  const b=data.pets.find(p=>p.name===target.name&&p.gfx===target.gfx);
+  const pet={...target,petId:b.no,petRank:b.rank,level:1,transmigration:0,allocPoint:0};
+  const run=(line='BT|a0|r11|f1|',change=()=>{})=>{
+    owner.pets=[{...pet},null,null,null,null];
+    const h=new CatchHistory();
+    h.attempt(target,owner);
+    h.record(line,units,0);
+    owner.pets[1]={...pet};
+    change(h);
+    const result=h.release(owner);
+    assert.equal(h.release(owner),undefined);
+    return result;
+  };
+  const grades=new Set();
+  for(let i=624;i>=0;i--){
+    pet.allocPoint=b.base.reduce((n,x,j)=>n*256+x+Math.floor(i/5**j)%5-2,0);
+    const grade=petGrowth(pet).grade.name;
+    grades.add(grade);
+    for(choice=0;choice<=3;choice++){
+      const drop=choice<=2 && ['孱弱','普通'].slice(0,choice).includes(grade);
+      assert.equal(run()?.slot,drop?1:undefined);
+    }
+  }
+  assert.ok(grades.has('稀有')&&grades.has('完美')&&grades.has('孱弱'));
+  choice=2;
+  assert.equal(run()?.slot,1);
+  for(const line of ['','BT|a0|r11|f0|','BT|a1|r11|f1|','BT|a0|r10|f1|'])assert.equal(run(line),undefined);
+  for(const change of [()=>owner.pets[1].allocPoint=undefined,()=>owner.pets[1].level=2,
+    ()=>owner.pets[1].name='其他宠物',()=>owner.pets[2]={...pet},()=>owner.pets[0]=null,
+    ()=>owner.pets[1].freeName='保留',()=>choice=0]){
+    assert.equal(run(undefined,change),undefined);
+  }
+  choice=2;
+  autoCatch.toggleTrain(target.name,target.gfx);
+  assert.equal(run(),undefined);
+});
