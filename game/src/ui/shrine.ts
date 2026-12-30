@@ -1,7 +1,7 @@
 import { petLabel } from './pet_label.ts';
 // 0252 的 @QS 只读快照。低两位为来吉卡、积分，余下为宠物模板号。
 import catalog from '../data/encounter.json' with { type: 'json' };
-import { loadSpr, type Frame } from '../sprites.ts';
+import { loadSpr, PET_PREVIEW_DIR, PET_PREVIEW_DIRS, pickPreviewSeq, type Frame } from '../sprites.ts';
 import { goldFeather, paintWheel, prepareShrine } from './shrine_draw.ts';
 
 export class ShrineSeen {
@@ -74,8 +74,7 @@ async function picture(url: string) {
 async function petArt(gfx: number, withLeap: boolean): Promise<Paint> {
   const spr = await loadSpr(gfx);
   function facing(id: number) {
-    const dirs = spr?.actions?.[id];
-    return dirs?.[1] ?? dirs?.[7] ?? Object.values(dirs ?? {})[0];
+    return pickPreviewSeq(spr, id, PET_PREVIEW_DIR, PET_PREVIEW_DIRS) ?? undefined;
   }
   const stand = facing(3);
   const idle = stand && new Set(stand.frames.map(f => f.bmp)).size>1 ? stand : facing(4) ?? stand ?? facing(0);

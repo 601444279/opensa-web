@@ -1,0 +1,38 @@
+--- a/server/gmsv/item/item_event.c
++++ b/server/gmsv/item/item_event.c
+@@ -4667,6 +4667,11 @@
+     return;
+   CHAR_setInt(char_index, CHAR_BASEIMAGENUMBER, NewMetamoId);
+   CHAR_setInt(char_index, CHAR_BASEBASEIMAGENUMBER, NewMetamoId);
++  if (NewMetamoId>=100000 && NewMetamoId<100240 && NewMetamoId%5==0) {
++    int face=CHAR_getInt(char_index,CHAR_FACEIMAGENUMBER);
++    int detail=(face>=30000 && face<31200) ? (face-30000)%25 : 0;
++    CHAR_setInt(char_index,CHAR_FACEIMAGENUMBER,30000+(NewMetamoId-100000)*5+detail);
++  }
+ 
+   CHAR_complianceParameter(char_index);
+   CHAR_sendCToArroundCharacter(CHAR_getWorkInt(char_index, CHAR_WORKOBJINDEX));
+@@ -4870,6 +4875,11 @@
+   }
+   CHAR_setInt(char_index, CHAR_BASEIMAGENUMBER, NewMetamoId);
+   CHAR_setInt(char_index, CHAR_BASEBASEIMAGENUMBER, NewMetamoId);
++  if (NewMetamoId>=100000 && NewMetamoId<100240 && NewMetamoId%5==0) {
++    int face=CHAR_getInt(char_index,CHAR_FACEIMAGENUMBER);
++    int detail=(face>=30000 && face<31200) ? (face-30000)%25 : 0;
++    CHAR_setInt(char_index,CHAR_FACEIMAGENUMBER,30000+(NewMetamoId-100000)*5+detail);
++  }
+ 
+   CHAR_complianceParameter(char_index);
+   CHAR_sendCToArroundCharacter(CHAR_getWorkInt(char_index, CHAR_WORKOBJINDEX));
+@@ -4963,6 +4973,11 @@
+     return;
+   CHAR_setInt(char_index, CHAR_BASEIMAGENUMBER, NewMetamoId);
+   CHAR_setInt(char_index, CHAR_BASEBASEIMAGENUMBER, NewMetamoId);
++  if (NewMetamoId>=100000 && NewMetamoId<100240 && NewMetamoId%5==0) {
++    int face=CHAR_getInt(char_index,CHAR_FACEIMAGENUMBER);
++    int detail=(face>=30000 && face<31200) ? (face-30000)%25 : 0;
++    CHAR_setInt(char_index,CHAR_FACEIMAGENUMBER,30000+(NewMetamoId-100000)*5+detail);
++  }
+ 
+   CHAR_complianceParameter(char_index);
+   CHAR_sendCToArroundCharacter(CHAR_getWorkInt(char_index, CHAR_WORKOBJINDEX));

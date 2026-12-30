@@ -16,7 +16,7 @@ import type { Item, Pet } from '../net/status.ts';
 import { claimSlot, showBottomLine } from './skin.ts';
 import { attrBars, ATTR_COLORS } from './bars.ts';
 import { SpritePreview } from './charmake.ts';
-import { loadSpr } from '../sprites.ts';
+import { loadSpr, PET_PREVIEW_DIR, PET_PREVIEW_DIRS, pickPreviewSeq } from '../sprites.ts';
 import { iconUrl, bindPreviewTurn } from './panels.ts';
 import { growthTier, refGrowth, totalGrowth, type PetBase } from './petgrowth.ts';
 import { autoCatch, targetKey, POKEDEX_PETS, specialKind, SPECIAL_KIND_NAMES, type PokedexPet, type PokedexZone, type PokedexHow } from './auto_catch.ts';
@@ -918,12 +918,14 @@ export class PokedexWindow {
     const big = slot.classList.contains('px-big');
     const size = big ? 84 : 48;
     const view = new SpritePreview(size, size, 3);
+    view.dir = PET_PREVIEW_DIR;
+    view.fallbackDirs = PET_PREVIEW_DIRS;
     this.previews.set(slot, view);
     const spr = await loadSpr(gfx);
     if (this.previews.get(slot) !== view) return;
-    const idle = spr?.actions?.[3]?.[0]?.frames;
+    const idle = pickPreviewSeq(spr, 3, view.dir, view.fallbackDirs)?.frames;
     view.action = idle?.some(f => f.bmp !== idle[0].bmp) ? 3 : 4;
-    if (!spr?.actions?.[view.action] && !spr?.actions?.[3]) {
+    if (!pickPreviewSeq(spr, view.action, view.dir, view.fallbackDirs) && !pickPreviewSeq(spr, 3, view.dir, view.fallbackDirs)) {
       this.stopIcon(slot);
       this.staticIcon(slot, gfx);
       return;

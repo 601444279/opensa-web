@@ -1,4 +1,4 @@
-import { loadSpr } from '../sprites.ts';
+import { HD_QUERY, loadSpr, PET_PREVIEW_DIRS, pickPreviewSeq } from '../sprites.ts';
 import type { CompanionManager } from '../companion/manager.ts';
 import { lookFromFace, lookGfx, lookFace, mount, tiger, tigerNames } from '../companion/types.ts';
 import { CHARS, SpritePreview } from './charmake.ts';
@@ -66,7 +66,7 @@ export function openStyle(face: number, team: CompanionManager[], refresh: (id: 
     btn.append(img);
     const fallback = () => img.replaceWith(document.createTextNode(name));
     void loadSpr(rideIds[i]).then(spr => {
-      const frame = spr?.actions?.[3]?.[7]?.frames[0];
+      const frame = pickPreviewSeq(spr, 3, 7, PET_PREVIEW_DIRS)?.frames[0];
       if (!frame) return fallback();
       const url = `/api/gfx/${frame.bmp}.png`;
       img.onerror = () => { img.onerror = fallback; img.src = url+'?orig=1'; };

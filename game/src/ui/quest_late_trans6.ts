@@ -4,6 +4,27 @@ import type { LATE_TRANS_QUESTS } from './quest_late_trans.ts';
 type QuestDef = (typeof LATE_TRANS_QUESTS)[number];
 type Ctx = Parameters<QuestDef['state']>[0];
 const at = (floor: number, x: number, y: number, who: string) => ({ floor, x, y, who });
+// 171~175 共用巨石像。真假珠子同名，只有 19555~19558 能按 1→2→4→8 开门。
+export function earthCaveStep(c: Pick<Ctx, 'has'|'floor'|'x'|'y'|'palaceCount'>) {
+  if (c.floor !== 60101) return c.has('启动石')
+    ? { text:'带启动石去巨石像，进地精灵洞窟', where:at(708,229,254,'神秘巨石像（塔耳塔城区）'), tip:'入洞会收走启动石。' }
+    : { text:'找塔耳塔战士团的汉斯领启动石', where:at(7129,34,16,'汉斯（塔耳塔战士团）'), tip:'每次重新进洞都要一块启动石。' };
+  // 入口区沿地图上下边缘延伸，不能只看横坐标。机关落点 (15,32) 在内侧通道。
+  if ((c.x >= 25 && c.y >= 9 && c.y <= 49) || (c.x >= 13 && c.y >= 30 && c.y <= 38)) return;
+  const gate = at(60101,22,5,'传送机关');
+  if ([19551,19552,19553,19554].some(id => c.palaceCount?.(id)))
+    return { text:'拿到了假珠，交给传送机关出洞重来', where:gate, tip:'重新领启动石，按第 1、2、4、8 尊的顺序换珠。' };
+  const i = ['石像黄珠','石像红珠','石像蓝珠','石像绿珠'].findIndex(name => c.has(name));
+  if (i === 0) return { text:'把石像黄珠交给传送机关', where:gate, tip:'通过机关后继续找大地精灵。' };
+  const stage = i < 0 ? 0 : 4-i;
+  const n = [1,2,4,8][stage];
+  return { text:`找第 ${n} 尊巨石像取${'绿蓝红黄'[stage]}珠`, where:at(60101,10,43-2*n,`第 ${n} 尊巨石像`), tip:'按第 1、2、4、8 尊依次领取绿、蓝、红、黄珠。' };
+}
+const mouseHelp = '赶鼠人带不可思议的贝壳（做过贝壳任务可在卡鲁它那村 71,97 免费补领），从伊甸园区（292,61）进地牢，打野鼠拿大福（20610）。每喂一次老鼠就随机换位。找老鼠可查 8505(11,8)、8506(6,20)、8507(12,15)、8508(13,23)、8509(25,23)、8510(11,8)、8511(15,7)、8512(31,14)，直到它进牢房（24,12）。';
+function distinct(c:Ctx,first:number,n:number,name:string) {
+  if(!c.palaceCount) return c.count(name);
+  return Array.from({length:n},(_,i)=>first+i).filter(id=>c.palaceCount!(id)>0).length;
+}
 const ler = at(7021, 29, 25, '雷尔');
 const chief = at(7506, 17, 21, '首长瑞尔纳');
 const researcher = at(7511, 19, 8, '研究者梅屋·塔夫');
@@ -14,6 +35,13 @@ const painter = at(7513, 17, 19, '纱美加');
 const houyi = at(8258, 24, 6, '后羿');
 const tori = at(7215, 24, 5, '奶妈多莉');
 const elements = [
+  { power: '地精灵的力量', where: at(60101, 47, 32, '大地精灵'), fight: at(8514, 47, 32, '地精灵（黑暗使者）') },
+  { power: '水精灵的力量', where: at(60215, 13, 11, '阿葵丽雅'), fight: at(8515, 13, 11, '水精灵（黑暗使者）') },
+  { power: '火精灵的力量', where: at(60313, 29, 15, '沙拉曼达'), fight: at(8516, 29, 15, '火精灵（黑暗使者）') },
+  { power: '风精灵的力量', where: at(7449, 62, 27, '弗斯温蒂'), fight: at(8517, 62, 27, '风精灵（黑暗使者）') },
+];
+// sa75/ler/ler1.arg:57；接 175 时还查 4、81，等级 LV>90，不要求六转。
+const elementsOLD = [
   { power: '地精灵的力量', where: at(60101, 47, 32, '大地精灵'), fight: at(8514, 47, 32, '地精灵（黑暗使者）') },
   { power: '水精灵的力量', where: at(60215, 13, 11, '阿葵丽雅'), fight: at(8515, 13, 11, '水精灵（黑暗使者）') },
   { power: '火精灵的力量', where: at(60313, 29, 15, '沙拉曼达'), fight: at(8516, 29, 15, '火精灵（黑暗使者）') },
@@ -42,19 +70,49 @@ export const LATE_TRANS6_QUESTS: QuestDef[] = [
       if (c.end(175)) return { kind: 'done', reward: '魔法戒LV5（20191）' };
       const lock = prerequisiteLock(c, lerPrereq, 0, 91); if (lock) return lock;
       if (!c.now(175)) return { kind: 'todo', step: { text: '找雷尔接取四精灵力量任务', where: ler, tip: '伊甸园 7000(137,97/98) 进入主人官邸' } };
+      const wind = c.pure80 ? 7450 : 7449;
+      const [mf,mx,my] = c.sideSpots?.slice(51,54) ?? [];
+      const mouse = mf >= 8505 && mf <= 8512 ? `老鼠在地牢 ${mf}（${mx},${my}）` : '';
       if (c.floor === 8513 && c.y < 17 && !c.now(176)) return { kind: 'doing', step: { text: '向亚巴说明雷尔的阴谋，接取 176 号', where: at(8513, 24, 5, '亚巴'), tip: '接取后给加料大福，用来向老鼠换地牢钥匙' } };
       if (c.now(176)) {
         if (c.floor === 8513 && c.y < 17) {
-          if (c.has('钥匙')) return { kind: 'doing', step: { text: '用地牢钥匙开牢门', where: at(8513, 23, 16, '牢门'), tip: '必须是 20609 地牢钥匙；同名钥匙不确定，查看道具说明' } };
-          return { kind: 'doing', step: { text: '用亚巴给的加料大福诱惑老鼠取钥匙', where: at(8513, 24, 12, '老鼠（最后一站）'), tip: '原脚本要伙伴用普通大福 20610 和不可思议的贝壳赶鼠：8505(11,8)→8506(6,20)→8507(12,15)→8508(13,23)→8509(25,23)→8510(11,8)→8511(15,7)→8512(31,14)→8513(24,12)。单机能否独自赶鼠不确定；加料大福 20611 丢失可找亚巴补领' } };
+          if (c.palaceCount ? c.palaceCount(20609) : c.has('钥匙')) return { kind: 'doing', step: { text: '用地牢钥匙开牢门', where: at(8513, 23, 16, '牢门'), tip: '必须是 20609 地牢钥匙；同名钥匙不确定，查看道具说明' } };
+          if (c.palaceCount && !c.palaceCount(20611)) return { kind: 'doing', step: { text: '找亚巴补领加料大福', where: at(8513, 24, 5, '亚巴') } };
+          return { kind:'doing', step:{ text:mf === 8513 ? '找牢房老鼠，用加料大福换钥匙' : mouse ? '请另一角色赶鼠，'+mouse : '用加料大福换钥匙，没鼠请另一角色赶鼠', where:at(8513,24,12,'牢房老鼠'), tip:(mouse ? mouse+'。' : '')+'老鼠不在时，请已完成成人仪式和伊甸寻根的91级以上角色帮忙。'+mouseHelp } };
         }
-        const bones = c.count('骨头');
-        if (bones >= 4) return { kind: 'doing', step: { text: '四种骨头交给大地精灵换戒指', where: elements[0].where, tip: '须各有 20605~20608 一根；四种名称和说明相同，数量不能确认种类，不确定时逐个精灵核对' } };
-        return { kind: 'doing', step: { text: `分别驱逐地、水、火、风精灵体内的黑暗使者（骨头 ${bones}/4）`, where: elements.find((e) => e.fight.floor === c.floor)?.fight ?? elements.find((e) => e.where.floor === c.floor)?.where, tip: '每场 10 个 140 级黑暗使者，各给一种骨头。地 8514(47,32)、水 8515(13,11)、火 8516(29,15)、风 8517(62,27)；从原精灵入口进入受控地图。先后不限，同名骨头无法判定还缺哪种，不确定时逐个核对' } };
+        const bones = distinct(c,20605,4,'骨头');
+        if (bones >= 4) {
+          const here = elements.find(e => e.where.floor === c.floor);
+          const where = here?.where ?? at(wind,62,27,'弗斯温蒂');
+          return { kind:'doing', step:{ text:'四种骨头交给' + where.who + '换戒指', where, tip:'四位精灵都能收齐四种骨头，留一个道具空位。' } };
+        }
+        const next = elements.find((e,i)=>c.palaceCount ? !c.palaceCount(20605+i) : e.fight.floor===c.floor || e.where.floor===c.floor) ?? elements[0];
+        if (next === elements[0] && c.floor !== 8514) {
+          const step = earthCaveStep(c);
+          if (step) return { kind:'doing', step };
+        }
+        return { kind: 'doing', step: { text: `分别驱逐地、水、火、风精灵体内的黑暗使者（骨头 ${bones}/4）`, where: next.fight, tip: '每场 10 个 140 级黑暗使者，各给一种骨头。从对应精灵入口进入受控地图，先后不限。' } };
       }
-      if (elements.every((e) => c.has(e.power))) return { kind: 'doing', step: { text: '四种力量交给雷尔', where: at(8518, 29, 25, '雷尔'), tip: '从伊甸园 7000(137,97/98) 进入；收走力量并送进 8513 地牢，找亚巴 8513(24,5) 接 176 号、拿加料大福' } };
+      if (elements.every((e) => c.has(e.power))) return { kind:'doing', step:{
+        text:mf === 8513 ? '老鼠已进牢房，交四种力量给雷尔' : '先自己或请人赶鼠，再交雷尔',
+        where:at(8518,29,25,'雷尔'),
+        tip:(mouse ? mouse+'。' : '')+'交四种力量会进牢房。可先自行赶鼠，也可请完成成人仪式和伊甸寻根的91级以上另一角色帮忙。'+mouseHelp+'准备好后找雷尔，入牢再向亚巴领加料大福换钥匙。',
+      } };
       const next = elements.find((e) => !c.has(e.power))!;
-      return { kind: 'doing', step: { text: `向四精灵借力量：还缺${next.power}`, where: next.where, tip: '地 60101(47,32)、水 60215(13,11)、火 60313(29,15)、风 7449(62,27)，四种都要拿' } };
+      if (next === elements[0]) {
+        const step = earthCaveStep(c);
+        if (step) return { kind:'doing', step };
+      }
+      // 两位精灵先检查主角背包。装备栏里的戒指不算，会再次触发赠戒对白。
+      const ring = next === elements[1] && c.end(112) ? '水魔法戒指3'
+        : next === elements[2] && c.level > 100 && c.end(110) ? '火魔法戒指3' : '';
+      if (c.pure80 && ring) {
+        const count = c.palaceCount?.(next === elements[1] ? 20180 : 20177) ?? c.count(ring);
+        if (count === 1 && c.equipped?.(ring))
+          return { kind:'doing', step:{ text:'先把'+ring+'卸回背包，再借'+next.power, tip:'精灵只检查主角背包。先留一个空位，卸下戒指再对话。' } };
+        if (!count) return { kind:'doing', step:{ text:'先领魔法戒指3，再对话借'+next.power, where:next.where, tip:'第一次对话会补发戒指，放在主角背包，再找同一位精灵借力量。' } };
+      }
+      return { kind: 'doing', step: { text: `向四精灵借力量：还缺${next.power}`, where: next === elements[3] ? { ...next.where, floor:wind } : next.where, tip: `地 60101(47,32)、水 60215(13,11)、火 60313(29,15)、风 ${wind}(62,27)，四种都要拿` } };
     },
   },
   {
@@ -63,8 +121,8 @@ export const LATE_TRANS6_QUESTS: QuestDef[] = [
       if (c.end(176)) return { kind: 'done', reward: '哈利恩斯（2515，1 级）；开放碎片收集' };
       const lock = prerequisiteLock(c, lerPrereq, 0, 91); if (lock) return lock;
       if (!c.now(175) && !c.end(175)) return { kind: 'todo', step: { text: '先找雷尔开启 175 号', where: ler } };
-      if (!c.now(176)) return { kind: 'doing', step: { text: '交四种力量入狱后找亚巴接任务', where: at(8513, 24, 5, '亚巴'), tip: '先照 175 号收齐四种力量交雷尔，才能进入地牢' } };
-      if (!c.end(175)) return { kind: 'doing', step: { text: '先脱离地牢、收齐四种骨头，完成 175 号', tip: '导航和赶鼠方法见「伊甸四精灵骨头」任务' } };
+      if (!c.now(176)) return { kind: 'doing', step: { text: '交四种力量入狱后找亚巴接任务', requires: 't175', tip: '先照 175 号收齐四种力量交雷尔，才能进入地牢' } };
+      if (!c.end(175)) return { kind: 'doing', step: { text: '先脱离地牢、收齐四种骨头，完成 175 号', requires:'t175', tip: '导航和赶鼠方法见「伊甸四精灵骨头」任务' } };
       if (c.floor === 8520) return { kind: 'doing', step: { text: '调查魔界之门，领取哈利恩斯', where: at(8520, 31, 22, '魔界之门'), tip: '留一个宠物空位；此处 EndSetFlg:176' } };
       return { kind: 'doing', step: { text: '回主人官邸打败雷尔', where: at(8519, 29, 25, '雷尔'), tip: '伊甸园 7000(137,97/98) 进；雷尔 200 级、魔界之门 200 级，另有骷髅龙和黑暗使者。打赢到 8520，再调查魔界之门领奖' } };
     },

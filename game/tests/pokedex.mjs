@@ -338,6 +338,7 @@ test('图鉴详情大图与宠物面板状况页预览单击切换朝向，列�
     documentElement: makeNode('html', 'skin'),
     querySelector: () => null,
     createElement: (tag) => makeNode(tag),
+    createComment: () => makeNode('#comment'),
   };
   globalThis.fetch = async (url) => ({
     ok: String(url).includes('/api/spr/199901.json'),

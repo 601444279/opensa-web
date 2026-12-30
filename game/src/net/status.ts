@@ -62,7 +62,7 @@ export interface Pet {
   /** 抓到/得到时的 血/攻/防/敏/等级（服务端 _PETCOM_，补丁 0075 打开；老宠物是 0），算成长率用 */
   yhp?: number; yatk?: number; ydef?: number; yquick?: number; ylv?: number;
   /** 宠物模板号（enemybase）和成长档 0~5（补丁 0075 带在全量 K 末尾） */
-  petId?: number; petRank?: number; allocPoint?: number;
+  petId?: number; petRank?: number; allocPoint?: number; peakGrowth?: number;
   gearHp?: number; gearAtk?: number; gearDef?: number; gearQuick?: number;
 }
 
@@ -145,6 +145,13 @@ export class StatusStore {
       else {
         let i = 1;
         P_FIELDS.forEach((f, bit) => { if (kubun & (1 << (bit + 1))) { p[f] = TEXT_FIELDS.has(f) ? this.text(t[i] ?? '') : Number(t[i]); i++; } });
+      }
+      if (kubun !== 1 && (kubun & (1 << 29))) {
+        const gfx = Number(p.baseGraNo);
+        if (gfx >= 100000 && gfx < 100240 && gfx % 5 === 0) {
+          const detail = this.face >= 30000 && this.face < 31200 ? (this.face - 30000) % 25 : 0;
+          this.face = 30000 + (gfx - 100000) * 5 + detail;
+        }
       }
       return 'P';
     }
@@ -242,6 +249,9 @@ export class StatusStore {
           if (Number.isInteger(slot) && slot >= 0 && slot < 7)
             this.petGear[no][slot] = this.parseItem(slot, t.slice(i + 1, i + 1 + ITEM_FIELDS));
         }
+        delete pet.peakGrowth;
+        const peak = /^P(\d+)\/(\d+)$/.exec(t[t.length - (t.at(-1) === '' ? 2 : 1)] ?? '');
+        if (peak && +peak[2] > 0) pet.peakGrowth = +peak[1] / +peak[2];
         // 宠装的实际加成计入战斗面板，不计入升级成长。
         pet.gearHp = pet.gearAtk = pet.gearDef = pet.gearQuick = 0;
         for (const item of this.petGear[no]) {
@@ -288,7 +298,7 @@ export class StatusStore {
 
   private parseItem(slot: number, f: string[]): Item | null {
     if (!f[0]) return null;
-    return { slot, name: this.text(f[0]), name2: this.text(f[1] ?? ''), color: +f[2], memo: this.text(f[3] ?? ''), gfx: +f[4], field: +f[5], target: +f[6],
+    return { slot, name: this.text(f[0]), name2: this.text(f[1] ?? ''), color: +f[2], memo: this.text(f[3] ?? '').replace(/会心一击(?:率上升|率)?\s*([+＋]\s*\d+)%?/g, '会心值 $1'), gfx: +f[4], field: +f[5], target: +f[6],
       level: +f[7], flags: +f[8], durability: this.text(f[9] ?? ''), pile: +f[10], type: +f[12] };
   }
 }

@@ -1,45 +1,45 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadPetBase, petGrowth } from '../src/ui/petgrowth.ts';
-import { levelBenchmark } from '../src/ui/pet_simulation.ts';
 import data from '../src/data/encounter.json' with { type: 'json' };
+import { petGrowth, loadPetBase, gradeTip } from '../src/ui/petgrowth.ts';
+import { isPerfect } from '../src/ui/pet_sparkle.ts';
 
-test('异步评级共享同一等级段，乱序返回仍与同步公式一致，已评分直接复用', async (t) => {
-  t.mock.method(globalThis, 'fetch', async () => ({ json: async () => data }));
-  await loadPetBase();
-  const jobs = [];
-  const prev = globalThis.Worker;
-  globalThis.Worker = class {
-    postMessage({ key, args }) {
-      jobs.push(() => this.onmessage({ data: { key, scores: levelBenchmark(...args) } }));
-    }
-  };
-  t.after(() => { if (prev) globalThis.Worker = prev; else delete globalThis.Worker; });
-  const pet = { petId: 1, level: 42, ylv: 1, maxHp: 450, yhp: 50, yatk: 5, ydef: 3, yquick: 4, atk: 90, def: 80, quick: 65 };
-  const pets = [pet, { ...pet, atk: 160 }, { ...pet, transmigration: 1 }];
-  const expected = pets.map(p => levelBenchmark(data.pets.find(b => b.no === p.petId), p.transmigration ?? 0, 1, 42));
-  const done = [];
-  const results = pets.map((p,i) => petGrowth(p, () => done.push(i)));
-  assert.equal(jobs.length, 2);
-  assert.ok(results.every(r => r.pending && r.score != null && !r.grade));
-  jobs.reverse().forEach(run => run());
-  assert.deepEqual(done, [2,0,1]);
-  results.forEach((r,i) => {
-    assert.equal(r.pct, expected[i].filter(v => v < Math.round(r.score * 100)).length / 2000);
-    assert.ok(r.grade && !r.pending);
-    assert.deepEqual(petGrowth(pets[i], () => assert.fail('不应重复评级')), r);
-  });
-  assert.equal(jobs.length, 2);
+test.before(async () => {
+  const orig = globalThis.fetch;
+  globalThis.fetch = async () => ({ json: async () => data });
+  try { await loadPetBase(); } finally { globalThis.fetch = orig; }
+});
+const base = {petId:94, level:101, ylv:1, yhp:30, yatk:0, ydef:0, yquick:0, maxHp:900, def:0, quick:0, atk:400};
+
+test('固定区间各门槛按原始数值判定，等级不改变上下限', () => {
+  const {speciesMin:lo, speciesMax:hi} = petGrowth(base);
+  for (const [pct,name] of [[0,'孱弱'],[0.5,'普通'],[0.75,'优秀'],[0.95,'稀有'],[0.99,'卓越'],[0.995,'极品'],[1,'完美']]) {
+    const atk = (lo+(hi-lo)*pct)*100;
+    const r = petGrowth({...base,atk});
+    assert.equal(r.grade.name,name);
+    if (pct) assert.notEqual(petGrowth({...base,atk:atk-0.001}).grade.name,name);
+  }
+  for (const level of [2,99,100,140]) {
+    const r = petGrowth({...base,level,atk:4*(level-1)});
+    assert.equal(r.speciesMax,hi);
+    assert.equal(r.pct,petGrowth(base).pct);
+  }
 });
 
-test('后台计算失败时保留待评宠物，按同一公式补完', async () => {
-  const pet = { petId: 1, level: 14, ylv: 1, maxHp: 155, yhp: 50, yatk: 5, ydef: 3, yquick: 4, atk: 31, def: 27, quick: 24 };
-  const m = await import('../src/ui/petgrowth.ts?fallback');
-  const fetch = globalThis.fetch;
-  try {
-    globalThis.fetch = async () => ({ json: async () => data });
-    await m.loadPetBase();
-  } finally { globalThis.fetch = fetch; }
-  const result = await new Promise(resolve => m.petGrowth(pet, resolve));
-  assert.deepEqual(result, petGrowth(pet));
+test('99 级不锁，100 级及以后达标锁定，成长回落保留星芒，转生重新计算', () => {
+  for (const transmigration of [0,1,2]) {
+    const pet = {...base,transmigration};
+    for (const level of [99,100,115]) {
+      const r = petGrowth({...pet,level,atk:10*(level-1)});
+      assert.equal(r.locked,level>=100);
+    }
+    assert.equal(isPerfect(pet),false);
+    pet.peakGrowth = 10;
+    const r = petGrowth(pet);
+    assert.equal(r.score,4);
+    assert.match(gradeTip(r),/完美已锁定/);
+    assert.equal(isPerfect(pet),true);
+    Object.assign(pet,{level:1,peakGrowth:undefined,allocPoint:0x10101010,petRank:1});
+    assert.equal(isPerfect(pet),false);
+  }
 });

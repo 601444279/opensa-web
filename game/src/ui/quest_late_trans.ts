@@ -13,10 +13,10 @@ import { potHint, itemNeed } from './quest_item_need.ts';
 // pets[].trans（宠物转数，status.pets[].transmigration）。没接上时按 0 算，不会报错。
 
 interface Where { floor: number; x: number; y: number; who: string }
-interface Step { text: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
+interface Step { alternate?:Where; text: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 interface QState { kind: Kind; step?: Step; reward?: string }
-interface Ctx { inParty?: boolean;
+interface Ctx { equipped?:(name:string)=>boolean; movingSpot?:(name:string)=>Where; sideSpots?:number[]; palaceCount?:(id:number)=>number; pure80?:boolean; inParty?: boolean;
   phoenixIndex?: number;
   end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number;
   carriedPets?: Ctx['pets']; ownPets?: Ctx['pets']; pets: { holder?: string; petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[];
@@ -52,8 +52,8 @@ function toSpiritKing(c: Ctx, why: string): Step {
 }
 
 // ---- 转生送的宠物（777/ten.arg：按出生村 萨姆吉尔/玛丽娜丝/加加/卡鲁它那 排顺序，第 n 转拿第 n 个；enemy1.txt 1377~1381）----
-// 萨姆吉尔：乌力斯坦→诺加洛→多鲁宝→奇娜→帖拉所伊朵；玛丽娜丝：诺加洛→多鲁宝→奇娜→乌力斯坦→帖拉所伊朵；
-// 加加：多鲁宝→奇娜→乌力斯坦→诺加洛→帖拉所伊朵；卡鲁它那：奇娜→乌力斯坦→诺加洛→多鲁宝→帖拉所伊朵。Ctx 里没有出生村，面板只写统称
+// 萨姆吉尔：乌力斯坦→洛卡伦恩→多鲁宝→奇娜→帖拉所伊朵；玛丽娜丝：洛卡伦恩→多鲁宝→奇娜→乌力斯坦→帖拉所伊朵；
+// 加加：多鲁宝→奇娜→乌力斯坦→洛卡伦恩→帖拉所伊朵；卡鲁它那：奇娜→乌力斯坦→洛卡伦恩→多鲁宝→帖拉所伊朵。Ctx 里没有出生村，面板只写统称
 /** 每一转要交的守护兽（npc_transmigration.c petid[] = 693 大地、694 水、695 火、696 风；第 5 转四只都要） */
 const GUARD = ['大地守护兽', '水的守护兽', '火的守护兽', '风的守护兽'];
 
@@ -74,7 +74,11 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       const laru = at(3413, 16, 18, '拉鲁（森林的独栋房屋）');
       if (!c.now(39)) return { kind: 'todo', step: { text: '找拉鲁，答应帮他送东西', where: laru, tip: '屋子在加鲁卡 (229,988)' } };
       if (!c.has('拉鲁的项链')) return { kind: 'doing', step: { text: '项链丢了，回去找拉鲁再要一条', where: laru } };
-      if (!c.has('雅哈奴的日记')) return { kind: 'doing', step: { text: '找伊布拿雅哈奴的日记', where: at(200, 158, 1005, '伊布') } };
+      if (!c.has('雅哈奴的日记')) {
+        const [f,x,y] = c.sideSpots?.slice(27,30) ?? [];
+        const where = f === 200 ? at(f,x,y,'伊布') : c.movingSpot?.('伊布') ?? at(200,158,1005,'伊布');
+        return { kind:'doing', step:{ text:'找伊布拿雅哈奴的日记', where, tip:'伊布交出日记后会换位置。原地没找到时，再点前往找下一个地点。' } };
+      }
       if (c.floor === 21015) return { kind: 'doing', step: { text: '日记和项链交给女神蒂亚特', where: at(21015, 10, 8, '女神蒂亚特') } };
       return { kind: 'doing', step: { text: '下琉璃的洞窟，打赢 14 楼的大地的守护兽', where: at(21014, 14, 14, '大地的守护兽（琉璃的洞窟 14 楼）'), tip: '硬仗：全队准备。入口加鲁卡 (358,671) 守人要 65 级；3 楼大地的审判看你接了任务才放行。守护兽 73 级、带 9 只 62~66 级的怪，打赢传到 15 楼' } };
     },
@@ -86,11 +90,13 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
     state: (c) => {
       if (c.end(40)) return { kind: 'done', reward: '火的羽毛饰品（攻 +2 防 -7 敏 +5 魅 +3 [火]）' };
       if (!c.end(4)) return ADULT;
-      if (!c.now(40)) return { kind: 'todo', step: { text: '找达那村的真红，接精灵仪式', where: at(5106, 26, 15, '真红（达那村长老房间）'), tip: '达那村在吉鲁岛' } };
+      if (!c.now(40)) return { kind: 'todo', step: { text: c.floor === 5106 ? '找真红（26,15）接仪式' : '找达那村的真红，接精灵仪式', where: at(5106, 26, 15, '真红（达那村长老房间）'), tip: '达那村在吉鲁岛。点金发的真红，旁边（25,15）是长老。' } };
       if (!c.has('不死鸟的羽毛[火]')) {
         // 没看到不死鸟前，优先沿当前三楼上山。初始出生点不能证明它还在那里。
         const local = phoenixSpots.find(p => p.from === c.floor);
-        const { x, y } = c.phoenixIndex == null ? local ?? phoenixSpots[0] : phoenixSpots[c.phoenixIndex];
+        const [floor,px,py] = c.sideSpots?.slice(54,57) ?? [];
+        const live = floor === 20309 && phoenixSpots.find(p => p.x === px && p.y === py);
+        const { x, y } = live || (c.phoenixIndex == null ? local ?? phoenixSpots[0] : phoenixSpots[c.phoenixIndex]);
         return { kind: 'doing', step: { text: '找不死鸟领取羽毛', where: at(20309, x, y, '不死鸟（拉多拉山山顶）') } };
       }
       return { kind: 'doing', step: { text: '把不死鸟的羽毛交给伊拉', where: at(30016, 26, 30, '伊拉（深红的洞窟地下 9 楼）') } };
@@ -107,7 +113,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
       if (!c.end(4)) return ADULT;
       const weil = (text: string, doing: boolean): QState => c.floor === 11215
         ? { kind: doing ? 'doing' : 'todo', step: { text, where: at(11215, 10, 10, '威尔（玄黄的洞窟地下 15 楼）'), tip: doing ? '带着风的竖琴交给威尔' : '可以带着布鲁顿接任务' } }
-        : { kind: doing ? 'doing' : 'todo', step: { text: `${text}：先下到玄黄的洞窟 15 楼`, where: at(11214, 41, 36, '风的守护兽（玄黄的洞窟地下 14 楼）'), tip: '硬仗：全队准备。入口萨伊那斯 (278,325) 守人和地下 6 楼守人都要 70 级。14 楼打赢 75 级风之守护兽（带 9 只 67~68 级）才到 15 楼' + (doing ? '' : '；接任务时别随身带布鲁顿') } };
+        : { kind: doing ? 'doing' : 'todo', step: { text: `${text}：先下到玄黄的洞窟 15 楼`, where: at(11214, 41, 36, '风的守护兽（玄黄的洞窟地下 14 楼）'), tip: '硬仗：全队准备。入口萨伊那斯 (278,325) 守人和地下 6 楼守人都要 70 级。14 楼打赢 75 级风之守护兽（带 9 只 67~68 级）才到 15 楼' + (doing ? '' : '；接任务时请先离队，布鲁顿可留在身上') } };
       if (c.end(41)) {
         if (c.has('风的竖琴 [风]')) return weil('风的竖琴交给威尔', true);
         return { kind: 'doing', step: { text: '回盗贼的基地最底层找梦德补领风的竖琴', where: at(11107, 24, 6, '梦德（盗贼的基地最底层）'), tip: '盗贼基地门口萨伊那斯 (443,127)，对盗贼说“在卡坦有梦德”' } };
@@ -116,7 +122,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
         if (c.floor === 11215 && c.inParty) return { kind: 'todo', step: { text: '先离队，再单独找威尔接风的竖琴任务', where: at(11215, 10, 10, '威尔'), tip: '收起伙伴后对话即可，布鲁顿可留在身上。' } };
         return weil('找玄黄的洞窟最底下的威尔，答应找风的竖琴', false);
       }
-      if (!c.now(42)) return { kind: 'doing', step: { text: '找萨伊那斯的姆哈萨问竖琴的事', where: at(100, 346, 356, '姆哈萨'), tip: '他旁边的戴斯、达兹（65 级）、波卡（68 级）要先打赢' } };
+      if (!c.now(42)) return { kind: 'doing', step: { text: c.floor >= 11207 && c.floor <= 11215 ? '回记录点，再找姆哈萨问竖琴' : '找萨伊那斯的姆哈萨问竖琴的事', where: at(100, 346, 356, '姆哈萨'), tip: '玄黄地下 6 楼只能单向通过，接取后先回记录点。他旁边的戴斯、达兹（65 级）、波卡（68 级）要先打赢' } };
       return { kind: 'doing', step: { text: '去盗贼的基地最底层找梦德要风的竖琴', where: at(11107, 24, 6, '梦德（盗贼的基地最底层）'), tip: '盗贼基地门口萨伊那斯 (443,127)，对盗贼说“在卡坦有梦德”' } };
     },
   },
@@ -279,65 +285,92 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
     id: 'tjob', title: '就职（白狼勇士 / 追猎者 / 暗灵法师）', level: 80,
     state: (c) => {
       if (!c.end(4) && !JOB_GUILDS.some(g => c.end(g.event))) return ADULT;
-      // 白狼勇士试炼（sa70/class/war.arg、wquest1~6）：人龙的肉×3 → 暴龙的牙×3 → 找试炼者 5 次 → 熔炉打匕首 → 打赢熊 → 回公会交信物和 20 级拉奇鲁哥
+      // 纯净服的 2092/2095/2098/2102 均为“信物三”，旧数据写作“信物叁”。
+      const has = c.has;
+      c = { ...c, has: name => has(name) || (name.endsWith('信物三') && has(name.replace('信物三','信物叁'))) };
+      // 后一关的信物仍在时，先补缺少的前一件。补齐后，已拿到的信物无需重做。
+      const trial = (order: string[], guild: Where, cave: number, stash = false) => {
+        const i = order.findIndex(n => !c.has(n));
+        if (i < 0 || !order.slice(i+1).some(n => c.has(n))) return { i };
+        const missing = order[i];
+        if (c.compHas(missing)) return { i, step:itemNeed(c,missing)!.step };
+        if (c.floor === cave) return { i };
+        const text = (stash ? '先寄放拉奇鲁哥，' : '') + '找' + guild.who + '重进试炼洞补' + missing;
+        return { i, step:{ text, where:guild, tip:'单人进洞，按原来的试炼补齐缺少的信物。' } };
+      };
+      // 白狼勇士试炼（sa70/class/war.arg、wquest1~6）：人龙的肉×3 → 暴龙的牙×3 → 找试炼者 5 次 → 熔炉打匕首 → 打赢熊 → 回公会交信物和试练用拉奇鲁哥
       if (c.now(145) && !c.end(145)) {
-        const isLaki = (p: Ctx['pets'][number]) => (p.petId ? p.petId === 99 : p.name === '拉奇鲁哥');
+        const isLaki = (p: Ctx['pets'][number]) => (p.petId ? p.petId === 99 : p.name === '拉奇鲁哥' || p.name === '试练用拉奇鲁哥');
         const hasCarriedLaki = (c.carriedPets ?? c.pets).some(isLaki);
-        if (c.has('白狼信物四')) for (const name of ['白狼信物一', '白狼信物二', '白狼信物叁', '匕首']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
-        if (c.has('白狼信物四')) {
+        const {i,step} = trial(['白狼信物一','白狼信物二','白狼信物三','匕首','白狼信物四'],JOB_GUILDS[0].where,8219,hasCarriedLaki);
+        if (step) return { kind:'doing', step };
+        if (i < 0) {
           if (c.floor === 8219) {
-            return { kind: 'doing', step: { text: '试炼洞无步行出口，用羽毛或回记录点离开后再找拉斐尔交任务', where: at(8216, 28, 23, '拉斐尔'), tip: '8219 试炼洞没有返回公会的传送门，请用羽毛或登出回记录点再前往白狼勇士公会 8216(28,23)；单人对话，随身带齐白狼信物一、二、叁、四、匕首和 20 级拉奇鲁哥' } };
+            return { kind: 'doing', step: { text: '试炼洞无步行出口，用羽毛或回记录点离开后再找拉斐尔交任务', where: at(8216, 28, 23, '拉斐尔'), tip: '8219 试炼洞没有返回公会的传送门，请用羽毛或登出回记录点再前往白狼勇士公会 8216(28,23)；单人对话，随身带齐白狼信物一、二、三、四、匕首和试练用拉奇鲁哥' } };
           }
           if (!hasCarriedLaki) {
             const mate = c.pets.find(p => isLaki(p) && p.holder)?.holder;
-            return { kind: 'doing', step: { text: mate ? `先从伙伴${mate}身上取回拉奇鲁哥，再找拉斐尔交任务` : '先把 20 级拉奇鲁哥带在随身宠物栏，再找拉斐尔交任务', where: at(8216, 28, 23, '拉斐尔'), tip: '拉斐尔只认主角随身宠物栏里的拉奇鲁哥（接试炼时所送），若在伙伴身上或宠物店先取回；单人对话，带齐白狼信物一、二、叁、四和匕首' } };
+            return { kind: 'doing', step: { text: mate ? `先从伙伴${mate}身上取回拉奇鲁哥，再找拉斐尔交任务` : '先把试练用拉奇鲁哥带在随身宠物栏，再找拉斐尔交任务', where: at(8216, 28, 23, '拉斐尔'), tip: '拉斐尔只认主角随身宠物栏里的拉奇鲁哥（接试炼时所送），若在伙伴身上或宠物店先取回；单人对话，带齐白狼信物一、二、三、四和匕首' } };
           }
-          return { kind: 'doing', step: { text: '回公会找拉斐尔交信物', where: at(8216, 28, 23, '拉斐尔'), tip: '单人对话，随身带齐白狼信物一、二、叁、四、匕首和 20 级拉奇鲁哥' } };
+          return { kind: 'doing', step: { text: '回公会找拉斐尔交信物', where: at(8216, 28, 23, '拉斐尔'), tip: '单人对话，随身带齐白狼信物一、二、三、四、匕首和试练用拉奇鲁哥' } };
         }
-        if (c.has('匕首') && c.has('白狼信物叁')) for (const name of ['白狼信物一', '白狼信物二']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
-        if (c.has('匕首') && c.has('白狼信物叁') && c.floor === 8219 && c.x >= 60 && c.y >= 65)
-          return { kind: 'doing', step: { text: '带匕首找熔炉旁的勇士试炼者，进入最后一关', where: at(8219, 65, 90, '勇士试炼者'), tip: '单人对话；主角身上带齐白狼信物一、二、叁和匕首，并留 1 格背包空位（打赢熊拿白狼信物四自动送回公会）' } };
-        if (c.has('匕首') && c.has('白狼信物叁') && c.floor !== 8219) {
+        // 重进试炼洞仍从第一关起步，已有第三件时走第五站原通行分支。
+        if (i >= 3 && c.floor === 8219 && c.x < 40 && c.y < 40)
+          return { kind:'doing', step:{ text:'带前三件白狼信物找第五站试炼者返回熔炉区', where:at(8219,15,20,'勇士试炼者') } };
+        if (i === 4 && c.floor === 8219 && c.x >= 60 && c.y >= 65)
+          return { kind: 'doing', step: { text: '带匕首找熔炉旁的勇士试炼者，进入最后一关', where: at(8219, 65, 90, '勇士试炼者'), tip: '单人对话；主角身上带齐白狼信物一、二、三和匕首，并留 1 格背包空位（打赢熊拿白狼信物四自动送回公会）' } };
+        if (i === 4 && c.floor !== 8219) {
           return hasCarriedLaki
             ? { kind: 'doing', step: { text: '先寄放或交伙伴暂管拉奇鲁哥，再找拉斐尔重进试炼洞打熊', where: at(8216, 28, 23, '拉斐尔'), tip: '未拿白狼信物四时，随身带拉奇鲁哥找拉斐尔会被拒绝传送；先暂存拉奇鲁哥，留 1 格背包空位，再单人对话进试炼洞' } }
-            : { kind: 'doing', step: { text: '找拉斐尔重进试炼洞打熊拿白狼信物四', where: at(8216, 28, 23, '拉斐尔'), tip: '单人对话进入试炼洞；主角身上带齐白狼信物一、二、叁和匕首并留 1 格背包空位，打赢熊自动拿白狼信物四并送回公会' } };
+            : { kind: 'doing', step: { text: '找拉斐尔重进试炼洞打熊拿白狼信物四', where: at(8216, 28, 23, '拉斐尔'), tip: '单人对话进入试炼洞；主角身上带齐白狼信物一、二、三和匕首并留 1 格背包空位，打赢熊自动拿白狼信物四并送回公会' } };
         }
-        if (c.has('匕首') && c.has('白狼信物叁')) return { kind: 'doing', step: { text: '打赢勇士试炼者的熊', where: at(8219, 40, 74, '勇士试炼者'), tip: '主角身上带齐白狼信物一、二、叁和匕首，背包留 1 格空位收白狼信物四；80 级雷玛特一对一，打赢自动送回公会（若被传回熔炉区 120,85 说明信物或匕首未在主角身上）' } };
-        if (c.has('白狼信物叁')) for (const name of ['白狼信物一', '白狼信物二']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
-        if (c.has('白狼信物叁')) for (const name of ['熊皮', '熊骨', '钢铁']) { const need = itemNeed(c, name, undefined, '熔炉附近的熊掉材料。熊皮、熊骨、钢铁各一份，带齐白狼信物一、二、叁，必出匕首'); if (need) return need; }
-        if (c.has('白狼信物叁')) return { kind: 'doing', step: { text: '用熔炉打造匕首（必成）', where: at(8219, 67, 90, '熔炉'), tip: `这一区的怪掉（熊皮 ${c.count('熊皮')}、熊骨 ${c.count('熊骨')}、钢铁 ${c.count('钢铁')}）；各用一份，打好后找旁边的勇士试炼者` } };
-        if (c.has('白狼信物二')) for (const name of ['白狼信物一']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
-        if (c.has('白狼信物二')) {
-          // wquest3：每找到一次换一件（信物一→二→叁→四），第 5 次换成白狼信物叁
-          const k = ['信物一', '信物二', '信物叁', '信物四'].findIndex((s) => c.has(s)) + 1;
+        if (i === 4) return { kind: 'doing', step: { text: '打赢勇士试炼者的熊', where: at(8219, 40, 74, '勇士试炼者'), tip: '主角身上带齐白狼信物一、二、三和匕首，背包留 1 格空位收白狼信物四；80 级雷玛特一对一，打赢自动送回公会（若被传回熔炉区 120,85 说明信物或匕首未在主角身上）' } };
+        if (i === 3) for (const name of ['熊皮', '熊骨', '钢铁']) { const need = itemNeed(c, name, at(8219, 120, 85, '熔炉区的熊'), '熔炉附近的熊掉材料。熊皮、熊骨、钢铁各一份，带齐白狼信物一、二、三，必出匕首'); if (need) return need; }
+        if (i === 3) return { kind: 'doing', step: { text: '用熔炉打造匕首（必成）', where: at(8219, 67, 90, '熔炉'), tip: `这一区的怪掉（熊皮 ${c.count('熊皮')}、熊骨 ${c.count('熊骨')}、钢铁 ${c.count('钢铁')}）；各用一份，打好后找旁边的勇士试炼者` } };
+        if (i === 2) {
+          // wquest3：每找到一次换一件（信物一→二→三→四），第 5 次换成白狼信物三
+          const k = ['信物一', '信物二', '信物三', '信物四'].findIndex((s) => c.has(s)) + 1;
           const [x, y] = [[37,21], [28,9], [29,29], [25,19], [15,20]][k];
-          return { kind: 'doing', step: { text: `已找到 ${k}/5 · 去（${x},${y}）点「是」`, where: at(8219, x, y, '勇士试炼者'), tip: '背包留一格。收到信物才计数，点「前往」去下一站。第 5 次换到白狼信物叁，传送到熔炉区。' } };
+          return { kind: 'doing', step: { text: `已找到 ${k}/5 · 去（${x},${y}）点「是」`, where: at(8219, x, y, '勇士试炼者'), tip: '背包留一格。收到信物才计数，点「前往」去下一站。第 5 次换到白狼信物三，传送到熔炉区。' } };
         }
-        if (c.has('白狼信物一')) return itemNeed(c, '暴龙的牙', undefined, '在试炼洞打暴龙攒 3 支牙；带着白狼信物一和 3 支牙找试炼者', 3) || { kind: 'doing', step: { text: `暴龙的牙交给试炼者（${c.count('暴龙的牙')}/3）`, where: at(8219, 64, 4, '勇士试炼者'), tip: '白狼信物一和 3 支暴龙的牙都带着' } };
-        return itemNeed(c, '人龙的肉', undefined, '在试炼洞打 80 级人龙攒 3 块肉', 3) || { kind: 'doing', step: { text: `人龙的肉交给试炼者（${c.count('人龙的肉')}/3）`, where: at(8219, 156, 34, '勇士试炼者'), tip: '带着 3 块人龙的肉' } };
+        if (i === 1) return itemNeed(c, '暴龙的牙', at(8219, 68, 28, '暴龙出没处'), '在试炼洞打暴龙攒 3 支牙；带着白狼信物一和 3 支牙找试炼者', 3) || { kind: 'doing', step: { text: `暴龙的牙交给试炼者（${c.count('暴龙的牙')}/3）`, where: at(8219, 64, 4, '勇士试炼者'), tip: '白狼信物一和 3 支暴龙的牙都带着' } };
+        const meat: QState = itemNeed(c, '人龙的肉', at(8219, 153, 5, '人龙出没处'), '在试炼洞打 80 级人龙攒 3 块肉', 3) || { kind: 'doing', step: { text: `人龙的肉交给试炼者（${c.count('人龙的肉')}/3）`, where: at(8219, 156, 34, '勇士试炼者'), tip: '带着 3 块人龙的肉' } };
+        // 文森旧委托也会设 145。只在没有白狼宠物、信物和就职记录时提供手动恢复入口，保留正常带路。
+        if (meat.step && c.pure80 && !c.prof && c.end(4) && !c.now(146) && !c.now(147) &&
+            !hasCarriedLaki && !c.pets.some(isLaki) && [1986,1987,1988].some(id=>c.palaceCount?.(id)) &&
+            !['信物一','信物二','信物三','信物四','人龙的肉','暴龙的牙'].some(n=>c.has(n))) {
+          meat.step = { ...meat.step, alternate:at(8216,25,30,'旧委托找马尔'),
+            tip:'若以前只接过文森的委托，从未领过试练用拉奇鲁哥，可在公会找马尔确认放弃白狼试炼，再找拉斐尔重新接取。若宠物已寄存或交给伙伴，请取回，勿放弃。' };
+        }
+        return meat;
       }
       // 暗灵法师试炼（mag.arg、mquest1~4）：说咒语 → 五种药草 → 打赢试炼者的宠物 → 回公会交信物
       if (c.now(146) && !c.end(146)) {
-        if (c.has('闇灵信物叁')) for (const name of ['闇灵信物一', '闇灵信物二']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
-        if (c.has('闇灵信物叁')) return { kind: 'doing', step: { text: '回公会找萨哈克交信物', where: at(8218, 17, 21, '萨哈克'), tip: '闇灵信物一、二、叁都带着' } };
-        if (c.has('闇灵信物二')) for (const name of ['闇灵信物一']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
-        if (c.has('闇灵信物二')) return { kind: 'doing', step: { text: '打赢闇灵试炼者的宠物', where: at(8221, 120, 85, '闇灵试炼者'), tip: '100 级卡恩米兹，用魔法打人' } };
-        if (c.has('闇灵信物一')) {
+        const {i,step} = trial(['闇灵信物一','闇灵信物二','闇灵信物三'],JOB_GUILDS[2].where,8221);
+        if (step) return { kind:'doing', step };
+        if (c.floor === 8221 && c.x < 40) return { kind:'doing', step:{ text:'先找入口的闇灵试炼者，答应帮助世人', where:at(8221,7,3,'闇灵试炼者') } };
+        if (c.floor === 8221 && c.x >= 60 && c.x < 90 && c.y < 40 && c.has('闇灵信物一'))
+          return { kind:'doing', step:{ text:'已有闇灵信物一，直接点试炼者通过', where:at(8221,68,28,'闇灵试炼者') } };
+        if (i < 0 && c.floor === 8221) return { kind:'doing', step:{ text:'信物已齐，找试炼者返回公会', where:at(8221,151,4,'闇灵试炼者') } };
+        if (i < 0) return { kind: 'doing', step: { text: '回公会找萨哈克交信物', where: at(8218, 17, 21, '萨哈克'), tip: '闇灵信物一、二、三都带着' } };
+        if (i === 2) return { kind: 'doing', step: { text: '打赢闇灵试炼者的宠物', where: at(8221, 120, 85, '闇灵试炼者'), tip: '100 级卡恩米兹，用魔法打人' } };
+        if (i === 1) {
           const k = [1, 2, 3, 4, 5].filter((i) => c.has(`药草${i}`)).length;
-          return { kind: 'doing', step: { text: `打怪集五种药草（${k}/5）`, where: at(8221, 151, 4, '闇灵试炼者'), tip: '这一层 80 级的卡恩格登、卡恩米兹、卡恩法尔、卡恩修比掉' } };
+          return { kind: 'doing', step: { text: k === 5 ? '把五种药草交给闇灵试炼者' : `打怪集五种药草（${k}/5）`, where: at(8221, 151, 4, '闇灵试炼者'), tip: '这一层 80 级的卡恩格登、卡恩米兹、卡恩法尔、卡恩修比掉' } };
         }
         return { kind: 'doing', step: { text: '对闇灵试炼者说咒语“塔希摩比奥”', where: at(8221, 68, 28, '闇灵试炼者'), tip: '先和入口旁 (7,3) 的试炼者说话被送过去；在他旁边打字说出来' } };
       }
       // 追猎者试炼（arch.arg、aquest1~3）：找回特级之弓 → 领交 20 级森林乌力 → 六样材料 → 回公会交信物
       if (c.now(147) && !c.end(147)) {
-        if (c.has('猎人信物叁')) for (const name of ['猎人信物一', '猎人信物二']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
-        if (c.has('猎人信物叁')) return { kind: 'doing', step: { text: '回公会找奈尔秋交信物', where: at(8217, 17, 14, '奈尔秋'), tip: '猎人信物一、二、叁都带着' } };
-        if (c.has('猎人信物二')) for (const name of ['猎人信物一']) { const need = itemNeed(c, name, undefined, '试炼中取得的信物要一直带着；丢失后不确定从哪拿'); if (need) return need; }
-        if (c.has('猎人信物二')) {
+        const {i,step} = trial(['猎人信物一','猎人信物二','猎人信物三'],JOB_GUILDS[1].where,8220);
+        if (step) return { kind:'doing', step };
+        if (c.floor === 8220 && i < 0) return { kind:'doing', step:{ text:'信物已齐，找试炼者返回公会', where:at(8220,64,4,'试炼者') } };
+        if (i < 0) return { kind: 'doing', step: { text: '回公会找奈尔秋交信物', where: at(8217, 17, 14, '奈尔秋'), tip: '猎人信物一、二、三都带着' } };
+        if (i === 2) {
           const need = ['羊的肉', '羊齿草', '鸟的肉', '鸟尾草', '猴子的肉', '猴头草'].filter((s) => !c.has(s));
           return { kind: 'doing', step: { text: need.length ? `集材料，还差：${need.join('、')}` : '六样材料交给试炼者', where: at(8220, 64, 4, '试炼者'), tip: '这一层的摩娜西普、奇宝、蒙奇（80 级）掉' } };
         }
-        if (c.has('猎人信物一')) return { kind: 'doing', step: { text: c.pets.some(p => p.name === '森林乌力') ? '带森林乌力和猎人信物一交给试炼者' : '找试炼者领 20 级森林乌力，再对话交宠', where: at(8220, 124, 11, '试炼者'), tip: '留一个宠物位。已有森林乌力会直接交出，想保留的先存好' } };
+        if (i === 1) return { kind: 'doing', step: { text: c.pets.some(p => p.name === '森林乌力') ? '带森林乌力和猎人信物一交给试炼者' : '找试炼者领 20 级森林乌力，再对话交宠', where: at(8220, 124, 11, '试炼者'), tip: '留一个宠物位。已有森林乌力会直接交出，想保留的先存好' } };
         return { kind: 'doing', step: { text: c.has('特级之弓') ? '特级之弓交给试炼者' : '打乌力找回试炼者的特级之弓', where: at(8220, 108, 93, '试炼者'), tip: '弓在这一层 80 级乌力身上' } };
       }
       return { kind: 'todo', step: { text: '主角每种试炼完成一次，全队永久解锁。找就职导师选择本人或伙伴，每人同时只能有一个职业。' } };

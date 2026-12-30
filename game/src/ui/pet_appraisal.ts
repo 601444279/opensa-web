@@ -26,8 +26,8 @@ function growthBar(value?: number, min?: number, max?: number) {
   return bar;
 }
 
-export function growthStrip(pet: Pet) {
-  const r = petGrowth(pet, showGrade);
+export function growthStrip(pet: Pet, onPerfect?: () => void) {
+  const r = petGrowth(pet);
   const measured = pet.level > 1;
   const values = measured ? r.growth : r.theory;
   const score = measured ? r.score : r.theoryScore;
@@ -43,7 +43,7 @@ export function growthStrip(pet: Pet) {
   if (values && score != null) {
     const table = document.createElement('table');
     const body = table.createTBody();
-    ['血', '攻', '防', '敏', '成长'].forEach((name, i) => {
+    ['血', '攻', '防', '敏', measured ? '成长' : '预估'].forEach((name, i) => {
       const value = i === 4 ? score : values[i];
       const low = i === 4 ? r.speciesMin : r.ref?.min[i];
       const limit = i === 4 ? r.speciesMax : r.ref?.max[i];
@@ -69,11 +69,12 @@ export function growthStrip(pet: Pet) {
     if (r.grade) {
       rank.style.color = r.grade.color;
       rank.dataset.grade = r.grade.name;
+      if (r.grade.name === '完美') onPerfect?.();
       const seal = document.createElement('span');
       seal.className = 'pg-seal';
       seal.append(paw(r.grade));
       rank.append(seal, r.grade.name);
-    } else rank.textContent = r.pending ? '评级中' : '未评级';
+    } else rank.textContent = '未评级';
   }
   showGrade(r);
 

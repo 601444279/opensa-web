@@ -1,4 +1,5 @@
 import { renderShrine, shrineMenu } from './shrine_menu.ts';
+import { applyPoolPetGrade, parsePetPool } from './pet_pool.ts';
 import { petLabel } from './pet_label.ts';
 // 服务端弹窗（NPC 对话、选项、输入框）的临时界面。只求能用，正式界面以后由设计岗位做。
 // 规则照原版客户端 system/login.cpp 的 serverWindowType0 / serverWindowType1：
@@ -198,7 +199,7 @@ export class DialogUI {
       card.append(grade, mean);
     };
     if (p.pet?.petId) {
-      const showGrade = () => applyGrade(petGrowth(p.pet!, applyGrade));
+      const showGrade = () => applyGrade(petGrowth(p.pet!));
       if (petBase(p.pet.petId)) showGrade();
       else loadPetBase().then(showGrade);
     }
@@ -289,11 +290,8 @@ export class DialogUI {
   /** 补丁 0112 领回窗：标题和所有可选行都匹配才接管，其余仍走普通文字窗。 */
   private showPetPool(w: ServerWindow, lines: string[], start: number): boolean {
     if (w.seqno !== 267 || w.type !== WIN.SELECT || start < 0) return false;
-    const header = lines.slice(0, start).join('\n').match(/请选择宠物[（(]第\s*(\d+)\/(\d+)\s*页[，,]\s*寄放了\s*(\d+)\/(\d+)\s*只[）)]/);
-    if (!header) return false;
-    const rows = lines.map((line, i) => ({ line, i })).filter(({ line, i }) => i >= start && line.trim());
-    const pets = rows.map(({ line, i }) => ({ match: line.match(/^\s*LV\.\s*(\d+)\s+MaxHP\s+(\d+)\s+(.+?)\s+#(\d+)\s*$/), slot: i - start + 1 }));
-    if (pets.some(({ match }) => !match)) return false;
+    const parsed = parsePetPool(lines, start);
+    if (!parsed) return false;
     this.box.classList.add('pet-dialog', 'pet-shop');
     const head = document.createElement('div');
     head.className = 'speaker';
@@ -304,18 +302,21 @@ export class DialogUI {
     title.className = 'pet-owner';
     title.textContent = '寄放处';
     const count = document.createElement('small');
-    count.textContent = `${header[3]}/${header[4]}`;
+    count.textContent = `${parsed.count}/${parsed.capacity}`;
     title.append(count);
     grid.append(title);
     const hasSpace = !!scroll.querySelector('.pet-empty');
     if (!hasSpace) head.textContent = '全队宠物栏已满';
-    if (!pets.length) head.textContent = '没有寄放的宠物。';
-    if (Number(header[2]) > 1) head.append(`　${header[1]}/${header[2]} 页`);
-    for (const { match, slot } of pets) {
-      const m = match!;
-      const card = this.petCard(petLabel({ name: m[3], gfx: Number(m[4]) }), Number(m[1]), Number(m[2]), Number(m[4]), true);
+    if (!parsed.pets.length) head.textContent = '没有寄放的宠物。';
+    if (parsed.pages > 1) head.append(`　${parsed.page}/${parsed.pages} 页`);
+    for (const entry of parsed.pets) {
+      const card = this.petCard(petLabel({ name: entry.name, gfx: entry.gfx }), entry.level, entry.maxHp, entry.gfx, true);
+      applyPoolPetGrade(entry, (color, tip) => {
+        if (tip) card.title += '\n' + tip;
+        card.querySelector('b')!.style.color = color;
+      });
       card.disabled = !hasSpace;
-      card.onclick = () => this.reply(0, String((this.destination + 1) * 100 + slot));
+      card.onclick = () => this.reply(0, String((this.destination + 1) * 100 + entry.slot));
       grid.appendChild(card);
     }
     scroll.append(grid);

@@ -2,7 +2,7 @@
 .pet-layout { display: contents; }
 .pet-team { display: none; }
 html.skin .pet-layout:has(#pets.sk-full:not([hidden])) {
-  --u: min(calc(100vw / 764), calc(100dvh / 480));
+  --u: min(calc(100vw / 764), calc(100dvh / 496));
   position: fixed; left: 50%; top: calc(4 * var(--u)); margin-left: calc(-376 * var(--u));
   width: calc(752 * var(--u)); display: flex; flex-direction: row-reverse; justify-content: space-between;
 }
@@ -26,15 +26,26 @@ html.skin body .pet-layout:has(#pets.sk-full:not([hidden])) .pet-team {
 .pet-team button .icon { grid-row: 2; }
 .pet-team button b { grid-row: 3; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pet-team .pt-owner { color: var(--gold); }
-.pt-owner .icon { width: calc(36 * var(--u)); aspect-ratio: 1; object-fit: cover; border-radius: 50%; border: 2px solid #d6b47c; }
+.pt-owner .icon { width: calc(36 * var(--u)); aspect-ratio: 1; object-fit: cover; object-position: center top; border-radius: 50%; border: 2px solid #d6b47c; }
 .pt-owner[aria-pressed=true] .icon { border-color: gold; box-shadow: 0 0 7px #ffcb3d; }
-.pt-pet span { color: var(--txt-dim); }
+.pt-pet span { color: var(--txt-dim); white-space: nowrap; }
 .pt-pet .icon { width: 86%; height: calc(45 * var(--u)); object-fit: contain; image-rendering: pixelated; }
 .pt-pet span { font-size: max(10px, calc(9 * var(--u))); display: flex; align-items: center; gap: .21em; line-height: 1.18; }
-.pt-pet span:has(strong) { white-space: nowrap; font-size: max(9px, calc(9 * var(--u))); gap: .12em; }
+#pets :is(.sk-transfer-pet,.sk-drop-pet) { scale: .92 1; }
+.pt-pet strong { color: #ffdf59; }
 .pt-pet b { font-weight: 400; }
+.pt-state {
+  position: absolute; right: 8%; bottom: 25%; color: #ffd044;
+  font: 1000 max(10px, calc(11 * var(--u)))/1 "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-text-stroke: .15em #381801; paint-order: stroke fill;
+  text-shadow: 0 .1em .05em #1b0a01; filter: drop-shadow(0 1px 1px #1e1009);
+}
+.pt-state[data-state="battle"] { color: #ff4538; }
+.pt-state[data-state="ride"] { color: #38ef72; }
+.pt-state[data-state="standby"] { color: #ffc044; }
+.pt-state[data-state="mail"] { color: #7fd9ff; }
 .pet-team .pt-pet:is(:hover,:focus-visible):enabled { background: #efb54224; color: var(--gold); }
-.pet-team .pt-pet[aria-pressed=true] { color: var(--gold); outline: var(--u) solid cyan; outline-offset: calc(-1 * var(--u)); background: #efb54224; }
+.pet-team .pt-pet[aria-pressed=true] { color: var(--gold); background: #ffc24e22; box-shadow: inset 0 0 0 max(1px, var(--u)) #55dec5; }
 .pet-team .pt-pet > * { pointer-events: none; }
 .pet-team .pt-pet[draggable=true] { cursor: grab; }
 .pet-team .pt-pet.pt-target:enabled { outline: var(--u) solid gold; outline-offset: calc(-1 * var(--u)); background: #efb54242; }
@@ -101,18 +112,20 @@ html.skin body #pets .pg-strip {
     overflow-y: auto; overscroll-behavior: contain; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0;
   }
   html.skin body .pet-layout:has(#pets.sk-full:not([hidden])) .pet-team { flex: none; font-size: max(10px, calc(11 * var(--u))); }
+  .pt-pet span { font-size: max(9px, calc(9 * var(--u))); gap: .1em; }
   html.skin body .pet-layout #pets.sk-full { --u: min(1.6px, calc(100vw / 280)); }
   html.skin body .pet-layout #pets[data-page="status"] { margin-bottom: calc(110 * var(--u)); }
 }
 
 #pets .pet-state-button { position: absolute; z-index: 9; }
 html.skin body .pet-state-menu {
-  display: grid; grid-template-columns: repeat(2, 1fr); gap: max(5px, calc(4 * var(--u)));
+  background: #392f26 padding-box;
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: max(8px, calc(6 * var(--u)));
   min-width: 0; padding: max(11px, calc(9 * var(--u)));
 }
 html.skin body .pet-state-menu:has(button:only-child) { grid-template-columns: 1fr; }
-html.skin body .pet-state-menu button { width: max(44px, calc(30 * var(--u))); aspect-ratio: 1; }
-html.skin body button.pet-medallion {
+html.skin body .pet-state-menu button { position: relative; width: max(44px, calc(26 * var(--u))); aspect-ratio: 1; }
+html.skin body .pet-medallion {
   padding: 0; min-width: 0; min-height: 0; border: 0; border-radius: 50%; cursor: pointer;
   background: radial-gradient(circle, #67452c 0%, #392417 57%, #25170d 59%, #bc8651 62%, #ffe09b 67%, #67432a 70%);
   box-shadow: 0 1px 3px #170b05;
@@ -125,5 +138,23 @@ html.skin body button.pet-medallion {
 .pet-medallion[data-state="等待"]::before { background-position-x: 66.6667%; }
 .pet-medallion:is([data-state="休息"],[data-state="收回"])::before { background-position-x: 100%; }
 html.skin body .pet-medallion[aria-pressed=true] { outline: 2px solid #ffd249; box-shadow: 0 0 8px #ffc644; }
-.pet-medallion:is(:hover,:focus-visible) { filter: brightness(1.23); }
-.pet-medallion:active { transform: translateY(1px); }
+button.pet-medallion:is(:hover,:focus-visible) { filter: brightness(1.23); }
+button.pet-medallion:active { transform: translateY(1px); }
+
+html.skin body #pets[data-page="status"] .pet-state-button {
+  display: flex; justify-content: center; align-items: center; gap: .15em;
+  background: #253c69; color: #ffdf56; border: .15em solid #e8b679; border-radius: .48em;
+  font: 900 calc(13 * var(--u))/1 "PingFang SC", "Microsoft YaHei", sans-serif;
+  text-shadow: 0 1px 2px #170a02; box-shadow: inset 0 0 .35em #1c110c, 0 1px 2px #1c0f05;
+}
+#pets[data-page="status"] .pet-state-button::before { width: 1.6em; height: 1.6em; }
+html.skin body #pets[data-page="status"] .pet-state-button[data-state="战斗"] { background: #792314; }
+html.skin body #pets[data-page="status"] .pet-state-button[data-state="骑乘"] { background: #28552c; }
+html.skin body #pets[data-page="status"] .pet-state-button[data-state="等待"] { background: #155260; }
+button.pet-medallion:is(:hover,:focus-visible)::after {
+  content: attr(data-state); position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%);
+  white-space: nowrap; pointer-events: none; font: bold max(12px, calc(11 * var(--u)))/1.4 sans-serif;
+  padding: 1px .45em; color: #ffe4a1; background: #2c1b10; border: 1px solid #c59655; border-radius: 4px;
+}
+#pets[data-page="status"] .pet-state-button::after { display: none; }
+.pet-state-menu button:nth-child(n+3):is(:hover,:focus-visible)::after { top: calc(100% + 4px); bottom: auto; }

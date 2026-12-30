@@ -11,7 +11,17 @@ test.before(async () => {
   } finally { globalThis.fetch = orig; }
 });
 
-test('成长总分与同种排名不随血量改变', () => {
+test('未转奇宝一级预估与升一级实测分开，短期成长可以超过先天上限', () => {
+  const pet = { petId: 294, petRank: 2, allocPoint: 0x14160a2a, level: 1, transmigration: 0 };
+  const initial = petGrowth(pet);
+  assert.equal(initial.theoryScore, 4.83);
+  assert.equal(Number(initial.speciesMax.toFixed(2)), 5.23);
+  const next = petGrowth({ ...pet, level: 2, ylv: 1, yhp: 34, maxHp: 43,
+    yatk: 5, ydef: 3, yquick: 8, atk: 7, def: 5, quick: 11 });
+  assert.equal(next.score, 7);
+});
+
+test('成长总分与区间达成率不随血量改变', () => {
   const pet = { allocPoint: 0x18261014, petRank: 1, petId: 1, level: 21, ylv: 1, yhp: 50, yatk: 5, ydef: 3, yquick: 4, atk: 25, def: 23, quick: 34 };
   const a = petGrowth({ ...pet, maxHp: 150 });
   const b = petGrowth({ ...pet, maxHp: 400 });
@@ -76,7 +86,7 @@ test('同转同模板实测同分同档，成长档和个体点数只影响预�
     assert.equal(a.ref, b.ref);
     refs.add(totalGrowth(a.ref.avg));
     if (transmigration) assert.match(gradeTip(a), /140 级/);
-    else assert.match(gradeTip(b), /2000/);
+    else assert.match(gradeTip(b), /达成率/);
   }
   assert.equal(refs.size, 3);
 });
@@ -94,7 +104,7 @@ test('旧服无成长点也按扬奇洛斯的实测成长评级', () => {
   assert.equal(b.theory, undefined);
 });
 
-test('4级格鲁西斯按实测总成长排名，5.00 高于 4.67 且低级不虚高', () => {
+test('4级格鲁西斯按实测总成长评级，5.00 高于 4.67 且低级不虚高', () => {
   const pet = {petId:193, level:4, ylv:1, yatk:8, yquick:6, quick:12, petRank:2};
   const a = petGrowth({...pet, maxHp:61, yhp:35, atk:14, def:7, ydef:4, allocPoint:0x141e0d1c});
   const b = petGrowth({...pet, maxHp:57, yhp:32, atk:13, def:8, ydef:5, allocPoint:0x151f0e1d});
@@ -105,19 +115,19 @@ test('4级格鲁西斯按实测总成长排名，5.00 高于 4.67 且低级不�
   assert.notEqual(gradeLabel(a), '极品');
 });
 
-test('零转达到同种理论上限且胜过 99.84% 同级样本评完美，转宠最高极品', () => {
+test('各转达到同种同转上限即完美', () => {
   for (const turns of [0,1,2]) {
     const rate = score => dragon(100,score-200,100,100,{transmigration:turns});
     const limit = Math.round(rate(500).speciesMax*100);
     assert.notEqual(gradeLabel(rate(limit-1)), '完美');
     const peak = rate(limit + 30);
-    assert.equal(gradeLabel(peak), turns ? '极品' : '完美');
-    assert.match(gradeTip(peak), /2000/);
+    assert.equal(gradeLabel(peak), '完美');
+    assert.match(gradeTip(peak), /达成率/);
   }
 });
 
 test('1 级四项全 -2 评为孱弱，全档位门槛收紧', () => {
   const low = dragon(0, 0, 0, 0, { allocPoint: 0x16240e12 });
   assert.equal(gradeLabel(low), '孱弱');
-  assert.match(gradeTip(low), /孱弱后 30%/);
+  assert.match(gradeTip(low), /普通 ≥50%/);
 });
