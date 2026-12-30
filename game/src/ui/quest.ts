@@ -498,9 +498,11 @@ export const unavailablePureQuests = new Set([
 export class QuestPanel {
   pure80 = false;
   private moving = new Map<string,Where>();
-  private regional = false;
-  private kindFilter = '';
-
+  private regional = true;
+  private regionOpen = new Map<string, boolean>();
+  private progress = el('div', 'qprogress');
+  private actions = el('div', 'qactions');
+  private footer = el('div', 'qfooter');
   private box: HTMLDivElement;
   private list = el('div', 'qlist');
   private detail = el('div', 'qdetail');
@@ -601,7 +603,50 @@ export class QuestPanel {
     close.onclick = () => this.toggle();
     this.manual.onclick = () => this.changePage(this.book ? '' : '宠物获取');
     const header = el('div', 'qheader');
-    header.append(head, this.manual, close);
+    this.search.type = 'search';
+    this.search.placeholder = '搜索村庄、任务、NPC';
+    this.search.setAttribute('aria-label', this.search.placeholder);
+    this.search.oninput = () => this.refreshFilter();
+    header.append(head, close);
+    const side = el('div','qtools');
+    const follow = el('button','noskin qfollow','跟随主线');
+    follow.onclick = () => {
+      this.filter = this.search.value = '';
+      this.selected = '@main';
+      if (this.book) this.changePage('');
+      this.track(null);
+      this.detail.scrollTop = 0;
+    };
+    const mode = el('button','noskin qmode','地区任务目录');
+    mode.onclick = () => {
+      this.regional = !this.regional;
+      mode.textContent = this.regional ? '地区任务目录' : '主线与支线';
+      this.refreshFilter();
+    };
+    mode.title = '切换地区目录和主支线分组';
+    const fold = el('button','noskin qfold','全部收起');
+    fold.onclick = () => {
+      const open = !this.list.querySelector('details[open]');
+      for (const group of this.list.querySelectorAll('details')) group.open = open;
+      fold.textContent = open ? '全部收起' : '全部展开';
+    };
+    side.append(this.search,follow,this.manual,mode,fold);
+    this.box.append(side,this.progress,this.actions,this.footer);
+    const filters = el('div', 'qfilters');
+    for (const [kind, label] of Object.entries({ '':'全部', todo:'可接', doing:'进行中', done:'已完成', locked:'未解锁' })) {
+      const button = el('button', 'noskin qfilter', label);
+      button.value = kind;
+      button.onclick = () => { this.filter = kind; this.refreshFilter(); };
+      this.filterButtons.push(button);
+      filters.append(button);
+    }
+    const legend = el('div','qlegend');
+    for (const [icon,label] of [['!','可接取'],['…','进行中'],['✓','已完成'],['×','未解锁']]) {
+      const item = el('span');
+      item.append(el('b','',icon),label);
+      legend.append(item);
+    }
+    this.box.append(filters,legend);
     this.box.append(header, this.list, this.detail);
     host.append(this.box);
     this.bar = document.createElement('div');
@@ -938,7 +983,23 @@ export class QuestPanel {
   render() {
     const list = el('div'), detail = el('div');
     this.renderBody(list, detail);
-    this.box.classList.toggle('journal', !this.book && this.got);
+    const journal = this.got;
+    this.box.classList.toggle('journal', journal);
+    this.box.classList.toggle('reading', !!this.book);
+    this.box.querySelector('.qfold')!.textContent = list.querySelector('details[open]') ? '全部收起' : '全部展开';
+    this.box.querySelector('.qhead')!.textContent = journal ? (this.book ? '玩家手册' : '世界任务手册') : this.book || '任務';
+    this.manual.textContent = this.book ? '返回任务' : '玩家手册';
+    if (!journal) this.box.querySelector('.qheader')!.append(this.manual);
+    else if (this.manual.parentElement?.className !== 'qtools') this.box.querySelector('.qmode')!.before(this.manual);
+    const controls = detail.querySelector('.qjournal-actions');
+    if (controls) {
+      for (const button of controls.querySelectorAll('button')) {
+        if (button.textContent === '前往') button.textContent = '自动寻路';
+        if (button.textContent === '收起') button.textContent = '收起提示';
+      }
+    }
+    this.actions.replaceChildren(...(controls?.childElementCount ? [controls] : []));
+    this.box.querySelector('.qfollow')!.setAttribute('aria-pressed',String(!this.book && !this.tracked && !this.filter && !this.search.value && (!this.selected || this.selected === '@main')));
     for (const [pane, next] of [[this.list, list], [this.detail, detail]]) {
       if (pane.innerHTML === next.innerHTML) continue;
       const keep = pane.scrollTop;
@@ -948,6 +1009,13 @@ export class QuestPanel {
   }
 
   onHandbookDex: (source: string) => void = () => {};
+  private filterButtons: HTMLButtonElement[] = [];
+  private search = el('input', 'qsearch');
+  private filter = '';
+  private refreshFilter() {
+    this.render();
+    this.list.scrollTop = this.detail.scrollTop = 0;
+  }
   private manual = el('button', 'noskin qmanual', '玩法手册');
   private book = '';
   private chapter = -1;
@@ -1106,7 +1174,6 @@ export class QuestPanel {
     const c = this.ctx();
     const all = this.got ? this.rows(c) : [];
     this.updateTracker(c, all);
-    if (this.book) return this.renderBook(list, all, all.find(r => r.q.id === this.tracked) ?? null);
     if (!this.got) { list.append(el('div', 'note', '正在读取任务进度…')); return; }
     const sec = (title: string) => { const h = el('div', 'qsec', title); list.append(h); return h; };
     for (const row of all) {
@@ -1137,7 +1204,8 @@ export class QuestPanel {
       b.append(el('span', '', title), el('span', 'qstate', state));
       b.onclick = () => {
         this.selected = id;
-        this.render();
+        if (this.book) this.changePage('');
+        else this.render();
         this.detail.scrollTop = 0;
       };
       b.value = id;
@@ -1157,68 +1225,74 @@ export class QuestPanel {
       b.title = q.title;
       return b;
     };
-    const mode = el('button','noskin qentry',this.regional ? '返回主支线' : '世界任务手册');
-    mode.onclick = () => { this.regional = !this.regional; this.render(); };
-    if (!this.regional) sec('主线');
-    list.append(mode);
-    if (!this.regional) {
-    const currentTitle = shortTitle(main.title).replace(/^【转生】/, '');
-    list.append(entry('@main', currentTitle, '当前', () => {
-      detail.append(el('div', 'qcaption', currentTitle));
-      const current = byId.get(main.qid ?? '');
-      const card = this.stepCard(null, main.step, undefined, null, true, true, main.qid);
-      if (current?.collection) card.append(el('div', 'qtip', current.collection));
-      if (current) this.appendGoods(card, current);
-      detail.append(card);
-    }));
-
+    const taskTitle = (q: QuestDef) => shortTitle(q.title).replace(/^【转生】/, '');
+    const query = this.search?.value.trim().toLowerCase();
+    const filtering = !!(query || this.filter);
+    const counts: Record<string, number> = { '':0, todo:0, doing:0, done:0, locked:0 };
+    const location = (r: Row) => {
+      const saved = (regions as Record<string, string[]>)[r.q.id];
+      if (saved) return saved;
+      const tag = r.q.title.match(/^【([^】]+)】/)?.[1];
+      const where = r.s.step?.where;
+      const place = where ? this.floorName(where.floor) : '';
+      return [tag || '其他地区', place || '跨地区任务'];
+    };
+    let total = 0, complete = 0;
+    const matches = (r: Row) => {
+      total++;
+      if (r.s.kind === 'done') complete++;
+      if (query && ![r.q.title, taskTitle(r.q), ...location(r), r.s.step?.where?.who].join(' ').toLowerCase().includes(query)) return false;
+      counts['']++;
+      counts[r.s.kind]++;
+      return !this.filter || this.filter === r.s.kind;
+    };
+    if (!filtering) {
+      if (!this.regional) sec('主线');
+      const currentTitle = shortTitle(main.title).replace(/^【转生】/, '');
+      const shortcut = entry('@main', currentTitle, '当前', () => {
+        detail.append(el('div', 'qcaption', currentTitle));
+        const current = byId.get(main.qid ?? '');
+        const card = this.stepCard(null, main.step, undefined, null, true, true, main.qid);
+        if (current?.collection) card.append(el('div', 'qtip', current.collection));
+        if (current) this.appendGoods(card, current);
+        detail.append(card);
+      });
+      if (!this.regional) list.append(shortcut);
     }
+    const tree = new Map<string, Map<string, Row[]>>();
     const section = (name: string, tasks: Row[], expanded: boolean, done?: number) => {
+      tasks = tasks.filter(matches);
       if (!tasks.length) return;
+      if (this.regional) {
+        for (const task of tasks) {
+          const [island, village] = location(task);
+          if (!tree.has(island)) tree.set(island, new Map());
+          const places = tree.get(island)!;
+          if (!places.has(village)) places.set(village, []);
+          places.get(village)!.push(task);
+          taskEntry(task);
+        }
+        return;
+      }
       const group = el('details', 'qarea');
-      const summary = el('summary', '', name);
-      const count = done == null ? String(tasks.length) : done + '/' + tasks.length;
-      summary.append(el('span', done === tasks.length ? 'qcount held' : 'qcount', count));
+      const summary = el('summary', '', name === '可接' && this.filter === 'doing' ? '进行中' : name);
+      const count = filtering || done == null ? String(tasks.length) : done + '/' + tasks.length;
+      summary.append(el('span', !filtering && done === tasks.length ? 'qcount held' : 'qcount', count));
       group.append(summary);
-      group.open = this.areaOpen.get(name) ?? (expanded || tasks.some(r => r.q.id === tracked || r.q.id === this.selected));
-      group.ontoggle = () => { if (group.isConnected) this.areaOpen.set(name, group.open); };
+      group.open = filtering || (this.areaOpen.get(name) ?? (expanded || tasks.some(r => r.q.id === tracked || r.q.id === this.selected)));
+      if (!filtering) group.ontoggle = () => { if (group.isConnected) this.areaOpen.set(name, group.open); };
       for (const task of tasks) {
         const label = done != null ? undefined : name === '可重复' && task.s.kind === 'doing' ? '进行中' : '';
         group.append(taskEntry(task, label));
       }
       list.append(group);
     };
-    if (this.regional) {
-      const done = all.filter(r => r.s.kind === 'done').length;      sec('探索记录 ' + done + '/' + all.length);      const filter = el('select', 'qfilter');
-      filter.setAttribute('aria-label','任务状态');
-      for (const [value,name] of Object.entries({'':'全部状态',doing:'进行中',todo:'可接',done:'已完成',locked:'未解锁'})) {
-        const opt = el('option','',name);
-        opt.value = value;
-        filter.append(opt);
-      }
-      filter.value = this.kindFilter;
-      filter.onchange = () => { this.kindFilter = filter.value; this.render(); };
-      list.append(filter);
-      const areas = new Map<string,Row[]>();
-      for (const row of all) {
-        const pair = (regions as Record<string,string[]>)[row.q.id];
-        const area = pair?.join(' · ') || '其他地区';
-        if (!areas.has(area)) areas.set(area,[]);
-        areas.get(area)!.push(row);
-      }
-      for (const [area,tasks] of areas) {
-        const matches = tasks.filter(r=>!this.kindFilter || r.s.kind===this.kindFilter);
-        section(area,matches,!choices.size,this.kindFilter ? undefined : tasks.filter(r=>r.s.kind==='done').length);
-      }
-      if (!choices.size) { detail.append(el('div','note','没有符合该状态的任务')); return; }
-      if (!choices.has(this.selected)) this.selected = choices.keys().next().value!;
-    } else {
     for (const [name, tasks] of groups) {
       const done = name === '转生计分任务' ? plan.score : tasks.filter(r => r.s.kind === 'done').length;
       section(name, tasks, tasks.length <= 4 && tasks.some(r => r.q.id === (main.qid ?? plan.current.id)), done);
     }
     const rows = this.visibleRows(all.filter(r => !ids.has(r.q.id)), tracked);
-    sec('支线');
+    if (!filtering && !this.regional) sec('支线');
     const doing = rows.filter(r => r.s.kind === 'doing');
     const ok = rows.filter(r => r.s.kind === 'todo');
     // 补领按钮不算独立任务。缺脚本或超出等级上限的旧线索单独注明。
@@ -1234,12 +1308,99 @@ export class QuestPanel {
     section('可重复', reps, false);
     section('未解锁', locked.sort(byLv), false);
     section('已完成', done, false);
-    if (!choices.has(this.selected)) this.selected = '@main';
+    if (this.regional) {
+      const branch = (name: string, key: string, tasks: Row[], island: boolean) => {
+        const group = el('details', island ? 'qisland' : 'qvillage');
+        const summary = el('summary','',name);
+        const done = tasks.filter(r => r.s.kind === 'done').length;
+        summary.append(el('span','qcount',done + '/' + tasks.length));
+        group.append(summary);
+        group.dataset.place = name;
+        group.open = filtering || (this.regionOpen.get(key) ?? (!island || name === '萨伊那斯' || tasks.some(r => r.q.id === (this.selected || main.qid))));
+        if (!filtering) group.ontoggle = () => { if (group.isConnected) this.regionOpen.set(key,group.open); };
+        return group;
+      };
+      for (const [name, places] of tree) {
+        const island = branch(name,name,[...places.values()].flat(),true);
+        for (const [place, tasks] of places) {
+          const village = branch(place,name + '/' + place,tasks,false);
+          for (const task of tasks) village.append(choices.get(task.q.id)!.button);
+          island.append(village);
+        }
+        list.append(island);
+      }
     }
-    const selected = choices.get(this.selected)!;
+    if (this.progress) {
+      const meter = el('progress');
+      meter.max = total || 1; meter.value = complete;
+      this.progress.replaceChildren('探索进度 ' + complete + '/' + total,meter);
+      this.footer.textContent = tracked ? '追踪中 · ' + (byId.get(tracked)?.q.title ?? main.title) : '跟随主线 · ' + main.title;
+    }
+    for (const button of this.filterButtons ?? []) {
+      button.setAttribute('aria-pressed', String(this.filter === button.value));
+      button.dataset.count = String(counts[button.value]);
+    }
+    if (!choices.size) list.append(el('div', 'qtip', '没有符合条件的任务'));
+    if (this.book) {
+      detail.append(el('div','qcaption','玩家手册'));
+      return this.renderBook(detail,all,byId.get(tracked ?? '') ?? null);
+    }
+    if (!choices.size) return;
+    const selected = choices.get(this.selected) ?? choices.values().next().value!;
     selected.button.classList.add('chosen');
     selected.button.setAttribute('aria-current', 'true');
     selected.show();
+    if (this.progress) {
+      const primary = selected.button.value === '@main';
+      const row = byId.get(primary ? main.qid ?? '' : selected.button.value);
+      if (primary && this.regional && row) {
+        const current = choices.get(row.q.id)?.button;
+        current?.classList.add('chosen');
+        current?.setAttribute('aria-current','true');
+      }
+      const caption = detail.querySelector('.qcaption')!;
+      const path = row ? location(row).join('  ›  ') : '主线指引';
+      const trail = el('div','qtrail','尼斯大陆  ›  ' + path);
+      const locate = el('button','noskin qlocate','定位目录 ↗');
+      locate.onclick = () => {
+        const target = Array.from(this.list.querySelectorAll<HTMLButtonElement>('.qentry')).find(b=>b.value === row?.q.id);
+        if (!target) { this.list.scrollTop = 0; return; }
+        for (let p = target.parentElement; p && p !== this.list; p = p.parentElement)
+          if (p instanceof HTMLDetailsElement) p.open = true;
+        const village = target.closest('.qvillage');
+        const anchor = village && target.getBoundingClientRect().bottom - village.getBoundingClientRect().top < this.list.clientHeight
+          ? village : target;
+        this.list.scrollTop += anchor.getBoundingClientRect().top - this.list.getBoundingClientRect().top - 4;
+      };
+      trail.append(locate);
+      caption.before(trail);
+      const kind = row?.s.kind;
+      const state = kind ? {todo:'可接取',doing:'进行中',locked:'未解锁',done:'已完成'}[kind] : '';
+      caption.prepend(el('small','',(primary ? '主线指引' : ids.has(row?.q.id ?? '') ? '转生路线' : '支线 / 委托') + '　' + state));
+      const where = (primary ? main.step : row?.s.step)?.where;
+      const meta = el('div','qmeta');
+      if (primary && row) this.appendLevels(meta,row.q);
+      const levels = detail.querySelector('.qtitle');
+      if (levels) meta.append(levels);
+      if (where) meta.append(el('span','','目标　' + where.who));
+      if (row && kind === 'todo') meta.append(el('span','','当前等级　' + c.level));
+      caption.after(meta);
+      const gift = detail.querySelector('.qreward, .qgoods.prize');
+      if (gift) gift.before(el('div','qtopic qhint','任务奖励'));
+      const objective = detail.querySelector('.qtext');
+      if (objective) objective.before(el('div','qtopic',kind === 'locked' ? '领取条件' : kind === 'done' ? '完成记录' : '任务目标'));
+      if (primary && (c.trans ?? 0) < 6) {
+        detail.append(el('div','qtopic','主线进度 · 转生计分 ' + plan.score));
+        for (const [index,step] of plan.steps.entries()) {
+          const task = byId.get(step.id);
+          if (!task) continue;
+          const line = el('button','noskin qroute',step.label || taskTitle(task.q));
+          line.append(el('span','',step.done ? '✓ 已完成' : index === plan.next ? '当前' : '查看'));
+          line.onclick = () => choices.get(step.id)?.button.click();
+          detail.append(line);
+        }
+      }
+    }
   }
 
   private taskDetail(detail: HTMLElement, r: Row, c: Ctx, tracked: string | null) {
@@ -1399,6 +1560,7 @@ export class QuestPanel {
       if (prep && visible) d.append(el('div', 'qtip', prep));
       const tip = [visible ? '' : prep, step.tip, reward].filter(Boolean).join('\n');
       const row = el('div', 'qact');
+      if (journal) row.classList.add('qjournal-actions');
       if (!journal && r && step.where) {
         const { floor, who, x, y } = step.where;
         const map = this.floorName(floor);
@@ -1407,7 +1569,7 @@ export class QuestPanel {
         row.append(el('span', 'qplace', target + pos));
       } else if (!journal) row.append(el('span', 'qplace'));
       const id = r?.q.id ?? guideId ?? '';
-      const open = (!journal && (showTip || on)) || this.tipOpen.has(id);
+      const open = journal ? !this.tipOpen.has(id) : showTip || on || this.tipOpen.has(id);
       if (tip && (journal || (!showTip && !on))) {
         const tb = el('button', 'qtipbtn noskin', open ? '收起' : '提示');
         tb.onclick = () => { if (this.tipOpen.has(id)) this.tipOpen.delete(id); else this.tipOpen.add(id); this.render(); };

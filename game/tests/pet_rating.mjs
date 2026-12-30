@@ -43,3 +43,20 @@ test('99 级不锁，100 级及以后达标锁定，成长回落保留星芒，�
     assert.equal(isPerfect(pet),false);
   }
 });
+
+test('140 级转生的同种理论上限可由实际点数组合达到，零转满点不保证延续', () => {
+  const grade = (petId, transmigration, points, petRank) => petGrowth({
+    petId, transmigration, level:1, allocPoint:points.reduce((n,x)=>n*256+x,0), petRank
+  });
+  assert.equal(grade(1,0,[22,14,17,27],5).grade.name,'完美');
+  const best = grade(1,1,[24,21,23,31],2);
+  assert.ok(Math.abs(best.speciesMax-5.020222847919838)<1e-10);
+  assert.notEqual(best.grade.name,'完美');
+  assert.equal(grade(1,1,[20,21,23,30],3).grade.name,'完美');
+  const second = grade(92,2,[37,44,30,32],0);
+  assert.equal(second.grade.name,'完美');
+  assert.ok(Math.abs(second.speciesMin-4.6142985728207755)<1e-10);
+  assert.ok(Math.abs(second.ref.avg.slice(1).reduce((a,x)=>a+x)-5.542846782300948)<1e-10);
+  assert.equal(grade(92,0,[29,38,18,22],1).grade.name,'完美');
+  assert.equal(grade(92,1,[33,41,24,27],1).grade.name,'完美');
+});

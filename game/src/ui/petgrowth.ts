@@ -8,12 +8,12 @@
  *    每项 += max(0, (int)((成长点 + P)·f))。档 0~5：4.50~5.00、4.70~5.20 … 5.50~6.00（基础合计越高档越低）。
  *  - 显示值（char.c CHAR_complianceParameter）：血 = (4体+腕+耐+速)/100，攻 = 腕/100 + (耐+体)/1000 + 速/2000，
  *    防 = 耐/100 + (腕+体)/1000 + 速/2000，敏 = 速/100。
- * 所以同种宠物的好坏主要看那四个 ±2：本模块按这个模型模拟同种宠物，1 级按先天预估、2 级起按实际成长在同种同转区间内的位置打分。
+ * 所以同种宠物的好坏主要看那四个 ±2：本模块按这个模型计算同种宠物的成长区间，1 级按先天预估、2 级起按实际成长在同种同转区间内的位置打分。
  */
 import type { Pet } from '../net/status';
 import catalog from '../data/encounter.json' with { type: 'json' };
 
-import { growthByte, RANK, show, totalGrowth, rng, rollTransPoints } from './pet_simulation.ts';
+import { growthByte, RANK, show, totalGrowth, transDistribution, transRank, unpackPoints } from './pet_simulation.ts';
 export { totalGrowth };
 
 export interface PetBase { no: number; name: string; gfx: number; init: number; lvup: number; base: number[]; rank: number }
@@ -57,25 +57,25 @@ export function growthTier(score: number, scores: number[]) {
   return pct < 5 ? 'SS' : pct < 15 ? 'S' : pct < 30 ? 'A' : pct < 50 ? 'B' : pct < 75 ? 'C' : 'D';
 }
 
-const samples = new Map<string, { low: number; high: number; ref: ReturnType<typeof refGrowth> }>();
+const benchmarks = new Map<string, { low: number; high: number; ref: ReturnType<typeof refGrowth> }>();
 const steps = new Map<number, number>();
 function benchmark(b: PetBase, turns: number, cache = true) {
   const key = `${b.no}/${turns}`;
-  const hit = samples.get(key); if (hit) return hit;
+  const hit = benchmarks.get(key); if (hit) return hit;
   if (!turns) {
     const ref = refGrowth(b);
     const result = { low: totalGrowth(ref.min), high: totalGrowth(ref.max), ref };
-    if (cache) samples.set(key, result);
+    if (cache) benchmarks.set(key, result);
     return result;
   }
-  const random = rng(b.no * 7919);
-  const roll = () => Math.floor(random() * 5) - 2;
   let low = Infinity, high = -Infinity;
   const min = Array(4).fill(Infinity), max = Array(4).fill(-Infinity);
   const avg = [0, 0, 0, 0];
-  const count = 2000;
-  for (let n = 0; n < count; n++) {
-    const { points, rank } = rollTransPoints(b, turns, roll);
+  let paths = 0;
+  for (const [key, count] of transDistribution(b, turns)) {
+    paths += count;
+    const points = unpackPoints(key);
+    const rank = transRank(points.reduce((a, x) => a + x));
     const e = points.map(x => {
       const k = rank * 1000 + x;
       if (!steps.has(k)) steps.set(k, expectedStep([x], rank)[0]);
@@ -85,15 +85,16 @@ function benchmark(b: PetBase, turns: number, cache = true) {
     low = Math.min(low, totalGrowth(g)); high = Math.max(high, totalGrowth(g));
     for (let i = 0; i < 4; i++) {
       min[i] = Math.min(min[i], g[i]); max[i] = Math.max(max[i], g[i]);
-      avg[i] += g[i] / count;
+      avg[i] += g[i] * count;
     }
   }
+  for (let i = 0; i < 4; i++) avg[i] /= paths;
   const result = { low, high, ref: { min, avg, max } };
-  if (cache) samples.set(key, result);
+  if (cache) benchmarks.set(key, result);
   return result;
 }
 
-// 只汇总图鉴可获得的种类，每种等量采样。逐批让出主线程，不常驻保存全图鉴的个体数据。
+// 只汇总图鉴可获得的种类。逐批让出主线程，不常驻保存全图鉴的个体数据。
 async function compareAll(turns: number) {
   const max = [0, 0, 0, 0];
   let species = 0, start = performance.now();
@@ -154,17 +155,17 @@ type GrowthPet = Pick<Pet, 'level' | 'maxHp' | 'atk' | 'def' | 'quick'> & Partia
 export function petGrowth(pet: GrowthPet): GrowthResult {
   const b = pet.petId ? petBase(pet.petId) : undefined;
   const turns = Math.min(2, Math.max(0, pet.transmigration ?? 0));
-  const sample = b && benchmark(b, turns);
-  const res: GrowthResult = { base: b, turns, ref: sample?.ref };
-  // 转宠各轴最高/最低值未必出自同一个体，合计取实际样本范围。
-  if (sample) {
-    res.speciesMin = sample.low;
-    res.speciesMax = sample.high;
+  const bounds = b && benchmark(b, turns);
+  const res: GrowthResult = { base: b, turns, ref: bounds?.ref };
+  // 转宠各轴最高/最低值未必出自同一个体，合计按同一个体取极值。
+  if (bounds) {
+    res.speciesMin = bounds.low;
+    res.speciesMax = bounds.high;
   }
   let score: number;
   if (pet.level === 1) {
     if (!pet.allocPoint || pet.petRank == null) return res;
-    const points = [24, 16, 8, 0].map(shift => (pet.allocPoint! >>> shift) & 255);
+    const points = unpackPoints(pet.allocPoint);
     const [v, s, t, d] = expectedStep(points, pet.petRank);
     res.theory = show(v, s, t, d);
     score = totalGrowth(res.theory);
@@ -183,10 +184,10 @@ export function petGrowth(pet: GrowthPet): GrowthResult {
     score = (totalGrowth(now) - totalGrowth(start)) / levels;
     res.score = Math.round(score * 100 + 1e-9) / 100;
   }
-  if (sample && sample.high > sample.low) {
-    res.pct = Math.max(0, (score - sample.low) / (sample.high - sample.low));
-    res.locked = pet.level >= 100 && Math.max(score, pet.peakGrowth ?? 0) >= sample.high;
-    res.grade = res.locked || score >= sample.high ? PERFECT :
+  if (bounds && bounds.high > bounds.low) {
+    res.pct = Math.max(0, (score - bounds.low) / (bounds.high - bounds.low));
+    res.locked = pet.level >= 100 && Math.max(score, pet.peakGrowth ?? 0) >= bounds.high;
+    res.grade = res.locked || score >= bounds.high ? PERFECT :
       GRADES.find(g => res.pct! + 1e-12 >= g.from);
   }
   return res;
@@ -203,7 +204,7 @@ export function gradeTip(r: GrowthResult): string {
     '完美 ≥100%，极品 ≥99.5%，卓越 ≥99%，稀有 ≥95%，优秀 ≥75%，普通 ≥50%，其余孱弱。',
     r.locked ? '完美已锁定，转生后重评。' : '100 级起实测达到完美，本转内保留。',
   ];
-  if (r.turns) lines.push('转宠样本统一按每次 140 级转生估算，最低和最高为样本范围。');
+  if (r.turns) lines.push('每次按 140 级转生，遍历全部先天与转生点数组合计算理论上下限。');
   if (r.note) lines.push(r.note);
   return lines.join('\n');
 }

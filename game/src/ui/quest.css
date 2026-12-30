@@ -243,5 +243,226 @@ html.skin #quests button.qclose:hover { color: #fff4da; background: #60442b; bor
   #quests.journal .qgoods { gap: 4%; padding: .6em 0; }
   #quests.journal .qdetail .qtext { margin-top: .1em; font-size: 1.12em; }
 }
+#quests :is(.qtools,.qfilters,.qprogress,.qactions,.qfooter) { display:none; }
+html.skin body #quests.journal:not([hidden]) {
+  --ink:#4b2917; --rule:1px solid #caa67b; --sheet:min(97vw,149vh,1550px);
+  --ivory:linear-gradient(#f9e1ab,#dbaf72); --dark:linear-gradient(#85502c,#52280f);
+  display:grid; grid-template-columns:31% 1fr 14%; grid-template-rows:5.3em auto 1fr auto 2.25em;
+  column-gap:1%; padding:3.7vmin 5.2vmin 2.85vmin; box-sizing:border-box;
+  height: min(94dvh,1040px); width:var(--sheet); font-size:clamp(13px,min(1.25vw,1.88vh),20px);
+  color:var(--ink); background:none; border-image:url(/api/ui/game/frame_stone.png) var(--stone-cut,48) fill / 3.5vmin stretch;
+}
+#quests.journal::before { display:none; }
+@media(min-width:900px) {
+  html.skin body:has(#inventory:not([hidden])) #quests.journal:not([hidden]) {
+    --sheet: min(calc(100vw - var(--u) * 310), 140vh);
+    left:calc(var(--sheet)/2 + 1vw); font-size:clamp(12px,1.1vw,17px);
+  }
+}
+@media(max-width:899px) {
+  html.skin body:has(#inventory:not([hidden])) #quests.journal:not([hidden]) {left:50%}
+}
+#quests.journal .qheader { display:contents; }
+#quests.journal .qhead {
+  grid-area:1/1; background:none;
+  padding-left:.3em; margin-left:.5em; justify-content:center; align-items:start; flex-direction:column;
+  font:900 min(1.76em,3.45cqw)/1.1 var(--plate-font); -webkit-text-stroke:0;
+}
+#quests.journal .qhead::after { content:'尼斯大陆 · 冒险记录';font:600 .48em/1.5 system-ui; margin-top:.45em; }
+#quests.journal .qfilters { grid-area:1/2; display:flex; align-items:center; gap:.2em; }
+html.skin #quests.journal button:is(.qfilter,.qmanual,.qfollow),html.skin #quests.journal .qactions button.noskin {
+  width:auto; height:2.8em; border-image:none; background:var(--ivory) center/100% 100% no-repeat;
+  font:800 1em/1 var(--plate-font); white-space:nowrap; margin:0; color:var(--ink); text-shadow:none;
+}
+html.skin #quests.journal button.qfilter { flex:1; }
+#quests .qfilter::after { content:' ' attr(data-count); font:700 .8em system-ui; }
+html.skin #quests.journal :is(button.qfilter[aria-pressed=true],.qactions button:last-child),
+html.skin #quests.journal.reading button.qmanual,html.skin #quests.journal button.qfollow[aria-pressed=true] {
+  background-image:var(--dark);color:#fff3d6;text-shadow:0 1px #432714;
+}
+#quests.journal .qprogress { display:grid; grid-area:1/3; align-content:center; gap:.45em; font-weight:bold; font-size:.9em; }
+#quests .qprogress progress { width:92%; height:.65em; accent-color:#af5029; }
+#quests.journal .qtools, #quests.journal .qlist, #quests.journal .qdetail, #quests.journal .qactions {
+  position:static; min-height:0; min-width:0; border:1px solid #885b34; border-radius:.6em;
+  padding:.75em; background:#f5e1b9; scrollbar-color:#ad8253 transparent;
+}
+#quests.journal .qtools { display:grid; grid-area:2/1; grid-template-columns:1fr 1fr; gap:.35em; border-bottom:0; border-radius:.6em .6em 0 0; padding-bottom:.25em; }
+#quests.journal .qsearch {
+  grid-column:1/-1; width:100%; min-width:0; box-sizing:border-box; height:2.55em; font:inherit;
+  padding:0 .6em 0 2.5em; color:var(--ink); background:#fff2d4 radial-gradient(circle,#aa7536 29%,transparent 33%) .55em center/1.5em no-repeat;
+  border:1px solid #a98056; border-radius:.45em;
+}
+html.skin #quests.journal button.qmanual { grid-area:auto; }
+#quests.journal :is(.qmanual,.qfollow)::before, #quests .prize .qgoods-label::before {
+  content:'';display:inline-block;width:1.6em;height:1.6em;vertical-align:middle;margin-right:.2em;background:radial-gradient(circle,#758c47 29%,transparent 33%) center/contain no-repeat;
+}
+#quests.journal .qfollow::before {background-image:radial-gradient(circle,#98422b 29%,transparent 33%)}
+#quests .prize .qgoods-label::before {background-image:radial-gradient(circle,#dcab35 29%,transparent 33%)}
+html.skin #quests.journal button:is(.qmode,.qfold,.qlocate,.qclose) {
+  background:none; border-image:none; font:bold .95em/1.4 system-ui; color:#87411d; width:auto; height:auto; text-shadow:none; text-align:right;
+}
+html.skin #quests.journal button.qmode {text-align:left;color:var(--ink)}
+#quests.journal .qlist {grid-area:3/1/5; border-top:0; border-radius:0 0 .6em .6em; padding-top:.2em; background:#f5e1b9}
+#quests.journal .qdetail {grid-area:2/2/4/4; padding:1em 1.5em; border-bottom:0; border-radius:.6em .6em 0 0; background:#fff0d4}
+#quests.journal .qactions {grid-area:4/2/5/4;display:block; border-top:1px dashed #b08655; border-radius:0 0 .6em .6em; background:#fae8c7; padding:.38em .85em}
+#quests.journal .qactions:empty {display:none}
+#quests.journal:has(.qactions:empty) .qdetail {grid-row-end:5; border-bottom:1px solid #885b34; border-radius:.6em}
+#quests.journal .qactions .qact {justify-content:end; margin:0; flex-wrap:wrap}
+html.skin #quests.journal .qactions button.noskin {min-width:23%;padding:0 1em;font-size:1.12em}
+#quests.journal .qfooter {display:block;grid-area:5/1/6/3;align-self:center; font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9em}
+html.skin #quests.journal button.qclose {grid-area:5/3; justify-self:center; font-size:0; width:7rem; background:none}
+#quests.journal .qclose::after {content:'关闭';font:bold .95rem system-ui;padding-right:1rem}
+#quests.journal summary {display:flex;align-items:center;cursor:pointer;gap:.35em;min-height:2.55em;padding-inline:.55em;font-weight:bold}
+#quests.journal summary::-webkit-details-marker {display:none}
+#quests.journal summary::after {content:'▶';font-size:.7em}
+#quests.journal details[open]>summary::after {content:'▼'}
+#quests.journal .qisland>summary {margin:.28em 0; background:var(--dark) center/100% 100% no-repeat;color:#fff0cb}
+#quests.journal .qisland[open]>summary {background-image:linear-gradient(#bc6b37,#843b1c)}
+#quests.journal .qisland>summary::before,#quests.journal .qvillage>summary::before {content:'';width:1.7em;height:1.7em;flex:none;background:var(--place,radial-gradient(circle,#965d30 29%,transparent 33%)) center/contain no-repeat}
+#quests .qisland[data-place="萨伊那斯"] {--place:radial-gradient(circle,#965d30 29%,transparent 33%)}
+#quests .qisland[data-place="加鲁卡"] {--place:radial-gradient(circle,#568445 29%,transparent 33%)}
+#quests .qisland[data-place="吉鲁岛"] {--place:radial-gradient(circle,#965d30 29%,transparent 33%)}
+#quests .qisland[data-place="月宫"] {--place:radial-gradient(circle,#798bba 29%,transparent 33%)}
+#quests .qvillage {--place:radial-gradient(circle,#c38039 29%,transparent 33%);margin-left:.4em}
+#quests .qvillage[data-place="野外"] {--place:radial-gradient(circle,#408994 29%,transparent 33%)}
+#quests.journal .qvillage>summary {color:#763915; border-bottom:1px solid #be8b464a}
+#quests.journal .qcount {color:inherit;white-space:nowrap}
+#quests.journal .qentry {font-size:1em;min-height:2.35em;padding:.36em .5em;border:0;color:#53321b}
+#quests.journal .qvillage .qentry {padding-left:1.5em}
+#quests.journal .qentry::before {content:'!';background:#ad471d;color:white;border-radius:50%;width:1.3em;text-align:center;font:bold .9em/1.3 system-ui;flex:none}
+#quests.journal .qentry.done::before {content:'✓';background:#487236}
+#quests.journal .qentry.locked::before {content:'×';background:#766b59}
+#quests.journal .qentry.doing::before {content:'…';background:#a7660c}
+#quests.journal .qentry:hover,#quests.journal .qarea>summary:hover {background:#f6d395}
+#quests.journal .qentry.chosen {background:#f3cc86;box-shadow:inset 3px 0 #8e5320;color:#683112}
+#quests.journal :is(.qstate,.qsec,.qarea>summary,.qstate::after) {color:#80441c}
+#quests.journal :is(.qtrail,.qmeta,.qtopic) {display:flex;align-items:center;gap:.8em}
+#quests.journal .qtrail {justify-content:space-between;margin-bottom:.55em;font-size:.94em}
+#quests.journal .qcaption {
+  box-sizing:border-box; display:flex; flex-direction:column;justify-content:end; align-items:start;
+  padding: .55em .72em; border-radius:.22em; min-height:3.6em; width:100%;
+  background:repeating-linear-gradient(3deg,#48200630 0 2px,transparent 2px 7px),linear-gradient(110deg,#492208,#985425 75%,#603015);
+  font:900 1.95em/1.2 var(--plate-font); color:#fff1d4; text-shadow:0 2px #321603;
+}
+#quests .qcaption small {font:bold .49em/1.6 system-ui; background:#f4c37a;color:#542a11;text-shadow:none;padding:0 .58em;border-radius:.24em;margin-bottom:.55em}
+#quests.journal .qmeta {flex-wrap:wrap;padding:.75em 0; border-bottom:1px dashed #be9664}
+#quests.journal .qmeta .qtitle {margin:0;order:0}
+#quests .qtopic {font-weight:800;font-size:1.15em;margin:.85em 0 .15em}
+#quests .qtopic::before {content:'◈';color:#a95322}
+#quests .qtopic::after {content:'';flex:1;height:1px;background:#d6b27e}
+#quests.journal :is(.qdetail,.qlist) :is(.qtext,.qtip,.qplace,.qlv,.qname,.qgoods,.qgoods-label,.qdestination,.qreward,.qfit,.qcard,.qgear-row,.note) {color:var(--ink);text-shadow:none}
+#quests.journal .qdetail :is(.warn,.missing) {color:#ae361f}
+#quests.journal .qdetail :is(.held,.unlocked,.ready) {color:#376426}
+#quests.journal .qdetail .qtext {font-size:1.06em;font-weight:500}
+#quests.journal .qdetail :is(.qbooknav,.qexplore,.qgear-row) {background:#f5dfb6;flex-wrap:wrap}
+#quests.journal.reading .qdetail .qcard.qact {flex-direction:row;align-items:center;border-color:#c2975f;padding:.5em}
+#quests.journal.reading .qdetail .qact {border-top:0;padding:.3em;margin:0}
+#quests.journal.reading .qdetail .qplace {flex-basis:auto}
+html.skin #quests.journal button.qmanual {justify-self:stretch}
+#quests.journal .qisland .qstate {font-size:0}
+#quests.journal .qisland .qentry.chosen .qstate::after {content:'⚑';font-size:1rem;color:#84401b}
+#quests.journal .qentry.qactive {color:#1d5677}
+#quests.journal .qentry.qpick {color:#973916}
+#quests.journal .qentry.qrepeat {color:#255842}
+#quests.journal .qdetail .qdestination {margin:.6em 0;border-top:1px dashed #cfad83;padding-top:.65em}
+#quests.journal .qdestination::before {content:'◆ 目标位置　';font-weight:bold;color:#84401b}
+#quests.journal .qdetail .qreward {padding:.5em 0}
+#quests.journal.reading .qbooknav button.noskin {flex:1;min-height:2.5em}
+#quests.journal.reading .qbooknav button[aria-pressed=true] {background:var(--dark) center/100% 100%;color:#fff4d8;border-image:none;filter:none;text-shadow:none}
+#quests.journal .qentry.qtracked .qstate {font-size:.8em;color:#8b3919}
+#quests.journal .qisland .qentry.qtracked .qstate {font-size:0}
+#quests.journal .qisland .qentry.qtracked .qstate::after {content:'⚑';font-size:1rem;color:#ab3e14}
+@media (max-width: 899px), (max-height: 540px) {
+  html.skin body #quests.journal:not([hidden]) {
+    --sheet:98vw;grid-template-columns:33% 1fr 13%;grid-template-rows:3.6em auto 1fr auto 1.85em;
+    padding:4vmin 4.6vmin 3vmin;height:97dvh;font-size:12px;
+  }
+  #quests.journal .qtools {padding:.4em}
+  #quests.journal .qdetail {padding:.6em}
+  #quests.journal .qhead {font-size:min(1.4em,3.3cqw)}
+  html.skin #quests.journal button:is(.qmanual,.qfollow,.qfilter) {height:2.4em}
+  #quests.journal .qcaption {font-size:1.6em}
+  #quests.journal .qprogress {font-size:.8em}
+  #quests.journal .qtrail {margin-bottom:.25em}
+  #quests.journal .qlist {padding-inline:.4em}
+}
+@media (max-width: 620px) {
+  html.skin body #quests.journal:not([hidden]) {
+    padding:5vmin 5vmin 3.5vmin;grid-template-columns:1fr 1fr;
+    grid-template-rows:3.2em 2.8em auto minmax(3em, .65fr) minmax(5em, 1fr) auto 2.1em; font-size:13px;
+  }
+  #quests.journal .qhead {grid-area:1/1; font-size:1.18em}
+  #quests.journal .qhead::after,#quests.journal .qfooter {display:none}
+  #quests.journal .qprogress {grid-area:1/2;justify-self:end;width:75%;font-size:.9em}
+  #quests.journal .qfilters {grid-area:2/1/3/3}
+  #quests.journal .qtools {grid-area:3/1/4/3;grid-template-columns:minmax(0,1fr) auto auto;align-items:center}
+  #quests.journal .qsearch {grid-area:1/1;font-size:12px}
+  html.skin #quests.journal button:is(.qmanual,.qfollow) {padding:0 .5em;font-size:.92em}
+  #quests.journal :is(.qmanual,.qfollow)::before {display:none}
+  html.skin #quests.journal button.qfold {grid-column:2/4}
+  #quests.journal .qlist {grid-area:4/1/5/3}
+  #quests.journal .qdetail,#quests.journal:has(.qactions:empty) .qdetail {grid-area:5/1/6/3;margin-top:.3em}
+  #quests.journal .qactions {grid-area:6/1/7/3}
+  html.skin #quests.journal button.qclose {grid-area:7/2;justify-self:end}
+  #quests.journal .qcaption {font-size:1.25em;aspect-ratio:4;background-size:auto 100%;background-position:right}
+  #quests.journal .qtrail {font-size:.88em}
+  html.skin #quests.journal .qactions button.noskin {flex:1;min-width:0;font-size:1em;height:2.5em;padding:0 .5em}
+}
+#quests.journal .qhint {order:3}
+#quests .qlegend {display:none}
+@media (min-width: 900px) and (min-height: 580px) {
+  #quests.journal .qlist {margin-bottom:2.35em;border-radius:0;border-bottom:0}
+  #quests.journal .qlegend {
+    display:flex;align-self:end;justify-content:space-around;align-items:center;
+    grid-area:3/1/5; font-size:.86em; height:2.7em; background:#f8e5bd;
+    border:1px solid #885b34; border-radius:0 0 .6em .6em; color:#753b1d;
+  }
+}
+#quests.journal .qhead {white-space:nowrap;font-size:min(1.76em,3cqw)}
+#quests.journal .qcaption {font-size:min(1.95em,4cqw)}
+#quests.journal .qdetail .qtopic {margin-top:.55em}
+#quests.journal .qprogress progress {appearance:none;border:none;background:#b79769;border-radius:1em;overflow:hidden}
+#quests.journal .qprogress progress::-webkit-progress-bar {background:#b79769}
+#quests.journal .qprogress progress::-webkit-progress-value {background:#ae4d25}
+@container (max-width: 660px) {
+  #quests.journal .qtools {padding:.32em}
+  #quests.journal .qtools :is(.qmanual,.qfollow)::before {display:none}
+  #quests.journal .qisland>summary {padding-inline:.8em}
+  #quests.journal .qprogress {font-size:.8em}
+  #quests.journal .qlegend {font-size:.78em}
+}
+@media (max-width: 620px) {
+  #quests.journal .qhead {font-size:1.16em}
+  #quests.journal .qcaption {font-size:1.25em;aspect-ratio:4;background-size:auto 100%;background-position:right}
+}
+@media (max-height: 500px) and (min-width:621px) {
+  #quests.journal .qcaption {aspect-ratio:auto;min-height:3em;background-size:auto 100%;background-position:right;padding:.4em 35% .4em .65em;font-size:1.35em}
+  #quests.journal .qcaption small {margin-bottom:.18em}
+  #quests.journal .qmeta {padding:.2em 0}
+  #quests.journal .qdetail .qtopic {margin-top:.3em}
+  html.skin #quests.journal .qactions button.noskin {height:2.1em}
+}
+#quests .qlegend b {display:inline-block;width:1.3em;margin-right:.2em;background:#ad471d;border-radius:50%;text-align:center;color:#fff;line-height:1.3}
+#quests .qlegend span:nth-child(2) b {background:#a7660c}
+#quests .qlegend span:nth-child(3) b {background:#487236}
+#quests .qlegend span:nth-child(4) b {background:#766b59}
+html.skin #quests.journal .qdetail button.qroute {
+  display:flex;align-items:center;justify-content:space-between;gap:.8em;min-height:2.4em;
+  height:auto;width:100%;padding:.35em .4em;background:none;border-image:none;border-bottom:var(--rule);
+  text-align:left;font:inherit;text-shadow:none;-webkit-text-stroke:0;
+}
+#quests .qroute span {white-space:nowrap;color:#85421d}
+html.skin #quests.journal .qdetail button.qroute:hover {background:#edcd91}
+@media(max-width:620px) {
+  #quests.journal .qdetail {scrollbar-width:auto}
+  #quests.journal .qdetail::-webkit-scrollbar {width:5px}
+  #quests.journal .qdetail::-webkit-scrollbar-thumb {background:#ab7745}
+  #quests.journal .qdetail .qmeta {padding:.35em 0}
+}
 
-#quests .qfilter { width: 100%; font: inherit; color: #ffe8ac; background: #3c2b1b; border: 1px solid #98724e; padding: .3em; }
+html.skin #quests.journal :is(.qhead,.qfooter,.qprogress,button.qclose) {color:#ffedbc;text-shadow:0 1px 2px #251000}
+#quests.journal .qclose::after {content:'× 关闭'}
+#quests.journal .qhead::after {color:#e8c993}
+#quests.journal .qcaption {aspect-ratio:auto;padding-right:.7em}
+#quests.journal .qfollow::before {content:'⚑';background:none}
+#quests.journal .qmanual::before {content:'◆';background:none}

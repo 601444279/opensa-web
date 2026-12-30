@@ -10,24 +10,54 @@ export function show(v: number, s: number, t: number, d: number): number[] {
 // 三维成长用于同种评级和图鉴均评，血量单独展示。
 export const totalGrowth = (g: number[]) => g[1] + g[2] + g[3];
 
-// 转宠按转数共用固定样本。用每级期望值消除样本当前等级的影响。
-export function rng(seed: number) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
-
 export const growthByte = (n: number) => Math.max(0, Math.min(255, n));
 
-export function rollTransPoints(b: PetBase, turns: number, roll: () => number) {
-  let points = b.base.map(x => growthByte(x + roll()));
-  let rank = b.rank;
-  for (let t = 0; t < turns; t++) {
-    // NPC_PetTransManStatus / NPC_PetTransManGetAns / GetNewPet。
-    // 统一按 140 级、玛蕾总点数 150 算，整除 150/4 得 37。
-    points = points.map(x => Math.max(1, x));
-    const total = points.reduce((x, y) => x + y);
-    const bonus = 9 + Math.floor(40 / (Math.floor((5 - rank) * 1.2) + 5));
-    const budget = Math.min(t ? 200 : 150, total + bonus);
-    points = points.map(x => growthByte(Math.floor(budget * (37 + x * 4) / (150 + total * 4)) + roll()));
-    const sum = points.reduce((x, y) => x + y);
-    rank = [130, 100, 95, 85, 80, 0].findIndex(limit => sum >= limit);
+export function unpackPoints(key: number) {
+  return [key >>> 24, key >>> 16 & 255, key >>> 8 & 255, key & 255];
+}
+
+export function transRank(sum: number) {
+  return sum >= 130 ? 0 : sum >= 100 ? 1 : sum >= 95 ? 2 : sum >= 85 ? 3 : sum >= 80 ? 4 : 5;
+}
+
+// NPC_PetTransManStatus / NPC_PetTransManGetAns，玛蕾总点数固定 150。
+export function transBase(points: number[], rank: number, turn: number, level = 140) {
+  const input = points.map(x => Math.max(1, x));
+  const total = input.reduce((a, b) => a + b);
+  const divisor = Math.trunc((5 - rank) * 1.2) + 5;
+  const bonus = 9 + Math.trunc((Math.min(level, 140) - 100) / divisor);
+  const budget = Math.min(turn === 1 ? 150 : 200, total + bonus);
+  return input.map(x => Math.trunc(budget * (37 + x * 4) / (150 + total * 4)));
+}
+
+// 每项展开五种偏移，按四字节成长点合并相同结果。保留路径数计算均值，
+// 二转共 625³ 条路径，档次由当转偏移后的总点数决定。
+export function transDistribution(b: PetBase, turns: number) {
+  let states = new Map([[0, 1]]);
+  for (let turn = 0; turn <= turns; turn++) {
+    if (turn) {
+      const centers = new Map<number, number>();
+      for (const [key, count] of states) {
+        const points = unpackPoints(key);
+        const rank = turn === 1 ? b.rank : transRank(points.reduce((a, x) => a + x));
+        const center = transBase(points, rank, turn).reduce((n, x) => (n << 8) | x, 0);
+        centers.set(center, (centers.get(center) ?? 0) + count);
+      }
+      states = centers;
+    }
+    for (let i = 0; i < 4; i++) {
+      const shift = 24 - 8 * i;
+      const next = new Map<number, number>();
+      for (const [key, count] of states) {
+        const x = turn ? (key >>> shift) & 255 : b.base[i];
+        const rest = key & ~(255 << shift);
+        for (let d = -2; d <= 2; d++) {
+          const result = rest | (growthByte(x + d) << shift);
+          next.set(result, (next.get(result) ?? 0) + count);
+        }
+      }
+      states = next;
+    }
   }
-  return { points, rank };
+  return states;
 }
