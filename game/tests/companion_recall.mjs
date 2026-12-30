@@ -35,3 +35,13 @@ test('五兄弟挑战通道不反复传送，过传送点后恢复入队', async
   assert.equal(await mgr.joinOwnerPartyNow(),true);
   assert.equal(moves,1);
 });
+
+test('多伙伴召回串行登录，同一伙伴不重复建立连接', async()=>{
+  let active=0, calls=0;
+  const make=()=>Object.assign(Object.create(CompanionManager.prototype),{
+    async doLogin(){calls++; assert.equal(++active,1); await new Promise(r=>setTimeout(r,5)); active--;return true;}
+  });
+  const a=make(), b=make();
+  assert.deepEqual(await Promise.all([a.ensureOnline(),b.ensureOnline(),a.ensureOnline()]),[true,true,true]);
+  assert.equal(calls,2);
+});

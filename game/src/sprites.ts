@@ -3,6 +3,26 @@ export interface GfxMeta { bmp: number; w: number; h: number; ox: number; oy: nu
 export interface Frame extends GfxMeta { dx: number; dy: number; snd?: number }
 export interface SprData { spr: number; still?: GfxMeta; actions?: Record<string, Record<string, { time: number; frames: Frame[] }>> }
 
+export function pickPreviewSeq(
+  spr: SprData | null | undefined,
+  action: number,
+  preferredDir?: number,
+  fallbackDirs: readonly number[] = [],
+): {time: number; frames: Frame[]} | null {
+  const dirs = spr?.actions?.[String(action)];
+  if (!dirs) return null;
+  const order: number[] = [];
+  if (preferredDir != null) order.push(preferredDir);
+  for (const d of fallbackDirs) {
+    if (!order.includes(d)) order.push(d);
+  }
+  for (const d of order) {
+    const seq = dirs[String(d)];
+    if (seq?.frames?.length) return seq;
+  }
+  return Object.values(dirs).find((seq) => seq?.frames?.length) ?? null;
+}
+
 const recent = new Map<number, Promise<SprData | null>>();
 export function loadSpr(no: number): Promise<SprData | null> {
   let p = recent.get(no);

@@ -190,6 +190,12 @@ try {
   wDraw = await p;
   dpage = poolPage(wDraw.text, 0);
   assert.equal(dpage.cells[9].item?.name, 'ItemB');
+  p = s2.nextWin();
+  s2.windowReply(wDraw, 0, 'sort:auto:0:0');
+  dpage = poolPage((await p).text, 0);
+  assert.equal(dpage.cells[0].item?.name, 'ItemB');
+  assert.equal(dpage.cells[9].item, null);
+  assert.equal(dpage.total, 1);
   console.log('pool item drag sorting OK');
 } finally {
   await close();

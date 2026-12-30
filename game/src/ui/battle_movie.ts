@@ -259,6 +259,7 @@ export class Actor {
   stimer = 0;
   hitStop = 0;
   life: number; maxLife: number;
+  petLife: number; petMaxLife: number;
   // 被打时用到的
   damage = 0; petDamage = 0; mpDamage = 0;
   kaishin = false; guard = false; combo = false; counterFlg = false; ako = 0;
@@ -293,11 +294,12 @@ export class Actor {
   /** B# 偷东西、B! 带走同伴：成功没有（原版 LONG_WORK(1)）；BN 换上的新造型 */
   okFlag = 0; newGfx = 0;
   no: number;
-  constructor(no: number, x: number, y: number, dir: number, life: number, maxLife: number) {
+  constructor(no: number, x: number, y: number, dir: number, life: number, maxLife: number, petLife = 0, petMaxLife = 0) {
     this.no = no;
     this.x = this.homeX = x; this.y = this.homeY = y;
     this.dir = this.baseDir = dir; this.crs = DIR_TO_CRS[dir];
     this.life = life; this.maxLife = maxLife;
+    this.petLife = petLife; this.petMaxLife = petMaxLife;
   }
   get dead() { return this.vct >= VCT_DIE; }
   /** 原版 gemini：按航向走 spd/4 像素 */
@@ -830,12 +832,21 @@ export class Stage {
     return false;
   }
 
+  private damagePet(t: Actor, pet: number) {
+    if (pet > 0 && t.petMaxLife > 0) t.petLife = Math.max(0, t.petLife - pet);
+  }
+
+  private healPet(t: Actor, pet: number) {
+    if (pet > 0 && t.petMaxLife > 0) t.petLife = Math.min(t.petMaxLife, t.petLife + pet);
+  }
+
   private damageHp(t: Actor, damage: number, pet: number, volley = false) {
     if (t.life <= 0) { if (!volley) this.m.done = this.m.cnt; return; }
     t.damage = damage; t.petDamage = pet;
     this.num(t, 6, -64);
     if (t.life > 0 && damage >= t.life) this.slow++;
     t.life = Math.max(0, t.life - damage);
+    this.damagePet(t, pet);
     this.jujutsuMark(t);
     t.act = ANIM.DAMAGE; t.restart(); t.pattern(true);
     t.vct = volley ? 241 : 78; t.stimer = 0;
@@ -878,6 +889,7 @@ export class Stage {
           if (kind & ATT_DODGE) this.num(t, 0, -64);
           else if (kind & ATT_ABSORPTION) {
             t.life = Math.min(t.maxLife, t.life + damage);
+            this.healPet(t, pet);
             t.damage = damage; t.petDamage = pet; this.num(t, 14, -64);
           } else if (!(kind & ATT_BALLIA)) this.damageHp(kind & ATT_REFLEX ? a : t, damage, pet, true);
           if (fire && id === 0) for (const i of groups.keys()) if (i) send(i, origin);
@@ -916,6 +928,7 @@ export class Stage {
       } else if (kind === 0 && up === 1) {  // 回血：绿字，音效 102
         this.num(t, 14, -64);
         t.life = Math.min(t.maxLife, t.life + t.damage);
+        this.healPet(t, t.petDamage);
         this.effectSound(102, t.x);
       } else if (kind === 1 && up === 0) {  // 扣气：蓝字
         this.num(t, 16, -64);
@@ -928,6 +941,7 @@ export class Stage {
           const mp = c.next('m') ? c.num() | 0 : 0;
           t.mpDamage = mp;
           t.life = Math.min(t.maxLife, t.life + (t.damage | 0));
+          if (t.petDamage && t.petMaxLife > 0) t.petLife = Math.max(0, Math.min(t.petMaxLife, t.petLife + (t.petDamage | 0)));
         }
         this.num(t, 34 + up, -64);
         t.restart(); t.pattern(true);
@@ -1647,6 +1661,7 @@ export class Stage {
       if (a.sync ? a.hit >= 10000 && a.hit < 10100 : !v.combo) {
         v.damage = a.pow; v.petDamage = a.petPow;
         v.life = Math.min(v.maxLife || v.life + a.pow, v.life + a.pow);
+        this.healPet(v, a.petPow);
         this.num(v, 14, -64);
         a.pow = 0; a.petPow = 0;
       }
@@ -1719,6 +1734,7 @@ export class Stage {
     if (!a.combo) {
       this.num(a, 6, -64);
       a.life -= a.damage;
+      this.damagePet(a, a.petDamage);
       if (a.life <= 0 || a.deathFlag) { a.life = 0; this.slow++; }   // 原版这里还会开 die_flash 闪屏，但那个函数开头就 return 了，实际不闪
     }
   }
@@ -1824,6 +1840,7 @@ export class Stage {
     if (k & ATT_ABSORPTION) {   // 吸收：变成回血，冒绿字
       t.damage = f.pow; t.petDamage = f.petPow;
       t.life = Math.min(t.maxLife || t.life + f.pow, t.life + f.pow);
+      this.healPet(t, f.petPow);
       this.num(t, 14, -64);
       f.pow = 0; f.petPow = 0;
     } else if (k & ATT_BALLIA) { f.pow = 0; f.petPow = 0; }   // 护盾：这一下不扣
@@ -2304,6 +2321,7 @@ export class Stage {
       this.num(t, miss ? 0 : 6, -64);
       t.vct = miss ? ATTACK_MAGIC_CASE + 5 : ATTACK_MAGIC_CASE + 4;
       t.life -= dmg;
+      this.damagePet(t, pet);
       this.jujutsuMark(t);
       if (t.life <= 0) { t.life = 0; this.slow++; }
       t.act = miss ? ANIM.STAND : ANIM.DAMAGE; t.restart(); t.pattern(true);

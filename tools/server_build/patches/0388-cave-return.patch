@@ -1,0 +1,24 @@
+--- a/server/gmsv/npc/npc_warpman.c
++++ b/server/gmsv/npc/npc_warpman.c
+@@ -408,6 +408,21 @@
+   if (NPC_Util_isFaceToFace(npc_index, talkerindex, 2) == FALSE) {
+     if (NPC_Util_isFaceToChara(talkerindex, npc_index, 1) == FALSE)
+       return;
++  }
++  if (CHAR_getInt(npc_index,CHAR_FLOOR)==300 && CHAR_getInt(npc_index,CHAR_X)==118 &&
++      CHAR_getInt(npc_index,CHAR_Y)==171 && CHAR_getInt(talkerindex,CHAR_FLOOR)==300 &&
++      CHAR_getInt(talkerindex,CHAR_X)>118 && CHAR_getInt(talkerindex,CHAR_Y)==171) {
++    int mode=CHAR_getWorkInt(talkerindex,CHAR_WORKPARTYMODE);
++    if (mode==2) return;
++    if (mode==1) {
++      for (int i=4;i>=1;--i) {
++        int peer=CHAR_getWorkInt(talkerindex,CHAR_WORKPARTYINDEX1+i);
++        if (CHAR_CHECKINDEX(peer) && CHAR_getInt(peer,CHAR_FLOOR)==300)
++          CHAR_warpToSpecificPoint(peer,300,117,171);
++      }
++    }
++    CHAR_warpToSpecificPoint(talkerindex,300,117,171);
++    return;
+   }
+   if (Guild_class(npc_index)) { guildJob(npc_index,talkerindex,0,0,""); return; }
+   if (NPC_Util_GetArgStr(npc_index, npcarg, sizeof(npcarg)) == NULL) {

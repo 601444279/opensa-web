@@ -8,7 +8,8 @@
 //   不能带 gm、admin（服务端 gmsv_server_recv.c 按字节查，中文字的第二个字节也算）；同一个账号下不能重名
 // - 出生地 hometown 0~3：萨姆吉尔、玛丽娜丝、加加、卡鲁它那的村长家（服务端 char_data.c 的 elders 表），M6-4 起四个都能选
 // - 画面照原版：选人物 29032 → 选外形 29030 → 人物編成 29031 → 选出身地 29039（方向 D 的背景，坐标照 login.cpp）
-import { loadSpr, type SprData } from '../sprites.ts';
+import { mixedHatFrame } from '../hat_frames.ts';
+import { loadSpr, pickPreviewSeq, type SprData } from '../sprites.ts';
 import { toGbk } from '../net/saproto.ts';
 import { imgButton, U } from './skin.ts';
 import { setElementGems } from './bars.ts';
@@ -90,34 +91,36 @@ export class SpritePreview {
     this.warm();
   }
   // 图鉴一屏会同时打开多只预览，只请求正在播放的动作，切换时保留上一帧。
+  private resolveSeq() {
+    return pickPreviewSeq(this.spr, this.action, this.dir)
+      ?? (this.action !== 3 ? pickPreviewSeq(this.spr, 3, this.dir) : null);
+  }
   private warm() {
     const actions = this.spr?.actions;
     if (!actions || (this.warmDir === this.dir && this.warmAction === this.action)) return;
     this.warmDir = this.dir;
     this.warmAction = this.action;
     this.frames.clear();
-    const a = actions[this.action] ?? actions[3];
-    const d = a?.[this.dir] ?? (a && Object.values(a)[0]);
+    const d = this.resolveSeq();
     if (d) for (const f of d.frames) this.img(f.bmp);
   }
   private img(bmp: number) {
     let im = this.frames.get(bmp);
-    if (!im) { im = new Image(); im.src = `/api/gfx/${bmp}.png`; this.frames.set(bmp, im); }
+    if (!im) { im = new Image(); im.src = `/api/gfx/${bmp}.png${mixedHatFrame(bmp) ? '?orig=1' : ''}`; this.frames.set(bmp, im); }
     return im;
   }
   stop() { cancelAnimationFrame(this.raf); this.gfx = -1; this.frames.clear(); }
   private draw() {
     if (!this.spr?.actions || !this.canvas.isConnected) return;
     this.warm();
-    const a = this.spr.actions[String(this.action)] ?? this.spr.actions['3'];
-    const d = a?.[String(this.dir)] ?? (a && Object.values(a)[0]);
+    const d = this.resolveSeq();
     if (!d || !d.frames.length) return;
     const n = Math.floor(((performance.now() - this.start) / (d.time || 800)) * d.frames.length) % d.frames.length;
     const f = d.frames[n];
     const im = this.img(f.bmp);
     // 这一帧的图还没下好：画布上留着上一帧，不清空（原来先清空再返回，选人物画面的人一闪一闪，老板 12-10 提）
     if (!im.complete || !im.naturalWidth) return;
-    const key = `${this.gfx}/${f.bmp}`;
+    const key = `${this.gfx}/${this.action}/${this.dir}/${f.bmp}`;
     if (key === this.shown) return;
     this.shown = key;
     const c = this.canvas.getContext('2d')!;

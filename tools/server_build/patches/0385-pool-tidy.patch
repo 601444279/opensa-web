@@ -1,0 +1,29 @@
+--- a/server/gmsv/npc/npc_poolitemshop.c
++++ b/server/gmsv/npc/npc_poolitemshop.c
+@@ -161,6 +161,26 @@
+   case CHAR_WINDOWTYPE_POOLITEMSHOP_DRAW_MSG: {
+     // "0" returns, "0@0:object" switches bags, "sort:s0@t0:s1@t1:obj" swaps slots, "slot@item:object" deposits/draws.
+     int draw = seqno == CHAR_WINDOWTYPE_POOLITEMSHOP_DRAW_MSG;
++    if (draw && !strncmp(data, "sort:auto:", 10)) {
++      int page, owner, used = 0, n = 0;
++      int items[CHAR_MAXPOOLITEMHAVE];
++      if (sscanf(data+10,"%d:%d%n",&page,&owner,&used)!=2 || data[10+used] || owner || page<0) return;
++      if (poolBag(talkerindex,0)<0) return;
++      for (int i=0; i<CHAR_MAXPOOLITEMHAVE; ++i) {
++        int item=CHAR_getPoolItemIndex(talkerindex,i);
++        if (!ITEM_CHECKINDEX(item)) continue;
++        int j=n++;
++        while (j>0 && ITEM_getInt(items[j-1],ITEM_ID)>ITEM_getInt(item,ITEM_ID)) {
++          items[j]=items[j-1];
++          --j;
++        }
++        items[j]=item;
++      }
++      for (int i=0; i<CHAR_MAXPOOLITEMHAVE; ++i)
++        CHAR_setPoolItemIndex(talkerindex,i,i<n ? items[i] : -1);
++      NPC_PoolItemShop_printWindow_Draw(meindex,talkerindex,page);
++      break;
++    }
+     if (!strncmp(data, "sort:", 5)) {
+       int s0, t0, s1, t1, obj = 0;
+       if (sscanf(data + 5, "%d@%d:%d@%d:%d", &s0, &t0, &s1, &t1, &obj) != 5) return;

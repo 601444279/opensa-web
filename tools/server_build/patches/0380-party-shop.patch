@@ -1,0 +1,87 @@
+--- a/server/gmsv/npc/npc_itemshop.c
++++ b/server/gmsv/npc/npc_itemshop.c
+@@ -918,7 +918,7 @@
+       }
+       SHOP_slotOffset = 0;
+     }
+-    strncat(token, token2, sizeof(token));
++    strncat(token, token2, sizeof(token) - strlen(token) - 1);
+ 
+     GmsvServer_WN_send(fd,
+                        WINDOW_MESSAGETYPE_ITEMSHOPMAIN +
+@@ -928,6 +928,11 @@
+                        CHAR_getWorkInt(meindex, CHAR_WORKOBJINDEX), token);
+   }
+ }
++/* Repeatable hunt drops may be sold manually, even during the hunt. */
++static int shopHuntDrop(int id) {
++  return (id >= 2006 && id <= 2008) || (id >= 2010 && id <= 2012);
++}
++
+ int NPC_GetLimtItemList(int talker, char *argstr, char *token2, int sell) {
+ 
+   char token[NPC_UTIL_GETARGSTR_LINEMAX];
+@@ -955,14 +960,20 @@
+   for (; i < imax; i++) {
+     okflg = 0;
+     item_index = CHAR_getItemIndex(talker, i);
+-
+-    if (ITEM_CHECKINDEX(item_index)) {
+-      if (strstr(argstr, "RECYCLER") &&
+-          (ITEM_getChar(item_index, ITEM_NAME)[0] == '*' ||
+-           ITEM_getChar(item_index, ITEM_FORUSERCDKEY)[0] ||
+-           ITEM_getInt(item_index, ITEM_VANISHATDROP) ||
+-           ITEM_getInt(item_index, ITEM_DROPATLOGOUT) ||
+-           ITEM_getInt(item_index, ITEM_COST) <= 0)) continue;
++    if (!ITEM_CHECKINDEX(item_index)) continue;
++    int id = ITEM_getInt(item_index, ITEM_ID);
++    if (id == 1816 || id == 1820) continue;
++    int hunt = shopHuntDrop(id);
++    {
++      int restricted = ITEM_getChar(item_index, ITEM_NAME)[0] == '*' ||
++          ITEM_getChar(item_index, ITEM_FORUSERCDKEY)[0] ||
++          ITEM_getInt(item_index, ITEM_DROPATLOGOUT) ||
++          (!hunt && (ITEM_getInt(item_index, ITEM_VANISHATDROP) ||
++                     ITEM_getInt(item_index, ITEM_COST) <= 0));
++      if (strstr(argstr, "RECYCLER") && restricted) continue;
++      /* Leave space for one complete row and the window header before encoding. */
++      if (sell == -1 && strlen(token2) + 1024 >= 32768) return -1;
++      token3[0] = 0;
+       if (NPC_Util_GetStrFromStrWithDelim(argstr, "LimitItemType", buff,
+                                           sizeof(buff)) != NULL) {
+         k = 1;
+@@ -1079,9 +1093,14 @@
+       }
+ 
+       if (okflg == 0) {
+-        cost = NPC_GetSellItemList(item_index, 1, argstr, token3, i, sell);
+-        if (sell != -1)
+-          return -1;
++        if (restricted || strstr(argstr, "EXPRESS") || strstr(argstr, "EVENT") ||
++            (id >= 29100 && id <= 29199)) continue;
++        /* A non-specialist never pays a shop-specific premium. */
++        double rate = 0.3;
++        if (NPC_Util_GetStrFromStrWithDelim(argstr, "sell_rate", buff, sizeof(buff)) && atof(buff) > 0)
++          rate = atof(buff);
++        cost = NPC_SellItemstrsStr(item_index, 0, rate > 0.5 ? 0.5 : rate, token3, i, sell);
++        if (sell != -1) return cost;
+         strncat(token2, token3, sizeof(token3));
+       }
+     }
+@@ -1170,6 +1189,7 @@
+              itemID == 2422 || itemID == 2550 || itemID == 1720;
+   cost = (int)(cost * rate * (meat || pass ? 100 : getSpGoldRate()) / 100.0);
+ 
++  if (cost == 0 && (shopHuntDrop(itemID) || ITEM_getInt(item_index, ITEM_COST) > 0)) cost = 1;
+   if (sell != -1)
+     return cost;
+ 
+@@ -1177,6 +1197,8 @@
+   makeEscapeString(escapedname, name, sizeof(name));
+   eff = ITEM_getChar(item_index, ITEM_EFFECTSTRING);
+   makeEscapeString(eff, escapedname, sizeof(escapedname));
++  size_t end = strlen(escapedname);
++  while (end && escapedname[end-1] == ' ') escapedname[--end] = 0;
+ 
+   sprintf(argtoken,
+ #ifdef _ITEM_PILENUMS

@@ -132,6 +132,7 @@ interface AutoTradeState {
   timer: ReturnType<typeof setTimeout>;
 }
 
+let loginQueue = Promise.resolve();
 export class CompanionManager {
   private host: CompanionHost;
   private save: CompanionSave;
@@ -414,11 +415,13 @@ export class CompanionManager {
     if (this.destroyed) return false;
     if (this.online && this.comp) return true;
     if (this.loginPromise) return this.loginPromise;
-    this.loginPromise = this.doLogin().finally(() => { this.loginPromise = null; });
+    const pending = loginQueue.then(() => this.doLogin());
+    loginQueue = pending.then(() => {}, () => {});
+    this.loginPromise = pending.finally(() => { this.loginPromise = null; });
     return this.loginPromise;
   }
 
-  private async doLogin(): Promise<boolean> {
+  private async doLogin(retry = true): Promise<boolean> {
     if (this.destroyed) return false;
     this.compPos = { floor: 0, x: 0, y: 0 };
     const s = new Session({
@@ -595,6 +598,10 @@ export class CompanionManager {
     } catch (e) {
       s.close();
       brain.destroy();
+      if (retry && e instanceof LoginError && e.kind === 'connect' && !e.rejected && !this.destroyed) {
+        await new Promise(resolve => setTimeout(resolve, 600));
+        return this.doLogin(false);
+      }
       if (!this.destroyed && e instanceof LoginError && e.rejected) {
         this.rejected = true;
         this.host.onChat(this.canReplaceLegacy
