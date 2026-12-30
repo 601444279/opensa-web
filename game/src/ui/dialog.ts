@@ -8,7 +8,7 @@ import { petLabel } from './pet_label.ts';
 //   - 宠物融合（windowtype 40，原版 serverWindowType9）：先点的是主体，再点 1~2 只客体；按"是"回 "主|客1|客2"（宠物格从 1 数，没选填 -1），
 //     服务端 char/enemy.c PETFUSION_getIndexForChar 照这个拆；
 //   - 关掉窗口相当于按"取消"。
-import { poolPage } from './item_pool.ts';
+import { poolPage, poolTidyCommand } from './item_pool.ts';
 import { itemLabel, setName } from './equipment_sets.ts';
 import { iconUrl } from './panels.ts';
 import type { Pet } from '../net/status.ts';
@@ -385,11 +385,11 @@ export class DialogUI {
       (this.windowReply ?? this.onReply)(w, 0, data);
     };
     const render = (requested: number) => {
-      const { draw, remote, bag, total, size, page, pages, capacity, free, cells } = poolPage(w.text, requested);
+      const { draw, remote, bag, total, size, page, pages, capacity, free, cells, tidySupported, canTidy } = poolPage(w.text, requested);
       const verb = draw ? '领取' : '寄放';
       const faces = box.querySelector<HTMLElement>('.pool-faces') ?? document.createElement('div');
       box.innerHTML = `<div class="pool-head"><b class="sk-title-plain">${verb}道具</b>
-        <span>${draw ? '已寄放 ' + total + (capacity ? ' / ' + capacity : '') + ' 件' : '还能寄放 ' + free + ' 件'}</span></div>
+        <span>${draw ? '已寄放 ' + total + (capacity ? ' / ' + capacity : '') + ' 件' : '还能寄放 ' + free + ' 件'}</span>${tidySupported ? '<button type="button" class="noskin sk-plain pool-tidy">一键整理</button>' : ''}</div>
         <div class="pool-grid"></div>
         <div class="pool-info"><b></b><div></div></div>
         <div class="buttons"><button class="noskin sk-plain">上一页</button><span>${page + 1} / ${pages}</span><button class="noskin sk-plain">下一页</button>
@@ -397,10 +397,19 @@ export class DialogUI {
       const grid = box.querySelector<HTMLElement>('.pool-grid')!;
       const title = box.querySelector<HTMLElement>('.pool-info b')!;
       const detail = box.querySelector<HTMLElement>('.pool-info div')!;
-      const [prev, next, confirm, back] = box.querySelectorAll('button');
+      const [prev, next, confirm, back] = box.querySelectorAll<HTMLButtonElement>('.buttons button');
+      const tidy = box.querySelector<HTMLButtonElement>('.pool-tidy');
+      if (tidy) {
+        tidy.disabled = !canTidy;
+        tidy.title = '原地整理仓库全部道具并消除空位';
+        tidy.onclick = () => {
+          if (!canTidy) return;
+          refresh(poolTidyCommand(page, 0));
+        };
+      }
       const sortable = cells.some(c => c.acceptsDrop && c.item);
       title.textContent = total ? '选择道具查看详情' : draw ? '还没有寄放道具' : '背包里没有道具';
-      detail.textContent = !draw && !free ? '寄放处已满，请先领取道具。' : sortable ? '可拖到空格移动，或拖到另一件道具上互换位置。' : '';
+      detail.textContent = !draw && !free ? '寄放处已满，请先领取道具。' : canTidy ? '可拖到空格移动/互换，或点「一键整理」原地重排仓库。' : sortable ? '可拖到空格移动，或拖到另一件道具上互换位置。' : '';
       const rows = this.shopRows();
       let owner = draw ? this.poolRecipient : bag;
       const current = () => rows.find(row => row.obj === owner);

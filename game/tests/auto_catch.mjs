@@ -56,11 +56,9 @@ test('图鉴已亮，指定乌力继续抓，主角满栏后按顺序代抓', ()
   units.delete(11);
   assert.deepEqual(partner(2), ['T|C|FIX', 'W|FF|FF']);
   helpers[1].status.pets[4] = {};
-  const blocked = turn();
-  assert.match(blocked[0], /宠物栏已满/);
-  assert.deepEqual(blocked.slice(1), ['G', 'W|FF|FF']);
-  assert.equal(aiMode.on, false);
-  assert.deepEqual(partner(1), ['G', 'W|FF|FF']);
+  assert.deepEqual(turn(), ['H|C', 'W|FF|FF']);
+  assert.equal(aiMode.on, true);
+  assert.deepEqual(partner(1), ['H|C', 'W|FF|FF']);
   autoCatch.toggleTrain('乌力', 100250);
   assert.equal(autoCatch.wants('乌力', 100250, 3), false);
   assert.equal(autoCatch.wants('乌力', 100250, 1), true);
@@ -317,8 +315,12 @@ test('培养宠不会被压血，零概率或连续失败转手动。代抓按�
   units.set(1,unit(1,'甲',92));
   team.helpers.push({name:'甲',status:status(1)});
   target.catchRates[1] = 7;
+  assert.equal(plan(),undefined,'满栏时不代抓培养宠');
+  autoCatch.toggleTrain(target.name,target.gfx);
   assert.equal(plan().helper.no,1);
-  assert.equal(plan().press.size,0);
+  assert.equal(plan().press.size,1,"普通指定宠仍可压血");
+  owner.pets[4]=null;
+  autoCatch.toggleTrain(target.name,target.gfx);
   history.failures.set(17,30);
   assert.match(plan().blocked,/保护/);
 });

@@ -216,21 +216,19 @@ function fullForCatch(s?: StatusStore) { return (s?.pets?.filter(Boolean).length
 export function planCatch(units: Map<number, BattleUnit>, owner: BattleUnit, team: CatchTeam, history: CatchHistory,
   report?: (message: string) => void) {
   if (history.caught || !autoCatch.on || owner.hp <= 0 || owner.flags & BC_FLG_DEAD) return;
-  const wanted = catchOrder(units, owner, history.locked).filter(u => !history.skipped.has(u.no));
+  const full = fullForCatch(team.owner);
+  const wanted = catchOrder(units, owner, history.locked).filter(u => !history.skipped.has(u.no)
+    && (!full || (autoCatch.hasTarget(u.name, u.gfx) && !autoCatch.isTrain(u.name, u.gfx))));
   for (const target of wanted) {
     const no = target.no;
     const selected = autoCatch.hasTarget(target.name, target.gfx);
     const train = target.level === 1 && autoCatch.isTrain(target.name, target.gfx);
-    const full = team.owner.pets.filter(Boolean).length >= 5;
     const backup = full ? backupCatch(units, owner, team, no, [target]) : undefined;
     const helper = backup?.helper;
+    if (full && !helper) continue;
     const plan = { target, wanted, helper, press: new Set<number>(), sleep: null as PetSkill | null,
       blocked: '', hold: false };
     if (!aiMode.on) return plan;
-    if (full && !helper) {
-      plan.blocked = `宠物栏已满，无法抓${target.name}。已切手动，请在战后腾出空位`;
-      return plan;
-    }
     const rate = backup?.rate ?? chance(target, owner, team.owner);
     const failures = history.failures.get(no) ?? 0;
     const limit = selected ? 30 : 10;
@@ -296,7 +294,7 @@ const FIELD_ATTR: Record<number, { name: string; icon: number; fallback: number 
   3: { name: '火', icon: 25134, fallback: 25126 },
   4: { name: '风', icon: 25135, fallback: 25129 },
 };
-interface UnitEl { root: HTMLDivElement; body: HTMLImageElement; hp: HTMLDivElement; rhp: HTMLDivElement; no: HTMLImageElement; gfx: number; bmp: number; actor: Actor; drawnLife?: number; x?: number; y?: number; z?: number; hidden?: boolean }
+interface UnitEl { root: HTMLDivElement; body: HTMLImageElement; hp: HTMLDivElement; rhp: HTMLDivElement; no: HTMLImageElement; gfx: number; bmp: number; actor: Actor; drawnLife?: number; drawnPetLife?: number; x?: number; y?: number; z?: number; hidden?: boolean }
 
 /** 战斗里单位和特效的帧图：下好、解码好才换上去（没好之前接着画上一帧，图和位置都不动）。
  *  原来是位置先按新帧挪、img 的 src 换了还在下，高清图一张 100 多 KB，出招时人会闪（老板 12-10 提） */
@@ -935,7 +933,7 @@ export class BattleUI {
     this.battleFloor = floor;
     this.catches = new CatchHistory();
 
-    this.drawGround(field);
+    this.drawGround(floor === 817 && battleKind.wild && field >= 0 ? 99 : field);
     this.newStage();
     this.partner = undefined;
     this.partnerPicks = new WeakMap();
@@ -1055,6 +1053,7 @@ export class BattleUI {
           if (u.flags & BC_FLG_REVERSE) this.stage.setReverse(a);   // 原版 set_bc：属性反转中的挂上标记（只挂不摘）
           if (!(u.flags & BC_FLG_DEAD) && u.hp > 0) this.stage.bcStatus(a, u.flags);   // 原版 set_bc：异常、职业状态头上挂图
           a.life = u.hp; a.maxLife = u.maxHp;
+          a.petLife = u.petHp; a.petMaxLife = u.petMaxHp;
           const dead = !!(u.flags & BC_FLG_DEAD) || u.hp <= 0;
           if (dead && !a.dead) a.fall(); else if (!dead && (a.dead || a.hidden)) a.revive();
           // 原版 set_bc：钻在地里（BF 之后）的活人摆在画面外的角上，等 BI 冒出来；不在地里的摆回站位（放在 revive 后面，免得又被摆回去）
@@ -1218,7 +1217,7 @@ export class BattleUI {
     const qdy = (y: number) => (st.quaking ? -RASTER_TBL[((Math.floor(y) >> 3) + st.piyoPoint + st.quakeCur) & 63] : 0);
     for (const ue of this.unitEls.values()) {
       const a = ue.actor;
-      if (a.life !== ue.drawnLife || a.hidden !== ue.hidden) {
+      if (a.life !== ue.drawnLife || a.petLife !== ue.drawnPetLife || a.hidden !== ue.hidden) {
         const u = this.units.get(a.no);
         if (u) this.drawMeters(u, ue);
       }
@@ -1376,7 +1375,7 @@ export class BattleUI {
     // 0~9 号这一边面朝左上（3），10~19 号面朝右下（7）；开场从画面外走进来（原版 VCT_NO_APPEAR，起点各往外 300）
     const mineSide = u.no < SIDE_OFFSET;
     // 换了造型（骑上宠物等）沿用原来的演出状态；新来的照站位表放
-    const actor = old ?? new Actor(u.no, x, y, mineSide ? 3 : 7, u.hp, u.maxHp);
+    const actor = old ?? new Actor(u.no, x, y, mineSide ? 3 : 7, u.hp, u.maxHp, u.petHp, u.petMaxHp);
     this.stage.actors.set(u.no, actor);
     ue = { root, body, hp, rhp, no, gfx: u.gfx, bmp: -1, actor };
     if (u.flags & BC_FLG_DEAD && !old) actor.fall();
@@ -2453,8 +2452,12 @@ export class BattleUI {
       lines++;
     }
     while (hp.childElementCount > lines) hp.lastElementChild!.remove();
-    ue.rhp.hidden = hp.hidden || u.no !== this.myNo || !(u.ride > 0);
-    if (!ue.rhp.hidden) line('hpl', 9, u.petHp, u.petMaxHp, ue.rhp);
+    const plv = (ue.actor.petMaxLife ?? 0) > 0 ? ue.actor.petLife : u.petHp;
+    const plm = (ue.actor.petMaxLife ?? 0) > 0 ? ue.actor.petMaxLife : u.petMaxHp;
+    ue.drawnPetLife = ue.actor.petLife;
+    const allyRider = this.myNo >= 0 && (u.no < SIDE_OFFSET) === (this.myNo < SIDE_OFFSET) && u.no % SIDE_OFFSET < 5;
+    ue.rhp.hidden = hp.hidden || !allyRider || !(u.ride > 0) || !(plm > 0) || plv <= 0;
+    if (!ue.rhp.hidden) line('hpl', 9, plv, plm, ue.rhp);
   }
 
   private render() {
