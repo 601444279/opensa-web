@@ -46,12 +46,13 @@ def _free_ok(cond: str) -> bool:
 def _creates(npc: Path, need: str):
     if not npc.is_dir():
         return
-    for f in npc.rglob("*.create"):
+    # 沉船的原文件后缀是 .creata，游戏服按首行 NPCCREATE 加载。
+    for f in [*npc.rglob("*.create"), npc / "sa60/hidao2/hidao2.creata"]:
         try:
             txt = f.read_bytes().decode("gbk", "replace")
         except OSError:
             continue
-        if need not in txt:
+        if txt.startswith("#NPCCREATE") or need not in txt:
             continue
         for kv in _blocks(txt):
             try:
@@ -111,6 +112,19 @@ def talk_edges(npc: Path):
         if not m:
             continue
         arg = _arg(npc, m.group(1))
+        if m.group(1) == "my/tami/warp.arg":
+            # 暗号只属于救治任务的第一段，封印卷轴走第二个入口。
+            arg = arg.partition("TALKEVENT2")[2]
+        # 封印迷宫两阶段共用暗号；方位的祠第 3、6 层石像另需本层四枚勾玉。
+        if m.group(1) in ("king/event69_9", "sa70/class/mquest2") or re.fullmatch(r"genout/wpm_3160[36]_49_5[12]", m.group(1)):
+            gate = re.search(r"^WARP:([1-9]\d*),(\d+),(\d+)", arg, re.M)
+            phrase = re.search(r"^warp_msg:(.+)", arg, re.M)
+            if gate and phrase:
+                out.append([fl, *sp, *map(int, gate.groups()), phrase[1].strip(), 1])
+            continue
+        if m.group(1) == "oule/ambassador.arg":
+            # 同一位大使的三个入口各耗对应钥匙。只读取普通对话，不能自动喊话消耗。
+            arg = "\n".join(part for part in arg.split("OVER") if "warp_msg:" not in part)
         if not arg or "warp_msg" in arg:
             continue   # 说暗号的归 asset_server._say_warps
         # npc_warpman.c：没命中 TALKEVENT 时，NOFREE 有 NomalMsg 就只说话返回。
@@ -130,13 +144,26 @@ def talk_edges(npc: Path):
             cond = cond.strip()
             tf, tx, ty = (int(t) for t in w)
             # 水苍 8 楼的看门人把队伍送到门内，仍在同一层。
-            dark_gate = (fl, *sp[:2], tf, tx, ty) == (300, 103, 228, 300, 105, 228)
-            if not tf or (tf == fl and fl != 21308 and not dark_gate) or tf in got:
+            # 试炼和地精灵神殿分隔成多区。只取首个有效同图落点，后面的退回分支不能当捷径。
+            if not tf or (tf == fl and fl not in (21308, 8219, 8220, 8221, 60101)) or tf in got:
                 continue
             got.add(tf)
             ok = not cond or _free_ok(cond)
             out.append([fl, sp[0], sp[1], tf, tx, ty, 2 if ok else 3, 0 if ok else 1])
     return out
+
+
+# 这些守卫的 warpfl 为 0 或默认退回原图。只列实战胜利分支，失败落点不能参与带路。
+VICTORY_FLOORS = {
+    "sa70/class/wquest6": (8216,), "sa70/class/mquest4": (8218,),
+    "sa75/spirit/spirit30019_42_87.arg": (30022,),
+    "sa60/hidao2/hidao21pk.arg": (8007,8100), "sa60/hidao2/hidao2pk.arg": (8101,),
+    "sa50/haidao/hijba1-1.arg": (60079,), "my/huangquan/guiwang.arg": (8127,),
+    **{f"my/huangquan/dagui{i}.arg": (8122,) for i in range(1,5)},
+    "my/tami/dragonpk0.arg": (99,), "eden1/init/event81_8f.arg": (5582,),
+    "eden1/saveking2pk.arg": (60034,), "king/event69_13.arg": (30691,),
+    "sa50/dodo/dodopupk1-8.arg": (60068,),
+}
 
 
 def fight_edges(npc: Path):
@@ -148,6 +175,12 @@ def fight_edges(npc: Path):
             continue
         m = re.match(r"[A-Za-z_][A-Za-z0-9_]*\|file:(\S+)", en)
         arg = _arg(npc, m.group(1)) if m else ""
+        if m and m.group(1) in VICTORY_FLOORS:
+            for dest in VICTORY_FLOORS[m.group(1)]:
+                win = re.search(rf"^WARP:{dest},(\d+),(\d+)",arg,re.M)
+                if win:
+                    out.append([fl,sp[0],sp[1],dest,int(win[1]),int(win[2]),3,1])
+            continue
         if "warpfl" not in arg:
             continue
         g = {k: re.search(r"^\s*" + k + r":\s*(-?\d+)", arg, re.M) for k in ("warpfl", "warpx", "warpy")}
@@ -161,7 +194,8 @@ def fight_edges(npc: Path):
             if target:
                 tf, tx, ty = map(int, target.groups())
         # 碧青 8 楼打赢守护兽才会传到另一侧，不能沿原路下楼。
-        if tf and (tf != fl or fl == 21208 or heroic):
+        # 方位的祠守卫战胜后进入同层四角，内侧的守护者才发第 9 层勾玉。
+        if tf and (tf != fl or fl == 21208 or heroic or m.group(1).startswith("300/sb_4sin")):
             out.append([fl, sp[0], sp[1], tf, tx, ty, 3, 1])
     return out
 
@@ -249,5 +283,27 @@ def quest_edges(npc: Path):
     return out
 
 
+def quest_passages(npc: Path):
+    """只收门内落点。夜间 42 的守卫胜后也送到 41，已由 fight_edges 收录。"""
+    out = []
+    for file, floor in (("genout/20800npc.create", 20807), ("400/sb_mugen.create", 41)):
+        for kv in _blocks(_arg(npc, file)):
+            spot = _spot(kv)
+            if not spot or kv.get("floorid") != str(floor):
+                continue
+            enemy = kv.get("enemy", "")
+            if floor == 20807 and enemy == "npcgen_warpman|file:genout/wpm_20807_11_37":
+                arg = _arg(npc, enemy.split("file:")[1])
+                dest = re.search(r"^WARP:(20807),(\d+),(\d+)", arg, re.M)
+            elif floor == 41 and re.fullmatch(r"sb_muge([12])\|file:400/sb_muge\1\.arg", enemy):
+                arg = _arg(npc, enemy.split("file:")[1])
+                dest = re.search(r"^warpfl:(41)\s+warpx:(\d+)\s+warpy:(\d+)", arg, re.M)
+            else:
+                continue
+            if dest:
+                out.append([floor, *spot, *map(int, dest.groups()), 3, 1])
+    return out
+
+
 def all_edges(npc: Path):
-    return npc_edges(npc) + talk_edges(npc) + fight_edges(npc) + plane_edges(npc)
+    return npc_edges(npc) + talk_edges(npc) + fight_edges(npc) + plane_edges(npc) + quest_passages(npc)

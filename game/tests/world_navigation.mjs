@@ -526,3 +526,121 @@ test('从地下洞窟带水去深红时，选下楼梯和守人，买壶则选�
   assert.equal(w.fireExit(30502,30016)[3],30001);
   assert.equal(w.fireExit(30502,30504)[3],30501);
 });
+
+test('达那长老房间 24,16 点真红，导航与对话都绕开长老，不朝斜前方误发对话', async () => {
+  const w = new World();
+  w.floors = {names:{5106:'长老房间'},warps:[]};
+  w.map = {floor:5106,w:32,h:20,block:Array.from({length:640},(_,k) => {
+    const x=k%32,y=Math.floor(k/32);
+    return x>=22 && x<=26 && y>=15 && y<=17 ? 0 : 1;
+  })};
+  w.self={gx:24,gy:16,face(){}};
+  w.marker={};
+  function npc(id,gx) {
+    const a={gx,gy:15,root:{visible:true},data:{id,name:id,kind:2}};
+    w.actors.set(id,a);
+    return a;
+  }
+  npc('达那的长老',25);
+  const target=npc('真红',26);
+  const looks=[];
+  w.onLook=(...args)=>looks.push(args);
+  w.onInfo=()=>{};
+  await w.navigateTo(5106,26,15,'真红');
+  w.navAt=-1000;
+  w.navStep();
+  assert.deepEqual(w.path,[2]);
+  w.navCancel();
+  w.talkTo(target);
+  assert.deepEqual(w.path,[2]);
+  w.finishTalk();
+  assert.deepEqual(looks,[]);
+  w.self.gx=25;
+  w.talkTo(target);
+  assert.deepEqual(looks,[[1,'真红',26,15]]);
+});
+
+
+test('前往时地图服务不可用或正在跟随队长，明确说明原因且不留待执行路线',async()=>{
+  const w=new World();
+  const messages=[];
+  w.onNav=(t,done)=>{if(done) messages.push(t)};
+  w.loadFloors=async()=>{};
+  await w.navigateTo(100,10,10);
+  assert.match(messages.pop(),/加载失败/);
+  w.floors={warps:[],names:{}};
+  w.self={gx:1,gy:1};
+  w.party=['leader','me'];
+  await w.navigateTo(100,10,10);
+  assert.match(messages.pop(),/跟随队长/);
+  assert.equal(w.nav,null);
+});
+
+
+test('任务前往停在真红旁只问一次，守门自动答应不带进来，错位和普通地图点击不问',async()=>{
+  const w=new World(),looks=[];
+  w.floors={warps:[],names:{5106:'长老房间'}};
+  w.map={floor:5106,w:35,h:40,block:Array(1400).fill(0)};
+  w.self={gx:24,gy:16,face(){}};
+  w.marker={};
+  for (const [name,gx] of [['达那的长老',25],['真红',26]])
+    w.actors.set(name,{gx,gy:15,root:{visible:true},data:{id:name,name,kind:2}});
+  w.onLook=(...args)=>{assert.equal(w.navAutoYes(),false);looks.push(args)};
+  const go=async(label,auto)=>{
+    await w.navigateTo(5106,26,15,label,auto);
+    w.navYesUntil=performance.now()+5000;
+    w.navAt=-1000;w.navStep();
+  };
+  await go('真红（达那村长老房间）',true);
+  assert.deepEqual(w.path,[2]);assert.equal(looks.length,0);
+  w.self.gx=25;w.path=[];w.navAt=-1000;w.navStep();w.navStep();
+  assert.equal(w.nav,null);
+  assert.deepEqual(looks,[[1,'真红',26,15]]);
+  await go('真红',false);
+  await go('真红附近出没区',true);
+  w.actors.get('真红').data.name='另一名村民';
+  await go('真红（达那村长老房间）',true);
+  assert.equal(looks.length,1);
+});
+
+
+test('梦幻洞窟落到下一处传送格时，先沿路退一格再重踩，不能斜穿墙角', () => {
+  const w = new World();
+  w.map = { floor: 41, w: 3, h: 3, block: [1,1,1, 1,0,1, 0,0,0] };
+  w.self = {gx:1, gy:1};
+  w.floors = {names:{},warps:[[41,1,1,400,97,120]]};
+  w.eventAt.set(4,3);
+  w.nav = {floor:400, x:100, y:100, label:'奇努伊村'};
+  w.navAt=-1000;w.navStep();
+  assert.deepEqual(w.path,[4]);
+  w.self.gy=2;w.path=[];w.navAt=-1000;w.navStep();
+  assert.deepEqual(w.path,[0]);
+});
+
+
+test('吉鲁地下洞窟的传送格与门卫重合时，点门卫而非踩到他脚下', () => {
+  const w=new World();
+  const guard=[300,247,222,30301,23,37,3,1];
+  w.floors={names:{},warps:[guard.slice(0,6),guard]};
+  w.map={floor:300,w:250,h:230,block:Array(250*230).fill(0)};
+  w.self={gx:247,gy:223};
+  w.actors.set('guard',{gx:247,gy:222,root:{visible:true},data:{kind:13,name:'洞窟的守门人'}});
+  w.nav={floor:30301,label:'地下1楼'};
+  w.navAt=-1000;
+  let talk;
+  w.navTalk=step=>{talk=step};
+  w.navStep();
+  assert.deepEqual(talk,guard);
+});
+
+
+test('同格洞窟门卫先退到旁边再对话', () => {
+  const w=new World();
+  w.map={floor:300,w:3,h:3,block:Array(9).fill(0)};
+  w.self={gx:1,gy:1,face(){}};
+  w.marker={};
+  const gate={gx:1,gy:1,root:{visible:true},data:{kind:13,name:'洞窟的守门人'}};
+  w.actors.set('gate',gate);
+  assert.equal(w.talkTo(gate),true);
+  assert.equal(w.path.length,1);
+});

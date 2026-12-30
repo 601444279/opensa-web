@@ -321,6 +321,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
       questHabitats = habitats ?? 0;
       if (autoCatchWin?.isOpen) autoCatchWin.render();
       pokedexWin?.syncCollection(habitats, circuit);
+      autoCatch.progress = end;
       lastQuestFlags = [end, now]; questUI?.setFlags(end, now, habitats, circuit?.daily, circuit?.gear, circuit?.angel, circuit?.circuitGear, circuit?.guildGear, circuit?.points, circuit?.rebirth); eachCm((m) => m.onQuestFlags(end, now)); },
     onStatus: (k) => {
       if (k.startsWith('MANOR:')) {
@@ -545,6 +546,12 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
     battleKind.end();
     autoCatch.resetTries();
     session.battleOut(); world.frozen = false; sound.battleEnd(); eachCm((m) => m.setOwnerInBattle(false)); questUI?.refresh(true);   // 打完头目任务标记会变，追踪条马上跟上
+    const release = battle.trainingRelease(session.status);
+    if (release) {
+      session.dropPet(release.slot);
+      showBottomLine(`培养筛选 · 放生${release.name}（${release.grade}）`);
+    }
+
     // 自动战斗“其它功能·自动丢肉”（原版 battle_proc.cpp：发完 EO 就把身上的肉丢在脚下，不管是不是 AI 模式）
     if (aiSetting().dropMeat) for (const slot of meatToDrop(session.status.items)) session.dropItem(slot);
     // 12-15 老板：战斗后自动一键补血，补到八成以上就停（等伙伴也退出战斗、服务端把新的耐久力发过来再补）
@@ -928,6 +935,9 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   // 任务面板（Q，M5-4）：进度向服务端要（补丁 0019），“带路”交给 world
   questUI = new QuestPanel(document.body, session.status);
   questUI.rate = () => inGame ? expRate : null;
+  void fetch('/api/floors.json').then(r=>r.json()).then(d=>{
+    if (questUI && d.pure80) { questUI.pure80=true; questUI.refresh(); }
+  }).catch(()=>{});
   questUI.onHandbookDex = source => pxWin.openGuide(source);
   questUI.onOpenChange = open => hudBar?.setOpen('quests', open);
   questUI.onRequest = () => session.requestQuestFlags();
@@ -936,7 +946,7 @@ async function connect(user: string, pass: string): Promise<CharSlot[]> {
   questUI.currentFloor = () => world.miniInfo()?.floor ?? 0;
   questUI.onGuide = (f, x, y, label, id) => {
     pendingAutoIdle = false;
-    void prepare(questUI?.supplies(f, x, y, id), () => { void world.navigateTo(f, x, y, label); });
+    void prepare(questUI?.supplies(f, x, y, id), () => { void world.navigateTo(f, x, y, label, !!id); });
   };
   questUI.onCrystal = async () => {
     const floor = world.miniInfo()?.floor;

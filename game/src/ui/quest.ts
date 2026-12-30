@@ -1,3 +1,4 @@
+import regions from '../data/quest_regions.json' with { type:'json' };
 import icons from '../data/quest_icons.json' with { type: 'json' };
 import { phoenixSpots } from '../world/phoenix.ts';
 import { preparation, prepStarts } from './quest_prep.ts';
@@ -17,7 +18,7 @@ import { EQUIP_SLOTS, type StatusStore } from '../net/status.ts';
 import { questReward } from './quest_rewards.ts';
 import QUEST_LV from '../data/quest_levels.json' with { type: 'json' };
 import { LATE_ISLAND_QUESTS } from './quest_late_island.ts';
-import { zooPets, documentTarget, falseSummit, LATE_REGION_QUESTS } from './quest_late_region.ts';
+import { edenTarget, zooPets, documentTarget, falseSummit, LATE_REGION_QUESTS } from './quest_late_region.ts';
 import { LATE_TRANS6_QUESTS } from './quest_late_trans6.ts';
 import { JOB_GUILDS, LATE_TRANS_QUESTS, lateGuides } from './quest_late_trans.ts';
 import { MISSING_QUESTS } from './quest_missing.ts';
@@ -32,7 +33,7 @@ type PetWithHolder = NonNullable<StatusStore['pets'][number]> & { holder?: strin
 interface Step { subquest?: string; text: string; useCrystal?: boolean; requires?: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 export interface QState { kind: Kind; step?: Step; reward?: string }
-export interface Ctx { inParty?: boolean; partyLeader?: string; phoenixIndex?: number; circuitGear?: number; ownItems?: ReturnType<typeof teamInventory>; angel?: number[]; gear?: number; guildGear?: number; profLevel?: number; petSpace?: boolean; gfx?: number; dragonGuard?: number; documentSpot?: Where; habitats?: number; equipped: (name: string) => boolean; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; carriedPets?: Ctx['pets']; ownPets?: Ctx['pets']; pets: { holder?: string; petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string; /** 人物转数 0~6 */ trans?: number; /** 职业 1 白狼勇士 2 暗灵法师 3 追猎者，0 没就职 */ prof?: number }
+export interface Ctx { movingSpot?: (name:string)=>Where; pure80?:boolean; inParty?: boolean; partyLeader?: string; phoenixIndex?: number; circuitGear?: number; ownItems?: ReturnType<typeof teamInventory>; angel?: number[]; gear?: number; guildGear?: number; profLevel?: number; petSpace?: boolean; gfx?: number; dragonGuard?: number; documentSpot?: Where; habitats?: number; equipped: (name: string) => boolean; end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number; carriedPets?: Ctx['pets']; ownPets?: Ctx['pets']; pets: { holder?: string; petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[]; level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string; companion: { name: string; joined: boolean; floor: number; x: number; y: number } | null; seen: (who: string) => boolean; /** 哪个伙伴身上有这件道具（名字），都没有给 '' */ compHas: (name: string) => string; /** 人物转数 0~6 */ trans?: number; /** 职业 1 白狼勇士 2 暗灵法师 3 追猎者，0 没就职 */ prof?: number }
 export interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 
 // 未收录地图按地图号区分，不能把所有未知地点当成同一地区。
@@ -490,7 +491,16 @@ const spirits: Record<string, string> = {
 };
 const itemIcons: Record<string, number> = icons;
 
+export const unavailablePureQuests = new Set([
+  'ld206',
+  'lr184', 'lrBird', 'lr185', 'lr186', 'lr187', 'lr188', 'lr189', 'lr191', 'lm107', 'lm200',
+]);
 export class QuestPanel {
+  pure80 = false;
+  private moving = new Map<string,Where>();
+  private regional = false;
+  private kindFilter = '';
+
   private box: HTMLDivElement;
   private list = el('div', 'qlist');
   private detail = el('div', 'qdetail');
@@ -709,6 +719,12 @@ export class QuestPanel {
     return {
       phoenixIndex: this.phoenixSearch?.index,
       dragonGuard: this.dragonSearch?.guard,
+      pure80:this.pure80,
+      movingSpot: name => {
+        const spot = edenTarget(name, (this.moving ??= new Map()).get(name), floor, pos, this.seen ?? (() => false));
+        this.moving.set(name, spot);
+        return spot;
+      },
       documentSpot: this.documentSearch?.player === player ? this.documentSearch.spot : undefined,
       end: (n) => bit(this.end, n), now: (n) => bit(this.now, n),
       equipped: name => this.status.items.slice(0, EQUIP_SLOTS).some(i => i?.name === name),
@@ -812,7 +828,7 @@ export class QuestPanel {
     // 12-16 老板：能反复做的排后面
     const rep = (q: QuestDef) => Number(SIDE.has(q.id));
     const history = this.history.forPlayer(c.name);
-    return QUESTS.map((q): Row => {
+    return QUESTS.filter(q=>!this.pure80 || !unavailablePureQuests.has(q.id)).map((q): Row => {
       if (this.daily & (circuits.get(q.id) ?? 0)) return { q, s: { kind: 'done', reward: '今日已完成' } };
       const s = questState(q, c);
       if (q.id === 'ld82' && s.kind === 'doing' && c.now(82)) {
@@ -975,7 +991,7 @@ export class QuestPanel {
         const featured = HANDBOOK[RECRUIT_ENTRY.book]?.[RECRUIT_ENTRY.index];
         if (featured) addEntry(featured.title, RECRUIT_ENTRY.book, RECRUIT_ENTRY.index);
       }
-      chapters.forEach(({ title }, i) => addEntry(title, this.book, i));
+      chapters.forEach(({ title, quests }, i) => {        if (!this.pure80 || !quests?.length || quests.some(id => !unavailablePureQuests.has(id))) addEntry(title, this.book, i);      });
       return;
     }
     nav.append(el('span', 'qname', page.title));
@@ -1141,7 +1157,11 @@ export class QuestPanel {
       b.title = q.title;
       return b;
     };
-    sec('主线');
+    const mode = el('button','noskin qentry',this.regional ? '返回主支线' : '世界任务手册');
+    mode.onclick = () => { this.regional = !this.regional; this.render(); };
+    if (!this.regional) sec('主线');
+    list.append(mode);
+    if (!this.regional) {
     const currentTitle = shortTitle(main.title).replace(/^【转生】/, '');
     list.append(entry('@main', currentTitle, '当前', () => {
       detail.append(el('div', 'qcaption', currentTitle));
@@ -1152,6 +1172,7 @@ export class QuestPanel {
       detail.append(card);
     }));
 
+    }
     const section = (name: string, tasks: Row[], expanded: boolean, done?: number) => {
       if (!tasks.length) return;
       const group = el('details', 'qarea');
@@ -1167,6 +1188,31 @@ export class QuestPanel {
       }
       list.append(group);
     };
+    if (this.regional) {
+      const done = all.filter(r => r.s.kind === 'done').length;      sec('探索记录 ' + done + '/' + all.length);      const filter = el('select', 'qfilter');
+      filter.setAttribute('aria-label','任务状态');
+      for (const [value,name] of Object.entries({'':'全部状态',doing:'进行中',todo:'可接',done:'已完成',locked:'未解锁'})) {
+        const opt = el('option','',name);
+        opt.value = value;
+        filter.append(opt);
+      }
+      filter.value = this.kindFilter;
+      filter.onchange = () => { this.kindFilter = filter.value; this.render(); };
+      list.append(filter);
+      const areas = new Map<string,Row[]>();
+      for (const row of all) {
+        const pair = (regions as Record<string,string[]>)[row.q.id];
+        const area = pair?.join(' · ') || '其他地区';
+        if (!areas.has(area)) areas.set(area,[]);
+        areas.get(area)!.push(row);
+      }
+      for (const [area,tasks] of areas) {
+        const matches = tasks.filter(r=>!this.kindFilter || r.s.kind===this.kindFilter);
+        section(area,matches,!choices.size,this.kindFilter ? undefined : tasks.filter(r=>r.s.kind==='done').length);
+      }
+      if (!choices.size) { detail.append(el('div','note','没有符合该状态的任务')); return; }
+      if (!choices.has(this.selected)) this.selected = choices.keys().next().value!;
+    } else {
     for (const [name, tasks] of groups) {
       const done = name === '转生计分任务' ? plan.score : tasks.filter(r => r.s.kind === 'done').length;
       section(name, tasks, tasks.length <= 4 && tasks.some(r => r.q.id === (main.qid ?? plan.current.id)), done);
@@ -1189,6 +1235,7 @@ export class QuestPanel {
     section('未解锁', locked.sort(byLv), false);
     section('已完成', done, false);
     if (!choices.has(this.selected)) this.selected = '@main';
+    }
     const selected = choices.get(this.selected)!;
     selected.button.classList.add('chosen');
     selected.button.setAttribute('aria-current', 'true');

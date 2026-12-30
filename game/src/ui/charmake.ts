@@ -8,7 +8,7 @@
 //   不能带 gm、admin（服务端 gmsv_server_recv.c 按字节查，中文字的第二个字节也算）；同一个账号下不能重名
 // - 出生地 hometown 0~3：萨姆吉尔、玛丽娜丝、加加、卡鲁它那的村长家（服务端 char_data.c 的 elders 表），M6-4 起四个都能选
 // - 画面照原版：选人物 29032 → 选外形 29030 → 人物編成 29031 → 选出身地 29039（方向 D 的背景，坐标照 login.cpp）
-import { mixedHatFrame } from '../hat_frames.ts';
+import { mixedCharFrame } from '../hat_frames.ts';
 import { loadSpr, pickPreviewSeq, type SprData } from '../sprites.ts';
 import { toGbk } from '../net/saproto.ts';
 import { imgButton, U } from './skin.ts';
@@ -107,7 +107,7 @@ export class SpritePreview {
   }
   private img(bmp: number) {
     let im = this.frames.get(bmp);
-    if (!im) { im = new Image(); im.src = `/api/gfx/${bmp}.png${mixedHatFrame(bmp) ? '?orig=1' : ''}`; this.frames.set(bmp, im); }
+    if (!im) { im = new Image(); im.src = `/api/gfx/${bmp}.png${mixedCharFrame(bmp) ? '?orig=1' : ''}`; this.frames.set(bmp, im); }
     return im;
   }
   stop() { cancelAnimationFrame(this.raf); this.gfx = -1; this.frames.clear(); }

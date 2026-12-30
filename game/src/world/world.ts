@@ -1,4 +1,4 @@
-import { mixedHatFrame } from '../hat_frames.ts';
+import { mixedCharFrame } from '../hat_frames.ts';
 import { phoenixEntrance } from './phoenix.ts';
 // 画面：按服务端给的位置画地图、角色和 NPC。图片全部按原版编号向素材服务要。
 import { blend, daylight, gameHour } from './daylight.ts';
@@ -140,7 +140,7 @@ function partCoversChar(p: MapPart, cx: number, cy: number, cgx: number, cgy: nu
 }
 // 画质：高清（素材服务优先给 data/hd_pack 里的重绘图）或原图（?orig=1 只要原版图）。记在浏览器里
 let hdMode = (() => { try { return localStorage.getItem(skey('sa.hd')) !== '0'; } catch { return true; } })();
-const gfxUrl = (bmp: number) => `/api/gfx/${bmp}.png${hdMode && !mixedHatFrame(bmp) ? '' : '?orig=1'}`;
+const gfxUrl = (bmp: number) => `/api/gfx/${bmp}.png${hdMode && !mixedCharFrame(bmp) ? '' : '?orig=1'}`;
 
 const textures = new WorldTextures();
 const loadTexture = (bmp: number) => textures.load(gfxUrl(bmp));
@@ -759,7 +759,7 @@ export class World {
     } catch { return null; }
   }
 
-  stopWalking() { this.path = []; this.marker.visible = false; this.pendingTalk = null; this.endHoldWalk(); }
+  stopWalking() { this.pendingGate = undefined; this.path = []; this.marker.visible = false; this.pendingTalk = null; this.endHoldWalk(); }
   private pendingTalk: Actor | null = null;
   private eventAt = new Map<number, number>();   // 格子 -> 事件种类（当前地图）
   private serverEvents = new Map<number, Map<number, number>>();   // 地图编号 -> 服务端给的事件格（以它为准）
@@ -1532,12 +1532,15 @@ export class World {
   private isLakeGuide(a: Actor) {
     return this.map?.floor === 300 && a.data.kind !== 1 && a.data.name === '巴那姆湖带路人';
   }
-  private talkTo(a: Actor): boolean {
+  private pendingGate?: { key: string; n: number; autoYes: boolean };
+  private talkTo(a: Actor, gate?: World['pendingGate']): boolean {
     const me = this.self;
     if (!me || !this.map) return false;
     this.pendingTalk = a;
+    this.pendingGate = gate;
     const ddx = a.gx - me.gx, ddy = a.gy - me.gy, dist = Math.max(Math.abs(ddx), Math.abs(ddy));
-    if (dist <= 1) { this.path = []; this.finishTalk(); return true; }
+    // 刚离开洞窟可能与门卫同格，先让开一步才能面向他对话。
+    if (dist === 1 || (dist === 0 && a.data.kind !== 13)) { this.path = []; this.finishTalk(); return true; }
     // 先在对方周围 8 格里挑一个能走到、路最短的（有的 NPC 只认挨着的，比如骑乘训练师）；
     // 走不到再用正对着隔一格（服务端 CHAR_Look 能看到面前 1~2 格，柜台后面的 NPC 就是这样说话的）；玩家要挨着
     const pickable = a.data.kind === 3 || isGroundObj(a.data.kind);
@@ -1545,8 +1548,11 @@ export class World {
     let best: number[] | null = null;
     const find = this.pathsFrom(me.gx, me.gy);
     for (const reach of a.data.kind === 1 || pickable || this.isLakeGuide(a) ? [1] : [1, 2]) {
-      if (reach === 2 && straight2) { this.path = []; this.finishTalk(); return true; }
+      if (reach === 2 && straight2 && !this.npcAt(me.gx + ddx / 2, me.gy + ddy / 2)) { this.path = []; this.finishTalk(); return true; }
       for (const [dx, dy] of DIRS) {
+        // 路径搜索允许终点被占，但实际迈步会被 NPC 拦住。
+        if (this.npcAt(a.gx + dx * reach, a.gy + dy * reach) || this.isWarp(a.gx + dx * reach, a.gy + dy * reach)) continue;
+        if (reach === 2 && this.npcAt(a.gx + dx, a.gy + dy)) continue;
         const p = find(a.gx + dx * reach, a.gy + dy * reach);
         if (p.length && (!best || p.length < best.length)) best = p;
       }
@@ -1559,8 +1565,9 @@ export class World {
   }
 
   private finishTalk() {
-    const a = this.pendingTalk, me = this.self;
+    const a = this.pendingTalk, me = this.self, gate = this.pendingGate;
     this.pendingTalk = null;
+    this.pendingGate = undefined;
     if (!a || !me) return;
     const dx = Math.sign(a.gx - me.gx), dy = Math.sign(a.gy - me.gy);
     const dir = DIRS.findIndex(([x, y]) => x === dx && y === dy);
@@ -1585,6 +1592,19 @@ export class World {
         !me.moving && !this.path.length && a.gx === me.gx + dx && a.gy === me.gy + dy;
       if (adjacent()) this.onLakeGuide(dir, adjacent);
       return;
+    }
+    // 中途被拦下时，向错误的方向发 LOOK 会和路上另一个人对话。
+    const distance = Math.max(Math.abs(a.gx - me.gx), Math.abs(a.gy - me.gy));
+    if (distance > 2 || me.gx + dx * distance !== a.gx || me.gy + dy * distance !== a.gy ||
+        (distance === 2 && this.npcAt(me.gx + dx, me.gy + dy))) {
+      this.onInfo('没走到' + a.data.name + '旁边，请重新点选');
+      return;
+    }
+    // 去守门人途中遇敌会打断行走，实际发出 LOOK 时才记对话次数、开始自动答复计时。
+    if (gate) {
+      const at = performance.now();
+      this.navTalked.set(gate.key, { n: gate.n, at });
+      if (gate.autoYes) this.navYesUntil = at + 20000;
     }
     this.onLook(dir, a.data.name, a.gx, a.gy);
   }
@@ -2089,7 +2109,7 @@ export class World {
         }
         if (typeof e[6] !== 'string') return e;
         this.navSays.set(`${e[0]},${e[1]},${e[2]}`, e[6]);
-        return [...e.slice(0, 6), 1, 0];
+        return [...e.slice(0, 6), 1, e[7] ?? 0];
       });
       // 白狼、暗灵试炼末战旧字段写着 60312，实际按事件回公会或留在试炼内，不能借道去蒙达。
       d.warps = d.warps.filter((e: number[]) => !((e[0] === 8219 || e[0] === 8221) && e[3] === 60312));
@@ -2120,7 +2140,7 @@ export class World {
   /** 地图名（不知道就写编号） */
   floorName(floor: number): string { return this.floors?.names[String(floor)] ?? `地图 ${floor}`; }
   /** 正在带路去哪；null 是没在带路 */
-  nav: { floor: number; x: number; y: number; label: string; returnBy?: number } | null = null;
+  nav: { floor: number; x: number; y: number; label: string; talk?: boolean; returnBy?: number; leaveDragonCave?: boolean; ocean?: number } | null = null;
   /** 任务追踪的目标（小地图、整张地图上闪的点）；不会自己走，点“前往”才走 */
   goal: { floor: number; x: number; y: number; label: string } | null = null;
   setGoal(g: { floor: number; x: number; y: number; label: string } | null) { if (phoenixEntrance(this.goal) !== phoenixEntrance(g)) this.doors = null; this.goal = g; if (g) void this.loadFloors(); }
@@ -2213,9 +2233,15 @@ export class World {
   onNav: (text: string, done: boolean) => void = () => {};
   onMazeExit: (label: string) => Promise<boolean> = async () => false;
   /** 带我去 floor 的 (x,y)（走到它旁边 1 格内就算到）。跨地图时按传送表一张图一张图走，路上遇敌打完接着走 */
-  async navigateTo(floor: number, x: number, y: number, label = '') {
+  async navigateTo(floor: number, x: number, y: number, label = '', talk = false) {
     await this.loadFloors();
+    if (!this.floors || this.isFollower) {
+      this.navCancel();
+      this.onNav(this.isFollower ? '正在跟随队长，请让队长带路或先离队' : '地图路线加载失败，请再点前往重试', true);
+      return;
+    }
     this.nav = { floor, x, y, label: label || `${this.floorName(floor)} ${x},${y}` };
+    if (talk) this.nav.talk = true;
     this.navTries = 0; this.navAt = 0; this.navFloor = -1; this.navVisits.clear(); this.navDead = []; this.navGoalRegion = undefined; this.navTalked.clear(); this.navWaitAt = 0; this.navYesUntil = 0;
     // 漆黑洞窟同层分区互不连通。按原版地图的落点和出口预填，避免首次带路假设可穿墙。
     if (floor >= 32001 && floor <= 32021) {
@@ -2251,17 +2277,25 @@ export class World {
     const m = this.map!, me = this.self!, gx = step[1], gy = step[2], say = this.navSays.get(`${step[0]},${gx},${gy}`) ?? '';
     if (Math.max(Math.abs(me.gx - gx), Math.abs(me.gy - gy)) <= 1) {
       const now = performance.now();
-      if (now - this.navSaidAt < 4000) return;   // 说过了等服务端传送
-      this.navSaidAt = now;
+      const key = `say:${m.floor},${gx},${gy}`, last = this.navTalked.get(key);
+      if (last && now - last.at < 4000) return;
+      const nav = this.nav;
+      if (step[7] && last) {
+        this.nav = null;
+        this.onNav('暗号未能通行，请检查任务进度和队伍条件后再点前往', true);
+        return;
+      }
+      this.navTalked.set(key, { n: 1, at: now });
       const dir = DIRS.findIndex(([x, y]) => x === Math.sign(gx - me.gx) && y === Math.sign(gy - me.gy));
       if (dir >= 0) { me.face(dir); this.onTurn(dir); }
-      setTimeout(() => this.onSay(say), 300);
+      setTimeout(() => { if (this.nav === nav && this.map === m) this.onSay(say); }, 300);
       this.onNav(`带路：对守卫说暗号「${say}」，去 ${this.floorName(step[3])}`, false);
       return;
     }
     const near = new Set<number>();
     for (const [dx, dy] of DIRS) { const x = gx + dx, y = gy + dy; if (this.walkable(x, y) && !this.isWarp(x, y)) near.add(y * m.w + x); }
     const p = this.farPath(near);
+    if (!p && this.stopAtNpc(near, this.nav!.label)) return;
     if (!p) { this.nav = null; this.onNav(`走不到 ${this.floorName(m.floor)} 的守卫那里`, true); return; }
     this.path = p;
     this.onNav(`带路：去 ${this.nav!.label}（先找守卫说暗号）`, false);
@@ -2284,7 +2318,7 @@ export class World {
     const flight = step[6] === 3 && (step[0] === 6000 || step[3] === 6000);
     if (flight) {
       for (const actor of this.actors.values()) {
-        if (actor.root.visible && actor.data.kind !== 1 && actor.data.kind !== 3 && actor.data.name === '加美航空') { a = actor; break; }
+        if (actor.root.visible && actor.data.kind !== 1 && actor.data.kind !== 3 && actor.data.kind !== 13 && actor.data.name === '加美航空') { a = actor; break; }
       }
     } else for (let r = 0; r <= 2 && !a; r++) for (let dy = -r; dy <= r && !a; dy++) for (let dx = -r; dx <= r && !a; dx++) a = this.npcActorAt(gx + dx, gy + dy);
     const now = performance.now(), t = this.navTalked.get(key) ?? { n: 0, at: 0 };
@@ -2294,6 +2328,7 @@ export class World {
         const near = new Set<number>();
         for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const x = gx + dx, y = gy + dy; if (this.walkable(x, y) && !this.isWarp(x, y)) near.add(y * m.w + x); }
         const p = this.farPath(near);
+        if (!p && this.stopAtNpc(near, this.nav!.label)) return;
         if (!p) { this.nav = null; this.onNav(sameFloor ? '走不到守门人那里' : `走不到去 ${to} 的人那里`, true); return; }
         this.path = p; this.navWaitAt = 0;
         this.onNav(sameFloor ? `带路：去 ${this.nav!.label}（先找守门人过关）` : `带路：去 ${this.nav!.label}（先找人去 ${to}）`, false);
@@ -2313,9 +2348,7 @@ export class World {
         : `没过去 ${to}：${a.data.name} 那里要条件（任务、道具、钱或者打赢它）。办好了再点前往`, true);
       return;
     }
-    this.navTalked.set(key, { n: t.n + 1, at: now });
-    if (step[6] === 2) this.navYesUntil = now + 20000;
-    if (!this.talkTo(a)) { this.nav = null; this.onNav(`走不到${a.data.name}旁边`, true); return; }
+    if (!this.talkTo(a, { key, n: t.n + 1, autoYes: step[6] === 2 })) { this.nav = null; this.onNav(`走不到${a.data.name}旁边`, true); return; }
     if (flight || giiru) { this.onNav(`加美航空：请选择「${giiru ?? to}」，落地后继续带路。`, false); return; }
     this.onNav(step[6] === 2 ? `带路：找 ${a.data.name} 去 ${to}`
       : sameFloor ? `带路：请与 ${a.data.name} 对话或战斗过关，通过后继续带路`
@@ -2516,17 +2549,38 @@ export class World {
       // 12-17 实测（梦幻的洞窟）：目标旁 1~2 格有能站的地方、只是这一块走不到（隔着墙，要踩同图的传送绕过去），
       // 就不再放大圈子，免得站在墙这边就报「到了」；走下面「同一张图但被墙隔开」那段绕路
       let p: number[] | null = null, lastNear: Set<number> | null = null, closeCells = false;
-      for (const reach of [1, 2, 4, 8, 12]) {
+      const targetNpc = this.npcActorAt(n.x, n.y);
+      for (const reach of targetNpc ? [1, 2] : [1, 2, 4, 8, 12]) {
         if (reach > 2 && closeCells) break;
         const near = new Set<number>();
         for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
           const x = n.x + dx, y = n.y + dy;
+          if (reach <= 2 && this.npcAt(x, y)) continue;
+          if (targetNpc && reach === 2 && Math.max(Math.abs(dx),Math.abs(dy)) === 2 &&
+              ((dx && dy && Math.abs(dx) !== Math.abs(dy)) || this.npcAt(n.x + dx/2, n.y + dy/2))) continue;
           if (this.walkable(x, y) && !this.isWarp(x, y)) near.add(y * m.w + x);
         }
         if (!near.size) continue;
         if (reach <= 2) closeCells = true;
         lastNear = near;
-        if (near.has(me.gy * m.w + me.gx)) { this.nav = null; this.onNav(`到了：${n.label}`, true); return; }
+        if (near.has(me.gy * m.w + me.gx)) {
+          this.nav = null;
+          this.onNav(`到了：${n.label}`, true);
+          if (targetNpc) {
+            // 任务引导只对坐标、名字都相符的 NPC 发起一次普通对话。
+            // 清空导航后再 LOOK，不能沿用途中守门人的自动答应状态。
+            const name = targetNpc.data.name?.trim();
+            if (n.talk && name && n.label.split('（')[0].trim() === name) {
+              this.pendingGate = undefined;
+              this.pendingTalk = targetNpc;
+              this.finishTalk();
+              return;
+            }
+            const d = DIRS.findIndex(([x,y]) => x === Math.sign(n.x-me.gx) && y === Math.sign(n.y-me.gy));
+            if (d >= 0) me.face(d);
+          }
+          return;
+        }
         p = this.farPath(near);
         if (p) break;
       }
@@ -2586,7 +2640,12 @@ export class World {
       this.doors = { from: m.floor, to: n.floor, value: { next, tiles: [[step[1], step[2]]] } };
     if (step[6] === 1) { this.navSay(step); return; }   // 守卫：走到旁边说暗号
     if (step[6] === 2 || step[6] === 3) { this.navTalk(step); return; }   // 传送员、飞机、守门的：走过去跟他说话
-    const exits = new Set<number>();
+    // 吉鲁洞窟等入口同时登记了传送格和门卫。门卫站在上面时必须先对话，不能反复撞格。
+    if (this.npcActorAt(step[1], step[2])) {
+      const guard = this.warpsFrom(m.floor).find(e => (e[6] === 2 || e[6] === 3) && e[1] === step[1] && e[2] === step[2] && e[3] === next);
+      if (guard) { this.navTalk(guard); return; }
+    }
+    const exits = new Set<number>([step[2] * m.w + step[1]]);
     for (const e of this.warpsFrom(m.floor)) if (e[3] === step[3] && e[4] === step[4] && e[5] === step[5]) exits.add(e[2] * m.w + e[1]);
     // 12-17 老板（玛丽娜丝渔村去道场停在 68,51 不动）：同一个去处有好几个门时，有的门格在地图上是墙（69,51 踩不上去），
     // 只留踩得上去的门；全都踩不上去才照旧
@@ -2594,7 +2653,7 @@ export class World {
     if (stepOn.length && stepOn.length < exits.size) { exits.clear(); for (const k of stepOn) exits.add(k); }
     if (exits.has(me.gy * m.w + me.gx)) {
       // 站在出口上（刚被传过来就落在这里）：踩上去才算，先挪开一格
-      for (let d = 0; d < 8; d++) { const x = me.gx + DIRS[d][0], y = me.gy + DIRS[d][1]; if (this.walkable(x, y) && !exits.has(y * m.w + x) && !this.isWarp(x, y)) { this.path = [d]; return; } }
+      for (let d = 0; d < 8; d++) { const x = me.gx + DIRS[d][0], y = me.gy + DIRS[d][1]; if (this.canStep(me.gx, me.gy, d) && !exits.has(y * m.w + x) && !this.isWarp(x, y) && !this.npcAt(x, y)) { this.path = [d]; return; } }
     }
     const p = this.farPath(exits);
     if (!p && this.stopAtNpc(exits, n.label)) return;

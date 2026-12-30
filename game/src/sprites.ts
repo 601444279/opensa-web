@@ -1,5 +1,5 @@
 // 地图、战斗、选人、道具和图鉴都从同一张造型表取图。只共用数据，不改变各处的画质、方向或播放速度。
-import { mixedHatFrame } from './hat_frames.ts';
+import { mixedCharFrame } from './hat_frames.ts';
 
 export interface GfxMeta { bmp: number; w: number; h: number; ox: number; oy: number; ax?: number; ay?: number; pt?: number; hit?: number }
 export interface Frame extends GfxMeta { dx: number; dy: number; snd?: number }
@@ -14,7 +14,7 @@ export const PET_PREVIEW_DIR = 1;
 export const PET_PREVIEW_DIRS = [1, 7, 0] as const;
 
 export function gfxFrameUrl(bmp: number, hd = true): string {
-  return `/api/gfx/${bmp}.png${hd && !mixedHatFrame(bmp) ? HD_QUERY : '?orig=1'}`;
+  return `/api/gfx/${bmp}.png${hd && !mixedCharFrame(bmp) ? HD_QUERY : '?orig=1'}`;
 }
 
 /** 按指定朝向优先挑选动画帧序列，缺失时依次按 fallbackDirs 与首个可用方向回退。 */

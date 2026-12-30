@@ -68,6 +68,7 @@ globalThis.fetch = async (url) => {
   return { ok: Boolean(data), json: async () => data };
 };
 
+const { mixedHatFrame, mixedSaiyanFrame, mixedCharFrame } = await import('../src/hat_frames.ts');
 const {
   HD_QUERY,
   PET_PREVIEW_DIR,
@@ -193,4 +194,48 @@ test('图鉴 playIcon 大小预览均默认斜向45度且依据斜向站立帧�
   assert.equal(view.action, 4);
   assert.ok(requestedSrcs.includes(`/api/gfx/8401.png${HD_QUERY}`));
   view.stop();
+});
+
+test('创角/地图叠色帧：帽子妹27帧与赛亚人21帧(含绿发)精准切回 ?orig=1，相邻高清帧不变', async () => {
+  for (const base of [59179, 60707, 62235, 63763, 65291]) {
+    for (let n = -1; n <= 17; n++) {
+      const expectHat = base >= 60707 && base <= 63763 && ((n >= 0 && n <= 2) || (n >= 11 && n <= 16));
+      assert.equal(mixedHatFrame(base + n), expectHat);
+      assert.equal(mixedCharFrame(base + n), expectHat);
+      assert.equal(gfxFrameUrl(base + n).endsWith('?orig=1'), expectHat);
+    }
+  }
+  for (const start of [16442, 17970, 19498, 21026, 22554]) {
+    for (let i = -1; i <= 17; i++) {
+      const expectSaiyan = start >= 17970 && start <= 21026 && (i === 0 || (i >= 11 && i <= 16));
+      assert.equal(mixedSaiyanFrame(start + i), expectSaiyan);
+      assert.equal(mixedCharFrame(start + i), expectSaiyan);
+      assert.equal(gfxFrameUrl(start + i).endsWith('?orig=1'), expectSaiyan);
+    }
+  }
+
+  // 验证 SpritePreview 创角转向遇到帽子妹/绿色赛亚人叠色帧时请求 ?orig=1
+  sprMap.set(100025, {
+    spr: 100025,
+    actions: {
+      '3': { '0': seq([17969]), '1': seq([17970]), '2': seq([60707]) },
+    },
+  });
+  requestedSrcs.length = 0;
+  const pv = new SpritePreview(120, 130, 1);
+  pv.action = 3;
+  pv.dir = 0;
+  await pv.set(100025);
+  assert.ok(requestedSrcs.includes(`/api/gfx/17969.png${HD_QUERY}`));
+
+  requestedSrcs.length = 0;
+  pv.dir = 1;
+  rafCb?.();
+  assert.ok(requestedSrcs.includes('/api/gfx/17970.png?orig=1'));
+
+  requestedSrcs.length = 0;
+  pv.dir = 2;
+  rafCb?.();
+  assert.ok(requestedSrcs.includes('/api/gfx/60707.png?orig=1'));
+  pv.stop();
 });

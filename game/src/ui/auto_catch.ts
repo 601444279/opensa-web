@@ -7,7 +7,7 @@ import { legacyPetName, petLabel } from './pet_label.ts';
 //      - 「点亮图鉴」开着：没勾的宠里图鉴还没有的就抓，不管等级，记进图鉴后放生（1 级和任务宠留着）。
 //      两样都没有就不抓。
 //   3. 战斗里的催眠、压血、捕捉决策在 battle.ts runAi()。
-import { skey } from '../store.ts';
+import { dexKey, skey } from '../store.ts';
 import { claimSlot, showBottomLine } from './skin.ts';
 import QUEST_PETS_LIST from '../data/quest_pets.json' with { type: 'json' };
 const QUEST_PETS = new Set<string>(QUEST_PETS_LIST as string[]);
@@ -175,7 +175,22 @@ function saveTargets() {
 
 export const targetKey = (name: string, gfx: number) => `${legacyPetName(name, gfx)}|${gfx}`;
 
+const releaseLabels = ['全部保留', '放生孱弱', '放生普通及以下'];
+export function filterLimit(turn:number, end:number[]) {
+  const done = (n:number) => !!(end[n >> 5] & (1 << (n & 31)));
+  if (turn < 3 || !(done(170) || done(202) || done(203))) return 0;
+  return turn >= 6 && done(188) ? 2 : 1;
+}
 export const autoCatch = {
+  progress: [] as number[],
+  get limit() { return filterLimit(this.getTrans(), this.progress); },
+  get filter(): number {
+    try {
+      const n = Number(localStorage.getItem(dexKey('sa.trainFilter')));
+      return Number.isInteger(n) && n > 0 && n <= this.limit ? n : 0;
+    } catch { return 0; }
+  },
+
   getTrans: () => 0 as number,
   getHabitats: () => 0 as number,
   get on() { return on; },
@@ -371,7 +386,34 @@ export class AutoCatchWindow {
 
     const scrollTop = this.renderedFloor === floor
       ? this.body.querySelector('.ac-list')?.scrollTop ?? 0 : 0;
-    this.body.replaceChildren(head, hint, listEl, foot);
+    const limit = autoCatch.limit;
+    const filter = document.createDocumentFragment();
+    if (limit > 0) {
+      const row = document.createElement('div');
+      row.className = 'ac-filter';
+      row.setAttribute('role', 'group');
+      row.setAttribute('aria-label', '培养自动放生');
+      const selected = autoCatch.filter;
+      for (const [n, label] of releaseLabels.slice(0, limit + 1).entries()) {
+        const opt = document.createElement('button');
+        opt.type = 'button';
+        opt.className = 'sk-opt noskin';
+        opt.textContent = label;
+        opt.setAttribute('aria-pressed', String(n === selected));
+        opt.onclick = () => {
+          if (n > autoCatch.limit) return;
+          try { localStorage.setItem(dexKey('sa.trainFilter'), String(n)); }
+          catch { showBottomLine('无法保存，未更改培养筛选'); }
+          this.render();
+        };
+        row.appendChild(opt);
+      }
+      const caption = document.createElement('div');
+      caption.className = 'ac-head';
+      caption.textContent = '培养宠抓到后';
+      filter.append(caption, row);
+    }
+    this.body.replaceChildren(head, hint, filter, listEl, foot);
     this.renderedFloor = floor;
     listEl.scrollTop = scrollTop;
   }

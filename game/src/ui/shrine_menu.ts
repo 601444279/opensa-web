@@ -77,6 +77,14 @@ export function renderShrine(menu: NonNullable<ReturnType<typeof shrineMenu>>, c
     panel.classList.toggle('using-card',card);
     const name = card ? '来吉卡' : '积分';
     balance.textContent = '可用' + name + '　' + ((card ? menu.cards : menu.points) ?? '—');
+    const wheel = button("", () => {
+      actions.hidden = !actions.hidden;
+      wheel.setAttribute("aria-expanded", String(!actions.hidden));
+    });
+    wheel.classList.add("shrine-wheel");
+    wheel.setAttribute("aria-label", "选择抽数");
+    wheel.setAttribute("aria-expanded", String(!actions.hidden));
+    balance.append(wheel);
     status.replaceChildren();
     const pool = menu.pools?.[card ? 1 : 0];
     if (pool) {
