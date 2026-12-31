@@ -1,0 +1,77 @@
+--- a/server/gmsv/npc/npc_transmigration.c
++++ b/server/gmsv/npc/npc_transmigration.c
+@@ -430,7 +430,7 @@
+   if (d < 1) d = 1;
+ #ifdef _PET_2TRANS
+-  return NPC_PetTransManGetAns(200, v + s + t + d, lv, CHAR_getInt(petindex, CHAR_PETRANK), CHAR_getInt(petindex, CHAR_TRANSMIGRATION));
+-#else
+-  return NPC_PetTransManGetAns(200, v + s + t + d, lv, CHAR_getInt(petindex, CHAR_PETRANK));
++  return NPC_PetTransManGetAns(150, v + s + t + d, lv, CHAR_getInt(petindex, CHAR_PETRANK), CHAR_getInt(petindex, CHAR_TRANSMIGRATION));
++#else
++  return NPC_PetTransManGetAns(150, v + s + t + d, lv, CHAR_getInt(petindex, CHAR_PETRANK));
+ #endif
+ }
+@@ -554,7 +554,7 @@
+     type = WINDOW_MESSAGETYPE_MESSAGE;
+     buttons = WINDOW_BUTTONTYPE_YESNO;
+-    snprintf(msg, sizeof msg, "%s的%s转生后回到1级。\n现在加%d点，140级加%d点。\n确定进行第%d次转生？",
++    snprintf(msg, sizeof msg, "%s的%s转生后回到1级。\n当前分配基数%d，130级封顶基数%d。\n确定进行第%d次转生？",
+         CHAR_getChar(p, CHAR_NAME), CHAR_getUseName(pet), NPC_PetTransEst(pet, CHAR_getInt(pet, CHAR_LV)),
+-        NPC_PetTransEst(pet, 140), CHAR_getInt(pet, CHAR_TRANSMIGRATION)+1);
++        NPC_PetTransEst(pet, 130), CHAR_getInt(pet, CHAR_TRANSMIGRATION)+1);
+   }
+   GmsvServer_WN_send(getfdFromCharaIndex(leader), type, buttons, next,
+@@ -1528,7 +1528,7 @@
+   if (CHAR_getInt(petNo, CHAR_LV) < 80) return FALSE;
+ #endif
+-  // Both Maley templates have equal base stats. Normalize to the fed total as before.
+-  total1 = 200;
+-  vital1 = str1 = tgh1 = dex1 = total1 / 4;
++  // Cap only the total. Each fully fed Maley stat stays at 50.
++  total1 = 150;
++  vital1 = str1 = tgh1 = dex1 = 50;
+   LevelUpPoint = CHAR_getInt(petNo, CHAR_ALLOCPOINT);
+   petrank = CHAR_getInt(petNo, CHAR_PETRANK);
+--- a/server/gmsv/char/enemy.c
++++ b/server/gmsv/char/enemy.c
+@@ -2955,5 +2955,8 @@
+   CHAR_setInt(petindex, CHAR_PEAK_LEVELS, 0);
+   CHAR_setInt(petindex, CHAR_PERFECT_TURN, 0);
+-  CHAR_setInt(petindex, CHAR_FULL_TRANS, min(2, CHAR_getInt(petindex, CHAR_FULL_TRANS)+1));
++  // 0..2 are legacy counts. 3 = original only, 4/5 = legacy 150/200 then original.
++  int history = CHAR_getInt(petindex, CHAR_FULL_TRANS);
++  CHAR_setInt(petindex, CHAR_FULL_TRANS,
++      CHAR_getInt(petindex, CHAR_TRANSMIGRATION) == 1 || history == 3 ? 3 : (history == 1 ? 5 : 4));
+ #endif
+ 
+--- a/server/gmsv/char/char_data.c
++++ b/server/gmsv/char/char_data.c
+@@ -1475,7 +1475,8 @@
+       sum = 0;
+       for (int i=0; i<4; ++i) { if (x[i]<1) x[i]=1; sum+=x[i]; }
+-      int maley = turns <= full ? 200 : 150;
+-      int budget = min(rank>=0 ? 150 : 200, sum+(maley==200 ? 41 : 9)+40/((int)((5-r)*1.2)+5));
+-      for (int i=0; i<4; ++i) x[i] = budget*(maley/4+4*x[i])/(maley+4*sum);
++      int original = full == 3 || (full >= 4 && turns == 1);
++      int maley = (full == 5 && turns == 2) || (full <= 2 && turns <= full) ? 200 : 150;
++      int budget = min(rank>=0 ? 150 : 200, sum+(maley==200 ? 41 : 9)+(original ? 30 : 40)/((int)((5-r)*1.2)+5));
++      for (int i=0; i<4; ++i) x[i] = budget*((original ? 50 : maley/4)+4*x[i])/(maley+4*sum);
+       petMaxima(x,-1,turns-1,full,high,seen ? seen+65536 : NULL);
+     } else {
+@@ -1489,7 +1490,7 @@
+ 
+ static int petFullGrowth(int no, int turn, int full, int levels, int hp, int atk, int def, int speed) {
+-  static struct { int no; double high[4]; } cache[3][3][2048];
++  static struct { int no; double high[4]; } cache[3][6][2048];
+   if (no<=0 || turn<0 || turn>2) return 0;
+-  full = min(turn,max(0,full));
++  if (full < 3 || full > 5) full = min(turn,max(0,full));
+   int slot = no%2048;
+   double *high = cache[turn][full][slot].high;
+@@ -1962,5 +1963,5 @@
+   float total = 0.00;
+   int Fx = 1;
+-  if (LV > 140) LV = 140;
++  if (LV > 130) LV = 130;
+   total = ((float)total1 / 100); // 玛蕾最高 total1=200
+   total = total * total * total * total * total;
