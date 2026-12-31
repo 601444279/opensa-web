@@ -25,20 +25,22 @@ jobs:
           $ErrorActionPreference = 'Stop'
           mkdir 'test directory'
           Copy-Item *.cmd 'test directory'
-          mkdir 'test directory/Update845'
-          mkdir 'test directory/Update845/linux'
-          New-Item -ItemType Directory -Force 'test directory/Update845/app/game'
-          Copy-Item game/index.html 'test directory/Update845/app/game/'
-          Copy-Item game/asset_server.py 'test directory/Update845/app/game/'
-          Copy-Item tools/update/Install-Windows.cmd 'test directory/Update845/'
-          Copy-Item Start-Windows.cmd 'test directory/Update845/'
-          Copy-Item tools/windows/start.sh 'test directory/Update845/'
-          New-Item 'test directory/Update845/linux/gmsv' -ItemType File
+          mkdir 'test directory/Update846'
+          mkdir 'test directory/Update846/linux'
+          New-Item -ItemType Directory -Force 'test directory/Update846/app/game'
+          Copy-Item game/index.html 'test directory/Update846/app/game/'
+          Copy-Item game/asset_server.py 'test directory/Update846/app/game/'
+          Copy-Item tools/update/Install-Windows.cmd 'test directory/Update846/'
+          Copy-Item Start-Windows.cmd 'test directory/Update846/'
+          Copy-Item tools/windows/start.sh 'test directory/Update846/'
+          New-Item 'test directory/Update846/linux/gmsv' -ItemType File
           $config = (Get-Item *.cf).Name
-          Copy-Item $config 'test directory/Update845/'
+          Copy-Item $config 'test directory/Update846/'
           cd 'test directory'
           mkdir Update815
           Set-Content "Update815/$config" @('SP_BATTLEGOLD=0','SP_EXPRATE=1700') -Encoding UTF8
+          mkdir Update845
+          Set-Content "Update845/$config" @('SP_BATTLEGOLD=1','SP_EXPRATE=400') -Encoding UTF8
           New-Item base.tar.xz,opensa-linux.tar.gz -ItemType File
           $env:Path = "$pwd;" + $env:Path
           Add-Type -OutputAssembly "$pwd\docker.exe" -OutputType ConsoleApplication -TypeDefinition @'
@@ -66,12 +68,12 @@ jobs:
           Set-Content api/floors.json ('1' * 1200)
           Start-Process python -ArgumentList '-m http.server 5180 --bind 127.0.0.1'
           Start-Sleep 2
-          cmd /d /c 'Update845\Install-Windows.cmd <nul'
+          cmd /d /c 'Update846\Install-Windows.cmd <nul'
           if ($LASTEXITCODE) { throw "Start failed" }
-          $rates = Get-Content "Update845/$config" -Encoding UTF8
-          if ($rates -notcontains 'SP_BATTLEGOLD=1' -or $rates -notcontains 'SP_EXPRATE=1700') { throw 'Rates migration failed' }
-          $asset = 'Update845/app/game/asset_server.py'
-          Set-Content web.txt (Get-FileHash 'Update845/app/game/index.html').Hash.ToLower() -NoNewline
+          $rates = Get-Content "Update846/$config" -Encoding UTF8
+          if ($rates -notcontains 'SP_BATTLEGOLD=1' -or $rates -notcontains 'SP_EXPRATE=400') { throw 'Rates migration failed' }
+          $asset = 'Update846/app/game/asset_server.py'
+          Set-Content web.txt (Get-FileHash 'Update846/app/game/index.html').Hash.ToLower() -NoNewline
           Set-Content active.txt (Get-FileHash $asset).Hash.ToLower() -NoNewline
           cmd /d /c 'Start-Windows.cmd <nul'
           if ($LASTEXITCODE) { throw 'Current service incorrectly rejected' }
@@ -84,7 +86,7 @@ jobs:
           cmd /d /c 'Stop-Windows.cmd <nul'
           if ($LASTEXITCODE) { throw "Stop failed" }
           Get-Content calls.txt
-          foreach ($line in @('load -i opensa-linux.tar.gz','run -d','--entrypoint bash opensa-local:8.0.3 /bundle/Update845/start.sh','stop -t 60 fab123')) {
+          foreach ($line in @('load -i opensa-linux.tar.gz','run -d','--entrypoint bash opensa-local:8.0.3 /bundle/Update846/start.sh','stop -t 60 fab123')) {
             if (!(Select-String -SimpleMatch $line calls.txt)) { throw $line }
           }
           if (Test-Path HD-Windows.cmd) { throw 'Old installer still active' }

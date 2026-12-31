@@ -1,0 +1,110 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -887,5 +887,5 @@
+   CHAR_HERO_PAID, CHAR_ANGEL_PAID, CHAR_HERO_DUE,
+   CHAR_PEAK_GAIN, CHAR_PEAK_LEVELS, CHAR_PERFECT_TURN,
+-  CHAR_YVITAL, CHAR_YSTR, CHAR_YTOUGH, CHAR_YDEX,
++  CHAR_YVITAL, CHAR_YSTR, CHAR_YTOUGH, CHAR_YDEX, CHAR_FULL_TRANS,
+   CHAR_DATAINTNUM,
+ 
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -1154,5 +1154,5 @@
+     "heropaid","angelpaid","herodue",
+     "peakgain","peaklevels","perfectturn",
+-    "yvi","ystr","ytou","ydx",
++    "yvi","ystr","ytou","ydx","fulltrans",
+ };
+ 
+--- a/server/gmsv/char/enemy.c
++++ b/server/gmsv/char/enemy.c
+@@ -2977,4 +2977,5 @@
+   CHAR_setInt(petindex, CHAR_PEAK_LEVELS, 0);
+   CHAR_setInt(petindex, CHAR_PERFECT_TURN, 0);
++  CHAR_setInt(petindex, CHAR_FULL_TRANS, min(2, CHAR_getInt(petindex, CHAR_FULL_TRANS)+1));
+ #endif
+ 
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -3461,6 +3461,6 @@
+     strlength = strlen(CHAR_statusSendBuffer);
+     snprintf(CHAR_statusSendBuffer+strlength,sizeof CHAR_statusSendBuffer-strlength,
+-             "G%d,%d,%d,%d,%d,%d|P%d/%d/%d|Q%d|",
+-             CHAR_getInt(pindex,CHAR_LV),exact,delta[0],delta[1],delta[2],delta[3],
++             "G%d,%d,%d,%d,%d,%d,%d|P%d/%d/%d|Q%d|",
++             CHAR_getInt(pindex,CHAR_LV),exact,delta[0],delta[1],delta[2],delta[3],CHAR_getInt(pindex, CHAR_FULL_TRANS),
+              CHAR_getInt(pindex, CHAR_PEAK_GAIN),
+              CHAR_getInt(pindex, CHAR_PEAK_LEVELS), CHAR_getInt(pindex, CHAR_PERFECT_TURN), CHAR_getInt(pindex,CHAR_ENDEVENT)?-1:max(1,CHAR_getInt(pindex,CHAR_PETGETLV)));
+--- a/server/gmsv/npc/npc_petshop.c
++++ b/server/gmsv/npc/npc_petshop.c
+@@ -1093,5 +1093,5 @@
+       break;
+     int delta[4], exact = CHAR_petDelta(petindex, delta);
+-    snprintf(buf, sizeof(buf), "LV.%3d MaxHP %3d %s #%d @%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%u,%.6f,%d,%d,%d,%d,%d,%d\n",
++    snprintf(buf, sizeof(buf), "LV.%3d MaxHP %3d %s #%d @%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%u,%.6f,%d,%d,%d,%d,%d,%d,%d\n",
+              CHAR_getInt(petindex, CHAR_LV),
+              CHAR_getWorkInt(petindex, CHAR_WORKMAXHP),
+@@ -1106,5 +1106,5 @@
+              CHAR_getInt(petindex,CHAR_PEAK_LEVELS)>0 ?
+                (double)CHAR_getInt(petindex,CHAR_PEAK_GAIN)/CHAR_getInt(petindex,CHAR_PEAK_LEVELS) : 0.0,
+-             CHAR_getInt(petindex,CHAR_PERFECT_TURN),exact,delta[0],delta[1],delta[2],delta[3]);
++             CHAR_getInt(petindex,CHAR_PERFECT_TURN),exact,delta[0],delta[1],delta[2],delta[3],CHAR_getInt(petindex, CHAR_FULL_TRANS));
+     if (strlen(token) + strlen(buf) + 1 >= 4096)
+       break;
+--- a/server/gmsv/char/char_data.c
++++ b/server/gmsv/char/char_data.c
+@@ -1459,5 +1459,5 @@
+ }
+ 
+-static void petMaxima(int *base, int rank, int turns, double *high, unsigned *seen) {
++static void petMaxima(int *base, int rank, int turns, int full, double *high, unsigned *seen) {
+   // Enumerate only distinct transfer centers. Collisions merely repeat work.
+   if (seen) {
+@@ -1478,7 +1478,8 @@
+       sum = 0;
+       for (int i=0; i<4; ++i) { if (x[i]<1) x[i]=1; sum+=x[i]; }
+-      int budget = min(rank>=0 ? 150 : 200, sum+41+40/((int)((5-r)*1.2)+5));
+-      for (int i=0; i<4; ++i) x[i] = budget*(50+4*x[i])/(200+4*sum);
+-      petMaxima(x,-1,turns-1,high,seen ? seen+65536 : NULL);
++      int maley = turns <= full ? 200 : 150;
++      int budget = min(rank>=0 ? 150 : 200, sum+(maley==200 ? 41 : 9)+40/((int)((5-r)*1.2)+5));
++      for (int i=0; i<4; ++i) x[i] = budget*(maley/4+4*x[i])/(maley+4*sum);
++      petMaxima(x,-1,turns-1,full,high,seen ? seen+65536 : NULL);
+     } else {
+       double v=petExpected(x[0],r), s=petExpected(x[1],r);
+@@ -1490,10 +1491,11 @@
+ }
+ 
+-static int petFullGrowth(int no, int turn, int levels, int hp, int atk, int def, int speed) {
+-  static struct { int no; double high[4]; } cache[3][2048];
++static int petFullGrowth(int no, int turn, int full, int levels, int hp, int atk, int def, int speed) {
++  static struct { int no; double high[4]; } cache[3][3][2048];
+   if (no<=0 || turn<0 || turn>2) return 0;
++  full = min(turn,max(0,full));
+   int slot = no%2048;
+-  double *high = cache[turn][slot].high;
+-  if (cache[turn][slot].no != no) {
++  double *high = cache[turn][full][slot].high;
++  if (cache[turn][full][slot].no != no) {
+     int row=ENEMYTEMP_getEnemyTempArrayFromTempNo(no);
+     if (row<0) return 0;
+@@ -1506,8 +1508,8 @@
+     int rank=sum>=100 ? 0 : sum>=95 ? 1 : sum>=90 ? 2 : sum>=85 ? 3 : sum>=80 ? 4 : 5;
+     unsigned *seen=turn ? calloc((turn+1)*65536,sizeof(unsigned)) : NULL;
+-    if (turn && !seen) { cache[turn][slot].no=0; return 0; }
+-    petMaxima(base,rank,turn,high,seen);
++    if (turn && !seen) { cache[turn][full][slot].no=0; return 0; }
++    petMaxima(base,rank,turn,full,high,seen);
+     free(seen);
+-    cache[turn][slot].no=no;
++    cache[turn][full][slot].no=no;
+   }
+   return hp>=high[0]*levels && atk>=high[1]*levels && def>=high[2]*levels && speed>=high[3]*levels;
+@@ -1557,5 +1559,5 @@
+   int turn = CHAR_getInt(pet, CHAR_TRANSMIGRATION);
+-  if (!CHAR_getInt(pet, CHAR_PERFECT_TURN) &&
++  if ((turn == 1 || turn == 2) && !CHAR_getInt(pet, CHAR_PERFECT_TURN) &&
+-      petFullGrowth(CHAR_getInt(pet, CHAR_PETID), turn, levels,
++      petFullGrowth(CHAR_getInt(pet, CHAR_PETID), turn, CHAR_getInt(pet, CHAR_FULL_TRANS), levels,
+                     delta[0], delta[1], delta[2], delta[3]))
+     CHAR_setInt(pet, CHAR_PERFECT_TURN, turn+1);

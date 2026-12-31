@@ -32,8 +32,8 @@ test('乌力一转、二转每种成长点的路径数与完整枚举一致', ()
       const p = [24,16,8,0].map(k => key >>> k & 255);
       const sum = p.reduce((a,x) => a+x);
       const rank = turn ? [130,100,95,85,80,0].findIndex(n => sum >= n) : b.rank;
-      const budget = Math.min(turn ? 200 : 150, sum + 9 + Math.floor(40 / [11,9,8,7,6,5][rank]));
-      const next = p.map(x => Math.floor((37+4*x)*budget/(150+4*sum))).join();
+      const budget = Math.min(turn ? 200 : 150, sum + 41 + Math.floor(40 / [11,9,8,7,6,5][rank]));
+      const next = p.map(x => Math.floor((50+4*x)*budget/(200+4*sum))).join();
       centers.set(next,(centers.get(next) ?? 0)+ways);
     }
   }

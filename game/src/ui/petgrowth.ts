@@ -59,8 +59,8 @@ export function growthTier(score: number, scores: number[]) {
 
 const benchmarks = new Map<string, { low: number; high: number; ref: ReturnType<typeof refGrowth> }>();
 const steps = new Map<number, number>();
-function benchmark(b: PetBase, turns: number, cache = true) {
-  const key = `${b.no}/${turns}`;
+function benchmark(b: PetBase, turns: number, cache = true, full = turns) {
+  const key = `${b.no}/${turns}/${full}`;
   const hit = benchmarks.get(key); if (hit) return hit;
   if (!turns) {
     const ref = refGrowth(b);
@@ -72,7 +72,7 @@ function benchmark(b: PetBase, turns: number, cache = true) {
   const min = Array(4).fill(Infinity), max = Array(4).fill(-Infinity);
   const avg = [0, 0, 0, 0];
   let paths = 0;
-  for (const [key, count] of transDistribution(b, turns)) {
+  for (const [key, count] of transDistribution(b, turns, full)) {
     paths += count;
     const points = unpackPoints(key);
     const rank = transRank(points.reduce((a, x) => a + x));
@@ -155,7 +155,10 @@ type GrowthPet = Pick<Pet, 'level' | 'maxHp' | 'atk' | 'def' | 'quick'> & Partia
 export function petGrowth(pet: GrowthPet): GrowthResult {
   const b = pet.petId ? petBase(pet.petId) : undefined;
   const turns = Math.min(2, Math.max(0, pet.transmigration ?? 0));
-  const bounds = b && benchmark(b, turns);
+  // G 包第七项是按满养 200 点完成的转生次数。旧档为 0，旧一转再二转为 1。
+  const raw = pet.growthData?.split(',').map(Number);
+  const fullTurns = raw?.length === 7 ? Math.min(turns, Math.max(0, raw[6])) : turns;
+  const bounds = b && benchmark(b, turns, true, fullTurns);
   const res: GrowthResult = { base: b, turns, ref: bounds?.ref };
   // 转宠各轴最高/最低值未必出自同一个体，合计按同一个体取极值。
   if (bounds) {
@@ -178,10 +181,9 @@ export function petGrowth(pet: GrowthPet): GrowthResult {
     const levels = pet.level - pet.ylv;
     if (levels <= 0) { res.note = `升到 ${pet.ylv + 1} 级后显示实际成长`; return res; }
     res.fromLv = pet.ylv;
-    const raw = pet.growthData?.split(',').map(Number);
-    if (raw?.length === 6 && raw[0] === pet.level && raw.every(Number.isSafeInteger)) {
+    if (raw && (raw.length === 6 || raw.length === 7) && raw[0] === pet.level && raw.every(Number.isSafeInteger)) {
       const scale = 2000 * levels;
-      res.growth = raw.slice(2).map(n => n / scale);
+      res.growth = raw.slice(2,6).map(n => n / scale);
       score = (raw[3] + raw[4] + raw[5]) / scale;
       if (!raw[1]) res.note = '旧档缺少精确起始值，按原始整数起点和当前精确裸属性计算。';
     } else {
@@ -198,7 +200,7 @@ export function petGrowth(pet: GrowthPet): GrowthResult {
     res.pct = Math.max(0, (score - bounds.low) / (bounds.high - bounds.low));
     const values = res.growth ?? res.theory!;
     const full = bounds.ref.max.every((limit, i) => values[i] >= limit);
-    res.locked = pet.level >= 100 && (full || pet.perfectTurn === turns + 1);
+    res.locked = turns > 0 && pet.level >= 100 && (full || pet.perfectTurn === turns + 1);
     res.grade = res.locked || full ? PERFECT :
       GRADES.find(g => res.pct! + 1e-12 >= g.from);
   }
@@ -214,7 +216,7 @@ export function gradeTip(r: GrowthResult): string {
     '按同种同转的最低至最高成长计算，使用未取整的攻防敏总成长，血量单列。',
     predicted ? '1 级按先天资质预估，升级后按实际成长评级。' : `实际成长 = (当前裸属性 − 起始值) ÷ (现在等级 − ${r.fromLv} 级)`,
     '血、攻、防、敏同时达到或超过各自上限为完美。其余按达成率评级，极品 ≥95%，卓越 ≥88%，稀有 ≥78%，优秀 ≥65%，普通 ≥50%，其余孱弱。',
-    r.locked ? '完美已锁定，转生后重评。' : '100 级起实测达到完美，本转内保留。',
+    r.locked ? '完美已锁定，转生后重评。' : '一转、二转 100 级起实测达到完美，本转内保留。',
   ];
   if (r.turns) lines.push('每次按 140 级转生，遍历全部先天与转生点数组合计算理论上下限。');
   if (r.note) lines.push(r.note);

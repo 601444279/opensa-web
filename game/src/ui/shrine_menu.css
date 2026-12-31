@@ -1,34 +1,102 @@
-#dialog .shrine-panel { text-align: center; line-height: 1.5; color: #ffe5af; }
-#dialog .shrine-panel :is(.shrine-tabs, .shrine-status, .shrine-actions, .shrine-footer) {
-  display: flex; align-items: center; justify-content: center; gap: .5em; margin: .6em 0;
+html body #dialog.shrine-gear { width: min(414px, calc(100vw - 28px)); }
+html body #dialog:has(> div.shrine-options) {
+  inset: 0; transform: none; width: 100%; height: 100%; max-width: none; max-height: none;
+  padding: 0; border: 0; border-image: none; box-shadow: none; background: #180f084a;
 }
-#dialog .shrine-panel button { flex: 1; min-height: 2.4em; }
-#dialog .shrine-panel button[aria-pressed=true] {
-  color: #442606; text-shadow: none; background: #ffda89; border-color: #fff1b6;
+.shrine-options {
+  --side: min(96vw, 62vh, 720px);
+  display: grid; min-height: 100%; place-items: center; text-align: center;
+  font-size: clamp(12px, calc(var(--side) * .032), 20px); line-height: 1.35;
 }
-#dialog .shrine-status { flex-wrap: wrap; }
-#dialog .shrine-rewards { white-space: pre-line; font-size: .94em; padding: .5em; background: #251604b0; }
-#dialog .shrine-poster strong {
-  display: block; box-sizing: border-box; width: 100%; text-align: center;
-  line-height: 2; white-space: nowrap; font-variant-numeric: tabular-nums;
+.shrine-panel {
+  box-sizing: border-box; width: var(--side); padding: 0 .4em .3em;
+  border: clamp(10px,1.8vh,20px) solid transparent;
+  border-image: url(/api/ui/game/frame_stone.png) var(--stone-cut,48) / 1 stretch;
+  background: #5c4c3e; box-shadow: 0 6px 20px #14090299;
 }
-#dialog .shrine-status { min-height: 3em; }
-#dialog .shrine-rewards:not([hidden]) {
-  max-height: min(8em, 22vh); overflow-y: auto;
+.shrine-poster {
+  position: relative; container-type: inline-size; aspect-ratio: 1470 / 1436;
+  background: url(/shrine/festival.webp) center / contain no-repeat;
 }
-#dialog .shrine-info { display: grid; grid-template-rows: auto auto auto auto; }
-#dialog .shrine-panel { align-self: start; }
-#dialog .shrine-poster strong {
-  display: flex; align-items: center; justify-content: center; gap: .6em;
+.shrine-poster strong {
+  position: absolute; top: 32cqw; left: 59%; transform: translate(-50%,-50%);
+  color: white; line-height: 1; font-variant-numeric: tabular-nums;
 }
-#dialog .shrine-poster .shrine-wheel {
-  flex: none; width: 3.3em; height: 3.3em; border-radius: 50%;
-  border: .2em solid #dda850; box-shadow: inset 0 0 0 .13em #70411e, 0 .1em .2em #180d08;
-  background: radial-gradient(circle, #ffd984 0 15%, #80502a 16% 21%, transparent 22%),
-    repeating-conic-gradient(#ac4226 0deg 45deg, #ffe09a 45deg 90deg);
+.shrine-poster.refill::after {
+  content: '六转奖池'; position: absolute; inset: 94% 42% 1.6% 44%; background: #ffe8c4;
+  color: #693315; font-size: 2.5cqw; font-weight: bold; text-shadow: none; border-radius: 1em;
 }
+#dialog .shrine-options button { padding: 0; border: none; background: none; color: inherit; font: inherit; cursor: pointer; }
+#dialog .shrine-options button:focus-visible { outline: 2px solid #ffdb6e; }
+#dialog .shrine-options button:disabled { cursor: default; filter: grayscale(1); opacity: .65; }
+#dialog .shrine-wheel { position: absolute; inset: 42% 38% 15% 17%; border-radius: 50%; }
+#dialog .shrine-wheel:hover { box-shadow: inset 0 0 14px #ffcf56; }
+.shrine-tabs { position: absolute; display: flex; inset: 84% 25% 6% 27%; }
+#dialog .shrine-tabs button { width: 50%; position: relative; border-radius: 1em; }
+.shrine-tabs button[aria-pressed=true]::after {
+  content: ''; position: absolute; inset: 18% 2% 10%; border-radius: 1em;
+  box-shadow: 0 0 7px #ffb600, inset 0 0 4px 2px #ffe475;
+}
+.using-card .shrine-tabs button:first-child::before {
+  content: ''; position: absolute; inset: 18% 2% 10%; border-radius: 1em;
+  backdrop-filter: saturate(.35) brightness(.92);
+}
+.using-card .shrine-tabs button:last-child::after {
+  background: #ffbd0033; box-shadow: 0 0 8px #ffb600, inset 0 0 5px 2px #fff085;
+}
+/* 沿用海报的木牌、叶结和余额槽，只在原字的范围内换字。 */
+.using-card .shrine-poster::before {
+  content: '来吉卡'; position: absolute; left: 44.6%; top: 31.3%; width: 9.2%; height: 2.9%;
+  display: grid; place-items: center; background: linear-gradient(#ffe1b4,#ffe3b8,#ffdfaf); box-shadow: 0 0 .38cqw .16cqw #ffe0b1;
+  color: #55260d; text-shadow: none; font: 900 2cqw/1 sans-serif;
+}
+.using-card .shrine-poster strong::before,
+.using-card .shrine-poster strong::after {
+  content: ''; position: absolute; top: 50%; left: 50%; box-sizing: border-box;
+  width: 3.65cqw; height: 4.8cqw; border: .14cqw solid #844018; border-radius: .55cqw;
+  box-shadow: inset 0 0 0 .19cqw #ffdc79, 0 .15cqw .2cqw #54230491;
+  background: linear-gradient(135deg,#ff9460,#bb2531);
+  transform: translate(-20.25cqw,-53%) rotate(-12deg);
+}
+.using-card .shrine-poster strong::after {
+  content: '◆'; display: grid; place-items: center; color: #b55519; font-size: 2.5cqw;
+  text-shadow: 0 .12cqw #ffefad; background: linear-gradient(135deg,#fff0a2,#efa03b);
+  transform: translate(-18.78cqw,-48%) rotate(12deg);
+}
+.shrine-info { position: relative; display: grid; justify-items: center; align-items: center; }
+.shrine-status { display: flex; justify-content: center; gap: 1em; margin: .55em 0; }
+.shrine-status b { display: flex; align-items: center; gap: .25em; font-size: 1.18em; }
+.shrine-status img { width: 1.36em; }
+.shrine-status:empty { display: none; }
+.shrine-footer { grid-area: 3 / 1; display: flex; flex-wrap: wrap; justify-content: center; }
+#dialog .shrine-footer button { min-height: 2em; color: #ffe6ba; padding: 0 .6em; }
+#dialog .shrine-footer .shrine-details { border: 1px solid #deb679; border-radius: 50%; font-weight: bold; width: 2em; padding: 0; }
+/* 覆盖全局 [hidden] 的 display:none，展开前后保留相同的按钮行高度。 */
 #dialog .shrine-actions[hidden] { display: flex !important; visibility: hidden; }
-#dialog .shrine-info:has(.shrine-actions[hidden])::before {
-  content: '点击转盘选择抽数'; grid-area: 2 / 1; align-self: center;
+.shrine-info:has(.shrine-actions[hidden])::before {
+  content: '点击转盘选择抽数'; grid-area: 2 / 1; color: #ffe6ba;
 }
-#dialog .shrine-actions { grid-area: 2 / 1; }
+#dialog .shrine-actions { grid-area: 2 / 1; display: flex; width: 100%; justify-content: center; gap: 5%; margin: .35em 0; }
+#dialog .shrine-actions button { width: min(36%,148px); position: relative; container-type: inline-size; }
+.shrine-actions button:enabled:hover { filter: brightness(1.14); }
+.shrine-actions img { display: block; width: 100%; aspect-ratio: 350/154; }
+.shrine-actions span {
+  position: absolute; inset: 57% 26% 16%; display: flex; align-items: center; justify-content: center;
+  gap: 3cqw; background: #ffda96; color: #502000; border-radius: 8cqw; text-shadow: none; font: 900 10cqw/1 sans-serif;
+}
+.shrine-actions span::before { content: ''; width: 10cqw; height: 11cqw; }
+.shrine-actions span::before {
+  background: url(/shrine/card.png) 71.5% 77% / 965% auto no-repeat;
+  clip-path: polygon(5% 0, 68% 0, 68% 12%, 100% 23%, 76% 100%, 5% 79%);
+}
+.shrine-rewards:not([hidden]) {
+  position: absolute; bottom: 2em; left: 0; right: 0; padding: .6em;
+  background: #321f10fa; border: 1px solid #e6b463; white-space: pre-line; text-wrap: balance; line-height: 1.65;
+}
+@media (max-height: 620px) and (min-aspect-ratio: 6/5) {
+  .shrine-options { --side: min(96vw,155vh,860px); font-size: clamp(12px,3.5vh,17px); }
+  .shrine-panel { display: grid; grid-template-columns: 58% 42%; align-items: center; }
+  .shrine-status { flex-direction: column; gap: .35em; }
+  #dialog .shrine-actions { margin: .8em 0; }
+  #dialog .shrine-actions button { width: 46%; }
+}

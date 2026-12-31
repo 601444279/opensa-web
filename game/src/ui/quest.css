@@ -317,11 +317,11 @@ html.skin #quests .qexplore :is(.qservices, .qrecipes) button.noskin {
 #quests :is(.qtools,.qfilters,.qprogress,.qactions,.qfooter) { display:none; }
 html.skin body #quests.journal:not([hidden]) {
   --ink:#4b2917; --rule:1px solid #caa67b; --sheet:min(97vw,149vh,1550px);
-  --ivory:linear-gradient(#f9e1ab,#dbaf72); --dark:linear-gradient(#85502c,#52280f);
+  --ivory:url(./quest-art/ivory.png); --dark:url(./quest-art/dark.png);
   display:grid; grid-template-columns:31% 1fr 14%; grid-template-rows:5.3em auto 1fr auto 2.25em;
   column-gap:1%; padding:3.7vmin 5.2vmin 2.85vmin; box-sizing:border-box;
   height: min(94dvh,1040px); width:var(--sheet); font-size:clamp(13px,min(1.25vw,1.88vh),20px);
-  color:var(--ink); background:none; border-image:url(/api/ui/game/frame_stone.png) var(--stone-cut,48) fill / 3.5vmin stretch;
+  color:var(--ink); background:none; border-image:url(./quest-art/frame.png) 165 165 fill / 12vmin stretch;
 }
 #quests.journal::before { display:none; }
 @media(min-width:900px) {
@@ -335,8 +335,8 @@ html.skin body #quests.journal:not([hidden]) {
 }
 #quests.journal .qheader { display:contents; }
 #quests.journal .qhead {
-  grid-area:1/1; background:none;
-  padding-left:.3em; margin-left:.5em; justify-content:center; align-items:start; flex-direction:column;
+  grid-area:1/1; background:url(./quest-art/hero.png) left center/2.4em no-repeat;
+  padding-left:2.6em; margin-left:.5em; justify-content:center; align-items:start; flex-direction:column;
   font:900 min(1.76em,3.45cqw)/1.1 var(--plate-font); -webkit-text-stroke:0;
 }
 #quests.journal .qhead::after { content:'尼斯大陆 · 冒险记录';font:600 .48em/1.5 system-ui; margin-top:.45em; }
@@ -355,47 +355,47 @@ html.skin #quests.journal.reading button.qmanual,html.skin #quests.journal butto
 #quests .qprogress progress { width:92%; height:.65em; accent-color:#af5029; }
 #quests.journal .qtools, #quests.journal .qlist, #quests.journal .qdetail, #quests.journal .qactions {
   position:static; min-height:0; min-width:0; border:1px solid #885b34; border-radius:.6em;
-  padding:.75em; background:#f5e1b9; scrollbar-color:#ad8253 transparent;
+  padding:.75em; background:#fff1cfaf; scrollbar-color:#ad8253 transparent;
 }
 #quests.journal .qtools { display:grid; grid-area:2/1; grid-template-columns:1fr 1fr; gap:.35em; border-bottom:0; border-radius:.6em .6em 0 0; padding-bottom:.25em; }
 #quests.journal .qsearch {
   grid-column:1/-1; width:100%; min-width:0; box-sizing:border-box; height:2.55em; font:inherit;
-  padding:0 .6em 0 2.5em; color:var(--ink); background:#fff2d4 radial-gradient(circle,#aa7536 29%,transparent 33%) .55em center/1.5em no-repeat;
+  padding:0 .6em 0 2.5em; color:var(--ink); background:#fff2d4 url(./quest-art/search.png) .55em center/1.5em no-repeat;
   border:1px solid #a98056; border-radius:.45em;
 }
 html.skin #quests.journal button.qmanual { grid-area:auto; }
 #quests.journal :is(.qmanual,.qfollow)::before, #quests .prize .qgoods-label::before {
-  content:'';display:inline-block;width:1.6em;height:1.6em;vertical-align:middle;margin-right:.2em;background:radial-gradient(circle,#758c47 29%,transparent 33%) center/contain no-repeat;
+  content:'';display:inline-block;width:1.6em;height:1.6em;vertical-align:middle;margin-right:.2em;background:url(./quest-art/map.png) center/contain no-repeat;
 }
-#quests.journal .qfollow::before {background-image:radial-gradient(circle,#98422b 29%,transparent 33%)}
-#quests .prize .qgoods-label::before {background-image:radial-gradient(circle,#dcab35 29%,transparent 33%)}
+#quests.journal .qfollow::before {background-image:url(./quest-art/flag.png)}
+#quests .prize .qgoods-label::before {background-image:url(./quest-art/star.png)}
 html.skin #quests.journal button:is(.qmode,.qfold,.qlocate,.qclose) {
   background:none; border-image:none; font:bold .95em/1.4 system-ui; color:#87411d; width:auto; height:auto; text-shadow:none; text-align:right;
 }
 html.skin #quests.journal button.qmode {text-align:left;color:var(--ink)}
-#quests.journal .qlist {grid-area:3/1/5; border-top:0; border-radius:0 0 .6em .6em; padding-top:.2em; background:#f5e1b9}
-#quests.journal .qdetail {grid-area:2/2/4/4; padding:1em 1.5em; border-bottom:0; border-radius:.6em .6em 0 0; background:#fff0d4}
+#quests.journal .qlist {grid-area:3/1/5; border-top:0; border-radius:0 0 .6em .6em; padding-top:.2em; background:#ffebc18c}
+#quests.journal .qdetail {grid-area:2/2/4/4; padding:1em 1.5em; border-bottom:0; border-radius:.6em .6em 0 0; background:#fff4dcce}
 #quests.journal .qactions {grid-area:4/2/5/4;display:block; border-top:1px dashed #b08655; border-radius:0 0 .6em .6em; background:#fae8c7; padding:.38em .85em}
 #quests.journal .qactions:empty {display:none}
 #quests.journal:has(.qactions:empty) .qdetail {grid-row-end:5; border-bottom:1px solid #885b34; border-radius:.6em}
 #quests.journal .qactions .qact {justify-content:end; margin:0; flex-wrap:wrap}
 html.skin #quests.journal .qactions button.noskin {min-width:23%;padding:0 1em;font-size:1.12em}
 #quests.journal .qfooter {display:block;grid-area:5/1/6/3;align-self:center; font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9em}
-html.skin #quests.journal button.qclose {grid-area:5/3; justify-self:center; font-size:0; width:7rem; background:none}
+html.skin #quests.journal button.qclose {grid-area:5/3; justify-self:center; font-size:0; width:7rem; background:url(./quest-art/close.png) 25% center/1.25rem no-repeat}
 #quests.journal .qclose::after {content:'关闭';font:bold .95rem system-ui;padding-right:1rem}
 #quests.journal summary {display:flex;align-items:center;cursor:pointer;gap:.35em;min-height:2.55em;padding-inline:.55em;font-weight:bold}
 #quests.journal summary::-webkit-details-marker {display:none}
 #quests.journal summary::after {content:'▶';font-size:.7em}
 #quests.journal details[open]>summary::after {content:'▼'}
 #quests.journal .qisland>summary {margin:.28em 0; background:var(--dark) center/100% 100% no-repeat;color:#fff0cb}
-#quests.journal .qisland[open]>summary {background-image:linear-gradient(#bc6b37,#843b1c)}
-#quests.journal .qisland>summary::before,#quests.journal .qvillage>summary::before {content:'';width:1.7em;height:1.7em;flex:none;background:var(--place,radial-gradient(circle,#965d30 29%,transparent 33%)) center/contain no-repeat}
-#quests .qisland[data-place="萨伊那斯"] {--place:radial-gradient(circle,#965d30 29%,transparent 33%)}
-#quests .qisland[data-place="加鲁卡"] {--place:radial-gradient(circle,#568445 29%,transparent 33%)}
-#quests .qisland[data-place="吉鲁岛"] {--place:radial-gradient(circle,#965d30 29%,transparent 33%)}
-#quests .qisland[data-place="月宫"] {--place:radial-gradient(circle,#798bba 29%,transparent 33%)}
-#quests .qvillage {--place:radial-gradient(circle,#c38039 29%,transparent 33%);margin-left:.4em}
-#quests .qvillage[data-place="野外"] {--place:radial-gradient(circle,#408994 29%,transparent 33%)}
+#quests.journal .qisland[open]>summary {background-image:url(./quest-art/clay.png)}
+#quests.journal .qisland>summary::before,#quests.journal .qvillage>summary::before {content:'';width:1.7em;height:1.7em;flex:none;background:var(--place,url(./quest-art/world.png)) center/contain no-repeat}
+#quests .qisland[data-place="萨伊那斯"] {--place:url(./quest-art/plain.png)}
+#quests .qisland[data-place="加鲁卡"] {--place:url(./quest-art/forest.png)}
+#quests .qisland[data-place="吉鲁岛"] {--place:url(./quest-art/plateau.png)}
+#quests .qisland[data-place="月宫"] {--place:url(./quest-art/moon.png)}
+#quests .qvillage {--place:url(./quest-art/village.png);margin-left:.4em}
+#quests .qvillage[data-place="野外"] {--place:url(./quest-art/island.png)}
 #quests.journal .qvillage>summary {color:#763915; border-bottom:1px solid #be8b464a}
 #quests.journal .qcount {color:inherit;white-space:nowrap}
 #quests.journal .qentry {font-size:1em;min-height:2.35em;padding:.36em .5em;border:0;color:#53321b}
@@ -411,8 +411,8 @@ html.skin #quests.journal button.qclose {grid-area:5/3; justify-self:center; fon
 #quests.journal .qtrail {justify-content:space-between;margin-bottom:.55em;font-size:.94em}
 #quests.journal .qcaption {
   box-sizing:border-box; display:flex; flex-direction:column;justify-content:end; align-items:start;
-  padding: .55em .72em; border-radius:.22em; min-height:3.6em; width:100%;
-  background:repeating-linear-gradient(3deg,#48200630 0 2px,transparent 2px 7px),linear-gradient(110deg,#492208,#985425 75%,#603015);
+  padding: .55em 41% .62em .72em; border-radius:.22em; aspect-ratio:3.1; width:100%;
+  background:#361604 url(./quest-art/book.png) center/100% auto no-repeat;
   font:900 1.95em/1.2 var(--plate-font); color:#fff1d4; text-shadow:0 2px #321603;
 }
 #quests .qcaption small {font:bold .49em/1.6 system-ui; background:#f4c37a;color:#542a11;text-shadow:none;padding:0 .58em;border-radius:.24em;margin-bottom:.55em}
@@ -530,10 +530,3 @@ html.skin #quests.journal .qdetail button.qroute:hover {background:#edcd91}
   #quests.journal .qdetail::-webkit-scrollbar-thumb {background:#ab7745}
   #quests.journal .qdetail .qmeta {padding:.35em 0}
 }
-
-html.skin #quests.journal :is(.qhead,.qfooter,.qprogress,button.qclose) {color:#ffedbc;text-shadow:0 1px 2px #251000}
-#quests.journal .qclose::after {content:'× 关闭'}
-#quests.journal .qhead::after {color:#e8c993}
-#quests.journal .qcaption {aspect-ratio:auto;padding-right:.7em}
-#quests.journal .qfollow::before {content:'⚑';background:none}
-#quests.journal .qmanual::before {content:'◆';background:none}
