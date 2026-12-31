@@ -13,8 +13,8 @@ export function teamInventory(items: (Item | null)[]): Inventory {
 
 // 只记录该步骤实际查询过且队里持有的道具。数量条件与单件条件分开，同名不同说明的道具保留各份。
 const limits: Record<string, number> = {
-  '仪的玉': 15, '不可思议的贝壳': 2, '良质的木材': 5, '逃走呼拔拔的骨': 3, '魔界之门的碎片': 15,
-  '暴龙的牙': 3, '人龙的肉': 3, '协议书': 3, '超特级矿石': 5, '骨头': 4, '精灵印': 13, '醒龙奥义的片段': 5, '海贼王之钥': 2,
+  '萨姆吉尔的勾玉': 5, '仪的玉': 15, '不可思议的贝壳': 2, '良质的木材': 14, '逃走呼拔拔的骨': 3, '魔界之门的碎片': 15,
+  '暴龙的牙': 3, '人龙的肉': 3, '协议书': 3, '超特级矿石': 5, '骨头': 4, '精灵印': 13, '醒龙奥义的片段': 5,
 };
 export function observeItems<T extends Inventory>(c: T, run: (view: T) => void) {
   const need: Needs = new Map();
@@ -22,7 +22,7 @@ export function observeItems<T extends Inventory>(c: T, run: (view: T) => void) 
   run({ ...c,
     has(name: string) { const yes = c.has(name); if (yes) add(name, 1); return yes; },
     count(name: string) { const n = c.count(name); add(name, Math.min(n, limits[name] ?? n)); return n; },
-    memo(name: string) { const memos = c.memo(name); add(name, memos.length); return memos; },
+    memo(name: string) { const memos = c.memo(name); add(name, Math.min(memos.length, limits[name] ?? memos.length)); return memos; },
   });
   return need;
 }

@@ -63,7 +63,7 @@ export const ADDRESS_MAX = 80;
 /** 战斗结算（原版 netproc.cpp lssproto_RS_recv）：pet 为 -2 是人物自己，0~4 是宠物格 */
 export interface BattleResult { gains: { pet: number; levelUp: boolean; exp: number }[]; items: string[] }
 
-export type Circuit = { rebirth?: number; seen: number; pity: number; points: number; village: number; cardState?: number; daily?: number; gear?: number; circuitGear?: number; guildGear?: number; angel?: number[]; dexAwards?: number; dexSeen?: number[] };
+export type Circuit = { tamLimit?: number; pirate?: number; rebirth?: number; seen: number; pity: number; points: number; village: number; cardState?: number; explore?: number[]; hunt?: number[]; daily?: number; gear?: number; circuitGear?: number; guildGear?: number; angel?: number[]; dexAwards?: number; dexSeen?: number[] };
 
 export interface SessionEvents {
   onLearningPoints?: (gain: number) => void;
@@ -81,6 +81,7 @@ export interface SessionEvents {
   onRemove?: (ids: string[]) => void;         // 对象离开视野
   onWindow?: (w: ServerWindow) => void;       // 服务端弹窗
   /** 精灵召唤发起结果（补丁 0115 回的 "@AG ok 名字" / "@AG no 原因"） */
+  onMaley?: (values: number[]) => void;
   onMarket?: (text: string) => void;
   onDexFailure?: (reason: string) => void;
   onAngelReply?: (text: string) => void;
@@ -373,14 +374,24 @@ export class Session {
       const word = (k: string) => (unescapeStr(text).match(new RegExp(` ${k}=([0-9a-f,]+)`))?.[1] ?? '').split(',').map((h) => parseInt(h, 16) >>> 0);
       const habitats = unescapeStr(text).match(/ h=([0-9a-f]+)/)?.[1];
       if (unescapeStr(text).includes(' z=')) this.events.onShrine?.(word('z'));
+      const side = word('side');
+      if (side.length >= 2) {
+        this.status.scout = !!side[0];
+        this.status.guildMade = !!side[2];
+        this.status.gearLookup = !!side[3];
+        this.status.waterFill = side[1];
+      }
+      this.status.tamLimit = side[4] || undefined;
+      this.status.angelHero = side.length > 5 ? !!side[5] : undefined;
       const c = word('c');
-      const circuit = c.length === 4 ? { rebirth: unescapeStr(text).includes(' b=') ? word('b')[0] : undefined, seen: c[0], pity: c[1], points: c[2], village: c[3], cardState: word('a')[0], dexAwards: word('d')[0] & 0xffff, dexSeen: this.dexSeen, daily: word('r')[0], gear: word('u')[0], circuitGear: word('j')[0], guildGear: word('k')[0], angel: word('m') } : undefined;
+      const circuit = c.length === 4 ? { tamLimit: this.status.tamLimit, rebirth: unescapeStr(text).includes(' b=') ? word('b')[0] : undefined, seen: c[0], pity: c[1], points: c[2], village: c[3], pirate: word('pir')[0], explore: word('ex'), hunt: word('hunt'), cardState: word('a')[0], dexAwards: word('d')[0] & 0xffff, dexSeen: this.dexSeen, daily: word('r')[0], gear: word('u')[0], circuitGear: word('j')[0], guildGear: word('k')[0], angel: word('m') } : undefined;
       this.dexSeen = undefined;
       this.events.onQuestFlags?.(word('e'), word('n'), habitats == null ? undefined : parseInt(habitats, 16), circuit);
       return;
     }
     // 补丁 0087 的回复：队友间直接挪道具的结果，不进聊天框
     // 补丁 0115 的回复：精灵召唤发起结果（ok 使者名字 / no 原因），不进聊天框
+    if (index < 0 && text.startsWith('@ML ')) { this.events.onMaley?.(readable(text).slice(4).split(',').map(Number)); return; }
     if (index < 0 && text.startsWith('@MK ')) { this.events.onMarket?.(readable(text).slice(4)); return; }
     if (index < 0 && text.startsWith('@DX ')) { this.events.onDexFailure?.(unescapeStr(text).slice(4).trim()); return; }
     if (index < 0 && text.startsWith('@AG ')) { this.events.onAngelReply?.(unescapeStr(text).slice(4).trim()); return; }

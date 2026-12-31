@@ -130,6 +130,65 @@ python3 "$ROOT/tools/server_build/remove_private.py" "$R/gmsv/data" || exit 1
 # 要排在 remove_private.py 后面：它每次启动先把原件放回、再从原件重写道具表，排在前面补的字会被盖掉
 python3 "$ROOT/tools/server_build/fix_data_text.py" "$R/gmsv/data" || exit 1
 python3 "$ROOT/tools/server_build/piggod.py" "$R/gmsv/data" || exit 1
+python3 - "$R/gmsv/data" "$ROOT/tools/server_build/quest_updates.json" <<'PYQUEST' || exit 1
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1]).resolve()
+npc = root / 'npc'
+for key, text in json.loads(Path(sys.argv[2]).read_text(encoding='utf8')).items():
+    target = npc / key
+    if not target.resolve().is_relative_to(npc):
+        raise ValueError(key)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(text.encode('gb18030'))
+table = root / 'encount.txt'
+raw = table.read_bytes()
+before = b'1041,8253,1,1,60,60,1,3,5,10,1290,'
+after = b'1041,8253,1,1,60,60,0,0,5,10,1290,'
+if raw.count(before) + raw.count(after) != 1:
+    raise ValueError('七逃狼出没区域配置变化')
+table.write_bytes(raw.replace(before, after))
+import base64
+sys.path.insert(0,str(Path(sys.argv[2]).parent))
+from map_fix import parse, build
+routes = json.loads(Path(sys.argv[2]).with_name('quest_routes.json').read_text(encoding='utf8'))
+def append_rows(path, rows):
+    raw = path.read_bytes()
+    seen = set(raw.splitlines())
+    missing = [line for line in rows if line not in seen]
+    if missing:
+        path.write_bytes(raw.rstrip(b'\r\n') + b'\n' + b'\n'.join(missing) + b'\n')
+for name, column in [('itemset6.txt',16), ('enemybase1.txt',6), ('enemy1.txt',3)]:
+    path = root / name
+    records = routes['tables'][name]
+    for line in path.read_bytes().splitlines():
+        fields = line.split(b',')
+        if len(fields) <= column or line.startswith(b'#'):
+            continue
+        key = fields[column].decode('ascii','ignore')
+        if key in records and records[key].encode('gb18030') != line:
+            raise ValueError('重复编号 ' + name + ' ' + key)
+    append_rows(path, [line.encode('gb18030') for line in records.values()])
+maps = root / 'map'
+folder = maps / 'quests'
+folder.mkdir(exist_ok=True)
+for key, encoded in routes['maps'].items():
+    raw = base64.b64decode(encoded)
+    if parse(raw)[0] != int(key):
+        raise ValueError('任务地图编号不符 ' + key)
+    (folder / str(int(key))).write_bytes(raw)
+append_rows(maps/'mapwarp.txt', [s.encode('gb18030') for s in routes['roads']])
+for key, points in routes['ice'].items():
+    path = maps / 'longzoro/ruieryashi' / str(int(key))
+    raw = path.read_bytes()
+    floor, width, height, tiles, objects = parse(raw)
+    for x, y in points:
+        index = y * width + x
+        if floor != int(key) or objects[index] or tiles[index] not in (61,9652):
+            raise ValueError('流冰回廊地图变化 ' + key)
+        tiles[index] = 9652
+    path.write_bytes(build(raw,tiles,objects))
+PYQUEST
 # 12-17 老板：加美航空点一下就全队传送（补丁 0099），飞机也不再起飞（补丁 0100）。原版奇努伊没有常驻的飞机，
 #  都是从四个村子飞过来的，飞机不飞了奇努伊就没飞机可点，这里补一架常驻（停在落点 42,84 旁边）。只加一次
 AIRF="$R/gmsv/data/npc/chatroom/airplane.create"

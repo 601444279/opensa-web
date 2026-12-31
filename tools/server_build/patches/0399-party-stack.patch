@@ -1,0 +1,96 @@
+--- a/server/gmsv/char/char_item.c
++++ b/server/gmsv/char/char_item.c
+@@ -635,12 +635,11 @@
+          !strcmp(ITEM_getChar(a, ITEM_ARGUMENT), ITEM_getChar(b, ITEM_ARGUMENT));
+ }
+ 
+-BOOL CHAR_PileItemFromItemBoxToItemBox(int char_index, int fromindex,
+-                                       int toindex) {
++static BOOL pileInto(int source, int fromindex, int char_index, int toindex) {
+   int maxpile, fromid, toid;
+   if (!CHAR_CHECKINDEX(char_index))
+     return FALSE;
+-  fromid = CHAR_getItemIndex(char_index, fromindex);
++  fromid = CHAR_getItemIndex(source, fromindex);
+   toid = CHAR_getItemIndex(char_index, toindex);
+ 
+   maxpile = ITEM_CHECKINDEX(toid) && ITEM_isBagMaterial(ITEM_getInt(toid, ITEM_ID))
+@@ -652,7 +651,7 @@
+       (!ITEM_isBagMaterial(ITEM_getInt(toid, ITEM_ID)) || sameMaterialQuality(toid, fromid)) &&
+       (ITEM_getInt(toid, ITEM_CANBEPILE) == 1) &&
+       (ITEM_getInt(toid, ITEM_USEPILENUMS) < maxpile) &&
+-      (ITEM_getInt(fromid, ITEM_USEPILENUMS) < maxpile)) {
++      (ITEM_getInt(fromid, ITEM_USEPILENUMS) < maxpile || source != char_index)) {
+     int formpilenum, pilenum, defpilenum;
+ 
+     pilenum = ITEM_getInt(toid, ITEM_USEPILENUMS);
+@@ -665,12 +664,15 @@
+     ITEM_setInt(fromid, ITEM_USEPILENUMS, formpilenum);
+ 
+     if (formpilenum <= 0) {
+-      CHAR_setItemIndex(char_index, fromindex, -1);
++      CHAR_setItemIndex(source, fromindex, -1);
+       ITEM_endExistItemsOne(fromid);
+     }
+     return TRUE;
+   }
+   return FALSE;
++}
++BOOL CHAR_PileItemFromItemBoxToItemBox(int ch, int from, int to) {
++  return pileInto(ch, from, ch, to);
+ }
+ #endif
+ 
+@@ -705,7 +707,7 @@
+   return slot;
+ }
+ 
+-void CHAR_mergeBagMaterials(int ch) {
++static void mergeOwnBag(int ch) {
+   int i, j;
+   if (CHAR_getWorkInt(ch, CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_NONE ||
+       CHAR_getWorkInt(ch, CHAR_WORKTRADEMODE) != CHAR_TRADE_FREE) return;
+@@ -719,6 +721,43 @@
+         CHAR_sendItemDataOne(ch, j);
+       }
+     }
++  }
++}
++
++#include "quest_pet.h"
++
++void CHAR_mergeBagMaterials(int ch) {
++  if (CHAR_getWorkInt(ch, CHAR_WORKBATTLEMODE) != BATTLE_CHARMODE_NONE ||
++      CHAR_getWorkInt(ch, CHAR_WORKTRADEMODE) != CHAR_TRADE_FREE) return;
++  int party[CHAR_PARTYMAX] = {ch}, count = 1;
++  mergeOwnBag(ch);
++  for (int pos = CHAR_MAXPETHAVE; pos < QUEST_SLOTS; pos += CHAR_MAXPETHAVE) {
++    int src = questOwner(ch, pos);
++    if (src < 0) continue;
++    for (int j = CHAR_STARTITEMARRAY; j < CheckCharMaxItem(src); ++j) {
++      int it = CHAR_getItemIndex(src, j);
++      if (!ITEM_CHECKINDEX(it) || ITEM_getChar(it, ITEM_FORUSERCDKEY)[0]) continue;
++      int id = ITEM_getInt(it, ITEM_ID);
++      if (!ITEM_isBagMaterial(id) || ITEM_getInt(it, ITEM_USEPILENUMS) <= 0) continue;
++      for (int k = 0; k < count && CHAR_getItemIndex(src, j) == it; ++k) {
++        int dst = party[k];
++        for (int i = CHAR_STARTITEMARRAY; i < CheckCharMaxItem(dst); ++i) {
++          if (!pileInto(src, j, dst, i)) continue;
++          CHAR_sendItemDataOne(dst, i);
++          CHAR_sendItemDataOne(src, j);
++          if (CHAR_getItemIndex(src, j) != it) break;
++        }
++        // Even without an existing stack, keep shrine cards with the leader.
++        if (dst == ch && id >= 29100 && id <= 29103 &&
++            CHAR_getItemIndex(src, j) == it && CHAR_findEmptyItemBox(ch) >= 0) {
++          CHAR_setItemIndex(src, j, -1);
++          CHAR_addItemSpecificItemIndex(ch, it);
++          CHAR_sendItemDataOne(src, j);
++        }
++      }
++    }
++    mergeOwnBag(src);
++    party[count++] = src;
+   }
+ }
+ 

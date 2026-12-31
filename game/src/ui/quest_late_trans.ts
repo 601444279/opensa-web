@@ -1,23 +1,30 @@
+import { maleyProgress } from './maley.ts';
+import { starterTurns } from './rebirth_route.ts';
 import { phoenixSpots } from '../world/phoenix.ts';
-import { potHint, itemNeed } from './quest_item_need.ts';
+import { itemNeed, unequipForDelivery } from './quest_item_need.ts';
 // 任务面板（按 Q）后期部分：就职、人物转生 1~5 转及它的前置事件（四大精灵）、宠物转生，以及 50~140 级去哪练。
 // 内容照仓库根目录 后期事件攻略-就职转生练级.md 整理，那份文档写了每条数据的出处，这里只在关键处注明。
 // 数据全部来自服务端运行数据（upstream/_run/gmsv/data，GBK）和编出来的服务端源码（upstream/_build_mac_0102/work/server/gmsv）：
 //   - 事件条件、给收道具、事件旗标：data/npc/** 的事件文件（EventNo / EVENT / EndSetFlg、NEWWARPMAN 的 FREE / Event_Now / Event_End）
 //   - NPC 站的格子：data/npc/** 的 .create（floorid + borncorner / borncenter）
 //   - 转生条件：npc/npc_transmigration.c 的 NPC_TransmigrationCheck（80 级、旗标 39/40/42/46、守护兽 693~696）、
-//     精灵王按领取记录 70、180 永久解锁宠物一转、二转。
+//     每转分别检查领取记录和本转喂养进度。
 //   - 练级点的怪等级：data/encount.txt → group1.txt → enemy1.txt（要带道具才出的组不算、1 级“宝宝”不算），同 tools/quest_levels.mjs 的算法
 // 接线（quest.ts 里把 LATE_TRANS_QUESTS 并进 QUESTS、guides() 50 级起改用 lateGuides）由主会话做。
 // Ctx 比 quest.ts 多三个可选字段：trans（人物转数，status.player.transmigration）、prof（职业 1 白狼勇士 2 暗灵法师 3 追猎者，status.prof.cls）、
 // pets[].trans（宠物转数，status.pets[].transmigration）。没接上时按 0 算，不会报错。
 
 interface Where { floor: number; x: number; y: number; who: string }
-interface Step { alternate?:Where; text: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
+interface Step { requires?: string; useFeather?:boolean; alternate?: Where; text: string; where?: Where; tip?: string; /** 练级点的短名（“先在村外练到 10 级”） */ place?: string }
 type Kind = 'doing' | 'todo' | 'done' | 'locked';
 interface QState { kind: Kind; step?: Step; reward?: string }
-interface Ctx { equipped?:(name:string)=>boolean; movingSpot?:(name:string)=>Where; sideSpots?:number[]; palaceCount?:(id:number)=>number; pure80?:boolean; inParty?: boolean;
+interface Ctx { movingSpot?: (name:string) => Where; pure80?: boolean; scout?:boolean; gfx?:number; sideSpots?: number[]; palace?: number; palaceCount?: (id: number) => number; maley?: number[]; inParty?: boolean;
+  bagFree?: number;
+  partyLeader?: string;
+  equipped?: (name:string) => boolean;
+  angelDone?: boolean;
   phoenixIndex?: number;
+  birdPaid?: boolean;
   end: (n: number) => boolean; now: (n: number) => boolean; has: (name: string) => boolean; count: (name: string) => number;
   carriedPets?: Ctx['pets']; ownPets?: Ctx['pets']; pets: { holder?: string; petId?: number; name: string; shown: string; level: number; trans?: number }[]; memo: (name: string) => string[];
   level: number; floor: number; x: number; y: number; hp: number; maxHp: number; learnride: number; gold: number; name: string;
@@ -31,6 +38,26 @@ interface Ctx { equipped?:(name:string)=>boolean; movingSpot?:(name:string)=>Whe
 interface QuestDef { id: string; title: string; level: number; state: (c: Ctx) => QState }
 
 const at = (floor: number, x: number, y: number, who: string): Where => ({ floor, x, y, who });
+function cultivate(c: Ctx, gen: number): QState {
+  const { collected, ready, fed } = maleyProgress(c.maley, gen);
+  const grandma = at(2000,49,47,'愿藏的祖母');
+  const second = gen === 2;
+  const i = collected.findIndex(n => n < 20);
+  const tip = '每场打赢目标必得一份，满20自动停刷。' + (second ? '红岩石可返回矿区，水晶直接喂。' : '项链放主角背包，灵石可一起交祖母镶嵌。');
+  if (!second && ready + fed < 80 && !c.has('项链')) return { kind:'doing', step:{ text:'向祖母补领项链，放在主角背包', where:grandma } };
+  if (i >= 0) {
+    const color = '绿蓝红黄'[i];
+    const where = second
+      ? at(30022+i,[31,23,25,25][i],25,color+'水晶矿')
+      : at([21001,21201,30001,11201][i],[45,58,25,41][i],[36,58,25,46][i],['琉璃','碧青','深红','玄黄'][i]+'洞窟一楼');
+    return { kind:'doing', step:{ text:second ? '击败'+color+'水晶矿（'+collected[i]+'/20）' : '击败'+'地水火风'[i]+'灵兽收集'+'地水火风'[i]+'灵石（'+collected[i]+'/20）', where, tip } };
+  }
+  if (!second && ready+fed < 80) return { kind:'doing', step:{ text:'带项链找祖母批量镶嵌灵石', where:grandma } };
+  if (![...(c.carriedPets ?? []), ...c.pets].some(p => p.petId === (second ? 401 : 718)))
+    return { kind:'doing', step:{ text:'带上'+gen+'代玛蕾菲雅，遗失可补领', where:second?at(31201,41,6,'老学者'):grandma } };
+  return { kind:'doing', step:{ text:'打开任务面板，在对应任务中喂养'+gen+'代玛蕾菲雅（'+fed+'/80）', tip:'每份升一级，79级后最后两份补满灵力。' } };
+}
+
 export const JOB_GUILDS = [
   { name: '白狼勇士', event: 145, mentor: at(8216, 26, 26, '吉可因'), where: at(8216, 28, 23, '拉斐尔') },
   { name: '追猎者', event: 147, mentor: at(8217, 21, 18, '可叶'), where: at(8217, 17, 14, '奈尔秋') },
@@ -39,14 +66,17 @@ export const JOB_GUILDS = [
 const inF = (c: Ctx, lo: number, hi: number) => c.floor >= lo && c.floor <= hi;
 
 const T = '【转生】';
-const ADULT: QState = { kind: 'locked', step: { text: '先做完成人仪式（4 号）', tip: '人物转生后要重做成人仪式，宠物转生资格保留' } };
+const ADULT: QState = { kind: 'locked', step: { requires:'e4', text: '先做完成人仪式（4 号）', tip: '人物转生后要重做成人仪式，宠物转生资格保留' } };
 
 // ---- 漆黑的洞窟（giiru/event/sikkoku/sikkoku.create、300/sb_sikkoku.create）----
 // 入口吉鲁岛 300(108,225) 守门人２：FREE:LV>79&ENDEV=39&ENDEV=40&ENDEV=42&ENDEV=46（genout/wpm_300_108_225）
 // 地下 10 楼 漆黑的守护兽（110 级 + 4 只 100 级）打赢才到 11 楼；地下 20 楼 帖拉所伊朵（120 级 + 9 只 100~105 级）打赢才进精灵王那间 32021
 // 护士：地下 7 楼 (27,54)、地下 14 楼 (51,11)
 function toSpiritKing(c: Ctx, why: string): Step {
-  if (c.floor === 32021) return { text: `找精灵王${why}`, where: at(32021, 31, 28, '精灵王') };
+  if (c.floor === 32021) {
+    const prep = why === '转生' || why === '第六次转生' ? '全队下骑、卸装、分完点数，再' : '';
+    return { text: `${prep}找精灵王${why}`, where: at(32021, 31, 28, '精灵王') };
+  }
   if (inF(c, 32011, 32020)) return { text: `打赢帖拉所伊朵，再找精灵王${why}`, where: at(32020, 20, 9, '帖拉所伊朵（漆黑的洞窟地下 20 楼）'), tip: '硬仗：全队准备。120 级帖拉所伊朵带 9 只 100~105 级的怪，打赢直接送进精灵王那间。地下 14 楼 (51,11) 有护士' };
   return { text: `下漆黑的洞窟，打到地下 20 楼找精灵王${why}`, where: at(32010, 54, 30, '漆黑的守护兽（漆黑的洞窟地下 10 楼）'), tip: '硬仗：地下 10/20 楼是 5/10 只守卫，整段。入口吉鲁岛 (108,225) 守门人：80 级、大地/火/风/水四个精灵任务都做完才放行。地下 10 楼要打赢 110 级漆黑的守护兽才能往下，地下 7 楼 (27,54) 有护士' };
 }
@@ -56,9 +86,16 @@ function toSpiritKing(c: Ctx, why: string): Step {
 // 加加：多鲁宝→奇娜→乌力斯坦→洛卡伦恩→帖拉所伊朵；卡鲁它那：奇娜→乌力斯坦→洛卡伦恩→多鲁宝→帖拉所伊朵。Ctx 里没有出生村，面板只写统称
 /** 每一转要交的守护兽（npc_transmigration.c petid[] = 693 大地、694 水、695 火、696 风；第 5 转四只都要） */
 const GUARD = ['大地守护兽', '水的守护兽', '火的守护兽', '风的守护兽'];
+// 漆黑入口会逐项检查本转的四精灵事件，宠物转生和人物六转也走这扇门。
+export function darkGate(c: Ctx): Step | undefined {
+  if (inF(c,32001,32021)) return;
+  const missing = ([[39,'大地','tearth'],[40,'火','tfire'],[42,'风','twind'],[46,'水','twater']] as const).filter(([n]) => !c.end(n));
+  if (missing.length) return { text:'还差' + missing.map(([,name]) => name).join('、') + '的精灵任务',
+    requires:missing[0][2], tip:'漆黑洞窟入口要本转已完成大地、火、风、水四个精灵任务。' };
+}
 
-function canBless(c: Ctx, turns: number) {
-  return [...(c.carriedPets ?? []), ...c.pets].some(p => p.level >= 80 && (p.trans ?? 0) === turns &&
+function canBless(c: Ctx, turns: number, minLevel = 80) {
+  return [...(c.carriedPets ?? []), ...c.pets].some(p => p.level >= minLevel && (p.trans ?? 0) === turns &&
     p.petId !== 718 && p.petId !== 401 && p.name !== '玛蕾菲雅');
 }
 
@@ -79,6 +116,8 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
         const where = f === 200 ? at(f,x,y,'伊布') : c.movingSpot?.('伊布') ?? at(200,158,1005,'伊布');
         return { kind:'doing', step:{ text:'找伊布拿雅哈奴的日记', where, tip:'伊布交出日记后会换位置。原地没找到时，再点前往找下一个地点。' } };
       }
+      const worn = unequipForDelivery(c, ['拉鲁的项链']);
+      if (worn) return worn;
       if (c.floor === 21015) return { kind: 'doing', step: { text: '日记和项链交给女神蒂亚特', where: at(21015, 10, 8, '女神蒂亚特') } };
       return { kind: 'doing', step: { text: '下琉璃的洞窟，打赢 14 楼的大地的守护兽', where: at(21014, 14, 14, '大地的守护兽（琉璃的洞窟 14 楼）'), tip: '硬仗：全队准备。入口加鲁卡 (358,671) 守人要 65 级；3 楼大地的审判看你接了任务才放行。守护兽 73 级、带 9 只 62~66 级的怪，打赢传到 15 楼' } };
     },
@@ -99,7 +138,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
         const { x, y } = live || (c.phoenixIndex == null ? local ?? phoenixSpots[0] : phoenixSpots[c.phoenixIndex]);
         return { kind: 'doing', step: { text: '找不死鸟领取羽毛', where: at(20309, x, y, '不死鸟（拉多拉山山顶）') } };
       }
-      return { kind: 'doing', step: { text: '把不死鸟的羽毛交给伊拉', where: at(30016, 26, 30, '伊拉（深红的洞窟地下 9 楼）') } };
+      return unequipForDelivery(c, ['不死鸟的羽毛[火]']) || { kind: 'doing', step: { text: '把不死鸟的羽毛交给伊拉', where: at(30016, 26, 30, '伊拉（深红的洞窟地下 9 楼）') } };
     },
   },
   {
@@ -115,7 +154,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
         ? { kind: doing ? 'doing' : 'todo', step: { text, where: at(11215, 10, 10, '威尔（玄黄的洞窟地下 15 楼）'), tip: doing ? '带着风的竖琴交给威尔' : '可以带着布鲁顿接任务' } }
         : { kind: doing ? 'doing' : 'todo', step: { text: `${text}：先下到玄黄的洞窟 15 楼`, where: at(11214, 41, 36, '风的守护兽（玄黄的洞窟地下 14 楼）'), tip: '硬仗：全队准备。入口萨伊那斯 (278,325) 守人和地下 6 楼守人都要 70 级。14 楼打赢 75 级风之守护兽（带 9 只 67~68 级）才到 15 楼' + (doing ? '' : '；接任务时请先离队，布鲁顿可留在身上') } };
       if (c.end(41)) {
-        if (c.has('风的竖琴 [风]')) return weil('风的竖琴交给威尔', true);
+        if (c.has('风的竖琴 [风]')) return unequipForDelivery(c, ['风的竖琴 [风]']) || weil('风的竖琴交给威尔', true);
         return { kind: 'doing', step: { text: '回盗贼的基地最底层找梦德补领风的竖琴', where: at(11107, 24, 6, '梦德（盗贼的基地最底层）'), tip: '盗贼基地门口萨伊那斯 (443,127)，对盗贼说“在卡坦有梦德”' } };
       }
       if (!c.now(41)) {
@@ -164,6 +203,8 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
     state: (c) => {
       const n = c.trans ?? 0;
       if (n >= 6) return { kind: 'done', reward: '六转满了' };
+      if (!c.end(70) || !maleyProgress(c.maley,1).full) return { kind:'locked', step:{ text:'本转先打黑蛙王，喂满一代玛蕾菲雅', requires:'tmaley' } };
+      if (n >= 3 && (!c.end(180) || !maleyProgress(c.maley,2).full)) return { kind:'locked', step:{ text:'三转升四转起，本转还需喂满二代玛蕾菲雅', requires:'tpet2' } };
       if (n === 5) {
         // 六转（12-17 开，npc_transmigration.c NPC_TransmigrationCheck 的 num==5 段）：80 级；带一只二转过的出生宠（乌力乌力/凯比/克克尔/威伯）；
         // 63、136、175、176 号做完；身上带 15 个魔界之门的碎片（20613，照原版，老板 12-17 定不缩）。转完送帖伊诺斯（怪 2546）
@@ -171,18 +212,21 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
         if (c.level < 80) return { kind: 'locked', step: { text: '80 级才能转生' }, reward: reward6 };
         const evs = ([[63, '波拉岛救孙女（63 号）'], [136, '泪之海夕姬与洛林（136 号）'], [175, '伊甸四精灵骨头（175 号）'], [176, '雷尔（176 号）']] as const).filter(([f]) => !c.end(f)).map(([, s]) => s);
         if (evs.length) return { kind: 'locked', step: { text: `还差：${evs.join('、')}`, tip: '五转以后这几件要（重新）做完，精灵王才肯转第六次' }, reward: reward6 };
+        if (c.angelDone === false) return { kind:'locked', step:{ text:'当勇者完成一次精灵召唤', requires:'activity-angel' }, reward:reward6 };
         const shards = c.count('魔界之门的碎片');
-        if (shards < 15) return { kind: 'doing', step: { text: `调查魔界之门拿碎片（${shards}/15）`, tip: '硬仗：200 级魔界之门、成长 8；先满级并准备转生强宠。做完雷尔以后反复去打，一次掉一个，要 15 个' }, reward: reward6 };
-        if (!(c.carriedPets ?? c.ownPets ?? c.pets).some((p) => ['乌力乌力', '凯比', '克克尔', '威伯'].includes(p.name) && (p.trans ?? 0) >= 2)) {
+        if (shards < 15) return { kind: 'doing', step: { text: `调查魔界之门拿碎片（${shards}/15）`, requires: 'tshards' }, reward: reward6 };
+        if (starterTurns(c) !== 2) {
           return { kind: 'doing', step: { text: '身上带一只二转过的出生宠（乌力乌力、凯比、克克尔或威伯）', tip: '出生村村长给的那只，做两次宠物转生。不会被收走' }, reward: reward6 };
         }
+        const gate = darkGate(c);
+        if (gate) return { kind:'locked', step:gate, reward:reward6 };
         return { kind: 'doing', step: { ...toSpiritKing(c, '第六次转生'), tip: '全队下骑、卸装，留好宠物位。精灵王会收走 15 个魔界之门的碎片，出生宠不收' }, reward: reward6 };
       }
-      const gift = n === 4 ? '机暴帖拉所伊朵（五转后达到135级，可另找精灵王的使者领白虎佩露夏）' : '一只转生宠物（乌力斯坦/奇娜/多鲁宝/诺加洛之一，按出生村轮）';
+      const gift = n === 4 ? '机暴帖拉所伊朵（五转后达到135级，可另找精灵王的使者领白虎佩露夏）' : '一只转生宠物（乌力斯坦/奇娜/多鲁宝/洛卡伦恩之一，按出生村轮）';
       const reward = `第 ${n + 1} 转：回 1 级、属性点按历次等级和做过的事件重算，送${gift}，转完送回出生村`;
       if (c.level < 80) return { kind: 'locked', step: { text: '人物达到 80 级，完成地、火、风、水四精灵任务，再到漆黑洞窟抓守护兽' }, reward };
-      const miss = [[39, '大地'], [40, '火'], [42, '风'], [46, '水']].filter(([f]) => !c.end(f as number)).map(([, s]) => s);
-      if (miss.length) return { kind: 'locked', step: { text: `还差${miss.join('、')}的精灵任务`, tip: '这一转的四个精灵任务都要做完，漆黑的洞窟才放你进、精灵王才肯转' }, reward };
+      const gate = darkGate(c);
+      if (gate) return { kind:'locked', step:gate, reward };
       const need = n < 4 ? [GUARD[n]] : GUARD;
       const lack = need.filter((g) => !c.pets.some((p) => p.petId ? p.petId === 693 + GUARD.indexOf(g) : p.name === g));
       if (lack.length) return { kind: 'doing', step: { text: `去漆黑的洞窟抓${lack.join('、')}`, where: at(32004, 42, 29, '漆黑的洞窟地下 4 楼'), tip: '交宠不限等级，四种守护兽在地下 4、6、8、12 楼出现（很少见，这几层本身是 85~93 级的怪）。入口吉鲁岛 (108,225) 守门人；转生时会把它收走' }, reward };
@@ -194,20 +238,21 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
   {
     // king/event69_3（愿藏的祖父 2000(50,48) 接 69）→ event69_1（库伊老爷爷 30600(15,10) 给护身符）→ event69_2（蛙洞通道卡卡金宝 30606(29,9) 看护身符放行）
     // → event69_4（新藏 30602(47,23) 给黑蛙王的金珠）→ event69_5/6（蛙洞地下 5 楼打赢里昂蛙王，换黑玉）→ 新藏（交黑玉接 70、记完 69）
-    // → event69_7（愿藏的祖母 2000(49,47) 记完 70，给玛蕾菲雅 enemy 1479 和项链）。69~72 号转生时不清（Flg_CLS 的 endevflg）
+    // → event69_7（愿藏的祖母 2000(49,47) 记完 70，给玛蕾菲雅 enemy 1479 和项链）。人物转生后重做 69、70，保留 71 的转宠经历。
     // 12-17 老板打不过：里昂蛙王那场是 90 级黑蛙王 + 9 只 50 级黑蛙（成长 8.0，一般宠 4.5 左右，event69_5.arg），原来写 45 级太低；宠物转生本来也要 80 级
     id: 'tmaley', title: T + '领玛蕾菲雅 · 强化版黑蛙王（69、70 号，宠物转生前置）', level: 90,
     state: (c) => {
-      if (c.end(70)) return { kind: 'done', reward: '玛蕾菲雅、项链，永久解锁宠物一转' };
+      if (c.end(70)) return maleyProgress(c.maley,1).full ? { kind:'done', reward:'本转全队可办理宠物一转' } : cultivate(c,1);
       if (!c.end(4)) return ADULT;
       const shin = at(30602, 47, 23, '新藏（蛙洞地下 2 楼）');
       if (c.end(69)) return { kind: 'doing', step: { text: '回玛丽娜丝渔村找愿藏的祖母领玛蕾菲雅', where: at(2000, 49, 47, '愿藏的祖母'), tip: '宠物栏留一格空位' } };
       if (!c.now(69)) return { kind: 'todo', step: { text: '愿藏的祖父请你找新藏', where: at(2000, 50, 48, '愿藏的祖父') } };
       if (c.now(70)) return { kind: 'doing', step: { text: '再和新藏说一次话', where: shin } };
       if (c.has('黑玉')) return { kind: 'doing', step: { text: '黑玉交给新藏', where: shin } };
+      if (c.floor === 30607 && c.has('黑蛙王的金珠')) return { kind: 'doing', step: { text: '把金珠交给战后的里昂蛙王，换黑玉', where: at(30607, 7, 9, '里昂蛙王') } };
       if (c.has('黑蛙王的金珠')) return { kind: 'doing', step: { text: '蛙洞地下 5 楼打赢强化版黑蛙王，拿金珠换黑玉', where: at(30605, 7, 9, '里昂蛙王（蛙洞地下 5 楼）'), tip: '90 级黑蛙王带 9 只 50 级黑蛙，全是强化版（成长 8.0）。普通里昂蛙成长 4.5。建议全队 90 级以上再去' } };
       // 12-17 老板：卡卡金宝看了护身符会收走、直接送你进蛙洞地下 1 楼（event69_2 DelItem:19621 + WARP 30601）。人在洞里就别再叫回去找老爷爷
-      if (c.floor >= 30601 && c.floor <= 30607) return { kind: 'doing', step: { text: '在蛙洞里找新藏（地下 2 楼）', where: shin, tip: '洞里的黑蛙很强，准备好补给再进去' } };
+      if (inF(c, 30601, 30605) || c.floor === 30607) return { kind: 'doing', step: { text: '在蛙洞里找新藏（地下 2 楼）', where: shin, tip: '洞里的黑蛙很强，准备好补给再进去' } };
       if (c.has('库伊的闪亮护身符')) return { kind: 'doing', step: { text: '进蛙洞找新藏', where: shin, tip: '吉鲁岛 (266,284) 进蛙洞通道，卡卡金宝 (29,9) 看到护身符才放你进蛙洞' } };
       return { kind: 'doing', step: { text: '找库伊老爷爷拿护身符', where: at(30600, 15, 10, '库伊老爷爷'), tip: '库伊爷的家在吉鲁岛 (266,294)' } };
     },
@@ -215,63 +260,104 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
   {
     id: 'tpet', title: T + '宠物一转（精灵王）', level: 80,
     state: (c) => {
-      if (!c.end(70)) return { kind: 'locked', step: { text: '先找愿藏的祖母领取一次玛蕾菲雅' } };
+      if (!c.end(70) || !maleyProgress(c.maley,1).full) return { kind: 'locked', step: { text: '先完成本转一代玛蕾菲雅培养', requires:'tmaley' } };
       if (c.level < 80) return { kind: 'locked', step: { text: '人物 80 级才能帮宠物转生' } };
-      if (!canBless(c, 0)) return { kind: 'doing', step: { text: '准备一只 80 级以上、没转过的宠物', tip: '一转已永久解锁，不用带玛蕾菲雅。' } };
+      if (!canBless(c, 0)) {
+        if (c.now(71) || c.end(71)) return {kind:'done',reward:'主角已完成首次转宠。带上其他 80 级以上未转生宠物可继续办理。'};
+        return { kind: 'doing', step: { text: '准备一只 80 级以上、没转过的宠物', tip: '本转全队已解锁宠物一转，不用带玛蕾菲雅。' } };
+      }
+      const gate = darkGate(c);
+      if (gate) return { kind:'locked', step:gate };
       return { kind: 'doing', step: { ...toSpiritKing(c, '，选宠物转生'), tip: '不用携带玛蕾菲雅。先下骑，选主人和宠物，确认加点后可继续转下一只。主角自己的宠物首次转生才推进天空之岛剧情。' } };
     },
   },
   {
     // 宠物二转（研究：tools/gemini_tasks/20261217-pet-2trans/结果.md）。72 号天空之岛 → 177/178 水晶洞窟 → 180 号领第二只玛蕾菲雅（PETID 401）。
-    // 12-17 单机简化（fix_data_text.py fix_pet_trans2）：原石/宝石/四色水晶必掉、伊拉收任何水壶、第二只玛蕾直接 79 级、领过后老学者能再给
+    // 伊拉收有水的壶。先领二代再采矿，丢失可找老学者补领。
     id: 'tpet2', title: T + '宠物二转（天空之岛 + 水晶洞窟）', level: 80,
     state: (c) => {
-      const reward = '领取第二代玛蕾菲雅，永久解锁宠物二转（加成上限 200）';
-      if (!c.end(70)) return { kind: 'locked', step: { text: '先领到玛蕾菲雅、做过一次宠物转生' }, reward };
+      const reward = '喂满第二代玛蕾菲雅，本转全队解锁宠物二转（加成上限 200）';
+      if (!c.end(70) || !maleyProgress(c.maley,1).full) return { kind: 'locked', step: { text: '先完成本转一代培养，主角须有转宠经历', requires:'tmaley' }, reward };
       if (c.level < 80) return { kind: 'locked', step: { text: '人物 80 级才能帮宠物转生' }, reward };
       if (c.end(180)) {
-        if (!canBless(c, 1)) return { kind: 'doing', step: { text: '准备一只 80 级以上、转过一次的宠物' }, reward };
-        return { kind: 'doing', step: { ...toSpiritKing(c, '，选宠物转生（二转）'), tip: '二转已永久解锁，不用带玛蕾菲雅。先下骑，选主人和宠物，可连续转生。' }, reward };
+        if (!maleyProgress(c.maley,2).full) return cultivate(c,2);
+        if (!canBless(c, 1)) {
+          if (canBless(c, 1, 1)) return { kind:'doing', step:{ text:'把一转宠物练到 80 级，再去找精灵王' }, reward };
+          return { kind:'done', reward:'本转全队已解锁宠物二转。带上 80 级以上的一转宠物可继续办理。' };
+        }
+        const gate = darkGate(c);
+        if (gate) return { kind:'locked', step:gate, reward };
+        return { kind: 'doing', step: { ...toSpiritKing(c, '，选宠物转生（二转）'), tip: '本转全队已解锁宠物二转，不用带玛蕾菲雅。先下骑，选主人和宠物，可连续转生。' }, reward };
       }
       // 第一段：72 号天空之岛（要先 NOWEV 71：宠物转生成功一次就会记上）
       if (!c.end(72)) {
-        if (!c.now(71) && !c.end(71)) return { kind: 'locked', step: { text: '先在精灵王处给主角自己的宠物转生一次' }, reward };
+        if (!c.now(71) && !c.end(71)) return { kind: 'locked', step: { text: '先在精灵王处给主角自己的宠物转生一次', requires:'tpet' }, reward };
+        const gem = c.has('四色原石');
+        const stones = ['地', '水', '火', '风'].map(e => e + (gem ? '之宝石' : '原石'));
+        const missing = stones.filter(name => !c.has(name));
+        const space = !c.now(72) && !c.has('真．灵力铠') && missing.length
+          ? `还缺${missing.join('、')}，请留${missing.length}格。每种只需1份，可移走重复的${gem ? '宝石，保留四色原石' : '原石'}。` : '';
+        const full = c.bagFree === 0 && space ? `背包已满，先留${missing.length}格` : '';
+        if (inF(c, 30620, 30628)) return { kind: 'doing', step: { text: c.now(72) ? '找地精灵返回天空之岛' : '去封印之间找地精灵，回到十年前', where: at(30620, 21, 15, '地精灵玛蕾菲雅'), tip: '入口在封印迷宫地下八楼。' + space }, reward };
+        if (!inF(c, 30611, 30619) && !inF(c,30691,30699) && c.floor !== 30689 && c.floor !== 30670) return { kind: 'doing', step: { text: (full ? full + '，' : '') + '去水池说「地为界水为凭火为引风为信」', where: at(40, 10, 9, '水池传送点'), tip: '进入封印迷宫，先到最深处找地精灵。' + space }, reward };
+        // event69_14 先接 72，再对话领羽毛并结 71，之后四守护才发戒指。
+        if (!c.end(71) && (c.now(72) || inF(c, 30691, 30699))) return { kind: 'doing', step: {
+          text: c.now(72) ? '再找地精灵玛蕾菲雅领取羽毛' : '找地精灵玛蕾菲雅接天空之岛任务',
+          where: at(30691, 85, 66, '地精灵玛蕾菲雅'), tip: '留一个道具空位。离岛后可经封印迷宫找地精灵传回。' }, reward };
         if (c.now(72)) {
-          const rings = ['地', '水', '火', '风'].filter((e) => c.has(e + '魔法戒指')).length;
-          const st: [number, number, number, string][] = [[30691, 49, 71, '地守护雅尔丝'], [30692, 59, 67, '水守护瓦琦儿'], [30693, 60, 36, '火守护费尔叶'], [30694, 54, 37, '风守护威恩德']];
-          if (rings < 4) { const [f, x, y, who] = st[rings]; return { kind: 'doing', step: { text: `天空之岛：打${who}（已有戒指 ${rings}/4）`, where: at(f, x, y, who), tip: '硬仗：成长 8，全队准备。每场 1 只 120 级守护 + 9 只 100 级精灵；打赢后找战后的 NPC 领魔法戒指' }, reward }; }
+          if (c.floor === 30670) return { kind: 'doing', step: { text: '战后找柯黑穆肯领邦达霍恩，留一个宠物位', where: at(30670, 15, 5, '柯黑穆肯') }, reward };
+          const rings = ['地', '水', '火', '风'].map(e => c.has(e + '魔法戒指'));
+          const guards = ['地守护雅尔丝', '水守护瓦琦儿', '火守护费尔叶', '风守护威恩德'];
+          const room = c.floor - 30696;
+          if (room >= 0 && room < 4 && !rings[room]) return { kind: 'doing', step: {
+            text: '找战后的' + guards[room] + '领魔法戒指', where: at(c.floor, [18,20,16,19][room], 14, guards[room]) }, reward };
+          const i = rings.indexOf(false);
+          if (i >= 0) return { kind: 'doing', step: { text: `天空之岛：打${guards[i]}（已有戒指 ${rings.filter(Boolean).length}/4）`, where: at(30691+i, [49,59,60,54][i], [71,67,36,37][i], guards[i]), tip: '硬仗：成长 8，全队准备。每场 1 只 120 级守护 + 9 只 100 级精灵；打赢后找战后的 NPC 领魔法戒指' }, reward };
+          if (c.floor === 30695) return { kind: 'doing', step: { text: '找柯黑穆肯进入虚空之界', where: at(30695, 31, 15, '柯黑穆肯') }, reward };
           return { kind: 'doing', step: { text: '天空之岛：打柯黑穆肯', where: at(30689, 46, 29, '柯黑穆肯'), tip: '虚空之界从 (12,34) 进入，依次踩 (19,34) → (33,10) → (35,24) → (29,42) → (50,42) → (12,46) → (44,19)。120 级王 + 4 只 120 级守护 + 4 只 100 级精灵，成长最高 9。打赢后到 30670(15,5) 领邦达霍恩，宠物栏留一格' }, reward };
         }
-        if (c.has('真．灵力铠')) return { kind: 'doing', step: { text: '穿上灵力铠，打黑暗精灵王', where: at(30619, 19, 20, '黑暗精灵王'), tip: '硬仗：120 级黑暗精灵王带 8 只，成长最高 9。一定要穿在身上，只放包里不送你上天空之岛；打完找天空之岛的地精灵玛蕾菲雅 30691(85,66) 接任务，再说一次话拿羽毛' }, reward };
-        if (c.has('四色原石')) {
-          const g = ['地', '水', '火', '风'].filter((e) => !c.has(e + '之宝石'));
-          return { kind: 'doing', step: { text: g.length ? `封印迷宫打宝石：还差${g.join('、')}之宝石` : '宝石交给海精灵玛丽娜丝换灵力铠', where: g.length ? undefined : at(30619, 19, 17, '海精灵玛丽娜丝'), tip: '30611~30614 四层各一种属性，带着四色原石才出宝石怪（85 级），单机版打到一定掉' }, reward };
-        }
-        const o = ['地', '水', '火', '风'].filter((e) => !c.has(e + '原石'));
-        if (!o.length) return { kind: 'doing', step: { text: '四种原石交给海精灵玛丽娜丝换四色原石', where: at(30619, 19, 17, '海精灵玛丽娜丝') }, reward };
-        return { kind: 'doing', step: { text: `封印迷宫打原石：还差${o.join('、')}原石`, where: at(40, 10, 9, '水池传送点'), tip: '在水池传送点说「地为界水为凭火为引风为信」进封印迷宫；30611~30614 四层各一种属性的 75 级怪，单机版打到一定掉' }, reward };
+        if (c.has('真．灵力铠')) return { kind: 'doing', step: { text: '穿上真．灵力铠，打黑暗精灵王', where: at(30619, 19, 20, '黑暗精灵王'), tip: '硬仗：120 级黑暗精灵王带 8 只，成长最高 9。一定要穿在身上，只放包里不送你上天空之岛；打完找天空之岛的地精灵玛蕾菲雅 30691(85,66) 接任务，再说一次话拿羽毛' }, reward };
+        // 同名的 30621~30628 不出原石，先穿过它们，在 30620 让地精灵送往十年前。
+        if (!missing.length) return { kind: 'doing', step: { text: gem ? '宝石交给海精灵玛丽娜丝换真．灵力铠' : '四种原石交给海精灵玛丽娜丝换四色原石', where: at(30619, 19, 17, '海精灵玛丽娜丝') }, reward };
+        const item = missing.includes(stones[c.floor-30611]) ? stones[c.floor-30611] : missing[missing.length-1];
+        if (full) return { kind:'doing', step:{ text:full + '再打' + item, tip:space }, reward };
+        const i = stones.indexOf(item);
+        return { kind: 'doing', step: { text: `封印迷宫地下${i+1}楼打${item}`, where: at(30611+i, [43,39,34,42][i], [4,14,41,40][i], item), tip: (gem ? '带着四色原石，击败85级的' : '击败75级的') + item[0] + '精灵。' + space }, reward };
       }
       // 第二段：177 → 178 → 180
       const ash = at(31201, 41, 6, '老学者（没落矿坑）');
+      if (c.floor === 30017 && (c.end(177) || c.end(178)) && c.has('火的守护')) return { kind:'doing', step:{ text:'限时通过，避开小火山口击碎落石', where:at(30017,41,87,'火山落石'), tip:'200 级小火山口可能一击灭队。有不遇敌首饰时先开启不遇敌（N），否则遇到就逃。走到底击碎落石才会进入水晶洞窟。' }, reward };
+      if ((c.end(177) || c.end(178)) && !c.has('火的守护')) {
+        if (c.compHas('火的守护')) return itemNeed(c, '火的守护')!;
+        // sink02：177 后任意有水的壶均可，178 后补领只收 2717（1/7）。
+        const memos = c.memo('巴那姆的水壶');
+        const water = memos.some(m => /[1-7]\/7/.test(m));
+        if (c.floor === 300 && c.partyLeader === '巴那姆湖带路人')
+          return {kind:'doing',step:{text:'在聊天栏说「出发」，已开船请等靠岸'},reward};
+        if (water && c.floor === 300 && c.x >= 395 && c.x <= 407 && c.y >= 297 && c.y <= 310)
+          return { kind:'doing', step:{ text:'带水壶找巴那姆湖带路人乘船返回',
+            where:at(300,407,301,'巴那姆湖带路人'), tip:'在老人南边等带路人回来，单人组队说「出发」。上岸后离队，再按任务提示交壶。' }, reward };
+        if (!water && !memos.some(m => m.includes('水量：空'))) return { kind:'doing', step:{ text:'买壶并装水', requires:'ljpot' }, reward };
+        if (!water || (!c.end(177) && !memos.some(m => m.includes('1/7')))) {
+          const [f,x,y] = c.sideSpots?.slice(3) ?? [];
+          return { kind:'doing', step:{ text:water ? '给一楼多洛加喂水，剩1/7时停下' : '找一楼多洛加把喝空的壶换回空壶', where:at(f||30001,x||38,y||5,'多洛加'), tip:'只找标记这只，其他多洛加喝水量不同。' }, reward };
+        }
+        return { kind:'doing', step:{ text:'巴那姆的水壶交给伊拉换火的守护', where:at(30016,26,30,'伊拉（深红地下 9 楼）') }, reward };
+      }
       if (c.now(178) || c.end(178)) {
-        if (!c.has('火的守护') && !c.compHas('火的守护') && c.end(177)) { const pot = itemNeed(c, '巴那姆的水壶', at(30504, 10, 11, '巴那姆湖的看守者'), potHint + '可重复购买；带水壶给伊拉换火的守护，单机版空壶也收'); if (pot) return pot; }
-        const fireGuard = itemNeed(c, '火的守护', c.end(177) ? at(30016, 26, 30, '伊拉（深红地下 9 楼）') : undefined, c.end(177) ? '177 号完成时，带巴那姆的水壶找伊拉换火的守护（空壶也收）' : '178 号完成后清掉了 177 号，伊拉此时不再兑换；丢失后不确定从哪拿'); if (fireGuard) return fireGuard;
         if (!c.end(178)) return { kind: 'doing', step: { text: '找火的使者', where: at(30026, 11, 14, '火的使者（水晶洞窟）') }, reward };
+        if (!c.has('绿珀石') && !c.end(39)) return { kind:'doing', step:{ text:'先完成大地精灵任务', requires:'tearth' }, reward };
         if (!c.has('绿珀石')) return { kind: 'doing', step: { text: '找琉璃洞窟的女神蒂亚特要绿珀石', where: at(21015, 10, 8, '女神蒂亚特'), tip: '要做过大地精灵任务（39 号）；绿珀石下线会消失，拿到就一口气做完' }, reward };
-        const x = ['绿', '蓝', '红', '黄'].filter((e) => !c.has(e + '色水晶石'));
-        if (x.length) return { kind: 'doing', step: { text: `水晶洞窟打矿：还差${x.join('、')}色水晶石`, where: at(30008, 38, 38, '红岩石（深红地下 8 楼）'), tip: '带着绿珀石和火的守护从红岩石进裂缝（背包空 9 格），打火山落石进水晶洞窟；30022~30025 各一色，矿 30 级但跟 120 级怪一起出，单机版一定掉' }, reward };
-        return { kind: 'doing', step: { text: '四色水晶、绿珀石交给火的使者', where: at(30026, 11, 14, '火的使者'), tip: '宠物栏留一格，给 79 级第二代玛蕾菲雅' }, reward };
+        if (!inF(c,30022,30026)) return { kind:'doing', step:{ text:'带绿珀石和火的守护从红岩石进裂缝', where:at(30008,38,38,'红岩石'), tip:'背包空出9格。裂缝限时，有不遇敌首饰先按 N 再进，击碎火山落石。' }, reward };
+        return { kind:'doing', step:{ text:'交绿珀石和火的守护，领取1级二代玛蕾菲雅', where:at(30026,11,14,'火的使者'), tip:'留一个宠物空位，再到四个矿区收集水晶。' }, reward };
       }
       if (c.end(177)) {
-        if (!c.has('火的守护')) {
-          const pot = itemNeed(c, '巴那姆的水壶', at(30504, 10, 11, '巴那姆湖的看守者'), potHint + '可重复购买；单机版空壶也能交伊拉换火的守护'); if (pot) return pot;
-          return { kind: 'doing', step: { text: '巴那姆的水壶交给伊拉换火的守护', where: at(30016, 26, 30, '伊拉（深红地下 9 楼）'), tip: '带着巴那姆的水壶；单机版空壶也收，不用调水量' }, reward };
-        }
         const map = itemNeed(c, '指引地图', at(5100, 25, 31, '矿工沃夫伊'), '177 号完成后丢地图可再领；带着地图和火的守护进裂缝'); if (map) return map;
-        return { kind: 'doing', step: { text: '从红岩石进火山裂缝，打火山落石', where: at(30008, 38, 38, '红岩石（深红地下 8 楼）'), tip: '背包要空 13 格；裂缝里 200 级的小火山口打不过就逃；火山落石 100 级在 30017(41,87)' }, reward };
+        return { kind: 'doing', step: { text: '从红岩石进火山裂缝，打火山落石', where: at(30008, 38, 38, '红岩石（深红地下 8 楼）'), tip: '背包要空 13 格。裂缝限时，有不遇敌首饰先按 N 再进，遇 200 级小火山口就逃；火山落石 100 级在 30017(41,87)' }, reward };
       }
-      if (c.now(177)) return itemNeed(c, '麻痹解药', undefined, '先做麻痹解药：用 3 根逃走呼拔拔的骨找乌鲁力药剂师 3305(12,14) 制作；带克萨拉奇的竖琴在多多和乌鲁力之间打骨头') || { kind: 'doing', step: { text: '拿麻痹解药去找矿工沃夫伊换指引地图', where: at(5100, 25, 31, '矿工沃夫伊（达那村）'), tip: '带着麻痹解药' }, reward };
-      if (!c.has('雪蒟花') && !c.has('玛蕾菲雅喜欢的花')) return { kind: 'doing', step: { text: '弄一朵雪蒟花', tip: '飞龙洞 30701/30703 的 80 级怪掉；或者用一代玛蕾菲雅给的「玛蕾菲雅喜欢的花」' }, reward };
+      if (c.now(177) && !c.has('麻痹解药') && !c.compHas('麻痹解药')) return { kind:'doing', step:{ text:'先制作麻痹解药', requires:'gpara' }, reward };
+      if (c.now(177)) return itemNeed(c, '麻痹解药') || { kind: 'doing', step: { text: '拿麻痹解药去找矿工沃夫伊换指引地图', where: at(5100, 25, 31, '矿工沃夫伊（达那村）'), tip: '带着麻痹解药' }, reward };
+      if (!c.has('雪蒟花') && !c.has('玛蕾菲雅喜欢的花')) return { kind: 'doing', step: { text: '去飞龙洞打雪蒟花', where: at(30701, 29, 30, '飞龙洞一楼'), tip: '飞龙洞 30701/30703 的加宝格恩掉；或者用一代玛蕾菲雅给的「玛蕾菲雅喜欢的花」' }, reward };
       return { kind: 'doing', step: { text: '带着花找老学者', where: ash }, reward };
     },
   },
@@ -371,7 +457,7 @@ export const LATE_TRANS_QUESTS: QuestDef[] = [
           return { kind: 'doing', step: { text: need.length ? `集材料，还差：${need.join('、')}` : '六样材料交给试炼者', where: at(8220, 64, 4, '试炼者'), tip: '这一层的摩娜西普、奇宝、蒙奇（80 级）掉' } };
         }
         if (i === 1) return { kind: 'doing', step: { text: c.pets.some(p => p.name === '森林乌力') ? '带森林乌力和猎人信物一交给试炼者' : '找试炼者领 20 级森林乌力，再对话交宠', where: at(8220, 124, 11, '试炼者'), tip: '留一个宠物位。已有森林乌力会直接交出，想保留的先存好' } };
-        return { kind: 'doing', step: { text: c.has('特级之弓') ? '特级之弓交给试炼者' : '打乌力找回试炼者的特级之弓', where: at(8220, 108, 93, '试炼者'), tip: '弓在这一层 80 级乌力身上' } };
+        return unequipForDelivery(c, ['特级之弓']) || { kind: 'doing', step: { text: c.has('特级之弓') ? '特级之弓交给试炼者' : '打乌力找回试炼者的特级之弓', where: at(8220, 108, 93, '试炼者'), tip: '弓在这一层 80 级乌力身上' } };
       }
       return { kind: 'todo', step: { text: '主角每种试炼完成一次，全队永久解锁。找就职导师选择本人或伙伴，每人同时只能有一个职业。' } };
     },
@@ -412,8 +498,14 @@ const BANDS: Band[] = [
 ];
 
 /** 50 级起去哪练：第一条是推荐，第二条（有的话）是备选。50 级以下返回空，用 quest.ts 自己的 guides() */
-export function lateGuides(level: number, opts?: { eden?: boolean; dark?: boolean; trans?: number }): Step[] {
+export function lateGuides(level: number, opts?: { eden?: boolean; dark?: boolean; trans?: number; pure80?: boolean; adult?: boolean; fire?: boolean }): Step[] {
   if (level < 50) return [];
+  if (opts?.pure80 && level < 60) {
+    const camp = BANDS[0].alt!;
+    // 拉多拉要火仪式，去巴那姆的跨区路线还会经过 65 级守门人。
+    if (!opts.adult || !opts.fire) return [{...camp,text:'去五兄弟的山寨地下 2 楼练'}];
+    return [BANDS.find(b=>b.lo===(level<55?50:55))!,camp];
+  }
   if (level >= 140) {
     if ((opts?.trans ?? 0) >= 6) {
       return [{ text: '六转满级：可继续伊甸及后期支线', place: '伊甸园', where: opts?.eden ? at(7000, 105, 96, '伊甸园') : undefined, tip: '已完成六转并满级，无需再去漆黑洞窟转生' }];
@@ -423,12 +515,28 @@ export function lateGuides(level: number, opts?: { eden?: boolean; dark?: boolea
   if (opts && level >= 90) {
     if (!opts.eden) {
       if (level >= 120) {
+        if (opts.pure80) return [{ text: '在泪之海海底南部练级', place: '泪之海海底南部', where: at(817, 135, 420, '泪之海海底南部'), tip: '带上鱼鳃草。洛林洞口没有遇敌，留在海底南部练级。' }];
         return [{ text: '在泪之海海底南部练级', place: '泪之海海底南部', where: at(817, 189, 513, '洛林洞口附近'), tip: '未完成伊甸寻根（81 号）暂不能去伊甸大陆；泪之海海底需吃鱼鳃草' }];
       }
       if (opts.dark) {
         return [{ text: '去漆黑洞窟练级，顺手抓守护兽', place: '漆黑的洞窟', where: at(32004, 42, 29, '漆黑的洞窟地下 4 楼'), tip: '未完成伊甸寻根（81 号）暂不能去伊甸；四个精灵任务已完成，可在漆黑洞窟练级并顺手抓转生守护兽' }];
       }
       return [{ text: '去史东尔洞窟地下 4~6 楼练', place: '史东尔洞窟 4~6 楼', where: at(8004, 49, 20, '史东尔洞窟地下 4 楼'), tip: '未完成四个精灵任务不能进漆黑洞窟，未完成伊甸寻根（81 号）不能去伊甸；先在泪之海练级或补齐前置' }];
+    }
+    // 纯净端斯洛克只有回城出口。凯菈村守卫还要求 100 级和成人仪式。
+    if (opts.pure80 && level < 126) {
+      const out: Step[] = [];
+      if (level < 100 || !opts.adult) out.push({ text:'去萨伊洛山洞第一层练', place:'萨伊洛山洞',
+        where:at(60063,48,85,'萨伊洛山洞第一层'), tip:'从伊甸大陆东方 (96,11) 进洞，怪 90~95 级。100 级且完成成人仪式后可去凯菈村。' });
+      else if (level < 112) out.push({ text:'去凯菈村西南边练', place:'凯菈村', where:at(7402,51,120,'凯菈村西南'),
+        tip:'怪 101~110 级。从亚伊欧城区 (341,126) 找守卫进村。' });
+      else if (level < 120) out.push({ text:'在凯菈村西边练', place:'凯菈村西边', where:at(7402,62,98,'凯菈村西边'),
+        tip:'这里有 111~120 级的蒙哥拉斯，也会遇到 101~110 级的怪。' });
+      else out.push({ text:'在凯菈村东边练', place:'凯菈村东边', where:at(7402,144,88,'凯菈村东边'),
+        tip:'这里有 121~125 级的蒙哥拉斯，也会遇到 101~110 级的怪。' });
+      if (opts.dark && level >= 96 && level < 105) out.push(level < 100
+        ? BANDS.find(b=>b.lo===96)! : BANDS.find(b=>b.lo===100)!.alt!);
+      return out;
     }
     if (level >= 96 && level < 100) {
       const eden90 = BANDS.find(x => x.lo === 90)!;

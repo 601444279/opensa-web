@@ -124,10 +124,10 @@ export function gameGrowth(turns: number) {
 
 const PERFECT = { name: '完美', color: '#ffdf58' };
 export const GRADES = [
-  { name: '极品', color: '#ff9a2e', from: 0.995 },
-  { name: '卓越', color: '#ff789a', from: 0.99 },
-  { name: '稀有', color: '#c77dff', from: 0.95 },
-  { name: '优秀', color: '#5fb8ff', from: 0.75 },
+  { name: '极品', color: '#ff9a2e', from: 0.95 },
+  { name: '卓越', color: '#ff789a', from: 0.88 },
+  { name: '稀有', color: '#c77dff', from: 0.78 },
+  { name: '优秀', color: '#5fb8ff', from: 0.65 },
   { name: '普通', color: '#d8d0c0', from: 0.5 },
   { name: '孱弱', color: '#8e857a', from: 0 },
 ];
@@ -169,7 +169,7 @@ export function petGrowth(pet: GrowthPet): GrowthResult {
     const [v, s, t, d] = expectedStep(points, pet.petRank);
     res.theory = show(v, s, t, d);
     score = totalGrowth(res.theory);
-    res.theoryScore = Number(score.toFixed(2));
+    res.theoryScore = score;
   } else {
     if (!pet.ylv || pet.yatk == null || pet.ydef == null || pet.yquick == null || pet.yhp == null) {
       res.note = '缺少起始属性，无法计算实际成长';
@@ -178,16 +178,28 @@ export function petGrowth(pet: GrowthPet): GrowthResult {
     const levels = pet.level - pet.ylv;
     if (levels <= 0) { res.note = `升到 ${pet.ylv + 1} 级后显示实际成长`; return res; }
     res.fromLv = pet.ylv;
-    const now = [pet.maxHp - (pet.gearHp ?? 0), pet.atk - (pet.gearAtk ?? 0), pet.def - (pet.gearDef ?? 0), pet.quick - (pet.gearQuick ?? 0)];
-    const start = [pet.yhp, pet.yatk, pet.ydef, pet.yquick];
-    res.growth = now.map((x, k) => (x - start[k]) / levels);
-    score = (totalGrowth(now) - totalGrowth(start)) / levels;
-    res.score = Math.round(score * 100 + 1e-9) / 100;
+    const raw = pet.growthData?.split(',').map(Number);
+    if (raw?.length === 6 && raw[0] === pet.level && raw.every(Number.isSafeInteger)) {
+      const scale = 2000 * levels;
+      res.growth = raw.slice(2).map(n => n / scale);
+      score = (raw[3] + raw[4] + raw[5]) / scale;
+      if (!raw[1]) res.note = '旧档缺少精确起始值，按原始整数起点和当前精确裸属性计算。';
+    } else {
+      // 兼容未携带精确增量的旧服务端。
+      const now = [pet.maxHp - (pet.gearHp ?? 0), pet.atk - (pet.gearAtk ?? 0), pet.def - (pet.gearDef ?? 0), pet.quick - (pet.gearQuick ?? 0)];
+      const start = [pet.yhp, pet.yatk, pet.ydef, pet.yquick];
+      res.growth = now.map((x, k) => (x - start[k]) / levels);
+      score = (totalGrowth(now) - totalGrowth(start)) / levels;
+      res.note = '未收到精确增量，按整数裸属性计算。';
+    }
+    res.score = score;
   }
   if (bounds && bounds.high > bounds.low) {
     res.pct = Math.max(0, (score - bounds.low) / (bounds.high - bounds.low));
-    res.locked = pet.level >= 100 && Math.max(score, pet.peakGrowth ?? 0) >= bounds.high;
-    res.grade = res.locked || score >= bounds.high ? PERFECT :
+    const values = res.growth ?? res.theory!;
+    const full = bounds.ref.max.every((limit, i) => values[i] >= limit);
+    res.locked = pet.level >= 100 && (full || pet.perfectTurn === turns + 1);
+    res.grade = res.locked || full ? PERFECT :
       GRADES.find(g => res.pct! + 1e-12 >= g.from);
   }
   return res;
@@ -201,7 +213,7 @@ export function gradeTip(r: GrowthResult): string {
     `${gradeLabel(r)} · ${r.turns}转同种均值 ${totalGrowth(r.ref!.avg).toFixed(2)} · 达成率 ${(r.pct * 100).toFixed(2)}%`,
     '按同种同转的最低至最高成长计算，使用未取整的攻防敏总成长，血量单列。',
     predicted ? '1 级按先天资质预估，升级后按实际成长评级。' : `实际成长 = (当前裸属性 − 起始值) ÷ (现在等级 − ${r.fromLv} 级)`,
-    '完美 ≥100%，极品 ≥99.5%，卓越 ≥99%，稀有 ≥95%，优秀 ≥75%，普通 ≥50%，其余孱弱。',
+    '血、攻、防、敏同时达到或超过各自上限为完美。其余按达成率评级，极品 ≥95%，卓越 ≥88%，稀有 ≥78%，优秀 ≥65%，普通 ≥50%，其余孱弱。',
     r.locked ? '完美已锁定，转生后重评。' : '100 级起实测达到完美，本转内保留。',
   ];
   if (r.turns) lines.push('每次按 140 级转生，遍历全部先天与转生点数组合计算理论上下限。');

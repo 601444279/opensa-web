@@ -63,6 +63,7 @@ export interface IdleWorld {
   /** 原地请服务端开战（补丁 0094） */
   stayEncount(): void;
   prepareItems(floor: number, x: number, y: number): Promise<boolean>;
+  taskStop?(floor:number,x:number,y:number): string;
 }
 
 const KEY = 'sa.idleHpLine';
@@ -232,6 +233,9 @@ class Idle {
 
   /** 现在挂下去危险吗：返回原因，安全返回空 */
   private unsafe(): string {
+    const pos = this.w?.tile();
+    const stop = pos && this.w?.taskStop?.(pos.floor,pos.x,pos.y);
+    if (stop) return stop;
     const s = this.s!;
     const p = s.player;
     if ((p.hp ?? 0) <= 0) return '人物倒下了';

@@ -13,9 +13,65 @@ import { FONT_PAL } from '../ui/panels.ts';
 interface MapData { floor: number; w: number; h: number; tiles: number[]; objs: number[]; block: number[]; events?: [number, number, number][]; gfx: Record<string, GfxMeta> }
 // 事件格种类（原版 systeminc/map.h）：3 普通传送，6/7/8 只在早/午晚/夜里开的传送
 const WARP_EVENTS = new Set([3, 6, 7, 8]);
+// 这些守卫在原地挡路，打赢后暂时让路或把人送到同层另一侧。不能把普通路人当通关人。
+const questGuards = new Map([
+  ['100,472,297','坏心眼的愿藏'], ['100,344,355','戴斯'], ['200,479,507','想成为山贼的近藏'],
+  ['20309,43,48','奇宝'], ['21009,43,48','大地的守护兽'], ['11107,23,41','唐'],
+  ['11208,26,40','风的守护兽'], ['11208,42,38','风的守护兽'], ['31204,44,27','走失的格鲁西斯'],
+  ['31706,25,63','基诺'], ['300,118,171','守门人'],
+  ['10007,28,39','查罕·吉鲁'], ['10007,29,39','查罕·乌尔夫'], ['10007,30,39','查罕·鲁多'],
+  ['11107,22,41','悟'],
+  ['817,241,264','宫本蚊帐'],
+]);
+// 竞技场、聊天室要买门票，五兄弟六楼要接任务。允许直接前往，不能借道。
+function restrictedShortcut(from: number, next: number, to: number, exit?: number) {
+  if (from===10007 || from===11107 || from===20807) return next===from ? to!==from : next!==exit;
+  if (from===31705 && next===31706) return to!==31706;
+  // 漆黑前半段回城应从一楼出。走过三四楼后，尚未探明的十二楼隔间会让深层看似更近。
+  if ((from===32010 || from===32011) && next===from+1) return to!==117 && (to<next || to>32021);
+  if (from===110 && (to<110 || to>116) && exit!==undefined) return next!==exit;
+  if (next === 130) return from !== 141 && to !== 130 && to !== 141;
+  return next === 110 && (from < 111 || from > 116) && (to < 110 || to > 116);
+}
+
+// 海底二层北口通柯奥和仪式，南口通加鲁卡。东侧走廊虽延伸到 y=34，仍属北口。
+function tunnelSouth(x:number,y:number) {
+  return y>=35 || (y>=31 && x<=22);
+}
+
+// 博士研究所经柯奥山五层进出，入口在萨伊那斯的柯奥村旁。
+function kaoDestination(to:number) {
+  return to>=1100 && to<1200 || to>=11001 && to<=11006;
+}
+function sainasDestination(to:number) {
+  return to===100 || to>=1000 && to<3000 || to>=10701 && to<=10705 ||
+    to>=11001 && to<=11006 || to>=11101 && to<=11107;
+}
+function garukaDestination(to:number) {
+  return to===200 || to>=3000 && to<5000 || to>=20101 && to<=20105 || to>=20401 && to<=20807;
+}
 
 // 8 个方向各自走一步的格子变化，和服务端一致：0 是 y-1，顺时针
 export const DIRS = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]] as const;
+
+// 只给已核对过的任务称呼配对。不能按名字的一部分匹配，出没区和路标也可能刚好站着别人。
+const questNames = new Map([
+  ['柯尔克村的村姑','村姑'], ['霍特尔村的村姑','村姑'], ['吉德的朋友凯伊','吉德的朋友'],
+  ['梦德族长','梦德（族长）'], ['梦德','梦德（族长）'], ['黑豹查拉','查拉'], ['守卫比凯','比凯'],
+  ['风精灵弗斯温蒂','弗斯温蒂'], ['奶妈多莉','多莉'], ['女王娜丽斯','娜丽斯'],
+  ['走哥达路线','警卫'], ['继续挑战光之圣石','光之圣石'], ['找父亲','父亲'],
+  ['找伊拉领泪','伊拉'], ['旧委托找马尔','马尔'], ['小猪肯尔','肯尔'], ['萨村神社交换所','神社交换所'],
+  ['吉可因','就职导师吉可因'], ['可叶','就职导师可叶'], ['希尔','就职导师希尔'],
+]);
+export function matchesQuestNpc(label: string, npc: string) {
+  const full = label.replace(/\s/g,''), name = npc.replace(/\s/g,'');
+  if (!name) return false;
+  if (full === name || full.startsWith(name+'（')) return true;
+  const short = full.split('（')[0];
+  if (short === '守灵者') return /^守灵者[一二三四五六七八九十]+$/.test(name);
+  if (/^帖尼[布贝恩斯]头目$/.test(short)) return '魔兽'+short === name;
+  return questNames.get(short) === name;
+}
 // 动作编号（原版 client/stoneage/systeminc/loadsprbin.h:21-36 的 ANIM_LIST）
 export const ACT = {
   ATTACK: 0, DAMAGE: 1, DEAD: 2, STAND: 3, WALK: 4,
@@ -1016,11 +1072,10 @@ export class World {
       this.doors = null;
       this.switching = false; this.loadingFloor = -1;
       this.resetPartySpread();
+      this.expectNearby();
       this.ensureSelfSoon(token);
       this.drawnAt = null;
-      this.eventAt.clear();
-      for (const [x, y, ev] of this.map.events ?? []) this.eventAt.set(y * this.map.w + x, ev);
-      for (const [k, ev] of this.serverEvents.get(pos.floor) ?? []) { if (ev) this.eventAt.set(k, ev); else this.eventAt.delete(k); }
+      this.loadMapEvents(this.map);
       this.steppedOnto = false;
       if (!data) this.onInfo(`地图 ${pos.floor} 在原版客户端里没有对应文件`);
     } else if (this.self && (Math.abs(this.self.gx - pos.x) > 1 || Math.abs(this.self.gy - pos.y) > 1)) {
@@ -1604,7 +1659,7 @@ export class World {
     if (gate) {
       const at = performance.now();
       this.navTalked.set(gate.key, { n: gate.n, at });
-      if (gate.autoYes) this.navYesUntil = at + 20000;
+      this.navYesUntil = gate.autoYes ? at + 20000 : 0;
     }
     this.onLook(dir, a.data.name, a.gx, a.gy);
   }
@@ -1617,15 +1672,19 @@ export class World {
    *  服务端对一般 NPC 不拦（char_walk.c 只拦 CHAR_ISOVERED 为 0 的），原版是客户端自己不往 NPC 身上走；
    *  一格宽的桥头愿藏（100 图 472,297）就靠这个挡人，打赢他让路（图号变 0、看不见）才过得去 */
   private npcAt(x: number, y: number): boolean { return !!this.npcActorAt(x, y); }
-  private npcActorAt(x: number, y: number): Actor | null {
+  private npcActorAt(x: number, y: number, preferNamed = false): Actor | null {
+    let unnamed: Actor | null = null;
     for (const [id, a] of this.actors) {
       const k = a.data.kind;
-      if (a !== this.self && a.root.visible && k !== 1 && k !== 3 && k !== 7 && !isGroundObj(k) && !id.startsWith('crowd') && a.gx === x && a.gy === y) return a;
+      if (a !== this.self && a.root.visible && k !== 1 && k !== 3 && k !== 7 && !isGroundObj(k) && !id.startsWith('crowd') && a.gx === x && a.gy === y) {
+        // 黄泉的祭司弟子与全角空名的门在同一格，同一脚本。门先出现也要核对弟子名字。
+        if (!preferNamed || a.data.name?.trim()) return a;
+        unnamed ??= a;
+      }
     }
-    return null;
+    return unnamed;
   }
-  /** 带路时只有穿过某个 NPC 才走得到（12-17 老板：盗贼基地路上一格宽的愿藏，原来带路绕回去了）：
-   *  走到它跟前停下、说一声，等老板打完再点前往。不是 NPC 挡的返回 false */
+  /** 任务必经的守卫按关卡对话处理，其他挡路者仍停在跟前提示。 */
   private stopAtNpc(targets: Set<number>, label: string): boolean {
     const me = this.self;
     const p = me && this.farPath(targets, true);
@@ -1635,6 +1694,23 @@ export class World {
       x += DIRS[p[i]][0]; y += DIRS[p[i]][1];
       const a = this.npcActorAt(x, y);
       if (a) {
+        // 吉鲁岛飞龙洞口的门卫只向东放人。仅在返程被挡时提示回记录点，不影响进洞。
+        if (this.nav && this.map?.floor===300 && x===118 && y===171 && me.gx>118 && a.data.name==='守门人') {
+          this.nav.leaveDragonCave = true;
+          return true;
+        }
+        if(this.nav && this.map?.floor===817 && x===241 && y===264 && a.data.name==='宫本蚊帐') {
+          // 海底同层采集也会横穿守卫。首次只打开挑战对话，已胜利才代选免费通行。
+          if(this.oceanAccess()&1)this.nav.ocean=-1;
+          this.navTalk([817,241,264,817,me.gx>241?240:242,264,3]);
+          return true;
+        }
+        // 琉璃九楼只向东放行。向西必须经 (45,40) 同层传送，不能再打回东侧。
+        if (this.map?.floor===21009 && x===43 && y===48 && DIRS[p[i]][0] < 0) return false;
+        if ((this.nav?.talk || this.nav?.training) && this.map && a.data.name && questGuards.get(`${this.map.floor},${x},${y}`) === a.data.name) {
+          this.navTalk([this.map.floor,x,y,this.map.floor,x,y,3]);
+          return true;
+        }
         this.path = p.slice(0, i);
         this.nav = null;
         this.onNav(`去 ${label} 的必经之路被「${a.data.name}」挡住了，处理完它再点前往`, true);
@@ -1841,6 +1917,8 @@ export class World {
         if (ev && WARP_EVENTS.has(ev)) {
           this.path = []; this.marker.visible = false; this.endHoldWalk();
           this.warpWaitUntil = performance.now() + 3000;
+          // 这次带路的终点就是脚下的出口，换图后不能再带回原来的那格。
+          if (this.questExit() && me.gx === this.nav!.x && me.gy === this.nav!.y) this.navCancel();
           this.onWarp(ev, me.gx, me.gy);
         }
         // 不在本地掷遇敌：遇敌由服务端在走路时判定（本地掷中会把自己冻住，但服务端那边没开战，就再也走不动）
@@ -2089,7 +2167,12 @@ export class World {
   fakeClear() { for (const id of [...this.actors.keys()]) if (id.startsWith('crowd')) this.fakeRemove(id); }
   // ---------- 带路（小地图点哪走哪、任务面板“带路”） ----------
   /** 全部地图名和无条件传送（素材服务 /api/floors.json，第一次用时取） */
-  private floors: { names: Record<string, string>; warps: number[][]; encount?: number[][] } | null = null;
+  get questRoutes() {
+    const names = this.floors?.names;
+    return this.pure80 || !!names && [78,79,5544,5545,5546,7522,7523,51000,51100,51103,51105].every(id => id in names);
+  }
+  get pure80() { return !!this.floors?.pure80; }
+  private floors: { pure80?: boolean; names: Record<string, string>; warps: number[][]; encount?: number[][] } | null = null;
   private floorsLoading: Promise<void> | null = null;
   loadFloors(): Promise<void> {
     this.floorsLoading ??= fetch('/api/floors.json').then((r) => r.json()).then((d) => {
@@ -2099,6 +2182,8 @@ export class World {
       const flights = new Map([[2000, [105, 93]], [5543, [20, 24]], [4000, [92, 58]], [5100, [39, 38]]]);
       // 兼容旧传送表，杭得拒绝进矿时只显示对白，不会送去天空之岛。
       d.warps = d.warps.filter((e: number[]) => !(e[0] === 7109 && e[1] === 24 && e[2] === 4 && e[3] === 30691));
+      // 五楼石柱不可穿过，上六楼只有浦鲁德（25,8）能放行。
+      d.warps = d.warps.filter((e: number[]) => !(e[0] === 31705 && e[1] === 25 && e[2] === 3 && e[3] === 31706));
       d.warps = (d.warps as (number | string)[][]).map((e) => {
         if (e[6] === 3 && (e[0] === 6000 || e[3] === 6000)) {
           const fromHub = e[0] === 6000;
@@ -2124,6 +2209,14 @@ export class World {
         if (d.warps.some((e: number[]) => e[3] === (floor === 300 ? 32001 : floor)))
           d.warps.push([floor, x, y, floor, tx, ty, 3, 1]);
       }
+      // 100/sb_dan.arg：战胜唐后到同层内间。直接追踪梦德也需过此门。
+      if (d.names[11107] && !d.warps.some((e: number[]) => e[0] === 11107 && e[1] === 23 && e[2] === 41))
+        d.warps.push([11107, 23, 41, 11107, 23, 35, 3, 1]);
+      // genout/wpm_10202_22_28 和 _32 仅查通行证，不在门口卖票。由持证检查决定是否可用。
+      for (const [y,ty] of [[28,33],[32,27]]) {
+        if (d.names[10202] && !d.warps.some((e:number[])=>e[0]===10202 && e[1]===22 && e[2]===y && e[3]===10202))
+          d.warps.push([10202,22,y,10202,21,ty,3,0]);
+      }
       // 300/sb_hpa.arg：深红九楼打赢火的守护兽后传到同层门内。旧传送表只收跨层守卫。
       if (d.names[30016] && !d.warps.some((e: number[]) => e[0] === 30016 && e[1] === 26 && e[2] === 66))
         d.warps.push([30016, 26, 66, 30016, 26, 63, 3, 1]);
@@ -2133,6 +2226,9 @@ export class World {
       // genout/wpm_21003_34_10：琉璃三楼由大地的审判送过隔墙，落点向北一步才通往四楼。
       if (d.names[21003] && !d.warps.some((e: number[]) => e[0] === 21003 && e[1] === 34 && e[2] === 10 && e[3] === 21003))
         d.warps.push([21003, 34, 10, 21003, 34, 7, 3, 1]);
+      // 进化研究所门卫把持宣传文件的角色送至隔墙后，起点和落点都在 1209。
+      if (d.pure80 && d.names[1209] && !d.warps.some((e: number[]) => e[0] === 1209 && e[1] === 27 && e[2] === 35 && e[3] === 1209))
+        d.warps.push([1209, 27, 35, 1209, 25, 35, 3, 1]);
       this.floors = d;
     }).catch(() => { this.floorsLoading = null; });
     return this.floorsLoading;
@@ -2140,7 +2236,7 @@ export class World {
   /** 地图名（不知道就写编号） */
   floorName(floor: number): string { return this.floors?.names[String(floor)] ?? `地图 ${floor}`; }
   /** 正在带路去哪；null 是没在带路 */
-  nav: { floor: number; x: number; y: number; label: string; talk?: boolean; returnBy?: number; leaveDragonCave?: boolean; ocean?: number } | null = null;
+  nav: { floor: number; x: number; y: number; label: string; talk?: boolean; training?: boolean; returnBy?: number; leaveDragonCave?: boolean; ocean?: number; dockedAt?: number } | null = null;
   /** 任务追踪的目标（小地图、整张地图上闪的点）；不会自己走，点“前往”才走 */
   goal: { floor: number; x: number; y: number; label: string } | null = null;
   setGoal(g: { floor: number; x: number; y: number; label: string } | null) { if (phoenixEntrance(this.goal) !== phoenixEntrance(g)) this.doors = null; this.goal = g; if (g) void this.loadFloors(); }
@@ -2150,6 +2246,8 @@ export class World {
     // 第一次带路时才按起点建索引，保留原表顺序（同距离时优先走原来的门）。
     if (!this.byFloor.size && this.floors) {
       for (const e of this.floors.warps) {
+        // 同格还登记了矿坑五楼回程的反向边，实际只会到一楼；不能从一楼回岛抄近路。
+        if (e[0] === 300 && e[1] === 444 && e[2] === 494 && e[3] === 31205) continue;
         const list = this.byFloor.get(e[0]);
         if (list) list.push(e); else this.byFloor.set(e[0], [e]);
       }
@@ -2166,10 +2264,12 @@ export class World {
   // 去伊拉：福村步行出口和两个航班都到 300，只有北吉鲁航班直接到北山入口那一片。
   // 巴那姆一楼的四个楼梯通往同一张图的不同区域，只有 (45,30) 接着通往地下二楼。
   private fireExit(from: number, to: number) {
-    if (to !== 30016 && to !== 30504) return;
+    // 青蛙王子从 30503 经另一侧入口 30015 更近，但经过巴那姆仍要选 (45,30)。
+    const deepRed = to === 30001 || to === 30008 || to === 30016;
+    if (!deepRed && to !== 30504 && to !== 30011) return;
     return this.warpsFrom(from).find(e => {
-      if (to === 30016 && from === 30501) return e[3] === 30502;
-      if (to === 30016 && from === 30502) return e[3] === 30001;
+      if (deepRed && from === 30501) return e[3] === 30502;
+      if (deepRed && from === 30502) return e[3] === 30001;
       if (to === 30504) {
         // 从深红守门人所在楼层先经吉鲁岛湖畔，避免进入深红绕行。
         if (from === 30502) return e[3] === 30501;
@@ -2187,6 +2287,19 @@ export class World {
   }
   // 山顶只通飞龙迷宫。普通四楼的三楼出口在另一块，不能沿楼梯走出去。
   private needsMazeExit(from: number, to: number) {
+    // 欧乐村和十二宫只有大使的单程入口，交解药时须回记录点。
+    if (from>=51000 && from<=51108 && (to<51000 || to>51108)) return true;
+    // 聊天室门票登出会消失，没有原村门票就无法再找向导离场。
+    if (from>=110 && from<=116 && (to<110 || to>116) && this.roomExit()===0) return true;
+    // 现代波拉岛东侧的慰灵碑只有单向入口；岛上没有通往米兰达机场的门。
+    if (from === 5540 && (to !== 5540 || (this.nav && this.nav.x < 519)) && this.self && this.map?.floor === from &&
+        this.self.gx >= 519 && this.self.gx <= 559 && this.self.gy >= 563 && this.self.gy <= 594)
+      return !this.floodRegion().has('409,623');
+    // 黄泉入口是祭司单向传送，两个内层只能往返，拿完家书需回记录点。
+    if ((from === 8122 || from === 8123) && to !== 8122 && to !== 8123) return true;
+    // 玄黄 6 楼 (3~6,38) 只往南送。越过后到 15 楼的所有楼梯都回不到 5 楼。
+    if (from >= 11206 && from <= 11215 && (to < 11206 || to > 11215))
+      return from !== 11206 || (!!this.self && !this.floodRegion().has('5,31'));
     if (to === 60066 || to === 60067 || to === 60068) return false;
     return from === 60068 || from === 60067 || (from === 60066 && !this.floodRegion().has('32,38'));
   }
@@ -2194,6 +2307,9 @@ export class World {
   /** 目标不在这张图：下一张该去哪张图、这张图上通往它的门 */
   // 吉鲁岛东西两块共用楼号，西北目标不能按最近的回岛楼梯原路折返。
   private giiruWestExit(from: number, goal: { floor: number; x: number; y: number }, region?: Set<string>) {
+    // 千年花和酿酒花在飞龙洞西侧，福尔德村的西吉鲁航班直达这一区域。
+    if (from===5000 && goal.floor===300 && ((goal.x===151 && goal.y===239) || (goal.x===156 && goal.y===296)))
+      return this.warpsFrom(from).find(e=>e[3]===300 && e[4]===159 && e[5]===296 && e[6]===3);
     if (goal.floor !== 300 || goal.x !== 159 || goal.y !== 116) return;
     if (from === 300) {
       if (!region?.has('398,183') || region.has('272,134')) return;
@@ -2202,17 +2318,54 @@ export class World {
     return this.warpsFrom(from).find(e => e[3] === next && (!region || region.has(`${e[1]},${e[2]}`)));
   }
 
+  // 奇努伊两侧的海底通路有 35～40 级怪。低等级跨岛且全队票钱够时走加美航空。
+  travelPlayer: () => {level?: number; gold?: number} = () => ({});
+  private tunnelEntry(from:number,to:number) {
+    if (from===1100 && garukaDestination(to)) return 10201;
+    if (from===200 && (kaoDestination(to) || to===10201 || to===10202 || to===10204)) return 10203;
+    const level=this.travelPlayer().level;
+    if (!level || level>=40) return;
+    if (garukaDestination(to)) return from===2000 ? 100 : from===100 ? 1100 : undefined;
+    if (sainasDestination(to)) return from===4000 ? 200 : from===200 ? 10203 : undefined;
+  }
+  private islandFlight(from: number, to: number) {
+    if (from!==100 && from!==200 && from!==2000 && from!==4000 && from!==6000) return;
+    const {level,gold}=this.travelPlayer();
+    if (!level || level>=40 || (gold??0)<(from===6000?1000:2000)*Math.max(this.party.length,1)) return;
+    const pass=this.roomItems()?.includes(2422), target=this.nav??this.goal;
+    if (pass && this.tunnelEntry(from,to)) return;
+    const south=to===10202 && target && tunnelSouth(target.x,target.y);
+    const first=sainasDestination(to) ||
+      (!pass && (to===10201 || to===10204 || (to===10202 && !south)));
+    const second=garukaDestination(to) || (!pass && (to===10203 || south));
+    if (!first && !second) return;
+    let next;
+    if (from===6000) next=first?2000:4000;
+    else if (first && from===200) next=4000;
+    else if (second && from===100) next=2000;
+    else if (first && from===4000 || second && from===2000) next=6000;
+    if (next) return this.warpsFrom(from).find(e=>e[3]===next);
+  }
   private goalDoors(): { next: number; tiles: [number, number][] } | null {
     const g = this.goal, m = this.map;
     if (!g || !m || g.floor === m.floor || !this.floors) return null;
     const from = m.floor, to = g.floor;
+    const flight = this.islandFlight(from,to);
+    if (flight) return { next: flight[3], tiles: [[flight[1],flight[2]]] };
+    const entry = this.roomItems()?.includes(2422) && this.tunnelEntry(from,to);
+    if (entry) {
+      const tiles=this.warpsFrom(from).filter(e=>e[3]===entry).map(([,x,y]):[number,number]=>[x,y]);
+      if (tiles.length) return {next:entry,tiles};
+    }
     const west = this.giiruWestExit(from, g);
     if (west) return { next: west[3], tiles: [[west[1], west[2]]] };
-    if (this.doors?.from === from && this.doors.to === to) return this.doors.value;
+    if (this.doors?.from === from && this.doors.to === to && ![10007,11107,20807,10202].includes(from) && to!==10202) return this.doors.value;
     if (from === 60066 && !this.self) return null;
     const potExit = to === 30504 && ![300, 30509, 30510].includes(from) && this.fireExit(from, to);
     if (potExit) return { next: potExit[3], tiles: [[potExit[1], potExit[2]]] };
     const next = this.needsMazeExit(from, to) ? null : this.nextFloor(from, this.danaPass(from, to) ?? to);
+    if (from===10202 && this.self && next && tunnelSouth(this.self.gx,this.self.gy)!==(next===10203))
+      return {next:10202,tiles:[[22,next===10203?28:32]]};
     const tiles: [number, number][] = [];
     if (next != null) for (const e of this.warpsFrom(from)) if (e[3] === next) tiles.push([e[1], e[2]]);
     this.doors = { from, to, value: next == null ? null : { next, tiles } };
@@ -2222,6 +2375,9 @@ export class World {
    *  锻冶场入口那块从洞口走不过去，要先下 2 楼再从别的楼梯上来；原来只按「图连图」搜，搜不出这种绕路 */
   private navRegions = new Map<number, Set<string>[]>();
   private navAt = 0;
+  // 切图、离开战斗后，附近人物由服务端分批重发。只给身边尚未出现的目标留三个导航周期。
+  private nearbyUntil = 0;
+  expectNearby() { this.nearbyUntil = performance.now() + 1800; }
   private navFloor = -1;
   private navVisits = new Map<number | string, number>();
   /** 这次带路里，目标那张图上走不到目标的块（记块里的出口、落脚点）。12-17 老板抓格鲁西斯：吉鲁岛被山隔成几块，
@@ -2233,7 +2389,7 @@ export class World {
   onNav: (text: string, done: boolean) => void = () => {};
   onMazeExit: (label: string) => Promise<boolean> = async () => false;
   /** 带我去 floor 的 (x,y)（走到它旁边 1 格内就算到）。跨地图时按传送表一张图一张图走，路上遇敌打完接着走 */
-  async navigateTo(floor: number, x: number, y: number, label = '', talk = false) {
+  async navigateTo(floor: number, x: number, y: number, label = '', talk: boolean | 'training' = false) {
     await this.loadFloors();
     if (!this.floors || this.isFollower) {
       this.navCancel();
@@ -2241,25 +2397,10 @@ export class World {
       return;
     }
     this.nav = { floor, x, y, label: label || `${this.floorName(floor)} ${x},${y}` };
-    if (talk) this.nav.talk = true;
+    // 练级引导也会过守卫，抵达出没区时不与站在目标格的 NPC 交谈。
+    if (talk==='training') this.nav.training = true;
+    else if (talk) this.nav.talk = true;
     this.navTries = 0; this.navAt = 0; this.navFloor = -1; this.navVisits.clear(); this.navDead = []; this.navGoalRegion = undefined; this.navTalked.clear(); this.navWaitAt = 0; this.navYesUntil = 0;
-    // 漆黑洞窟同层分区互不连通。按原版地图的落点和出口预填，避免首次带路假设可穿墙。
-    if (floor >= 32001 && floor <= 32021) {
-      const zones: Record<number, string[][]> = {
-        32001: [['38,12', '29,3'], ['9,46', '7,53']],
-        32002: [['42,13', '8,46'], ['6,54', '53,34']],
-        32003: [['53,33', '34,54'], ['35,43', '45,43'], ['41,13', '55,19'], ['11,27', '8,4'], ['37,5', '52,4'], ['21,44', '8,47'], ['27,34', '15,12']],
-        32004: [['42,29', '44,50'], ['19,28', '27,34'], ['52,25', '55,47'], ['19,7', '18,21'], ['42,13', '47,15'], ['8,48', '21,46'], ['32,26', '28,4']],
-        32008: [['49,8', '55,15'], ['4,38', '10,5']],
-        32009: [['4,38', '22,5', '16,5', '28,5', '10,5'], ['49,8']],
-        32010: [['10,4'], ['92,4', '93,93'], ['6,57', '51,30', '54,30']],
-        32012: [['10,9'], ['10,21'], ['10,33'], ['10,45'], ['27,9', '33,9'], ['27,21'], ['27,33'], ['27,45'], ['44,9'], ['44,21'], ['44,33'], ['44,45']],
-        32018: [['43,13', '53,49'], ['17,13', '23,54']],
-        32019: [['23,54'], ['52,22', '53,49']],
-      };
-      for (const [f, groups] of Object.entries(zones)) this.navRegions.set(+f, groups.map(group => new Set(group)));
-      if (floor === 32010 && x === 54 && y === 30) this.navGoalRegion = this.navRegions.get(floor)?.find(c => c.has('54,30'));
-    }
     this.pendingTalk = null; this.path = []; this.endHoldWalk();
     this.onNav(`带路：去 ${this.nav.label}`, false);
   }
@@ -2389,12 +2530,33 @@ export class World {
     this.navRegions.set(m.floor, list);
     return got;
   }
+  private tunnelBlocked(e:number[],to:number,goal:{x:number;y:number}|null,pass:boolean,x?:number,y?:number) {
+    if (pass) return false;
+    if (e[0]===10202) {
+      if (e[3]===10202) return true;
+      return x!==undefined && y!==undefined && tunnelSouth(x,y)!==(e[3]===10203);
+    }
+    if (e[3]!==10202 || e[0]===10204) return false;
+    // 无证不可借二楼跨岛。去仪式或练级点时只走目标所在一侧的入口。
+    if (to!==10202 && to!==10204) return true;
+    const south=to===10202 && !!goal && tunnelSouth(goal.x,goal.y);
+    return south !== (e[0]===10203);
+  }
   /** 按块找路：状态是「在哪张图的哪个落脚点」。现在这块的出口按实际走得到的算；走过的图按记下的块算；
    *  没走过的图先当整张图连通。返回现在要踩的那条传送 [从图,x,y,到图,x,y]，找不到返回 null */
   private routeStep(to: number, here: Set<string>, avoidDead = true, gate = false): number[] | null {
     const m = this.map, me = this.self;
     if (!m || !me) return null;
     const entrance = to === 20309 ? phoenixEntrance(this.nav) : undefined;
+    const pass = !!this.roomItems()?.includes(2422);
+    // 探明二层后多算一次同层过关，跨海绕行与持证直达可能同跳数。优先附近的入口。
+    if (pass) {
+      const entry = this.tunnelEntry(m.floor,to);
+      if (entry) {
+        const door = this.warpsFrom(m.floor).find(e=>e[3]===entry && here.has(`${e[1]},${e[2]}`));
+        if (door) return door;
+      }
+    }
     const startKey = `${m.floor}:${me.gx},${me.gy}`;
     const first = new Map<string, number[]>();
     const seen = new Set<string>([startKey]);
@@ -2402,13 +2564,14 @@ export class World {
     for (let head = 0; head < q.length; head++) {
       const [f, x, y, key] = q[head];
       const region = key === startKey ? here : this.navRegions.get(f)?.find((c) => c.has(`${x},${y}`));
+      const exit = this.allowedExit(f,x,y);
       for (const e of this.warpsFrom(f)) {
         if (entrance && e[3] === to && f !== entrance) continue;
+        if (restrictedShortcut(f, e[3], to, exit)) continue;
+        if ((f===10202 || e[3]===10202) && this.tunnelBlocked(e,to,this.nav,pass,x,y)) continue;
         if ((!gate && e[7] === 1) || (region && !region.has(`${e[1]},${e[2]}`))) continue;
-        // 去漆黑洞窟只能从西吉鲁落地，北吉鲁和其他岸区走不到第一道关卡。
-        if (to >= 32001 && to <= 32021 && e[3] === 300 && f !== 300 && f !== 32001 && e[4] !== 159) continue;
-        // 未探索的落脚区不能借用目标区的出口，否则会算出穿山的捷径。
-        if (f === to && this.navGoalRegion?.has(`${e[1]},${e[2]}`)) continue;
+        // 未探索的落脚区不能借用目标区的出口。当前脚下已走得到的出口则可能是两区共用的楼梯。
+        if (f === to && key !== startKey && this.navGoalRegion?.has(`${e[1]},${e[2]}`)) continue;
         const nk = `${e[3]}:${e[4]},${e[5]}`;
         if (seen.has(nk)) continue;
         seen.add(nk);
@@ -2429,12 +2592,16 @@ export class World {
   }
   private nextFloorBy(from: number, to: number, gate: boolean): number | null {
     const entrance = to === 20309 ? phoenixEntrance(this.goal) : undefined;
+    const pass = !!this.roomItems()?.includes(2422);
     const prev = new Map<number, number>([[from, from]]), q = [from];
     for (let head = 0; head < q.length; head++) {
       const f = q[head];
       if (f === to) break;
+      const exit = this.allowedExit(f,f===from?this.self?.gx:undefined,f===from?this.self?.gy:undefined);
       for (const e of this.warpsFrom(f)) {
         if (entrance && e[3] === to && f !== entrance) continue;
+        if (restrictedShortcut(f, e[3], to, exit)) continue;
+        if ((f===10202 || e[3]===10202) && this.tunnelBlocked(e,to,this.goal,pass,f===from?this.self?.gx:undefined,f===from?this.self?.gy:undefined)) continue;
         if ((gate || e[7] !== 1) && !prev.has(e[3])) { prev.set(e[3], f); q.push(e[3]); }
       }
     }
@@ -2500,13 +2667,86 @@ export class World {
     return this.warpsFrom(floor).find(e => `${e[1]},${e[2]}` === door);
   }
 
+  roomItems: () => number[] | undefined = () => undefined;
+  // 阿布、梦德和龙穴七楼的出口都在守卫后面。未过关从楼梯原路回去，过关后直接出洞。
+  // 预览后续楼层时只会从六楼进入，梦德左右两侧的商店与北口相通。
+  private allowedExit(floor:number,x?:number,y?:number) {
+    if (floor===10007) return y===undefined || y>39 ? 10006 : 100;
+    if (floor===11107) return x===undefined || y===undefined || (x>=17 && x<=29 && y>=41) ? 11106 : 100;
+    if (floor===20807) return x===undefined || y===undefined || (x<=12 && y>=36) ? 20806 : 200;
+    if (floor===110) return this.roomExit();
+  }
+  private roomExit() {
+    const ids=this.roomItems();
+    if(!ids)return;
+    const village=ids.find(n=>n>=2521&&n<=2524);
+    if(village)return 1012+(village-2521)*1000;
+    return ids.some(n=>n>=2597&&n<=2601) ? 130 : 0;
+  }
+  oceanAccess = () => 0;
+  // Choose only landings connected to the requested part of the seabed.
+  private oceanRoute(x:number,y:number) {
+    const mask=this.oceanAccess();
+    if(!(mask&1)) return 0;
+    if(x>=257 && x<=281 && y>=102 && y<=126) return mask&2 ? 1 : 0;
+    if(x>=234 && x<=243 && Math.abs(y-264)<=2) return mask&4 ? 2 : 0;
+    if(x>=144 && x<=208 && y>=383 && y<=478) return mask&8 ? 3 : mask&4 ? 2 : 0;
+    if(Math.abs(x-189)<=5 && Math.abs(y-513)<=5) return mask&16 ? 4 : mask&8 ? 3 : mask&4 ? 2 : 0;
+    return 0;
+  }
+  oceanChoice(seq:number) {
+    const nav=this.nav;
+    if(!nav?.ocean) return 0;
+    if(seq===28866 && nav.ocean===-1) { nav.ocean=0; return 1; }
+    if(seq!==28860 || nav.ocean<1) return 0;
+    const pick=nav.ocean+1;
+    nav.ocean=0; // A declined fare or failed trip falls back to walking.
+    return pick;
+  }
+  // 封印迷宫两套地图均每四层重复。直下的近路会进死路，再回第一层。
+  // 走正确的同层传送到楼梯区，反向也沿这组传送返回。未在主路时仍用普通寻路。
+  private sealExit(floor: number, goal: number, region: Set<string>) {
+    const base = floor >= 30621 && floor <= 30628 ? 30621 : floor >= 30611 && floor <= 30618 ? 30611 : 0;
+    if (!base || goal === floor || (base === 30621 ? goal !== 30620 : goal < 30611 || goal > 30619)) return;
+    const i = (floor-base)%4;
+    const forward = base === 30621 || goal > floor;
+    const portal = forward ? ['7,23','16,25','26,29','43,20'] : ['8,4','7,13','34,8','7,42'];
+    const stairs = forward ? ['44,4','40,14','35,41','43,40'] : ['25,22','25,25','24,23','28,25'];
+    const exit = region.has(stairs[i]) ? stairs[i] : portal[i];
+    if (region.has(exit)) return this.warpsFrom(floor).find(e => `${e[1]},${e[2]}` === exit);
+  }
+  private questExit() {
+    const n = this.nav;
+    // 只踩明确要求传送的任务格。上楼后的落脚点、遇敌区和同格的守卫仍要停在旁边。
+    return n?.talk && n.floor === this.map?.floor &&
+      ((n.floor === 30504 && n.x === 22 && n.y === 19 && /^看守者房间出口(?:（|$)/.test(n.label)) ||
+       (n.floor === 60207 && n.x === 55 && n.y === 16 && /^跳点(?:（|$)/.test(n.label)));
+  }
+  private loadMapEvents(m: MapData) {
+    this.eventAt.clear();
+    for (const [x, y, ev] of m.events ?? []) this.eventAt.set(y * m.w + x, ev);
+    for (const [k, ev] of this.serverEvents.get(m.floor) ?? []) { if (ev) this.eventAt.set(k, ev); else this.eventAt.delete(k); }
+    this.clearOldDoors(m);
+  }
+  private clearOldDoors(m: MapData) {
+    // 瑞尔亚斯旧图把部分门前的一排地板也标成传送点。实踩 58,17 不传，需穿过它到 59,17。
+    // 仅清掉真门前没有传送边的旧标记，保留同一位置的条件传送。
+    if (m.floor === 7500 && this.floors) {
+      const doors = this.warpsFrom(7500);
+      for (const [x,y] of [[15,22],[16,22],[31,44],[31,45],[36,34],[37,34],[58,16],[58,17],[64,33],[65,33],[82,29],[82,30],[66,74],[66,75],[39,85],[39,86]]) {
+        const key = y*m.w+x;
+        if (this.eventAt.get(key) === 3 && !doors.some(e=>e[1]===x && e[2]===y)) this.eventAt.delete(key);
+      }
+    }
+  }
   private navStep() {
     const n = this.nav, m = this.map, me = this.self;
     if (!n || !m || !me) return;
     const now = performance.now();
     if (now - this.navAt < 600) return;
     this.navAt = now;
-    if (this.needsMazeExit(m.floor, n.floor)) {
+    this.clearOldDoors(m);
+    if ((n.leaveDragonCave && m.floor===300) || this.needsMazeExit(m.floor, n.floor)) {
       if (!n.returnBy) {
         n.returnBy = Infinity;
         void this.onMazeExit(n.label).then(sent => {
@@ -2521,9 +2761,19 @@ export class World {
       return;
     }
     n.returnBy = undefined;
-    if (++this.navTries > 400) { this.nav = null; this.onNav(`带路停了：走了很久还没到 ${n.label}`, true); return; }
-    const summit = n.floor === 60067 && n.label.startsWith('布兰恩') && (m.floor === 60066 || m.floor === 60067);
+    n.leaveDragonCave = false;
+    // 守卫复位和船只靠岸按实际等待时间截止，不把原地等候算作反复找路。
+    if (!this.navWaitAt && ++this.navTries > 400) { this.nav = null; this.onNav(`带路停了：走了很久还没到 ${n.label}`, true); return; }
+    const summit = n.floor === 60067 && ((n.x===120 && n.y===117) || n.label.startsWith('布兰恩')) && (m.floor === 60066 || m.floor === 60067);
     const dragon = n.floor === 60072 && n.x === 44 && n.y === 48 && [60072, 60073, 60074].includes(m.floor);
+    const deepSea = (m.floor >= 8102 && m.floor <= 8112) || m.floor === 8123;
+    // 漩涡入口按贝克任务状态分流；8114 只通原来的门，回去再进也不会变成 8113。
+    if (m.floor===8114 && ((n.floor>=7500 && n.floor<=7600) || (n.floor>=8102 && n.floor<=8113)
+       || (n.floor>=78 && n.floor<=99) || n.floor===10031)) {
+      this.nav=null;
+      this.onNav('漩涡入口未放行。需80级并完成成人仪式、伊甸寻根、海贼王的考验和宝箱任务，再接贝克的愿望。',true);
+      return;
+    }
     if (m.floor !== this.navFloor) {   // 换了图：记一次。同一张图进了好几次说明在两张图之间打转（12-16 花田任务在庄园门口反复进出）
       // 刚上山时允许看见隔壁山头的 NPC，但不能自动踩回刚来的洞口。
       if (m.floor === 20309 && this.navFloor !== -1 && phoenixEntrance(n)) {
@@ -2535,13 +2785,29 @@ export class World {
         }
       }
       this.navFloor = m.floor;
-      // 魔龙阵和萨伊洛飞龙迷宫会反复换层，只有重复落在同一入口才算绕圈。
-      const visit = dragon || summit || (m.floor >= 32001 && m.floor <= 32021) ? `${m.floor}:${me.gx},${me.gy}` : m.floor;
+      // 深海通道和吉鲁岛内有互不连通的分区，先记整张图的到访次数用于下方预查。
+      if (m.floor === 300 || deepSea) this.navVisits.set(m.floor, (this.navVisits.get(m.floor) ?? 0) + 1);
+      // 吉鲁岛与下列迷宫会反复换层，只有重复落在同一入口才算绕圈。
+      const visit = m.floor === 300 || deepSea || dragon || summit || (m.floor >= 30611 && m.floor <= 30628) || m.floor === 32003 || m.floor === 32004 ? `${m.floor}:${me.gx},${me.gy}` : m.floor;
       const c = (this.navVisits.get(visit) ?? 0) + 1; this.navVisits.set(visit, c);
       if (c > 3) { this.nav = null; this.onNav(`带路停了：在 ${this.floorName(m.floor)} 进进出出找不到去 ${n.label} 的路`, true); return; }
     }
+    const tearCave = n.floor===8027 || n.floor===8028;
+    if(m.floor===200 && (n.floor===817 || tearCave) && n.ocean!==0) {
+      const dest=tearCave ? this.oceanRoute(189,513) : this.oceanRoute(n.x,n.y);
+      if(dest) {
+        n.ocean=dest;
+        this.navTalk([200,100,1018,817,n.x,n.y,3]);
+        return;
+      }
+    }
     let region: Set<string> | undefined;
     if (m.floor === n.floor) {
+      if (this.questExit()) {
+        if (!this.isWarp(n.x,n.y)) { this.nav = null; this.onNav(`没有找到${n.label}的传送点，请重新点前往`, true); return; }
+        this.pathToExit(new Set([n.y*m.w+n.x]));
+        return;
+      }
       // 18 楼两条走廊互不相通，布林帖斯在两侧都能遇到。
       if (m.floor === 32018 && n.x === 24 && n.y === 31 && this.floodRegion().has('39,31')) n.x = 39;
       // 目标格可能站不上去（任务点落在花丛、石头上），旁边能站的也可能是被围死的孤格：
@@ -2549,14 +2815,23 @@ export class World {
       // 12-17 实测（梦幻的洞窟）：目标旁 1~2 格有能站的地方、只是这一块走不到（隔着墙，要踩同图的传送绕过去），
       // 就不再放大圈子，免得站在墙这边就报「到了」；走下面「同一张图但被墙隔开」那段绕路
       let p: number[] | null = null, lastNear: Set<number> | null = null, closeCells = false;
-      const targetNpc = this.npcActorAt(n.x, n.y);
-      for (const reach of targetNpc ? [1, 2] : [1, 2, 4, 8, 12]) {
+      const targetNpc = this.npcActorAt(n.x, n.y, n.talk);
+      if (n.talk && !targetNpc && now < this.nearbyUntil && Math.max(Math.abs(n.x - me.gx), Math.abs(n.y - me.gy)) <= 2) return;
+      // 战场换房时，脚下坐标可能先于下一位守灵者到达。保留这次“前往”，等本人出现再 LOOK。
+      const hero = m.floor >= 8200 && m.floor <= 8213 && /^(守灵者[一二三四五六七八九十]*|库克|福恩奇邑|斯洛伐特|柯尔特|艾斯克巴|马塔洛夫|路普勒斯)(?:（|$)/.test(n.label);
+      // 带路人在两岸轮流停靠。PR 只能邀请正前方一格的 NPC，不能走到两格外就报到达。
+      const dock = m.floor === 300 && /^巴那姆湖带路人(?:（|$)/.test(n.label) &&
+        ((n.x === 394 && n.y === 340) || (n.x === 407 && n.y === 301));
+      const guard = n.talk && (hero || dock ? n.label.split('（')[0] : questGuards.get(`${m.floor},${n.x},${n.y}`));
+      const waiting = guard && matchesQuestNpc(n.label,guard) && !matchesQuestNpc(guard,targetNpc?.data.name ?? '');
+      for (const reach of dock ? [1] : targetNpc || waiting ? [1, 2] : [1, 2, 4, 8, 12]) {
         if (reach > 2 && closeCells) break;
         const near = new Set<number>();
         for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
           const x = n.x + dx, y = n.y + dy;
           if (reach <= 2 && this.npcAt(x, y)) continue;
-          if (targetNpc && reach === 2 && Math.max(Math.abs(dx),Math.abs(dy)) === 2 &&
+          if (waiting && !dx && !dy) continue;
+          if ((targetNpc || waiting) && reach === 2 && Math.max(Math.abs(dx),Math.abs(dy)) === 2 &&
               ((dx && dy && Math.abs(dx) !== Math.abs(dy)) || this.npcAt(n.x + dx/2, n.y + dy/2))) continue;
           if (this.walkable(x, y) && !this.isWarp(x, y)) near.add(y * m.w + x);
         }
@@ -2564,13 +2839,53 @@ export class World {
         if (reach <= 2) closeCells = true;
         lastNear = near;
         if (near.has(me.gy * m.w + me.gx)) {
+          // 别人刚打赢的守卫会暂时让路。过桥可以直接走，任务要打他时必须等本人回来。
+          if (waiting) {
+            if (dock) n.dockedAt = undefined;
+            if (!this.navWaitAt) {
+              this.navWaitAt = now;
+              this.onNav(dock ? '带路：等巴那姆湖带路人靠岸后确认组队' : `带路：等${guard}回来后自动对话`, false);
+            } else if (now - this.navWaitAt >= (dock ? 180000 : 120000)) {
+              this.nav = null;
+              this.onNav(dock ? '带路人还没靠岸，请稍后再点前往' : `${guard}两分钟内没有出现，请稍后再点前往`, true);
+            }
+            return;
+          }
+          // 刚等来的船还在送上一批乘客。NPC_BUS 到站超过三整秒才解散原队，提前组队会被拒绝。
+          if (dock && this.navWaitAt) {
+            n.dockedAt ??= now;
+            if (now - n.dockedAt < 4500) return;
+          }
+          if (n.talk && !targetNpc && m.floor === 60303 && n.x === 6 && n.y === 24 && n.label.startsWith('黑豹查拉')) {
+            // 原地切换昼夜后，服务端要等附近角色有动作才会马上更新查拉的位置。
+            if (!this.navWaitAt) {
+              this.navWaitAt = now;
+              const d = DIRS.findIndex(([x,y]) => x === Math.sign(n.x-me.gx) && y === Math.sign(n.y-me.gy));
+              if (d >= 0) { me.face(d); this.onTurn(d); }
+              return;
+            }
+            if (now - this.navWaitAt < 1000) return;
+            this.nav = null;
+            this.onNav('查拉只在夜间守洞。带上葳娜的缎带，等到晚上或点日月钟切到夜晚，再点前往。', true);
+            return;
+          }
           this.nav = null;
           this.onNav(`到了：${n.label}`, true);
           if (targetNpc) {
             // 任务引导只对坐标、名字都相符的 NPC 发起一次普通对话。
             // 清空导航后再 LOOK，不能沿用途中守门人的自动答应状态。
-            const name = targetNpc.data.name?.trim();
-            if (n.talk && name && n.label.split('（')[0].trim() === name) {
+            const {name, gfx, kind} = targetNpc.data;
+            // 苦修的五处交付点和研究书在服务端都用全角空格作名字，只认本层对应的图号和任务目标。
+            const penance = m.floor===8113 && !name?.trim() && (
+              (kind===13 && gfx===71 && n.x===62 && [51,47,43,39,35].includes(n.y) && /^深海漩涡(?:（|$)/.test(n.label)) ||
+              (gfx===11803 && /^研究书第二章(?:（|$)/.test(n.label)));
+            // ev08.arg 的宣传文件没有名字。只调查脚本允许的落点，纸张移走后不能误点别的物件。
+            const paper = kind===13 && gfx===22261 && !name?.trim() && /^宣传文件(?:（|$)/.test(n.label) &&
+              ['40:16,13','31501:11,26','1214:43,37','5001:20,20','31301:29,12','3020:13,15','4020:13,15','10103:32,33']
+                .includes(`${m.floor}:${n.x},${n.y}`);
+            const rock = m.floor===30008 && n.x===38 && n.y===38 && kind===13 && gfx===10817 &&
+              !name?.trim() && /^红岩石(?:（|$)/.test(n.label);
+            if (n.talk && (paper || rock || penance || (name && matchesQuestNpc(n.label, name)))) {
               this.pendingGate = undefined;
               this.pendingTalk = targetNpc;
               this.finishTalk();
@@ -2603,7 +2918,8 @@ export class World {
     // 吉鲁岛被山分成多块。交任务时它只是途经地图，也要先查清各洞口落地后能走到哪些出口，
     // 否则会从北吉鲁山岭原路折返，误以为换个洞口就能直接走到福尔德村。
     // 吉鲁岛地下 3 楼和相邻通道也分成两块，不能把南北两边的楼梯当成相通。
-    if ([300, 30305, 30306].includes(m.floor) && n.floor !== m.floor && this.navVisits.get(m.floor) === 1) {
+    // 泪之海走西侧漩涡，先查各落点才不会误绕进东侧史东尔洞口再折返。
+    if ((deepSea || [300, 817, 30305, 30306].includes(m.floor)) && this.navVisits.get(m.floor) === 1) {
       for (const e of this.floors?.warps ?? []) {
         if (e[3] !== m.floor || this.navRegions.get(m.floor)?.some(c => c.has(`${e[4]},${e[5]}`))) continue;
         this.floodRegion({ gx: e[4], gy: e[5] });
@@ -2614,6 +2930,9 @@ export class World {
     const returnSouth = n.floor === 21214 && (m.floor === 30305 || m.floor === 30306)
       ? this.routeStep(30304, region) : null;
     const pass = this.danaPass(m.floor, n.floor);
+    // 强恩洞窟五楼中央楼梯只到六楼隔间，向七楼和沙拉的房间走时必须说暗号。
+    const bandit = m.floor === 20605 && (n.floor === 20607 || n.floor === 20608) && region.has('51,4')
+      ? this.warpsFrom(20605).find(e => e[1] === 51 && e[2] === 4 && e[6] === 1) : null;
     const fire = n.floor === 30504 && m.floor === 30509 && region.has('97,12')
       ? this.warpsFrom(30509).find(e => e[3] === 30511) : this.fireExit(m.floor, n.floor);
     // 漆黑九楼选守护兽一侧，十一楼选通往十三楼的区域，其他楼梯会落到隔间。
@@ -2625,8 +2944,14 @@ export class World {
     // 泰坦驻地的传送格在守卫身后。先走可达的通行证入口，避免绕去岛西的同图传送点。
     const titan = m.floor === 500 && n.floor === 5532
       ? this.warpsFrom(500).find(e => e[3] === 5532 && e[6] === 3 && region.has(`${e[1]},${e[2]}`)) : null;
-    const step = summit ? this.summitExit(m.floor, region) : dragon ? this.dragonExit(m.floor, region) : dark ?? titan ?? this.giiruWestExit(m.floor, n, region) ?? (fire && region.has(`${fire[1]},${fire[2]}`) ? fire : null)
-      ?? returnSouth ?? (pass && this.routeStep(pass, region))
+    // 沉睡洞窟西侧的贝特汉在独立内室。未取足迹时，西门送到内室而非无息之境。
+    const thiefDoor = m.floor === 8119 && n.floor === 8119 && n.x === 48 && n.y === 52 && region.has('16,36')
+      ? [8119,16,36,8119,48,56] : null;
+    // family_warp3 在 NOWEV=187 时把人送到同图东侧小岛，其他两座矿洞均回到大陆。
+    const memorial = m.floor===5540 && n.floor===5540 && n.x===547 && n.y===563
+      ? [5540,514,580,5540,521,581] : null;
+    let step = summit ? this.summitExit(m.floor, region) : dragon ? this.dragonExit(m.floor, region) : memorial ?? thiefDoor ?? this.sealExit(m.floor,n.floor,region) ?? dark ?? titan ?? this.giiruWestExit(m.floor, n, region) ?? (fire && region.has(`${fire[1]},${fire[2]}`) ? fire : null)
+      ?? bandit ?? returnSouth ?? (n.talk || n.training ? this.islandFlight(m.floor,n.floor) : undefined) ?? (pass && this.routeStep(pass, region))
       ?? this.routeStep(n.floor, region) ?? this.routeStep(n.floor, region, false)
       ?? this.routeStep(n.floor, region, true, true) ?? this.routeStep(n.floor, region, false, true);
     if (!step) {
@@ -2634,7 +2959,19 @@ export class World {
       this.onNav(m.floor === n.floor ? `走不到 ${n.label}（这张图上没有路过去）` : `不知道怎么从 ${this.floorName(m.floor)} 去 ${this.floorName(n.floor)}（中间可能有要道具或等级的关卡）`, true);
       return;
     }
+    // 琉璃九楼的守护兽胜利后只送到东侧 (45,48)。出洞走北面单向通道，避免再打仍回原地。
+    if (m.floor === 21009 && step[3] === 21008 && me.gx > 43 && region.has('45,40'))
+      step = this.warpsFrom(m.floor).find(e => e[1] === 45 && e[2] === 40 && e[3] === m.floor) ?? step;
     const next = step[3];
+    // family_warp1/2/3 的两处家门和东岛入口都缺地面事件标志，踩格后需要发 EVENT 3。
+    if (memorial || (m.floor===500 && step[1]===461 && step[2]===680) ||
+        (m.floor===5540 && step[1]===462 && step[2]===680))
+      this.eventAt.set(step[2]*m.w+step[1],3);
+    // 三名山贼站在单向传送格上，踩格会被弹回。主动对话决斗，胜后落在东侧 (36,31)。
+    if (m.floor === 20607 && next === 20607 && step[1] === 29 && step[2] >= 30 && step[2] <= 32) {
+      this.navTalk([20607,29,31,20607,36,31,3]);
+      return;
+    }
     // 去伊拉途中多次进同一张图，或当前要过同图守门人时，标出实际选中的出口/守门人。
     if ((summit || next === m.floor || (this.doors?.from === m.floor && this.doors.value?.next === m.floor) || n.floor === 30016 || n.floor === 30504 || (n.floor >= 32001 && n.floor <= 32021)) && m.floor !== n.floor)
       this.doors = { from: m.floor, to: n.floor, value: { next, tiles: [[step[1], step[2]]] } };
@@ -2651,15 +2988,19 @@ export class World {
     // 只留踩得上去的门；全都踩不上去才照旧
     const stepOn = [...exits].filter((k) => this.walkable(k % m.w, Math.floor(k / m.w)) || this.isWarp(k % m.w, Math.floor(k / m.w)));
     if (stepOn.length && stepOn.length < exits.size) { exits.clear(); for (const k of stepOn) exits.add(k); }
+    this.pathToExit(exits,this.floorName(next));
+  }
+  private pathToExit(exits:Set<number>, destination?:string) {
+    const m=this.map!, me=this.self!, n=this.nav!;
     if (exits.has(me.gy * m.w + me.gx)) {
       // 站在出口上（刚被传过来就落在这里）：踩上去才算，先挪开一格
       for (let d = 0; d < 8; d++) { const x = me.gx + DIRS[d][0], y = me.gy + DIRS[d][1]; if (this.canStep(me.gx, me.gy, d) && !exits.has(y * m.w + x) && !this.isWarp(x, y) && !this.npcAt(x, y)) { this.path = [d]; return; } }
     }
     const p = this.farPath(exits);
     if (!p && this.stopAtNpc(exits, n.label)) return;
-    if (!p) { this.nav = null; this.onNav(`走不到去 ${this.floorName(next)} 的出口`, true); return; }   // routeStep 只挑走得到的出口，一般不会到这里
+    if (!p) { this.nav = null; this.onNav(destination ? `走不到去 ${destination} 的出口` : `走不到 ${n.label}`, true); return; }
     this.path = p;
-    this.onNav(`带路：去 ${n.label}（先到 ${this.floorName(next)}）`, false);
+    this.onNav(destination ? `带路：去 ${n.label}（先到 ${destination}）` : `带路：去 ${n.label}`, false);
   }
   /** 全部地图名和无条件传送（给大地图标注地名与搜索跨图导航用） */
   floorsData() { return this.floors; }
@@ -2673,6 +3014,13 @@ export class World {
     });
   }
 
+  // 切图时已经收到新坐标，小地图还在画旧图。任务判断必须使用同一张图的位置。
+  questTile() {
+    if (this.self && this.map && !this.switching)
+      return { floor: this.map.floor, x: this.self.gx, y: this.self.gy, gfx: this.self.data.gfx };
+    const p = this.selfPos;
+    return p ? { floor: p.floor, x: p.x, y: p.y } : null;
+  }
   miniInfo() {
     const m = this.map;
     if (!m) return null;

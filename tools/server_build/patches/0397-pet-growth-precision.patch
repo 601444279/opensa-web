@@ -1,0 +1,186 @@
+--- a/server/gmsv/include/char_base.h
++++ b/server/gmsv/include/char_base.h
+@@ -887,4 +887,5 @@
+   CHAR_HERO_PAID, CHAR_ANGEL_PAID, CHAR_HERO_DUE,
+   CHAR_PEAK_GAIN, CHAR_PEAK_LEVELS, CHAR_PERFECT_TURN,
++  CHAR_YVITAL, CHAR_YSTR, CHAR_YTOUGH, CHAR_YDEX,
+   CHAR_DATAINTNUM,
+ 
+--- a/server/gmsv/char/char_base.c
++++ b/server/gmsv/char/char_base.c
+@@ -1154,4 +1154,5 @@
+     "heropaid","angelpaid","herodue",
+     "peakgain","peaklevels","perfectturn",
++    "yvi","ystr","ytou","ydx",
+ };
+ 
+--- a/server/gmsv/include/char_data.h
++++ b/server/gmsv/include/char_data.h
+@@ -65,4 +65,6 @@
+ 
+ void CHAR_recordPetGrowth(int pet, int level);
++void CHAR_savePetBase(int pet);
++int CHAR_petDelta(int pet, int delta[4]);
+ int CHAR_PetLevelUp(int petindex);
+ 
+--- a/server/gmsv/char/enemy.c
++++ b/server/gmsv/char/enemy.c
+@@ -1,3 +1,4 @@
+ #include "version.h"
++#include "char_data.h"
+ #include "pet_growth.h"
+ //
+@@ -1053,4 +1054,5 @@
+               CHAR_getWorkInt(new_index, CHAR_WORKFIXDEX));
+   CHAR_setInt(new_index, CHAR_YLV, CHAR_getInt(new_index, CHAR_LV));
++  CHAR_savePetBase(new_index);
+ #endif
+   CHAR_setInt(new_index, CHAR_HP, CHAR_getWorkInt(new_index, CHAR_WORKMAXHP));
+@@ -1793,4 +1795,5 @@
+               CHAR_getWorkInt(new_index, CHAR_WORKFIXDEX));
+   CHAR_setInt(new_index, CHAR_YLV, CHAR_getInt(new_index, CHAR_LV));
++  CHAR_savePetBase(new_index);
+ #endif
+   CHAR_setWorkInt(new_index, CHAR_WORKPLAYERINDEX, char_index);
+@@ -1948,4 +1951,5 @@
+               CHAR_getWorkInt(new_index, CHAR_WORKFIXDEX));
+   CHAR_setInt(new_index, CHAR_YLV, CHAR_getInt(new_index, CHAR_LV));
++  CHAR_savePetBase(new_index);
+ #endif
+ 
+@@ -2080,4 +2084,5 @@
+               CHAR_getWorkInt(new_index, CHAR_WORKFIXDEX));
+   CHAR_setInt(new_index, CHAR_YLV, CHAR_getInt(new_index, CHAR_LV));
++  CHAR_savePetBase(new_index);
+ #endif
+   //  CHAR_setWorkInt( new_index, CHAR_WORKPLAYERINDEX, char_index);
+@@ -2433,4 +2438,5 @@
+               CHAR_getWorkInt(new_index, CHAR_WORKFIXDEX));
+   CHAR_setInt(new_index, CHAR_YLV, CHAR_getInt(new_index, CHAR_LV));
++  CHAR_savePetBase(new_index);
+ #endif
+   CHAR_setInt(new_index, CHAR_WHICHTYPE, CHAR_TYPEPET);
+--- a/server/gmsv/char/pet.c
++++ b/server/gmsv/char/pet.c
+@@ -1,3 +1,4 @@
+ #include "version.h"
++#include "char_data.h"
+ //
+ #include "gmsv_server.h"
+@@ -406,4 +407,5 @@
+               CHAR_getWorkInt(newindex, CHAR_WORKFIXDEX));
+   CHAR_setInt(newindex, CHAR_YLV, CHAR_getInt(newindex, CHAR_LV));
++  CHAR_savePetBase(newindex);
+ #endif
+   CHAR_setWorkInt(newindex, CHAR_WORKPLAYERINDEX, char_index);
+--- a/server/gmsv/char/char.c
++++ b/server/gmsv/char/char.c
+@@ -3457,8 +3457,11 @@
+     }
+     CHAR_recordPetGrowth(pindex, CHAR_getInt(pindex, CHAR_LV));
++    int delta[4], exact = CHAR_petDelta(pindex, delta);
+     // A tagged trailer leaves the variable-length equipment list unchanged.
+     strlength = strlen(CHAR_statusSendBuffer);
+     snprintf(CHAR_statusSendBuffer+strlength,sizeof CHAR_statusSendBuffer-strlength,
+-             "P%d/%d/%d|Q%d|", CHAR_getInt(pindex, CHAR_PEAK_GAIN),
++             "G%d,%d,%d,%d,%d,%d|P%d/%d/%d|Q%d|",
++             CHAR_getInt(pindex,CHAR_LV),exact,delta[0],delta[1],delta[2],delta[3],
++             CHAR_getInt(pindex, CHAR_PEAK_GAIN),
+              CHAR_getInt(pindex, CHAR_PEAK_LEVELS), CHAR_getInt(pindex, CHAR_PERFECT_TURN), CHAR_getInt(pindex,CHAR_ENDEVENT)?-1:max(1,CHAR_getInt(pindex,CHAR_PETGETLV)));
+     return CHAR_statusSendBuffer;
+@@ -4248,4 +4251,5 @@
+     CHAR_setInt(index, CHAR_YQUICK, CHAR_getWorkInt(index, CHAR_WORKFIXDEX));
+     CHAR_setInt(index, CHAR_YLV, 1);
++    CHAR_savePetBase(index);
+   }
+ #endif
+--- a/server/gmsv/npc/npc_petshop.c
++++ b/server/gmsv/npc/npc_petshop.c
+@@ -4,4 +4,5 @@
+ #include "battle.h"
+ #include "char.h"
++#include "char_data.h"
+ #include "char_base.h"
+ #include "config_file.h"
+@@ -1091,5 +1092,6 @@
+     if (!CHAR_CHECKINDEX(petindex))
+       break;
+-    snprintf(buf, sizeof(buf), "LV.%3d MaxHP %3d %s #%d @%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%u,%.6f,%d\n",
++    int delta[4], exact = CHAR_petDelta(petindex, delta);
++    snprintf(buf, sizeof(buf), "LV.%3d MaxHP %3d %s #%d @%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%u,%.6f,%d,%d,%d,%d,%d,%d\n",
+              CHAR_getInt(petindex, CHAR_LV),
+              CHAR_getWorkInt(petindex, CHAR_WORKMAXHP),
+@@ -1104,5 +1106,5 @@
+              CHAR_getInt(petindex,CHAR_PEAK_LEVELS)>0 ?
+                (double)CHAR_getInt(petindex,CHAR_PEAK_GAIN)/CHAR_getInt(petindex,CHAR_PEAK_LEVELS) : 0.0,
+-             CHAR_getInt(petindex,CHAR_PERFECT_TURN));
++             CHAR_getInt(petindex,CHAR_PERFECT_TURN),exact,delta[0],delta[1],delta[2],delta[3]);
+     if (strlen(token) + strlen(buf) + 1 >= 4096)
+       break;
+--- a/server/gmsv/char/char_data.c
++++ b/server/gmsv/char/char_data.c
+@@ -1514,26 +1514,49 @@
+ }
+ 
+-// Keep the exact best ratio for this rebirth. Match the bare stats in
+-// CHAR_complianceParameter, before equipment or battle modifiers.
++void CHAR_savePetBase(int pet) {
++  CHAR_setInt(pet, CHAR_YVITAL, CHAR_getInt(pet, CHAR_VITAL));
++  CHAR_setInt(pet, CHAR_YSTR, CHAR_getInt(pet, CHAR_STR));
++  CHAR_setInt(pet, CHAR_YTOUGH, CHAR_getInt(pet, CHAR_TOUGH));
++  CHAR_setInt(pet, CHAR_YDEX, CHAR_getInt(pet, CHAR_DEX));
++}
++
++// Bare HP/attack/defence/speed gains in 1/2000 units. Never include gear.
++// Legacy saves without a starting snapshot still have the integer baseline.
++int CHAR_petDelta(int pet, int delta[4]) {
++  int v = CHAR_getInt(pet, CHAR_VITAL), s = CHAR_getInt(pet, CHAR_STR);
++  int t = CHAR_getInt(pet, CHAR_TOUGH), d = CHAR_getInt(pet, CHAR_DEX);
++  int exact = CHAR_getInt(pet, CHAR_YVITAL) || CHAR_getInt(pet, CHAR_YSTR) ||
++              CHAR_getInt(pet, CHAR_YTOUGH) || CHAR_getInt(pet, CHAR_YDEX);
++  if (exact) {
++    v -= CHAR_getInt(pet, CHAR_YVITAL);
++    s -= CHAR_getInt(pet, CHAR_YSTR);
++    t -= CHAR_getInt(pet, CHAR_YTOUGH);
++    d -= CHAR_getInt(pet, CHAR_YDEX);
++  }
++  delta[0] = 20*(4*v+s+t+d);
++  delta[1] = 20*s+2*(t+v)+d;
++  delta[2] = 20*t+2*(s+v)+d;
++  delta[3] = 20*d;
++  if (!exact) {
++    delta[0] -= 2000*CHAR_getInt(pet, CHAR_YHP);
++    delta[1] -= 2000*CHAR_getInt(pet, CHAR_YATK);
++    delta[2] -= 2000*CHAR_getInt(pet, CHAR_YDEF);
++    delta[3] -= 2000*CHAR_getInt(pet, CHAR_YQUICK);
++  }
++  return exact;
++}
++
+ void CHAR_recordPetGrowth(int pet, int level) {
+   if (level < 100 || CHAR_getInt(pet, CHAR_WHICHTYPE) != CHAR_TYPEPET) return;
+   int start = CHAR_getInt(pet, CHAR_YLV), levels = level - start;
+   if (start < 1 || levels <= 0) return;
+-  double v = CHAR_getInt(pet, CHAR_VITAL) * 0.01;
+-  double s = CHAR_getInt(pet, CHAR_STR) * 0.01;
+-  double t = CHAR_getInt(pet, CHAR_TOUGH) * 0.01;
+-  double d = CHAR_getInt(pet, CHAR_DEX) * 0.01;
+-  int gain = (int)(s + t * 0.1 + v * 0.1 + d * 0.05)
+-           + (int)(t + s * 0.1 + v * 0.1 + d * 0.05) + (int)d
+-           - CHAR_getInt(pet, CHAR_YATK) - CHAR_getInt(pet, CHAR_YDEF)
+-           - CHAR_getInt(pet, CHAR_YQUICK);
++  int delta[4];
++  CHAR_petDelta(pet, delta);
++  int gain = delta[1] + delta[2] + delta[3];
++  levels *= 2000; // scale both sides, preserving old peak ratios
+   int turn = CHAR_getInt(pet, CHAR_TRANSMIGRATION);
+   if (!CHAR_getInt(pet, CHAR_PERFECT_TURN) &&
+       petFullGrowth(CHAR_getInt(pet, CHAR_PETID), turn, levels,
+-        (int)((4*CHAR_getInt(pet,CHAR_VITAL)+CHAR_getInt(pet,CHAR_STR)+
+-               CHAR_getInt(pet,CHAR_TOUGH)+CHAR_getInt(pet,CHAR_DEX))*0.01)-CHAR_getInt(pet,CHAR_YHP),
+-        (int)(s+t*0.1+v*0.1+d*0.05)-CHAR_getInt(pet,CHAR_YATK),
+-        (int)(t+s*0.1+v*0.1+d*0.05)-CHAR_getInt(pet,CHAR_YDEF),
+-        (int)d-CHAR_getInt(pet,CHAR_YQUICK)))
++                    delta[0], delta[1], delta[2], delta[3]))
+     CHAR_setInt(pet, CHAR_PERFECT_TURN, turn+1);
+   int old = CHAR_getInt(pet, CHAR_PEAK_LEVELS);

@@ -72,10 +72,10 @@ export function setInfo(name: string, items: readonly ({ name: string } | null)[
       activeOwner.set(key, n);
     }
   }
-  const parts = suit.parts.map(({ name: part, gfx, code }) => {
+  const parts = suit.parts.map(({ name: part, gfx, code, turn }) => {
     const key = code ? code.split(':')[0] : '';
     return {
-      part, gfx,
+      part, gfx, turn,
       equipped: worn.includes(part),
       owned: items.some(i => i?.name === part),
       bonus: code ? effect(code) : '',
@@ -87,5 +87,6 @@ export function setInfo(name: string, items: readonly ({ name: string } | null)[
   }));
   const status = count < required ? `还差 ${required - count} 件`
     : active.size ? '已生效' : '已达标，所穿部件无加成';
-  return { title: setName(name), count, required, status, parts, bonuses };
+  const effectTurn = Math.max(suit.turn,Math.min(...suit.parts.filter(p=>p.code).map(p=>p.turn)));
+  return { title: setName(name), turn: suit.turn, effectTurn, count, required, status, parts, bonuses };
 }

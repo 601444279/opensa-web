@@ -1,0 +1,154 @@
+--- a/server/gmsv/battle/battle_event.c
++++ b/server/gmsv/battle/battle_event.c
+@@ -3793,4 +3793,5 @@
+   case 1089: case 1100: case 1271: case 1291: case 1296: case 1301:
+   case 1409: case 2016:
++  case 1234: case 1232: case 1235: case 1242:
+     minTrans = 1; break;
+   case 18: case 19: case 59: case 76: case 78: case 121:
+@@ -3803,4 +3804,5 @@
+   case 1292: case 1298: case 1400: case 1401: case 1411: case 2014:
+   case 2017: case 2021: case 2455: case 2456:
++  case 1230: case 1196:
+     minTrans = 2; break;
+   case 20: case 70: case 75: case 77: case 125: case 133:
+@@ -3810,4 +3812,5 @@
+   case 1110: case 1116: case 1120: case 1270: case 1290: case 1297:
+   case 1299: case 2448: case 2449: case 14016:
++  case 1233: case 809:
+     minTrans = 3; break;
+   case 126: case 129: case 134: case 167: case 168: case 177:
+@@ -3815,10 +3818,13 @@
+   case 1147: case 1182: case 1286: case 1300: case 3030: case 3031:
+   case 14013:
++  case 1253: case 1254:
+     minTrans = 4; break;
+   case 35: case 37: case 80: case 89: case 118: case 119:
+   case 1177: case 3028:
++  case 1273:
+     minTrans = 5; break;
+   case 38: case 117: case 120: case 145: case 146: case 150:
+   case 203: case 3029:
++  case 1276: case 2061: case 2062: case 2063: case 2064: case 2065:
+     minTrans = 6; break;
+   }
+--- a/server/gmsv/npc/npc_exchangeman.c
++++ b/server/gmsv/npc/npc_exchangeman.c
+@@ -368,13 +368,13 @@
+   {POINTS,NORMAL_PET,1617,784,0,1,2,0,0}, // 迪加
+   {POINTS,NORMAL_PET,15414,4,0,1,2,0,0}, // 乌力布鲁
+-  {POINTS,NORMAL_PET,15418,1234,0,1,2,0,0}, // 塔拉古德
+-  {POINTS,NORMAL_PET,15417,1233,0,50,2,0,0}, // 奇斯古德
+-  {POINTS,NORMAL_PET,15416,1235,0,50,2,0,0}, // 赫古德
+-  {POINTS,NORMAL_PET,15415,1232,0,100,2,0,0}, // 德古德贝特
++  {POINTS,NORMAL_PET,15418,1234,1,1,2,0,0}, // 塔拉古德
++  {POINTS,NORMAL_PET,15417,1233,3,50,2,0,0}, // 奇斯古德
++  {POINTS,NORMAL_PET,15416,1235,1,50,2,0,0}, // 赫古德
++  {POINTS,NORMAL_PET,15415,1232,1,100,2,0,0}, // 德古德贝特
+   {POINTS,NORMAL_PET,15422,800,1,1,2,0,0}, // 摩吉摩吉
+   {POINTS,NORMAL_PET,15419,910,1,50,2,0,0}, // 吉比
+   {POINTS,NORMAL_PET,15420,965,1,50,2,0,0}, // 鲁比
+-  {POINTS,NORMAL_PET,15427,1254,1,100,2,0,0}, // 夏基
+-  {POINTS,NORMAL_PET,15426,1253,1,100,2,0,0}, // 夏克
++  {POINTS,NORMAL_PET,15427,1254,4,100,2,0,0}, // 夏基
++  {POINTS,NORMAL_PET,15426,1253,4,100,2,0,0}, // 夏克
+   {POINTS,NORMAL_PET,15421,1133,1,100,2,0,0}, // 波比
+   {POINTS,NORMAL_PET,15423,1075,2,50,2,0,0}, // 贝沃特
+@@ -3493,4 +3493,23 @@
+  *奶矛件玄迕及失奶  丞毛馨笛允月
+  ---------------------------------------*/
++static BOOL rewardTurnReady(int talker, char *buff2) {
++  if(atoi(buff2)==1642 && !strchr(buff2,',') && CHAR_getInt(talker,CHAR_TRANSMIGRATION)<3) {
++    CHAR_talkToCli(talker,-1,"领取这只宠物需要人物3转。",CHAR_COLORYELLOW);
++    return FALSE;
++  }
++  if(atoi(buff2)==2085 && !strchr(buff2,',') && CHAR_getInt(talker,CHAR_TRANSMIGRATION)<1) {
++    CHAR_talkToCli(talker,-1,"领取这只宠物需要人物1转。",CHAR_COLORYELLOW);
++    return FALSE;
++  }
++  if(atoi(buff2)==3704 && !strchr(buff2,',') && CHAR_getInt(talker,CHAR_TRANSMIGRATION)<1) {
++    CHAR_talkToCli(talker,-1,"领取这只宠物需要人物1转。",CHAR_COLORYELLOW);
++    return FALSE;
++  }
++  if(atoi(buff2)==2601 && !strchr(buff2,',') && CHAR_getInt(talker,CHAR_TRANSMIGRATION)<4) {
++    CHAR_talkToCli(talker,-1,"领取这只宠物需要人物4转。",CHAR_COLORYELLOW);
++    return FALSE;
++  }
++  return TRUE;
++}
+ BOOL NPC_EventAdd(int meindex, int talker, int mode) {
+ 
+@@ -3511,5 +3530,6 @@
+ 
+   if (evcnt == -1)
+-    return FALSE;
++    return FALSE;
++  if(NPC_Util_GetStrFromStrWithDelim(buff,"GetPet",buff2,sizeof(buff2)) && !rewardTurnReady(talker,buff2)) return FALSE;
+ 
+   //	if(NPC_EventFile( meindex, talker, buff) == FALSE) return FALSE;
+@@ -4164,5 +4184,6 @@
+   evcnt = NPC_EventFile(meindex, talker, buf, sizeof(buf));
+   if (evcnt == -1)
+-    return FALSE;
++    return FALSE;
++  if(NPC_Util_GetStrFromStrWithDelim(buf,"GetPet",buff2,sizeof(buff2)) && !rewardTurnReady(talker,buff2)) return FALSE;
+ 
+   /*--涩烂白央奶伙  卞井井木化中月椭瘀毛  凶仄化中月手及毛  五请允--*/
+--- a/server/gmsv/char/market_species.inc
++++ b/server/gmsv/char/market_species.inc
+@@ -270,5 +270,5 @@
+   {807,1640,0,0,30,96,0,0},
+   {808,1641,0,0,30,95,0,0},
+-  {809,1642,1,0,1,90,0,0},
++  {809,1642,1,3,1,90,0,0},
+   {810,1643,0,0,60,97,0,0},
+   {811,15459,0,2,30,118,0,0},
+@@ -375,14 +375,14 @@
+   {1182,15200,2,4,120,135,0,0},
+   {1192,2582,3,6,60,120,0,0},
+-  {1232,15415,2,0,120,106,0,0},
+-  {1233,15417,2,0,120,103,0,0},
+-  {1234,15418,2,0,120,103,0,0},
+-  {1235,15416,2,0,120,105,0,0},
++  {1232,15415,2,1,120,106,0,0},
++  {1233,15417,2,3,120,103,0,0},
++  {1234,15418,2,1,120,103,0,0},
++  {1235,15416,2,1,120,105,0,0},
+   {1244,15435,4,6,120,150,15435,0},
+   {1245,15434,4,6,120,148,15434,0},
+   {1251,15443,4,6,90,144,15443,0},
+   {1252,15444,4,6,120,145,15444,0},
+-  {1253,15426,2,1,120,119,0,0},
+-  {1254,15427,2,1,100,113,0,0},
++  {1253,15426,2,4,120,119,0,0},
++  {1254,15427,2,4,100,113,0,0},
+   {0,0,0,0,0,0,0,0},
+   {0,0,0,0,0,0,0,0},
+--- a/server/gmsv/npc/side_choices.inc
++++ b/server/gmsv/npc/side_choices.inc
+@@ -41,4 +41,5 @@
+ }
+ static void choicePetMenu(int n,int c,int key) {
++  if(key==19427 && CHAR_getInt(c,CHAR_TRANSMIGRATION)<6) { pirMsg(c,"六转后才能进化人龙，五只材料宠已保留。");return; }
+   int pos[5],count=choicePets(n,c,key,pos);
+   if(!count || !choiceReady(n,c)) { pirMsg(c,"请确认任务宠都在队中休息，未培养、未改名、无装备。"); return; }
+@@ -59,4 +60,5 @@
+ }
+ static void choicePetCommit(int n,int c,int key,int pick) {
++  if(key==19427 && CHAR_getInt(c,CHAR_TRANSMIGRATION)<6) { pirMsg(c,"六转后才能进化人龙，五只材料宠已保留。");return; }
+   int dragon=key==19427, pos[5],slot=armsBagSlot(c,key);
+   char buf[2048],text[256];
+@@ -78,5 +80,5 @@
+       for(int i=0;i<QUEST_SLOTS && petSlot<0;i+=CHAR_MAXPETHAVE) {
+         int who=questOwner(c,i);
+-        if(who<0 || (who!=c && !NPC_EventCheckFlg(who,199))) continue;
++        if(who<0 || (who!=c && (CHAR_getInt(who,CHAR_TRANSMIGRATION)<6 || !NPC_EventCheckFlg(who,199)))) continue;
+         owner=who;
+         petSlot=CHAR_getCharPetElement(who);
+@@ -90,5 +92,5 @@
+     }
+     int array=ENEMY_getEnemyArrayFromId(5155+pick);
+-    if(array<0 || ENEMY_getEnemyTempNoFromId(5155+pick)!=1281+pick ||
++    if(array<0 || ENEMY_getEnemyTempNoFromId(5155+pick)!=2060+pick ||
+        ENEMY_getInt(array,ENEMY_LV_MIN)!=1 || ENEMY_getInt(array,ENEMY_LV_MAX)!=1) return;
+     result=ENEMY_preparePet(owner,array);

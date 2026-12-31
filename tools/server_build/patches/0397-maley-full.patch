@@ -1,0 +1,90 @@
+--- a/server/gmsv/npc/maley.inc
++++ b/server/gmsv/npc/maley.inc
+@@ -11,7 +11,51 @@
+   return sum;
+ }
+ 
++// The four base stats use hundredths. At 200 each, the bare panel is 1400/250/250/200.
++static void maleyGrow(int owner,int slot,int total,int repair) {
++  int pet=CHAR_getCharPet(owner,slot);
++  int target=total>=78?79:total+1;
++  int lv=CHAR_getInt(pet,CHAR_LV);
++  int grade=(25+25*total/80)*0x01010101;
++  int base=500+19500*total/80;
++  const int fields[]={CHAR_VITAL,CHAR_STR,CHAR_TOUGH,CHAR_DEX};
++  if (lv>target || (repair && lv!=79)) return;
++  int changed=lv<target || CHAR_getInt(pet,CHAR_ALLOCPOINT)!=grade;
++  for (int i=0;i<4;i++) {
++    if ((repair || total<80) && CHAR_getInt(pet,fields[i])>=base) continue;
++    CHAR_setInt(pet,fields[i],base);
++    changed=TRUE;
++  }
++  if (!changed) return;
++  CHAR_setInt(pet,CHAR_ALLOCPOINT,grade);
++  for (;lv<target;lv++) {
++    CHAR_PetAddVariableAi(pet,AI_FIX_PETLEVELUP);
++    CHAR_setInt(pet,CHAR_LV,lv+1);
++  }
++  if (!repair) CHAR_setMaxExpFromLevel(pet,target);
++  CHAR_complianceParameter(pet);
++  if (!repair) CHAR_setInt(pet,CHAR_HP,CHAR_getWorkInt(pet,CHAR_WORKMAXHP));
++  char key[8];
++  snprintf(key,sizeof key,"K%d",slot);
++  CHAR_sendStatusString(owner,key);
++}
++
+ void MALEY_status(int c) {
++  // Restore previously completed saves without healing or spending supplies again.
++  if (CHAR_getInt(c,CHAR_MALEY_FED)==MALEY_FULL &&
++      CHAR_getWorkInt(c,CHAR_WORKBATTLEMODE)==BATTLE_CHARMODE_NONE &&
++      CHAR_getWorkInt(c,CHAR_WORKTRADEMODE)==CHAR_TRADE_FREE) {
++    for (int i=0;i<QUEST_SLOTS;i++) {
++      int who=questOwner(c,i), slot=i%CHAR_MAXPETHAVE;
++      if (who<0) continue;
++      int p=CHAR_getCharPet(who,slot);
++      if (!CHAR_CHECKINDEX(p) || strcmp(CHAR_getChar(p,CHAR_OWNERCDKEY),CHAR_getChar(who,CHAR_CDKEY))) continue;
++      int id=CHAR_getInt(p,CHAR_PETID);
++      if ((id==718 && NPC_EventCheckFlg(c,70)) ||
++          (id==401 && NPC_EventCheckFlg(c,180) && CHAR_getInt(c,CHAR_MALEY_FED2)==MALEY_FULL))
++        maleyGrow(who,slot,80,TRUE);
++    }
++  }
+   char msg[100];
+   snprintf(msg,sizeof msg,"@ML %d,%d,%d,%d,%d",
+       CHAR_getInt(c,CHAR_MALEY_STONE), CHAR_getInt(c,CHAR_MALEY_CHAIN),
+@@ -105,20 +149,11 @@
+     CHAR_talkToCli(c,-1,gen==1?"带上一代玛蕾菲雅，遗失可找愿藏的祖母补领。":"带上二代玛蕾菲雅，遗失可找老学者补领。",CHAR_COLORYELLOW);
+     return;
+   }
+-  int target=total>=78?79:total+1;
+-  int lv=CHAR_getInt(pet,CHAR_LV);
+-  if (lv<target) {
+-    CHAR_PetTakeLevelUp(pet,target-lv+1);
+-    CHAR_setMaxExpFromLevel(pet,target);
+-    CHAR_setInt(pet,CHAR_HP,CHAR_getWorkInt(pet,CHAR_WORKMAXHP));
+-    char key[8];
+-    snprintf(key,sizeof key,"K%d",slot);
+-    CHAR_sendStatusString(owner,key);
+-  }
++  maleyGrow(owner,slot,total,FALSE);
+   CHAR_setInt(c,field,fed);
+-  char msg[160];
++  char msg[192];
+   snprintf(msg,sizeof msg,"%d代玛蕾菲雅喂养%d次，灵力%d/80。%s",gen,total-old,total,
+-           total==80?"本转全队已获得对应宠转资格。":"");
++           total==80?"79级四项满档，本转全队已获得对应宠转资格。":"");
+   CHAR_talkToCli(c,-1,msg,CHAR_COLORWHITE);
+   MALEY_status(c);
+ }
+--- a/server/gmsv/battle/battle.c
++++ b/server/gmsv/battle/battle.c
+@@ -6742,7 +6742,8 @@
+     tgh = tgh < 0 ? 0 : tgh > 50 ? 50 : tgh;
+     dex = dex < 0 ? 0 : dex > 50 ? 50 : dex;
+     LevelUpPoint = (vital << 24) + (str << 16) + (tgh << 8) + (dex << 0);
+-    CHAR_setInt(petindex, CHAR_ALLOCPOINT, LevelUpPoint);
++    if (CHAR_getInt(petindex, CHAR_LV)!=79 || CHAR_getInt(petindex, CHAR_ALLOCPOINT)!=0x32323232)
++      CHAR_setInt(petindex, CHAR_ALLOCPOINT, LevelUpPoint);
+     print("\n lvup <<%d %d %d %d>>", vital, str, tgh, dex);
+     modai = CHAR_getInt(petindex, CHAR_MODAI);
+     modai = modai - ((modai * 5) / 100);
