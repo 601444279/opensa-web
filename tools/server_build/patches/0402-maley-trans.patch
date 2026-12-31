@@ -1,0 +1,31 @@
+--- a/server/gmsv/npc/npc_transmigration.c
++++ b/server/gmsv/npc/npc_transmigration.c
+@@ -437,7 +437,7 @@
+   if (d < 1) d = 1;
+ #ifdef _PET_2TRANS
+-  return NPC_PetTransManGetAns(150, v + s + t + d, lv, CHAR_getInt(petindex, CHAR_PETRANK), CHAR_getInt(petindex, CHAR_TRANSMIGRATION));
+-#else
+-  return NPC_PetTransManGetAns(150, v + s + t + d, lv, CHAR_getInt(petindex, CHAR_PETRANK));
++  return NPC_PetTransManGetAns(200, v + s + t + d, lv, CHAR_getInt(petindex, CHAR_PETRANK), CHAR_getInt(petindex, CHAR_TRANSMIGRATION));
++#else
++  return NPC_PetTransManGetAns(200, v + s + t + d, lv, CHAR_getInt(petindex, CHAR_PETRANK));
+ #endif
+ }
+@@ -1576,5 +1576,5 @@
+ #endif
+   // Both Maley templates have equal base stats. Normalize to the fed total as before.
+-  total1 = 150;
++  total1 = 200;
+   vital1 = str1 = tgh1 = dex1 = total1 / 4;
+   LevelUpPoint = CHAR_getInt(petNo, CHAR_ALLOCPOINT);
+--- a/server/gmsv/char/char_data.c
++++ b/server/gmsv/char/char_data.c
+@@ -1478,6 +1478,6 @@
+       sum = 0;
+       for (int i=0; i<4; ++i) { if (x[i]<1) x[i]=1; sum+=x[i]; }
+-      int budget = min(rank>=0 ? 150 : 200, sum+9+40/((int)((5-r)*1.2)+5));
+-      for (int i=0; i<4; ++i) x[i] = budget*(37+4*x[i])/(150+4*sum);
++      int budget = min(rank>=0 ? 150 : 200, sum+41+40/((int)((5-r)*1.2)+5));
++      for (int i=0; i<4; ++i) x[i] = budget*(50+4*x[i])/(200+4*sum);
+       petMaxima(x,-1,turns-1,high,seen ? seen+65536 : NULL);
+     } else {
