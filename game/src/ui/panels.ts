@@ -1097,6 +1097,8 @@ export class Panels {
     const valid = () => this.inventoryOpen && slot >= EQUIP_SLOTS && this.status === owner && owner.items[slot] === item;
     if (!valid()) return;
     this.lastXY = [e.clientX, e.clientY];
+    if (['宝箱钥匙','黄金图腾像','古老的勾玉','传说的竖琴','金砂','透明的水晶'].includes(name)) return showBottomLine('沉船寻宝物品已保护，请用于开箱或交给凯拉斯。');
+    if (name === '海贼王之钥·装备' || name === '海贼王之钥·宠技') return showBottomLine('沉船宝箱钥匙已保护，不能丢弃。');
     if (stack && item.pile > 1) {
       const n = item.pile;
       const current = () => valid() && item.pile === n;
@@ -1701,7 +1703,7 @@ export class Panels {
     // 走路也会触发伙伴通知，只在显示数据有变化时重建格子。
     const key = JSON.stringify([owners.map(({ id, name, status: s }) =>
       [id, name, s?.face, s?.pets.map((p, slot) => p && [this.petStateOf(slot, s), p.gfx, p.freeName, p.name, p.level, p.petId, p.allocPoint, p.petRank, p.transmigration,
-        p.ylv, p.yhp, p.yatk, p.ydef, p.yquick, p.maxHp, p.atk, p.def, p.quick, p.gearHp, p.gearAtk, p.gearDef, p.gearQuick])])]);
+        p.growthData, p.ylv, p.yhp, p.yatk, p.ydef, p.yquick, p.maxHp, p.atk, p.def, p.quick, p.gearHp, p.gearAtk, p.gearDef, p.gearQuick])])]);
     if (key === this.teamKey) {
       this.petTeam.querySelectorAll<HTMLButtonElement>('button[aria-pressed]').forEach(button => {
         const on = button.dataset.owner === this.viewing &&
@@ -2165,14 +2167,16 @@ export class Panels {
 
   private craft?: ReturnType<typeof openCraft>;
   craftFloor = (fl:number) => String(fl);
+  craftCurrentFloor = () => 0;
+  isPure80() { return false; }
   craftGo = (_fl:number, _x:number, _y:number, _label:string) => {};
   canCraft = (_owner:StatusStore) => false;
   closeCraft() { this.craft?.close(); this.craft = undefined; }
   private craftButtons() {
     return ([200,201,202] as const).map(id => {
       const b = el('button', 'noskin craft-open', skillNames[id]);
-      b.onclick = () => this.showCraft(id);
       b.dataset.label = skillNames[id];
+      b.onclick = () => this.showCraft(id);
       return b;
     });
   }
@@ -2180,8 +2184,9 @@ export class Panels {
     this.closeCraft();
     const owner = this.status;
     this.craft = openCraft(owner, skill, pet, {
-      icon:iconUrl, floor:this.craftFloor,
+      icon:iconUrl, floor:this.craftFloor, currentFloor:this.craftCurrentFloor, pure80:this.isPure80(),
       refine:id => this.showCraft(202, -1, id),
+      pantry:text => { if (owner === this.status && this.canCraft(owner)) this.onPantry(text); },
       go:(fl,x,y,label) => {
         if (this.inventoryOpen) this.toggleItems();
         if (!this.petBox.hidden) this.togglePets();
@@ -2196,6 +2201,7 @@ export class Panels {
   }
 
   /** 修复和镶嵌保留技能窗的专用选料规则。 */
+  onPantry: (text: string) => void = () => {};
   onPetSkill: (pet: number, skill: number, data: string) => void = () => {};
   private merge: { pet: number; skill: number; name: string; mode: CraftMode; picked: number[] } | null = null;
   private mergeNote = '';

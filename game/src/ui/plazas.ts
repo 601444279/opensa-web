@@ -1,5 +1,5 @@
 // 集市导航落点在摊位之间。坐标按各村可通行空地选取，避开固定 NPC 和传送格。
-export const plazas: Partial<Record<number, [number, number]>> = {
+const shared: Partial<Record<number, [number, number]>> = {
   1000: [71, 88], // 萨姆吉尔村
   1100: [77, 81], // 柯奥村
   1200: [60, 78], // 柯尔克村
@@ -23,8 +23,11 @@ export const plazas: Partial<Record<number, [number, number]>> = {
   7400: [95, 85], // 亚伊欧风城
   7402: [27, 96], // 凯拉村
   7455: [61, 88], // 十二年前凯菈村
-  8114: [208, 286], // 亚特兰蒂斯
 };
+
+// 8114 在纯净表中是 40×40 的漩涡通道，旧亚特兰蒂斯的摊位不可达。
+export const plazas: typeof shared = { ...shared, 8114: [208, 286] };
+export const plazasFor = (pure80=false) => pure80 ? shared : plazas;
 
 // 前五位沿用老集市。后五位按地图避开墙、传送点和固定 NPC。
 const originalSlots = [[2,-2], [-1,-5], [5,1], [-1,2], [-4,-1]] as const;

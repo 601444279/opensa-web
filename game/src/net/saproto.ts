@@ -213,6 +213,10 @@ export const fromGbk = (s: string): string => {
 const UTF8_CHAR = 1, GBK_COMMON = 1, GBK_RARE = 2, SWITCH = 0.6, BAD = 10;
 function utf8At(b: Uint8Array, i: number): number {   // 这里能读出一个"像样的" UTF-8 字就返回字节数，否则 0
   if (b[i] === 0xc2 && (b[i + 1] === 0xb7 || b[i + 1] === 0xa7)) return 2;   // 「·」「§」：交易提示"请稍候，连络X中···"、结婚提示"X§♂Y♀"
+  if (b[i] === 0xc3 && b[i + 1] === 0x97) {  // 领奖、腾背包的「× 1」「×17」，其他场合保留 GBK 的「脳」
+    const digit = b[i + (b[i + 2] === 0x20 ? 3 : 2)];
+    if (digit >= 0x30 && digit <= 0x39) return 2;
+  }
   if (!(i + 2 < b.length && b[i] >= 0xe2 && b[i] <= 0xef && (b[i + 1] & 0xc0) === 0x80 && (b[i + 2] & 0xc0) === 0x80)) return 0;
   const cp = ((b[i] & 0x0f) << 12) | ((b[i + 1] & 0x3f) << 6) | (b[i + 2] & 0x3f);
   // 汉字、全角标点（《》、。），以及 ☆★※─ 这类符号（U+2000~2BFF，宠物店菜单的“☆宠物商店☆”就是）

@@ -1,3 +1,11 @@
+body #dialog.delivery-dialog, html.skin body #dialog.delivery-dialog {
+  box-sizing:border-box; width:min(31em, calc(100vw - 20px)); max-width:calc(100vw - 20px);
+}
+#dialog .line.gear-offer { padding:.35em 0; border-top:1px solid #806040; }
+#dialog .gear-offer small { display:flex; flex-wrap:wrap; column-gap:.65em; font-size:.94em; color:#efe2c3; }
+#dialog .gear-offer .better { color:#a5e69b; }
+#dialog .gear-offer .worse { color:#ffae97; }
+
 /* 任务册与手册共用石框和顶栏。 */
 html.skin body #quests, #quests {
   --head-height: clamp(40px, 5.5vh, 60px);
@@ -93,6 +101,8 @@ html.skin body #quests, #quests {
   font-size: clamp(15px, calc(var(--u) * 9), 20px); color: var(--txt);
 }
 #guide:not([hidden]) { display: flex; flex-direction: column; gap: .65em; }
+/* 升级提示会挡住对话和交付选项，关窗后再显示。 */
+body:has(> :is(#dialog, #quests, #shop):not([hidden])) #guide { display: none; }
 #guide .gtag {
   flex: none; align-self: center; margin-top: -1.42em; padding: .38em 1.35em;
   background: url(/api/ui/game/blank_plank.png) center / 100% 100% no-repeat;
@@ -137,11 +147,31 @@ html.skin #guide button.noskin { width: 5.5em; height: max(34px, 1.9em); font-si
 html.skin #quests :is(.qbooknav, .qdexlinks) button.noskin { width: 5.8em; }
 html.skin #quests .qbooknav button.noskin[aria-pressed=true] { filter: brightness(1.26); text-decoration: underline; }
 
+/* 探索入口、领奖与分组共用原任务窗木牌和石钮。 */
+#quests .qcard.qexplore { padding: .4em .45em; background: #423225; }
+#quests .qexplore .qname { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#quests .qexplore-full .qact { flex-wrap: wrap; gap: .25em .4em; }
+#quests .qexplore-full .qname { flex: 1 1 10em; }
+#quests .qexplore-travel { margin-top: .35em; padding-top: .25em; border-top: 1px solid #896b48; }
+#quests .qexplore-travel .qtext { color: #e4cda3; font-size: .92em; }
+#quests .qexplore-note summary { cursor: pointer; color: #efcc91; padding-block: .22em; }
+#quests .qbooknav.qexplorepages { display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); gap: .2em; padding: .32em 0; }
+html.skin #quests .qexplore button.noskin { width: 5.4em; }
+html.skin #quests .qbooknav.qexplorepages button.noskin { width: 100%; min-width: 0; white-space: nowrap; }
+#quests .qfootprint { padding: .25em .45em; font-size: var(--qsize, max(13px, calc(var(--u) * 10))); border-bottom: 1px solid #634c37; }
+#quests .qexplore-gift { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .12em .55em; }
+#quests .qexplore-gift img { width: 2.6em; height: 2.6em; object-fit: contain; }
+#quests .qexplore-gift:has(img) { align-items: center; }
+#quests .qexplore-gift > :last-child { white-space: nowrap; }
+#quests .qexplore-item:has(.qreward.ready) { border-left: .18em solid var(--gold, #ffda72); }
+#quests .qexplore-item:has(.qreward.unlocked) { border-left: .18em solid #8bac6b; }
+
 /* 任务册只保留顶部木牌。两栏各自滚动，手册沿用整页。 */
 #quests .qdetail { display: none; }
 html.skin body #quests.journal, #quests.journal {
   --sheet: min(96vw, max(720px, calc(var(--u) * 680)));
-  --split: 36%;
+  --split: 34%;
+  container-type: inline-size;
   --rule: 1px solid #66503b;
   font-size: clamp(14px, min(1.94vw, 2.8vh), 30px);
 }
@@ -166,6 +196,10 @@ html.skin #quests button.qclose {
   font: 600 max(24px, 1.35em)/1 system-ui, sans-serif; color: #edc585; cursor: pointer;
 }
 html.skin #quests button.qclose:hover { color: #fff4da; background: #60442b; border-radius: .22em; }
+#quests .qexplore button.claimable::after {
+  content: ''; position: absolute; top: 0; right: .1em; width: .45em; height: .45em;
+  background: #d85627; border: 1px solid #fff1b3; border-radius: 50%;
+}
 #quests.journal .qlist, #quests.journal .qdetail {
   overflow-y: auto; overflow-wrap: anywhere; overscroll-behavior: contain;
   scrollbar-width: thin; scrollbar-color: #a08057 transparent; padding: .6em .8em;
@@ -177,10 +211,6 @@ html.skin #quests button.qclose:hover { color: #fff4da; background: #60442b; bor
   margin: .25em 0; padding: 0; background: none; color: #edc585;
   font: inherit; font-size: max(19px, 1.26em); font-weight: 700; -webkit-text-stroke: 0;
 }
-#quests.journal .qsec::before, #quests.journal .qsec::after {
-  content: ''; flex: 1; height: 1px; background: linear-gradient(90deg,transparent,#c19b62);
-}
-#quests.journal .qsec::after { transform: rotate(180deg); }
 #quests.journal .qarea { margin: 0; }
 #quests.journal .qarea + .qsec { margin-top: .65em; }
 #quests.journal .qarea > summary { padding: .48em .35em; gap: .35em; font-size: max(16px, 1.06em); font-weight: 600; }
@@ -193,11 +223,18 @@ html.skin #quests button.qclose:hover { color: #fff4da; background: #60442b; bor
 }
 #quests.journal .qentry:hover { background: #4d3927; }
 #quests.journal .qentry.chosen {
-  background: #60442b; box-shadow: inset .18em 0 #f5c46b; color: #ffe185; font-weight: bold;
+  background: #60442b; box-shadow: inset 0 0 0 1px #91c55f; color: #ffe185; font-weight: bold;
 }
 #quests .qstate { margin-left: auto; font-size: .82em; white-space: nowrap; color: #e6c79b; }
 #quests .done .qstate { color: #ace17c; }
 #quests .doing .qstate { color: #ffcf75; }
+#quests.journal .qentry.qactive { color: #98d9ff; }
+#quests.journal .qentry.qpick { color: #ffcf75; }
+#quests.journal .qentry.qrepeat { color: #91e4c0; }
+#quests.journal :is(.qactive,.qpick,.qrepeat) .qstate {
+  color: inherit; font-size: .82em; white-space: normal; text-align: right; flex-shrink: 0; max-width: 55%;
+}
+#quests.journal :is(.qactive,.qpick,.qrepeat).chosen .qstate::after { content: none; }
 #quests .chosen .qstate { font-size: 0; }
 #quests .chosen .qstate::after { content: '▶'; font-size: calc(var(--u) * 9); color: #ffcf75; }
 #quests .qcaption { color: #eac286; padding: .38em 0; font-weight: 600; }
@@ -237,12 +274,46 @@ html.skin #quests button.qclose:hover { color: #fff4da; background: #60442b; bor
 #quests .qgoods .missing { color: #ff9c7a; }
 @media (max-width: 719px) {
   html.skin body #quests.journal, #quests.journal { width: calc(100vw - 6px); height: calc(100dvh - 46px); }
-  #quests.journal .qlist { inset: var(--content-top) 3% 60%; border: 0; border-bottom: 1px solid #896b48; }
-  #quests.journal .qdetail { inset: 40% 3% 3%; padding: .48em .8em; }
-  #quests.journal .qentry { min-height: 2.55em; }
-  #quests.journal .qgoods { gap: 4%; padding: .6em 0; }
-  #quests.journal .qdetail .qtext { margin-top: .1em; font-size: 1.12em; }
 }
+#quests .qservices { margin-block: .35em; flex-wrap:wrap; }
+html.skin #quests .qexplore :is(.qservices, .qrecipes) button.noskin {
+  width:auto; min-width:5.4em; padding-inline:.5em; white-space:nowrap;
+}
+#quests .qrecipes button[aria-pressed=true] { color:#a5e69b; border-color:#a5e69b; }
+#quests .qservice-filter { display: flex; gap: .3em; margin-block: .45em; }
+#quests .qwood, #quests .qrecipes { display:flex; align-items:center; flex-wrap:wrap; gap:.4em; margin:.4em 0; }
+#quests .qwood select { max-width:100%; color:#ffedc2; background:#251a12; border:1px solid #a28358; padding:.2em; font:inherit; }
+#quests .qservice-filter :is(input,select) {
+  flex: 1; min-width: 0; width: 0; font: inherit; color: #ffedc2; border: 1px solid #a28358;
+  border-radius: .25em; background: #251a12; padding: .32em;
+}
+#quests .qservice-filter input { flex: 1.65; }
+#quests .qservice-row { padding-block: .35em; border-top: 1px solid #755b40; }
+#quests .qservice-row .qname { min-width: 0; overflow-wrap: anywhere; }
+#quests .qservice-row .qplace { white-space: normal; }
+#quests .qstock { display: grid; grid-template-columns: minmax(0,1fr) auto auto; row-gap: .08em; }
+#quests .qstock .qname { grid-column: 1/3; }
+#quests .qstock button { grid-area: 1/3/3/4; }
+#quests .qservice-row .qprice { color: #ffdc78; font-size: .95em; }
+#quests .qservice-items button:disabled { opacity: .45; cursor: default; }
+#quests .qexplore-gift > .qgear-gift:last-child { white-space:normal; }
+#quests .qweapon-materials > div {
+  display:grid; grid-template-columns:2.35em minmax(7.4em,1fr) 1.6fr; align-items:center; gap:.45em;
+  padding:.32em 0; border-bottom:1px solid #755b40; color:#ffedc2;
+}
+#quests .qweapon-materials img { width:2.35em; height:2.35em; object-fit:contain; }
+#quests .qweapon-materials b { grid-column:2; color:#ffdc78; }
+#quests .qweapon-materials > div > span { display:flex; flex-wrap:wrap; gap:.1em .75em; }
+#quests .qgear-filter { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+#quests .qgear-filter :is(input,select) { box-sizing:border-box; width:100%; }
+#quests .qgear-filter input { grid-column:1/-1; }
+#quests .qgear-row { display:grid; gap:.12em .5em; grid-template-columns:3em minmax(0,1fr) auto; }
+#quests .qgear-row img { grid-row:1/4; width:3em; height:3em; align-self:center; object-fit:contain; }
+#quests .qgear-row b { grid-column:2; }
+#quests .qgear-row :is(.qplace,.qfit,.qtip) { grid-column:2/-1; overflow-wrap:anywhere; }
+#quests .qgear-row .qfit { font-size:.92em; color:#a5e69b; }
+
+/* 手册主窗。探索奖励和服务仍沿用独立石窗。 */
 #quests :is(.qtools,.qfilters,.qprogress,.qactions,.qfooter) { display:none; }
 html.skin body #quests.journal:not([hidden]) {
   --ink:#4b2917; --rule:1px solid #caa67b; --sheet:min(97vw,149vh,1550px);

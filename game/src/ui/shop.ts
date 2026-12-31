@@ -14,7 +14,7 @@ import type { StatusStore } from '../net/status.ts';
 import { EQUIP_SLOTS, GOLD_MAX } from '../net/status.ts';
 import { isMeat } from './meat_keep.ts';
 
-interface Goods { name: string; level: number; price: number; gfx: number; info: string; key: number; count: number }
+interface Goods { name: string; level: number; price: number; fame?: number; gfx: number; info: string; key: number; count: number }
 /** 原版商店的几个小窗：数量（shopWindow3/10）、等级不够（4）、确认（5）、满了（6）、钱太多（8） */
 type Sub = 'list' | 'qty' | 'lvl' | 'confirm' | 'full' | 'rich' | 'meat';
 /** 一键卖肉（12-11 老板）：名字以“肉”结尾的都算（打怪掉的“XX的肉”、一口肉、乾燥肉等；套餐、串烧不算） */
@@ -34,9 +34,12 @@ export class ShopUI {
   private goods: Goods[] = [];
   private title = '';
   private note = '';
+  private fame?: number;
+  private pendingFame = 0;
   onReply: (w: ServerWindow, select: number, data: string) => void = () => {};
   onOpenChange: (open: boolean) => void = () => {};
   gold: () => number = () => 0;
+  isPure80() { return false; }
   /** 队里第 i 个人（1 起）的名字。服务端补丁 0084：你当队长卖东西时队友背包也列出来，背包格 = i*100+格子，名字前标上是谁的 */
   memberName: (i: number) => string = () => '队友';
   /** 能买给谁（服务端补丁 0085）：第一个是你自己（idx 0），后面是队里的伙伴（idx = 队里第几个）。钱都从你身上扣 */
@@ -67,13 +70,17 @@ export class ShopUI {
     if (w.type !== WIN.SHOPMENU && !main) return false;
     const p = w.text.split('|');
     if (w.type === WIN.SHOPMENU) {
+      this.fame = /^-?\d+$/.test(p[2]) ? +p[2] : undefined;
       this.mode = 'menu'; this.title = p[0]; this.note = p[1] ?? ''; this.greet = p[1] ?? ''; this.goods = [];
     } else if (p[1] === '0') {
       // 刚交易成功：服务端不重发列表，原版客户端是自己在本地改列表
+      if (this.fame !== undefined && this.pendingFame) this.fame -= this.pendingFame;
       this.note = this.meatQ.length ? `卖肉中…还剩 ${this.meatQ.length} 格` : '交易完成';
       this.sub = 'list';
     } else {
       this.mode = p[0] === '0' ? 'buy' : 'sell';
+      // 旧纯净服仍发送宴会菜单，购买后却没有梅尔吉可交付。
+      if (this.isPure80() && p[5]?.startsWith('梅尔吉的宴会食材') && !p[5].includes('柯奥村（44,31）')) p[5] = '请选购需要的特产品。';
       this.title = p[3]; this.note = p[5] ?? '';
       this.greet = p[4] ?? '';
       this.msgs = this.mode === 'buy' ? [p[5], p[6], p[7], p[8], p[9]].map((x) => x ?? '') : [p[5], p[6], p[7]].map((x) => x ?? '');
@@ -82,7 +89,7 @@ export class ShopUI {
       this.goods = [];
       for (let i = head; i + 7 <= p.length; i += 7) {
         if (!p[i]) break;
-        if (this.mode === 'buy') this.goods.push({ name: p[i], level: +p[i + 2], price: +p[i + 3], gfx: +p[i + 4], info: p[i + 5], key: this.goods.length + 1, count: 0 });
+        if (this.mode === 'buy') this.goods.push({ name: p[i], level: +p[i + 2], price: +p[i + 3], fame: Math.max(0, +p[i + 6] || 0), gfx: +p[i + 4], info: p[i + 5], key: this.goods.length + 1, count: 0 });
         else if (p[i + 1] === '0') {
           const key = +p[i + 5];
           const name = key >= 100 ? `${this.memberName(Math.floor(key / 100))}·${p[i]}` : p[i];
@@ -90,6 +97,7 @@ export class ShopUI {
         }
       }
     }
+    this.pendingFame = 0;
     if (!main || p[1] !== '0') this.meatQ = [];   // 重新开了列表，旧队列作废
     this.win = w;
     this.open = true;
@@ -128,6 +136,35 @@ export class ShopUI {
     this.render();
   }
 
+  private banquetButton() {
+    if(this.mode==='buy' && this.msgs[0]?.startsWith('肉店代加工')) {
+      const button=document.createElement('button');
+      button.className='sk-meatall';
+      button.textContent='批量代加工';
+      button.title='主角背包普通肉每份至少 5 块且合计回复 500，自动保留合约所需数量。';
+      button.onclick=()=>{
+        if(this.gold()<1000) return showBottomLine('每份需 1000 石币');
+        if(this.box.classList.contains('sk-full')) {
+          this.sel={name:'超级补的肉',key:-1,price:1000,level:0,gfx:24042,info:'',count:0};
+          this.cnt=1; this.sub='qty'; this.render(); return;
+        }
+        const n=prompt('超级补的肉 · 输入份数\n每份 1000 石币，至少 5 块且合计回复 500。使用主角背包的普通回血肉，保留合约用量。\n可用小块肉、普通的肉、带骨的肉、大片的肉、大块肉、最棒的肉和肉店四种普通肉。','1');
+        if(!n || !/^[1-9]\d?$/.test(n)) return;
+        if(this.gold()<Number(n)*1000) return showBottomLine('石币不足');
+        if(confirm('自动选肉制作 '+n+' 份，支付 '+Number(n)*1000+' 石币？成品不可出售。')) this.send('broth:'+n);
+      };
+      return button;
+    }
+    const moon = this.msgs[0]?.startsWith('中秋大福食材');
+    if (this.mode !== 'buy' || (!moon && !this.msgs[0]?.startsWith('梅尔吉的宴会食材'))) return;
+    const b = document.createElement('button');
+    b.className = 'sk-meatall';
+    b.textContent = moon ? '一键购大福食材' : '一键购宴会食材';
+    b.title = moon ? '仅补主角缺少的米、豆和砂糖，另留一格料理。' : '买给主角，18 份共 597 石币。跳过已有食材及成品，背包不足可分批购买。';
+    b.onclick = () => { b.disabled = true; this.send(moon ? 'daifuku' : 'feast'); };
+    return b;
+  }
+
   private send(data: string) { if (this.win) this.onReply(this.win, 0, data); }
 
   leave() {
@@ -135,6 +172,8 @@ export class ShopUI {
     if (this.win) this.send(this.mode === 'menu' ? '3' : '0');
     this.win = null;
     this.open = false;
+    this.fame = undefined;
+    this.pendingFame = 0;
     this.meatQ = [];
     this.sel = null;
     this.sub = 'list';
@@ -143,7 +182,17 @@ export class ShopUI {
     this.onOpenChange(false);
   }
 
+  private shortage(g: Goods, count = 1) {
+    if (this.mode !== 'buy') return '';
+    if (g.price * count > this.gold()) return `石币不足，需 ${g.price * count} 石币`;
+    if (g.fame && this.fame !== undefined && g.fame * count > this.fame) return `需 ${g.fame * count} 个人声望，现有 ${this.fame}`;
+    return '';
+  }
+
   private trade(g: Goods) {
+    const reason = this.shortage(g);
+    if (reason) { this.note = reason; return this.render(); }
+    this.pendingFame = g.fame ?? 0;
     this.send(`${g.key}|1${this.buySuffix()}`);
     if (this.mode === 'sell') { g.count -= 1; if (g.count <= 0) this.goods = this.goods.filter((x) => x !== g); }
     this.note = '…';
@@ -186,8 +235,8 @@ export class ShopUI {
       const lvText = this.mode === 'buy' ? minLevelText(g.level) : '';
       const lvEl = lvText ? Object.assign(document.createElement('span'), { className: 'glevel', textContent: lvText }) : null;
       const price = document.createElement('span'); price.className = 'price'; price.textContent = `${g.price} 石币`;
+      if (g.fame) price.textContent += ` + ${g.fame} 声望`;
       const b = document.createElement('button'); b.textContent = this.mode === 'buy' ? '买' : '卖';   // 一次一个（原版也是一个一个点）
-      if (this.mode === 'buy' && g.price > this.gold()) b.disabled = true;
       b.onclick = () => this.trade(g);
       if (lvEl) row.append(img, name, lvEl, price, b);
       else row.append(img, name, price, b);
@@ -199,6 +248,8 @@ export class ShopUI {
     // 列表里关掉相当于回复 "0"，服务端会回到店铺菜单（npc_itemshop.c 买/卖失败分支），所以叫"返回"
     const close = document.createElement('button'); close.textContent = '返回'; close.onclick = () => this.leave();
     bar.appendChild(close);
+    const banquet = this.banquetButton();
+    if (banquet) bar.appendChild(banquet);
     const receiver = this.receiverButton();
     if (receiver) bar.appendChild(receiver);
     if (this.mode === 'sell' && this.meats().length) {
@@ -258,7 +309,9 @@ export class ShopUI {
     const gold = this.gold();
     this.sel = g; this.cnt = 1;
     if (this.mode === 'buy') {
-      if (g.price > gold) return;
+      const reason = this.shortage(g);
+      if (reason) { this.note = reason; this.sub = 'list'; return this.render(); }
+      this.note = this.msgs[0];
       if (this.freeSlots() <= 0) { this.sub = 'full'; return this.render(); }
       if (g.level > ((this.buyer()?.status ?? this.status)?.player.level ?? 0)) { this.sub = 'lvl'; return this.render(); }
       this.sub = 'qty';
@@ -270,12 +323,18 @@ export class ShopUI {
   }
   private maxCnt(): number {
     const g = this.sel; if (!g) return 1;
+    if(g.key===-1) return Math.max(1,Math.min(60,Math.floor(this.gold()/1000)));
     if (this.mode === 'sell') return Math.max(1, Math.min(g.count, g.price > 0 ? Math.floor((GOLD_MAX - this.gold()) / g.price) : g.count));
-    return Math.max(1, Math.min(this.freeSlots(), g.price > 0 ? Math.floor(this.gold() / g.price) : 99));
+    const byFame = g.fame && this.fame !== undefined ? Math.floor(this.fame / g.fame) : 99;
+    return Math.max(1, Math.min(this.freeSlots(), byFame, g.price > 0 ? Math.floor(this.gold() / g.price) : 99));
   }
   private commit() {
     const g = this.sel; if (!g) return;
-    this.send(`${g.key}|${this.cnt}${this.buySuffix()}`);
+    const reason = this.shortage(g, this.cnt);
+    if (reason) { this.note = reason; this.sub = 'list'; return this.render(); }
+    this.pendingFame = (g.fame ?? 0) * this.cnt;
+    if(g.key===-1) this.send('broth:'+this.cnt);
+    else this.send(`${g.key}|${this.cnt}${this.buySuffix()}`);
     if (this.mode === 'sell') { g.count -= this.cnt; if (g.count <= 0) this.goods = this.goods.filter((x) => x !== g); }
     this.sel = null; this.sub = 'list';
     this.render();
@@ -304,7 +363,7 @@ export class ShopUI {
     const g = this.sel;
     if (sub === 'lvl' || sub === 'confirm' || sub === 'full' || sub === 'rich' || sub === 'meat') {
       frame();
-      const text = sub === 'meat' ? `把${this.meatWho()} ${this.meats().length} 格肉全卖掉，一共 ${this.meatTotal()} Ｓ，可以吗？` : sub === 'lvl' ? this.msgs[2] : sub === 'full' ? this.msgs[4] : sub === 'rich' ? this.msgs[1] : this.msgs[this.mode === 'buy' ? 3 : 2];
+      const text = sub==='confirm' && g?.key===-1 ? `用主角普通肉做 ${this.cnt} 份，收 ${this.cnt*1000} 石币。保留合约用肉，成品不可卖。` : sub === 'meat' ? `把${this.meatWho()} ${this.meats().length} 格肉全卖掉，一共 ${this.meatTotal()} Ｓ，可以吗？` : sub === 'lvl' ? this.msgs[2] : sub === 'full' ? this.msgs[4] : sub === 'rich' ? this.msgs[1] : this.msgs[this.mode === 'buy' ? 3 : 2];
       const tb = k.pos(Object.assign(document.createElement('div'), { className: 'sv memo', textContent: text }), 20, 20, 344, 40);
       box.append(tb);
       if (sub === 'full' || sub === 'rich') { k.btn(26094, null, 152, 64, '确定', '确定', () => { this.sub = 'list'; this.render(); }); return; }
@@ -319,8 +378,8 @@ export class ShopUI {
       this.cnt = Math.max(1, Math.min(this.maxCnt(), this.cnt));
       // 数量窗 26140：买的时候问数量写在上面，下面「单价 x 数量 = 总价」，右下金钱
       const buy = this.mode === 'buy';
-      if (buy) center(this.msgs[1], 20, 440);
-      const bf = buy ? this.buyer() : null;
+      if (buy) center(g.key===-1?'每份至少 5 块普通肉，合计回复 500':g.fame ? `每件另扣 ${g.fame} 个人声望` + (this.fame !== undefined ? `，现有 ${this.fame}` : '') : this.msgs[1], 20, 440);
+      const bf = buy && g.key!==-1 ? this.buyer() : null;
       k.txt(bf && bf.idx > 0 ? `${g.name}（买给${bf.name}）` : g.name, 16, 52, 280, 'left');
       const quantity = k.txt(`${this.cnt} 个`, 290, 52, 50, 'right');
       const total = k.txt(`${g.price} Ｓ x ${this.cnt} = ${g.price * this.cnt} Ｓ`, buy ? 16 : 146, 82, 290, 'left');
@@ -350,7 +409,7 @@ export class ShopUI {
     const pages = Math.max(1, Math.ceil(this.goods.length / PAGE));
     if (this.page >= pages) this.page = pages - 1;
     center(this.title, 14, 432);
-    box.append(k.pos(Object.assign(document.createElement('div'), { className: 'sv memo', textContent: this.msgs[0] ?? '' }), 18, 44, 220, 36));
+    box.append(k.pos(Object.assign(document.createElement('div'), { className: 'sv memo', textContent: this.note }), 18, 44, 220, 36));
     // 原版 "%8dＳ" 是等宽字体的右对齐，这里直接右对齐到横线右端
     k.txt('金钱', 244, 80, 40, 'left'); k.txt(`${gold} Ｓ`, 284, 80, 126, 'right');
     k.btn(26180, 26181, 16, 88, '上一页', '上一页', () => { if (this.page > 0) { this.page--; this.render(); } });
@@ -360,7 +419,7 @@ export class ShopUI {
     this.goods.slice(this.page * PAGE, this.page * PAGE + PAGE).forEach((it, i) => {
       const y = 114 + i * 21;
       let color = FONT_PAL[0];
-      if (this.mode === 'buy') { if (it.level > lv) color = FONT_PAL[6]; if (it.price > gold) color = FONT_PAL[7]; }
+      if (this.mode === 'buy') { if (it.level > lv) color = FONT_PAL[6]; if (this.shortage(it)) color = FONT_PAL[7]; }
       const row = k.pos(document.createElement('div'), 32, y - 2, 372, 20);
       row.className = 'sk-hit sk-row'; row.dataset.name = it.name;
       row.onpointerenter = () => { this.hover = it; this.renderHover(); };
@@ -368,7 +427,7 @@ export class ShopUI {
       row.onclick = () => this.pick(it);
       box.append(row);
       const lvText = this.mode === 'buy' ? minLevelText(it.level) : '';
-      k.txt(itemLabel(it.name), 34, y, lvText ? 222 : 240, 'left', color).style.pointerEvents = 'none';
+      k.txt(itemLabel(it.name) + (it.fame ? ` · ${it.fame}声望` : ''), 34, y, lvText ? 222 : 240, 'left', color).style.pointerEvents = 'none';
       if (lvText) {
         const tag = k.txt(lvText, 258, y, 52, 'right', color);
         tag.classList.add('sk-lv');
@@ -382,6 +441,8 @@ export class ShopUI {
     this.renderHover();
     k.btn(26043, null, 176, 390, '返回', '回到店铺菜单', () => this.leave());
     // 买给谁（补丁 0085）：队里有伙伴时出这个钮，点一下换人；钱都从你身上扣，等级和背包空位按那个人算
+    const banquet = this.banquetButton();
+    if (banquet) box.append(k.pos(banquet, 16, 390, 140, 22));
     const receiver = this.receiverButton();
     if (receiver) {
       receiver.className = 'sk-meatall sk-buyfor';

@@ -7,10 +7,10 @@ import { GRADES, gradeTip, loadPetBase, petBase, petGrowth } from './petgrowth.t
 // - 旧格式（保持兼容）：
 //     LV. <level> MaxHP <maxHp> <name> #<gfx>
 // - 扩展格式 A（推荐，透传寄存宠现有内存字段，客户端复用 petGrowth 与身上宠物统一口径）：
-//     LV. <level> MaxHP <maxHp> <name> #<gfx> @<petId>,<trans>,<atk>,<def>,<quick>,<ylv>,<yhp>,<yatk>,<ydef>,<yquick>,<petRank>,<allocPoint>,<peakGrowth>
+//     LV. <level> MaxHP <maxHp> <name> #<gfx> @<petId>,<trans>,<atk>,<def>,<quick>,<ylv>,<yhp>,<yatk>,<ydef>,<yquick>,<petRank>,<allocPoint>,<peakGrowth>,<perfectTurn>[,<exact>,<hpGain>,<atkGain>,<defGain>,<quickGain>]
 //   字段说明：petId=enemybase 模板号；trans=转生次数；atk/def/quick=当前裸攻防敏；
 //   ylv/yhp/yatk/ydef/yquick=起始等级与起始四维（无则 0）；petRank=成长档 0~5（无则 -1 或空）；
-//   allocPoint=成长点打包值（支持十进制或 0x 十六进制，无则 0）；peakGrowth=峰值总成长（无则 0）。
+//   allocPoint=成长点打包值（支持十进制或 0x 十六进制，无则 0）；peakGrowth=峰值总成长；perfectTurn=四项完美时转数加一（无则 0）。
 // - 扩展格式 B（轻量，直接下发成长评级名称）：
 //     LV. <level> MaxHP <maxHp> <name> #<gfx> @grade:<评级名>
 //   或 LV. <level> MaxHP <maxHp> <name> #<gfx> [<评级名>]
@@ -57,7 +57,7 @@ function parsePetStats(
   base: { name: string; level: number; maxHp: number; gfx: number },
 ): PoolPetStats | null {
   const parts = raw.split(',');
-  if (parts.length < 1 || parts.length > 13) return null;
+  if (parts.length < 1 || (parts.length > 14 && parts.length !== 19)) return null;
   const nums = parts.map(parseIntField);
   if (nums.some((n) => n !== undefined && Number.isNaN(n))) return null;
   const petId = nums[0];
@@ -81,6 +81,8 @@ function parsePetStats(
   if (nums[10] !== undefined && nums[10] >= 0) pet.petRank = nums[10];
   if (nums[11] !== undefined && nums[11] > 0) pet.allocPoint = nums[11];
   if (nums[12] !== undefined && nums[12] > 0) pet.peakGrowth = nums[12];
+  if (nums[13] !== undefined && nums[13] > 0) pet.perfectTurn = nums[13];
+  if (parts.length === 19) pet.growthData = [base.level, ...parts.slice(14)].join(',');
   return pet;
 }
 

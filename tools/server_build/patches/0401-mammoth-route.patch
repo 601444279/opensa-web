@@ -1,0 +1,83 @@
+--- a/server/gmsv/include/npc_bus.h
++++ b/server/gmsv/include/npc_bus.h
+@@ -6,6 +6,7 @@
+ void NPC_BusTalked( int meindex , int talkerindex , char *szMes ,
+                      int color );
+ BOOL NPC_BusCheckAllowItem( int meindex, int char_index, BOOL pickupmode);
++BOOL NPC_IsMammothBus(int npc);
+ BOOL NPC_BusCheckJoinParty( int meindex, int char_index, BOOL msgflg);
+ 
+ #endif
+--- a/server/gmsv/npc/npc_bus.c
++++ b/server/gmsv/npc/npc_bus.c
+@@ -648,9 +648,14 @@
+ 	}
+ 	return( i -1);
+ }
++BOOL NPC_IsMammothBus(int npc) {
++    const char *arg = CHAR_getChar(npc, CHAR_NPCARGUMENT);
++    return arg && strstr(arg, "file:chatroom/bus") != NULL;
++}
++
+ BOOL NPC_BusCheckJoinParty( int meindex, int char_index, BOOL msgflg)
+ {
+-    if (CHAR_getInt(meindex, CHAR_BASEIMAGENUMBER) == 100896) {
++    if (NPC_IsMammothBus(meindex)) {
+         if (msgflg) CHAR_talkToCli(char_index, meindex, "请直接点长毛象公车买票。", CHAR_COLORYELLOW);
+         return FALSE;
+     }
+--- a/server/gmsv/npc/npc_airplane.c
++++ b/server/gmsv/npc/npc_airplane.c
+@@ -1,5 +1,6 @@
+ #include "version.h"
+ #include "npc_airplane.h"
++#include "npc_bus.h"
+ #include "char.h"
+ #include "handletime.h"
+ #include "gmsv_server.h"
+@@ -197,9 +198,6 @@
+   return n;
+ }
+ /* 0165: chatroom/bus*.arg. Each island has three stops on the same floor. */
+-static int SP_IsBus(int npc) {
+-  return CHAR_getInt(npc, CHAR_BASEIMAGENUMBER) == 100896;
+-}
+ static int SP_BusDests(int npc, SP_AIR_DEST *out) {
+   static const SP_AIR_DEST stops[] = {
+     {"萨姆吉尔村",100,628,486,0}, {"玛丽娜丝渔村",100,119,654,0}, {"柯奥村",100,463,628,0},
+@@ -225,7 +223,7 @@
+ /* 在这个村子能飞去的地方（按原版航线，在哪个村子点飞机就列哪个村子的航线） */
+ static int SP_AirDests(int meindex, int talker, SP_AIR_DEST *out) {
+   int n = 0, i, fl = CHAR_getInt(talker, CHAR_FLOOR);
+-  if (SP_IsBus(meindex)) return SP_BusDests(meindex, out);
++  if (NPC_IsMammothBus(meindex)) return SP_BusDests(meindex, out);
+   for (i = 0; i < SP_AIR_ROUTEN; i++) {
+     const SP_AIR_ROUTE *r = &sp_air_routes[i];
+     if (r->a.fl == fl) { out[n] = r->b; out[n].price = r->a.price; n++; }
+@@ -250,7 +248,7 @@
+   }
+   n = SP_AirDests(meindex, talker, d);
+   if (n <= 0) {
+-    CHAR_talkToCli(talker, meindex, "嘎～（飞行中，请到机场搭机）", CHAR_COLORYELLOW);
++    CHAR_talkToCli(talker, meindex, NPC_IsMammothBus(meindex) ? "这里没有可用的公车线路。" : "嘎～（飞行中，请到机场搭机）", CHAR_COLORYELLOW);
+     return;
+   }
+   np = SP_AirParty(talker, who);
+@@ -276,7 +274,7 @@
+     k = atoi(data) - 1;
+     if (select == WINDOW_BUTTONTYPE_CANCEL || k < 0 || k >= n) return;
+     price = d[k].price;
+-    snprintf(buf, sizeof(buf), SP_IsBus(meindex) ? "\n  前往 %s\n\n  %d 人，共 %d 石币。\n\n  确定乘车吗？" : "\n  飞往 %s\n\n  %d 人，共 %d 石币。\n\n  确定起飞吗？", d[k].name, np, price * np);
++    snprintf(buf, sizeof(buf), NPC_IsMammothBus(meindex) ? "\n  前往 %s\n\n  %d 人，共 %d 石币。\n\n  确定乘车吗？" : "\n  飞往 %s\n\n  %d 人，共 %d 石币。\n\n  确定起飞吗？", d[k].name, np, price * np);
+     SP_AirWin(meindex, talkerindex, WINDOW_MESSAGETYPE_MESSAGE, WINDOW_BUTTONTYPE_YESNO, SP_AIR_WIN_OK + k, buf);
+     return;
+   }
+@@ -287,7 +285,7 @@
+     NPC_AirSendMsg(meindex, talkerindex, NPC_AIR_MSG_GOLD);
+     return;
+   }
+-  if (SP_IsBus(meindex)) {
++  if (NPC_IsMammothBus(meindex)) {
+     char arg[NPC_UTIL_GETARGSTR_BUFSIZE];
+     NPC_Util_GetArgStr(meindex, arg, sizeof(arg));
+     for (i = 0; i < np; i++) {

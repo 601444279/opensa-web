@@ -1,3 +1,4 @@
+import { meatPlan } from './five_meat.ts';
 // 一键整理背包（12-16 老板：不知道哪些能丢，连自己和伙伴身上的一起整理）。
 // 杂物表 data/junk.json 由 tools/junk_table.py 从服务端数据生成：打怪掉的、商店不收钱的材料，每样记着任务最多要几个。
 // 整理 = 全队（老板 + 在线伙伴）同名杂物加起来，先留够任务要的数量（优先留在老板身上），多的由玩家勾选确认；装备着的不动。
@@ -7,7 +8,7 @@ import { meatToSell } from './meat_keep.ts';
 
 const KEEP = JUNK as Record<string, number>;
 
-export interface BagHolder { name: string; items: (Item | null)[]; drop: (slot: number) => void }
+export interface BagHolder { palace?: number; name: string; items: (Item | null)[]; drop: (slot: number) => void }
 export interface CleanLine { name: string; total: number; keep: number; drop: number }
 
 const ore = '阿斯玛鲁矿石';
@@ -16,7 +17,7 @@ const tickets = '猜拳券和猜谜票';
 const isTicket = (name: string) => name === '猜拳的参加券' || name === '猜谜的参加票';
 
 export function vanishesOnDrop(name: string) {
-  return name === ore || fishing.has(name) || isTicket(name);
+  return name === '风的宝玉' || name === ore || fishing.has(name) || isTicket(name);
 }
 
 type Drop = { group: string; h: BagHolder; slot: number; item: Item; count: number };
@@ -26,7 +27,8 @@ export function planClean(holders: BagHolder[], mineComplete = false, quizComple
   const drops: Drop[] = [];
   for (const h of holders) {
     h.items.forEach((it, slot) => {
-      if (!it || slot < EQUIP_SLOTS) return;
+      if (!it || slot < EQUIP_SLOTS || meatPlan(h.items).keep.has(slot)) return;
+      if (((h.palace ?? 0) & 1) && (it.name === '苦涩的调味粉' || it.name === '辛辣的大蒜')) return;
       // 自动腾格不传任务状态，只有手动清理才列出鱼具和参加券。
       const ticket = isTicket(it.name);
       const gear = fishing.has(it.name);
@@ -55,7 +57,7 @@ export function planClean(holders: BagHolder[], mineComplete = false, quizComple
 export function confirmClean(holders: BagHolder[], say: (t: string) => void, mineComplete: boolean, quizComplete: boolean) {
   const { lines, drops } = planClean(holders, mineComplete, quizComplete);
   document.querySelector('.sk-cleanpop')?.remove();
-  const extraMeat = holders.reduce((a, h) => a + meatToSell(h.items.flatMap((it, i) => it && i >= EQUIP_SLOTS ? [{ key: i, name: it.name, memo: it.memo, price: 0, count: it.pile || 1 }] : [])).reduce((x, m) => x + m.n, 0), 0);
+  const extraMeat = holders.reduce((a, h) => a + meatToSell(h.items.flatMap((it, i) => it && i >= EQUIP_SLOTS && !meatPlan(h.items).keep.has(i) ? [{ key: i, name: it.name, memo: it.memo, price: 0, count: it.pile || 1 }] : [])).reduce((x, m) => x + m.n, 0), 0);
   const meatNote = extraMeat ? `身上的肉 ${extraMeat} 块：整理时保留，可做料理或到店手动出售` : '';
   if (!drops.length) { say(`整理背包：没有可以丢的杂物（任务要用的都留着）${meatNote ? '。' + meatNote : ''}`); return; }
   const pop = document.createElement('div');

@@ -42,6 +42,9 @@ import original_ui
 CLIENT_DIR = Path(os.environ.get("SA_CLIENT_DIR", str(ROOT / "data" / "orig" / "client")))
 PORT = int(os.environ.get("SA_ASSET_PORT", "5174"))
 SERVER_DATA = Path(os.environ.get("SA_SERVER_DATA", str(ROOT / "data" / "orig" / "server" / "gmsv" / "data")))
+_runtime_data = Path(os.environ.get("SA_GMSV_DIR", str(ROOT / "upstream" / "_run" / "gmsv"))) / "data"
+if (_runtime_data / "map/quests/78").is_file():
+    SERVER_DATA = _runtime_data
 # 原版图解出来的缓存（不进版本库）。12-09 调色板照原版改过（sa_unpack.load_palette），换了目录名，旧的 gfx/ 里是错色的图
 CACHE_DIR = ROOT / "data" / "unpacked_raw" / "gfx_pal2"
 
@@ -429,6 +432,10 @@ def _client_map(floor: int):
             return CLIENT_DIR / "map" / name
 
 
+# 只排除实测会截断通道的旧传送格。普拓洞穴出口在 x=0，(5,3) 是守卫，不能整图过滤。
+STALE_WARP_CELLS = {1214: {(1, 27), (1, 28)}}
+
+
 def map_json(floor: int):
     path = _client_map(floor)
     # 地表和物件以服务端地图为准：原版客户端进图后服务端按格发过来（M 指令），客户端照写进自己的 .dat（system/map.cpp writeMap），
@@ -448,8 +455,11 @@ def map_json(floor: int):
         if len(raw) >= 8 + n * 6 and (not srv or (srv[0], srv[1]) == (w, h)):
             for i, e in enumerate(struct.unpack_from(f"<{n}H", raw, 8 + n * 4)):
                 # 渔村旧 .dat 的门会覆盖新布局，传送格统一按服务端表补回。
-                if floor in (1997, 2000, 2005, 2006) and (e & 0x0FFF) in (3, 6, 7, 8):
-                    if (i % w, i // w) not in WARPS.get(floor, ()):
+                if (e & 0x0FFF) in (3, 6, 7, 8):
+                    xy = (i % w, i // w)
+                    warps = WARPS.get(floor, ())
+                    stale = warps and xy in STALE_WARP_CELLS.get(floor, ())
+                    if (floor in (1997, 2000, 2005, 2006) or stale) and xy not in warps:
                         continue
                 if e & 0x0FFF:
                     events.append([i % w, i // w, e & 0x0FFF])

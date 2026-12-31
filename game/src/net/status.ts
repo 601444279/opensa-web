@@ -62,7 +62,10 @@ export interface Pet {
   /** 抓到/得到时的 血/攻/防/敏/等级（服务端 _PETCOM_，补丁 0075 打开；老宠物是 0），算成长率用 */
   yhp?: number; yatk?: number; ydef?: number; yquick?: number; ylv?: number;
   /** 宠物模板号（enemybase）和成长档 0~5（补丁 0075 带在全量 K 末尾） */
-  petId?: number; petRank?: number; allocPoint?: number; peakGrowth?: number;
+  petId?: number; petRank?: number; allocPoint?: number; peakGrowth?: number; perfectTurn?: number;
+  growthData?: string;
+  /** 委托收宠认定的初始等级。负数表示剧情宠，不可交。 */
+  orderLevel?: number;
   gearHp?: number; gearAtk?: number; gearDef?: number; gearQuick?: number;
 }
 
@@ -84,6 +87,27 @@ export const GOLD_MAX = 100_000_000;
 
 export class StatusStore {
   player: Partial<PlayerStatus> = {};
+  jade = 0;
+  sidequest = 0;
+  scout?: boolean;
+  guildMade?: boolean;
+  gearLookup?: boolean;
+  tamLimit?: number;
+  angelHero?: boolean;
+  waterFill = 0;
+  sideSpots: number[] = [];
+  wreckBoxes: number[] = [];
+  ocean = 0;
+  palace = 0;
+  palaceNeed = 0;
+  seaweed = 0;
+  bess = false;
+  banquet = false;
+  kitchen = false;
+  coral = false;
+  workshop?: { state: number; gold: number; prices: number[] };
+  private workPrices: number[] = [];
+  pantry?: { state: number; gold: number; prices: number[] };
   dishes = new Set<number>();
   appraisal: Record<string, number> = {};
   items: (Item | null)[] = [];
@@ -130,6 +154,69 @@ export class StatusStore {
       const values = s.split('|').slice(1);
       this.appraisal = Object.fromEntries(atoms.map((atom, i) => [atom, Number(values[i] || -1)]));
       return 'REFINE';
+    }
+    if (s.startsWith('TOOLS|')) {
+      this.coral = s === 'TOOLS|1';
+      return 'DISH';
+    }
+    if (s.startsWith('MATLIST|')) {
+      const [,offset,...rows] = s.split('|');
+      if (offset === '0') this.workPrices = [];
+      for (const row of rows) {
+        const [id,price] = row.split(':').map(Number);
+        this.workPrices[id] = price;
+      }
+      return '';
+    }
+    if (s.startsWith('WORKSHOP|')) {
+      const [,state,gold] = s.split('|').map(Number);
+      this.workshop = { state, gold, prices: this.workPrices };
+      this.workPrices = [];
+      return 'DISH';
+    }
+    if (s.startsWith('KITCHEN|')) {
+      this.kitchen = s === 'KITCHEN|1';
+      return 'DISH';
+    }
+    if (s.startsWith('PANTRY|')) {
+      const [state,gold,...prices] = s.split('|').slice(1).map(Number);
+      this.pantry = { state, gold, prices };
+      return 'DISH';
+    }
+    if (s.startsWith('WRECK|')) {
+      const [state,...points] = s.slice(6).split('|').map(Number);
+      if ([10,16,19,34,67,70,88,91,109].includes(points.length) && [state,...points].every(Number.isSafeInteger)) {
+        this.sidequest = state;
+        this.wreckBoxes = points.slice(0,10);
+        this.sideSpots = points.slice(10);
+      }
+      return 'DISH';
+    }
+    if (s.startsWith('OCEAN|')) {
+      this.ocean = Number(s.slice(6)) & 31;
+      return 'DISH';
+    }
+    if (s.startsWith('PAL|')) {
+      const [,flags,need] = s.split('|');
+      this.palace = Number(flags) || 0;
+      this.palaceNeed = Number(need) || 0;
+      return 'DISH';
+    }
+    if (s.startsWith('SEA|')) {
+      this.seaweed = s === 'SEA|3' ? 3 : s === 'SEA|1' ? 1 : 0;
+      return 'DISH';
+    }
+    if (s.startsWith('BESS|')) {
+      this.bess = s === 'BESS|1';
+      return 'DISH';
+    }
+    if (s.startsWith('FEAST|')) {
+      this.banquet = s === 'FEAST|1';
+      return 'DISH';
+    }
+    if (s.startsWith('JADE|')) {
+      this.jade = Number(s.slice(5));
+      return 'DISH';
     }
     if (s === 'DISH' || s.startsWith('DISH|')) {
       this.dishes = new Set(s.split('|').slice(1).map(Number));
@@ -249,8 +336,18 @@ export class StatusStore {
           if (Number.isInteger(slot) && slot >= 0 && slot < 7)
             this.petGear[no][slot] = this.parseItem(slot, t.slice(i + 1, i + 1 + ITEM_FIELDS));
         }
+        delete pet.growthData;
+        const growth = t[t.length - (t.at(-1) === '' ? 4 : 3)];
+        if (growth?.startsWith('G')) pet.growthData = growth.slice(1);
         delete pet.peakGrowth;
-        const peak = /^P(\d+)\/(\d+)$/.exec(t[t.length - (t.at(-1) === '' ? 2 : 1)] ?? '');
+        delete pet.perfectTurn;
+        delete pet.orderLevel;
+        const end = t.length - (t.at(-1) === '' ? 1 : 0);
+        const last = t[end - 1] ?? '';
+        const hasOrder = /^Q-?\d+$/.test(last);
+        if (hasOrder) pet.orderLevel = Number(last.slice(1));
+        const peak = /^P(\d+)\/(\d+)(?:\/(\d+))?$/.exec(t[end - (hasOrder ? 2 : 1)] ?? '');
+        if (peak && +peak[3] > 0) pet.perfectTurn = +peak[3];
         if (peak && +peak[2] > 0) pet.peakGrowth = +peak[1] / +peak[2];
         // 宠装的实际加成计入战斗面板，不计入升级成长。
         pet.gearHp = pet.gearAtk = pet.gearDef = pet.gearQuick = 0;
@@ -298,7 +395,11 @@ export class StatusStore {
 
   private parseItem(slot: number, f: string[]): Item | null {
     if (!f[0]) return null;
-    return { slot, name: this.text(f[0]), name2: this.text(f[1] ?? ''), color: +f[2], memo: this.text(f[3] ?? '').replace(/会心一击(?:率上升|率)?\s*([+＋]\s*\d+)%?/g, '会心值 $1'), gfx: +f[4], field: +f[5], target: +f[6],
+    const id = (+f[8] >>> 11) - 1;
+    const key = id === 1718 ? '海贼王之钥·装备' : id === 1719 ? '海贼王之钥·宠技' : '';
+    const lesson = id === 19564 ? '仅赫拉克勒斯可学习大地铠甲' :
+      id === 2398 || id === 22882 ? '仅美拉可学习铁壁' : '';
+    return { slot, name: key || this.text(f[0]), name2: key || this.text(f[1] ?? ''), color: +f[2], memo: lesson || this.text(f[3] ?? '').replace(/会心一击(?:率上升|率)?\s*([+＋]\s*\d+)%?/g, '会心值 $1'), gfx: +f[4], field: +f[5], target: +f[6],
       level: +f[7], flags: +f[8], durability: this.text(f[9] ?? ''), pile: +f[10], type: +f[12] };
   }
 }

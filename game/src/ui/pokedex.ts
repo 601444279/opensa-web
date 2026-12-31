@@ -188,6 +188,7 @@ export class PokedexWindow {
   onManor: (m: typeof manors[number]) => void = () => {};
   private selectedManor = -1;
   getTrans: () => number = () => 0;
+  isPure80() { return false; }
   private listEl = el('div', 'px-list');
   private detailEl = el('div', 'px-detail');
   private tab: TabKey = 'all';
@@ -616,6 +617,16 @@ export class PokedexWindow {
       else detail.append(el('div', 'px-grow', '普通抽取七成宠物、三成装备，各留一个空位。装备不重置宠物保底。' + (this.getTrans() ? '抽到宠物时，通用卡本转 70%、往转 30%。' : '零转宠物只抽本转。') +
         '本角色连重 4 次，有缺宠时下张优先补本转。' +
         (state == null ? '' : '已连重 ' + ((state >> 9) & 7) + ' 次。')));
+      if (this.getTrans() >= 5 && state != null && !(state & 524288))
+        detail.append(el('div', 'px-muted', '尼克斯的恋爱任选一个结局，五转100级起在探索奖励领萨法莱欧，再用来吉卡补抽。'));
+      if (!this.isPure80() && this.getTrans() >= 4 && state != null && !(state & 262144))
+        detail.append(el('div', 'px-muted', '交齐蛇王的三份协议，四转100级起在探索奖励领贝路卡，再用来吉卡补抽。'));
+      if (this.getTrans() >= 3 && state != null && !(state & 131072))
+        detail.append(el('div', 'px-muted', '三转100级起完成皮尔克的碧绿海藻，领取查洛奇斯后开放来吉卡补抽。'));
+      if (this.getTrans() >= 2 && state != null && !(state & 65536))
+        detail.append(el('div', 'px-muted', '二转80级起完成猎宠者的毒蛇肉，领取伊古雷后开放来吉卡补抽。'));
+      if (this.getTrans() >= 3 && state != null && !(state & 8192))
+        detail.append(el('div', 'px-muted', '弗丽露需先完成中秋任务并持斧捕获，之后可用通用来吉卡补抽。'));
       if (this.getTrans() >= 6 && state != null && !(state & 4096))
         detail.append(el('div', 'px-muted', '曾获得「很钝的斧」后，永久增加萨德迪比和萨德斯凯。'));
     }
@@ -623,6 +634,8 @@ export class PokedexWindow {
       detail.append(el('div', 'px-grow', '按转数统计，同种只算一次。任务、道具和等级条件见各途径。'));
       if (!this.circuit?.village) detail.append(el('div', 'px-muted', '出生村未同步，前四转轮换赠宠暂不计入。'));
     }
+    if (pointsPool && !this.isPure80() && this.getTrans() >= 6 && !((this.circuit?.seen ?? 0) & (1<<27)))
+      detail.append(el('div','px-muted','月宫营救嫦娥，找后羿领取怀沃夫后开放积分补抽。'));
     if (pointsPool) detail.append(el('div', 'px-grow', this.getTrans() < 6 ? '神社（62,92）20积分一抽，和通用卡分开保底。进度见神社。' : '萨村签到领积分，到神社（62,92）20分一抽。按本角色记录补缺，最多5抽获得新宠或新装备，直到当前转数集齐。'));
     const added = new Set(current.added);
     for (const p of [...added, ...current.missing.filter(p => !added.has(p))]) {
@@ -954,7 +967,7 @@ export class PokedexWindow {
     if (p.minTrans && this.getTrans() < p.minTrans)
       return el('span', 'px-tag catch-locked', `需${'零一二三四五六'[p.minTrans] ?? p.minTrans}转才能捕捉`);
     if (p.deployTrans && this.getTrans() < p.deployTrans)
-      return el('span', 'px-tag catch-locked', '新宠一转可出战');
+      return el('span', 'px-tag catch-locked', p.deployTrans === 1 ? '新宠一转可出战' : `${'零一二三四五六'[p.deployTrans]}转可出战`);
     if (!known) return null;
     const diff = catchDifficulty(p.get);
     const dTag = el('span', 'px-tag diff-' + diff.cls, `捕捉${diff.label}`);

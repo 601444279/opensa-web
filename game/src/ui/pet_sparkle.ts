@@ -5,7 +5,7 @@ import { petBaseReady, petGrowth } from './petgrowth.ts';
 const ratings = new WeakMap<Pet, { key: string; perfect: boolean }>();
 export function isPerfect(p?: Pet | null) {
   if (!p || !petBaseReady()) return false;
-  const key = [p.transmigration, p.peakGrowth, p.petId, p.level, p.allocPoint, p.petRank, p.ylv, p.yhp, p.yatk, p.ydef, p.yquick,
+  const key = [p.transmigration, p.perfectTurn, p.petId, p.level, p.allocPoint, p.petRank, p.growthData, p.ylv, p.yhp, p.yatk, p.ydef, p.yquick,
     p.maxHp, p.atk, p.def, p.quick, p.gearHp, p.gearAtk, p.gearDef, p.gearQuick].join('/');
   const old = ratings.get(p);
   if (old?.key === key) return old.perfect;

@@ -1,8 +1,9 @@
+import exploration from '../data/quest_exploration.json' with { type: 'json' };
 import { legacyPetName, petLabel } from './pet_label.ts';
 // 自动捉宠（12-11 老板方案；原版没有，私服常见的功能）：
 //   1. 开关和定向抓列表都存在本机，按账号/端口前缀区分（store.ts skey）。
 //   2. 12-17 老板简化成两样（原来「只捉一级 / 只捉新宠 / 点亮就放」三个开关太绕）：
-//      - 勾了的宠（定向抓），每只标「任务」或「培养」：任务随便几级都抓，培养只抓 1 级；抓到都留着。
+//      - 勾了的宠（定向抓），每只标「任务」或「培养」：任务随便几级都抓，培养只抓 1 级；培养可开启战后品级筛选。
 //        比人高 5 级以上服务端抓不了（server/gmsv/battle/battle_event.c:3707）。
 //      - 「点亮图鉴」开着：没勾的宠里图鉴还没有的就抓，不管等级，记进图鉴后放生（1 级和任务宠留着）。
 //      两样都没有就不抓。
@@ -119,19 +120,33 @@ export function specialKind(p: PokedexPet): number {
 }
 
 /**
- * 估一次捕捉成功率（%），照服务端 battle_event.c BATTLE_CaptureCheck，含补丁 0093（血量那项最低算 0）。
+ * 估一次捕捉成功率（%），照服务端 battle_event.c BATTLE_CaptureCheck，旧服无预览时用原版公式。
  * 敌人敏捷看不到，按 0 算（偏乐观一点点）；捕捉基数取图鉴（enemybase E_T_GET），查不到按 30。
  */
 export function estimateCatch(o: { name: string; gfx: number; hp: number; maxHp: number; level: number; sleep: boolean },
   me: { level: number; quick: number; charm: number; luck: number }): number {
   const base = POKEDEX_PETS.find((p) => p.name === o.name && p.gfx === o.gfx)?.get ?? POKEDEX_PETS.find((p) => p.gfx === o.gfx)?.get ?? 30;
   const maxHp = Math.max(1, o.maxHp);
-  const hpTerm = Math.max(0, 10 - (o.hp * o.hp) / maxHp);
+  const hpTerm = 10 - (o.hp * o.hp) / maxHp;
   const lvTerm = me.level / 2 - o.level / 2;
   const dexTerm = me.quick / 15;
   let v = (hpTerm + lvTerm + dexTerm + base + me.luck) * me.charm / 50;
   if (o.sleep) v += 15;
-  return Math.max(0, Math.min(99, v));
+  return Math.max(0, Math.min(98, Math.ceil(v) - 1));
+}
+const stages = [
+  { id:'m170', turn:3 },
+  { id:'lr188', turn:6 },
+].map(s => ({ ...s, bit: exploration.findIndex(q => q.id === s.id) }));
+const releaseLabels = ['全部保留', '放生孱弱', '放生普通及以下'];
+
+export function filterLimit(turn: number, bits: number[]) {
+  let limit = 0;
+  for (const { turn: need, bit } of stages) {
+    if (turn < need || bit < 0 || !(bits[Math.floor(bit / 30)] & (1 << (bit % 30)))) break;
+    limit++;
+  }
+  return limit;
 }
 const KEY_ON = 'sa.autoCatch1';
 const KEY_TARGETS = 'sa.autoCatchTargets';
@@ -175,13 +190,11 @@ function saveTargets() {
 
 export const targetKey = (name: string, gfx: number) => `${legacyPetName(name, gfx)}|${gfx}`;
 
-const releaseLabels = ['全部保留', '放生孱弱', '放生普通及以下'];
-export function filterLimit(turn:number, end:number[]) {
-  const done = (n:number) => !!(end[n >> 5] & (1 << (n & 31)));
-  if (turn < 3 || !(done(170) || done(202) || done(203))) return 0;
-  return turn >= 6 && done(188) ? 2 : 1;
-}
 export const autoCatch = {
+  getTrans: () => 0 as number,
+  orderTarget: (_name:string,_gfx:number) => false as boolean,
+  catchTarget(name:string,gfx:number) { return this.hasTarget(name,gfx) || this.orderTarget(name,gfx); },
+  hunt: [] as number[],
   progress: [] as number[],
   get limit() { return filterLimit(this.getTrans(), this.progress); },
   get filter(): number {
@@ -190,9 +203,8 @@ export const autoCatch = {
       return Number.isInteger(n) && n > 0 && n <= this.limit ? n : 0;
     } catch { return 0; }
   },
-
-  getTrans: () => 0 as number,
   getHabitats: () => 0 as number,
+  moonReady: (): boolean => false,
   get on() { return on; },
   set(v: boolean) {
     on = v;
@@ -203,7 +215,7 @@ export const autoCatch = {
   setDex(v: boolean) { if (!v) skipped.clear(); dex = v; try { localStorage.setItem(skey(KEY_NEW), v ? '1' : '0'); } catch { /* 无痕模式 */ } notify(); },
   setCaughtCheck(f: (name: string, gfx: number) => boolean) { caughtCheck = f; },
   /** 勾了的这只是「培养」（只抓 1 级）还是「任务」（随便几级） */
-  isTrain(name: string, gfx: number) { return train.has(targetKey(name, gfx)); },
+  isTrain(name: string, gfx: number) { return train.has(targetKey(name, gfx)) && !this.orderTarget(name,gfx); },
   toggleTrain(name: string, gfx: number) {
     const k = targetKey(name, gfx);
     if (!targets.has(k)) return;
@@ -213,7 +225,7 @@ export const autoCatch = {
   resetTries() { dexTries.clear(); },
   noteTry(name: string, gfx: number, level: number) {
     const k = targetKey(name, gfx);
-    if (dex && !caughtCheck(name, gfx) && !targets.has(k)) dexTries.add(`${k}|${level}`);
+    if (dex && !caughtCheck(name, gfx) && !this.catchTarget(name,gfx)) dexTries.add(`${k}|${level}`);
   },
   /** 只处理本场为点亮图鉴新抓的宠。任务表来自 NPC 交宠条件和任务面板。 */
   shouldFree(name: string, gfx: number, level: number): boolean {
@@ -230,6 +242,7 @@ export const autoCatch = {
     const pet = catchTemplate(name, gfx);
     if (!pet || (pet.minTrans ?? 0) > this.getTrans()) return false;
     const k = targetKey(name, gfx);
+    if (this.orderTarget(name,gfx)) return true;
     if (targets.has(k)) return !train.has(k) || level === 1;
     return dex && !skipped.has(k) && !caughtCheck(name, gfx);
   },
@@ -267,6 +280,13 @@ export const autoCatch = {
     const list = floor === 300 ? [cargoPet, ...base] : [...base];
     const habitats = this.getHabitats();
     const trans = this.getTrans();
+    if ((floor === 41 || floor === 42) && this.moonReady()) {
+      for (const no of floor === 41 ? [149,145] : [146]) {
+        const pet = POKEDEX_PETS.find(p => p.no === no);
+        if (pet && trans >= (pet.minTrans ?? 0))
+          list.push({name:pet.name, gfx:pet.gfx, lvMin:1, lvMax:1});
+      }
+    }
     for (const q of QUEST_HABITATS.get(floor) ?? []) {
       if ((habitats & (1 << q.bit)) && trans >= q.trans &&
           !list.some((e) => e.name === q.entry.name && e.gfx === q.entry.gfx)) {
@@ -279,6 +299,7 @@ export const autoCatch = {
 };
 
 export interface AutoCatchWindowDeps {
+  refresh?: () => void;
   currentFloor: () => number;
   floorName: (floor: number) => string;
 }
@@ -307,7 +328,7 @@ export class AutoCatchWindow {
 
   onOpenChange: (open: boolean) => void = () => {};
   get isOpen() { return !this.box.hidden; }
-  open() { claimSlot('right', this.box, () => this.close()); this.box.hidden = false; this.render(); this.onOpenChange(true); }
+  open() { this.deps.refresh?.(); claimSlot('right', this.box, () => this.close()); this.box.hidden = false; this.render(); this.onOpenChange(true); }
   close() { if (this.box.hidden) return; this.box.hidden = true; this.renderedFloor = undefined; showBottomLine(''); this.onOpenChange(false); }
   toggle() { if (this.isOpen) this.close(); else this.open(); }
 
@@ -322,7 +343,7 @@ export class AutoCatchWindow {
 
     const hint = document.createElement('div');
     hint.className = 'ac-hint';
-    hint.textContent = floor === 7000 ? '波波顿需肉食性饲料二号（165,173），雷尔胖需专用饲料（83,177）。园长不限等级，请选「任务」。' : '勾选的全队每场只抓一只，抓到留着。培养只抓 1 级，任务不限级（最多高你 5 级）。没勾的看「点亮图鉴」';
+    hint.textContent = floor === 7000 ? '波波顿需肉食性饲料二号（165,173），雷尔胖需专用饲料（83,177）。园长不限等级，请选「任务」。' : '培养只抓 1 级，主角满 5 只停抓。任务不限级，满栏由伙伴代抓。';
 
     const listEl = document.createElement('div');
     listEl.className = 'ac-list';
@@ -359,7 +380,7 @@ export class AutoCatchWindow {
           kind.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); autoCatch.toggleTrain(e.name, e.gfx); };
           row.append(kind);
         }
-        row.onpointerenter = () => showBottomLine(locked ? `${e.name}需要人物${turn}转才能捕捉，当前不会自动抓。` : `${e.name}（${lv.textContent}）：勾上就抓，主角满栏时由伙伴代抓并保留。右边点一下换「培养」（只抓 1 级）/「任务」（随便几级）。`);
+        row.onpointerenter = () => showBottomLine(locked ? `${e.name}需要人物${turn}转才能捕捉，当前不会自动抓。` : `${e.name}（${lv.textContent}）：勾上就抓，培养满栏停抓，任务满栏由伙伴代抓。右边点一下换「培养」（只抓 1 级）/「任务」（随便几级）。`);
         row.onpointerleave = () => showBottomLine('');
         listEl.appendChild(row);
       }
@@ -413,7 +434,12 @@ export class AutoCatchWindow {
       caption.textContent = '培养宠抓到后';
       filter.append(caption, row);
     }
-    this.body.replaceChildren(head, hint, filter, listEl, foot);
+    const [rate, bonus] = autoCatch.hunt;
+    const perks = document.createElement('div');
+    perks.className = 'ac-hint';
+    perks.hidden = !(rate > 100 || bonus > 0);
+    perks.textContent = '普通野外 · ' + [rate > 100 && `1级权重 ×${rate / 100}`, bonus > 0 && `捕捉 +${bonus}%`].filter(Boolean).join(' · ');
+    this.body.replaceChildren(head, perks, hint, filter, listEl, foot);
     this.renderedFloor = floor;
     listEl.scrollTop = scrollTop;
   }

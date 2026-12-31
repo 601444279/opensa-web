@@ -2,7 +2,7 @@
 """庄园批（12-10）：把 10 个家族庄园要用的数据放进运行目录。由 fix_data_text.py 在最后调用（run.sh 不改），也可以单独跑：
     python3 manor_data.py <运行目录>/gmsv/data
 
-三级日月首饰移至渔村专卖，其余照官方泄露版 upstream/AthenaCN-StoneAge_Original（和 upstream/gavinlinasd-StoneAge 逐字节一样）；整合包原件不动。
+不生成渔村首饰与经验豆商人，其余照官方泄露版 upstream/AthenaCN-StoneAge_Original（和 upstream/gavinlinasd-StoneAge 逐字节一样）；整合包原件不动。
 第十庄园用“10031 那套”（总经理 12-10 定：跟 AthenaCN 一致）。AthenaCN 里这一套实际是：
   外面的庄园图 7530「瑞尔亚斯庄园」（整合包已经有，同一份文件）、族长家 10031、家族对战场 10032、商店 7535/7536/7537。
   10030 这张图在任何一份服务端数据里都没有（只有客户端缓存里有），AthenaCN 的 NPC 文件名还叫 wpm_10030_*，内容写的是 7530。
@@ -95,23 +95,8 @@ def village_shop(data: Path) -> None:
             raw = raw.replace(key + b':' + fields[key], key + b':' + b','.join(values[i] for i in keep))
         shop.write_bytes(raw)
 
-    folder = npc / 'family/npc'
-    template = (folder / 'shop1_1').read_bytes().split(b'ItemList:')[0]
-    template = template.replace('欢迎光临！'.encode('gbk'), '三级首饰80级可买，双倍经验豆（智慧之果2）120级可买。'.encode('gbk'))
-    (folder / 'village_shop').write_bytes(template + b'ItemList:20128,18548,20579\nCostFame:0,0,0\nChangeItemCost:500000,100000,2500\nspecial_rate:\nspecial_item:\n')
-    (folder / 'village_shop.create').write_bytes("""NPCCREATE
-{
-floorid=2000
-borncorner=61,58,61,58
-time=0
-createnum=1
-dir=4
-ignoreinvincible=1
-graphicname=16035
-name=首饰与经验豆商人
-enemy=npcgen_shop|file:family/npc/village_shop
-}
-""".encode('gbk'))
+    for name in ('village_shop', 'village_shop.create'):
+        (npc / 'family/npc' / name).unlink(missing_ok=True)
 
 
 def is_manor10_warp(line: bytes) -> bool:

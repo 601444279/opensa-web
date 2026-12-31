@@ -1,0 +1,51 @@
+--- a/server/gmsv/char/char_item.c
++++ b/server/gmsv/char/char_item.c
+@@ -1265,6 +1265,30 @@
+   return FALSE;
+ }
+ 
++#include "npcutil.h"
++#include "quest_pet.h"
++
++// Manual discard only. The scholar takes one wind orb for quest 45.
++static int protectOnDrop(int ch, int it) {
++  if (!ITEM_CHECKINDEX(it)) return TRUE;
++  if (ITEM_getInt(it, ITEM_ID) != 2763) return SIDE_keep(ch, it);
++  int owner = ch;
++  if (CHAR_getWorkInt(ch, CHAR_WORKPARTYMODE) == CHAR_PARTY_CLIENT) {
++    int leader = CHAR_getPartyIndex(ch, 0);
++    if (CHAR_CHECKINDEX(leader))
++      for (int pos = CHAR_MAXPETHAVE; pos < QUEST_SLOTS; pos += CHAR_MAXPETHAVE)
++        if (questOwner(leader, pos) == ch) { owner = leader; break; }
++  }
++  if (NPC_EventCheckFlg(owner, 45) || (owner != ch && PAL_count(owner, 2763))) return FALSE;
++  for (int i = CHAR_STARTITEMARRAY; i < CheckCharMaxItem(ch); ++i) {
++    int other = CHAR_getItemIndex(ch, i);
++    if (other != it && ITEM_CHECKINDEX(other) && ITEM_getInt(other, ITEM_ID) == 2763)
++      return FALSE;
++  }
++  CHAR_talkToCli(owner, -1, "四个宝珠任务还没完成，已保留最后一颗风的宝玉。", CHAR_COLORYELLOW);
++  return TRUE;
++}
++
+ static void dropBagItem(int char_index, int itemchar_index, BOOL whole) {
+   int item_index, fl, x, y, ret, objindex, beDropOne = 1;
+ 
+@@ -1289,7 +1313,7 @@
+ #endif
+ 
+   item_index = CHAR_getItemIndex(char_index, itemchar_index);
+-  if (WRECK_item(item_index) || SEA_material(item_index) || SIDE_keep(char_index,item_index) || PAL_keep(char_index,item_index) || PIR_key(item_index) || BESS_keep(char_index,itemchar_index) || !ITEM_CHECKINDEX(item_index))
++  if (WRECK_item(item_index) || SEA_material(item_index) || protectOnDrop(char_index,item_index) || PAL_keep(char_index,item_index) || PIR_key(item_index) || BESS_keep(char_index,itemchar_index) || !ITEM_CHECKINDEX(item_index))
+     return;
+ 
+ #ifdef _LOCK_PET_ITEM
+@@ -1439,7 +1463,7 @@
+   int count_item = 0, count_chara = 0;
+   int fl, x, y;
+   int item_index = CHAR_getItemIndex(char_index, itemchar_index);
+-  if(WRECK_item(item_index) || SEA_material(item_index) || SIDE_keep(char_index,item_index) || PAL_keep(char_index,item_index) || PIR_key(item_index) || BESS_keep(char_index,itemchar_index)) return;
++  if(WRECK_item(item_index) || SEA_material(item_index) || protectOnDrop(char_index,item_index) || PAL_keep(char_index,item_index) || PIR_key(item_index) || BESS_keep(char_index,itemchar_index)) return;
+ 
+   if (!CHAR_CHECKINDEX(char_index))
+     return;
