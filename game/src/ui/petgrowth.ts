@@ -59,8 +59,8 @@ export function growthTier(score: number, scores: number[]) {
 
 const benchmarks = new Map<string, { low: number; high: number; ref: ReturnType<typeof refGrowth> }>();
 const steps = new Map<number, number>();
-function benchmark(b: PetBase, turns: number, cache = true, full = turns) {
-  const key = `${b.no}/${turns}/${full}`;
+function benchmark(b: PetBase, turns: number, cache = true, history = 3) {
+  const key = `${b.no}/${turns}/${history}`;
   const hit = benchmarks.get(key); if (hit) return hit;
   if (!turns) {
     const ref = refGrowth(b);
@@ -72,7 +72,7 @@ function benchmark(b: PetBase, turns: number, cache = true, full = turns) {
   const min = Array(4).fill(Infinity), max = Array(4).fill(-Infinity);
   const avg = [0, 0, 0, 0];
   let paths = 0;
-  for (const [key, count] of transDistribution(b, turns, full)) {
+  for (const [key, count] of transDistribution(b, turns, history)) {
     paths += count;
     const points = unpackPoints(key);
     const rank = transRank(points.reduce((a, x) => a + x));
@@ -155,10 +155,10 @@ type GrowthPet = Pick<Pet, 'level' | 'maxHp' | 'atk' | 'def' | 'quick'> & Partia
 export function petGrowth(pet: GrowthPet): GrowthResult {
   const b = pet.petId ? petBase(pet.petId) : undefined;
   const turns = Math.min(2, Math.max(0, pet.transmigration ?? 0));
-  // G 包第七项是按满养 200 点完成的转生次数。旧档为 0，旧一转再二转为 1。
+  // G 包第七项沿用存档 fulltrans，按每次实际转生规则评级。
   const raw = pet.growthData?.split(',').map(Number);
-  const fullTurns = raw?.length === 7 ? Math.min(turns, Math.max(0, raw[6])) : turns;
-  const bounds = b && benchmark(b, turns, true, fullTurns);
+  const history = raw?.length === 7 && Number.isInteger(raw[6]) && raw[6] >= 0 && raw[6] <= 5 ? raw[6] : turns;
+  const bounds = b && benchmark(b, turns, true, history);
   const res: GrowthResult = { base: b, turns, ref: bounds?.ref };
   // 转宠各轴最高/最低值未必出自同一个体，合计按同一个体取极值。
   if (bounds) {
@@ -218,7 +218,7 @@ export function gradeTip(r: GrowthResult): string {
     '血、攻、防、敏同时达到或超过各自上限为完美。其余按达成率评级，极品 ≥95%，卓越 ≥88%，稀有 ≥78%，优秀 ≥65%，普通 ≥50%，其余孱弱。',
     r.locked ? '完美已锁定，转生后重评。' : '一转、二转 100 级起实测达到完美，本转内保留。',
   ];
-  if (r.turns) lines.push('每次按 140 级转生，遍历全部先天与转生点数组合计算理论上下限。');
+  if (r.turns) lines.push('按历次转生规则计算理论上下限。新转生等级加成算到 130 级。');
   if (r.note) lines.push(r.note);
   return lines.join('\n');
 }

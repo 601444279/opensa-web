@@ -86,3 +86,15 @@ test('原有转宠按旧区间评级，旧一转升级为新二转时按两次�
   assert.ok(grade(2,1).speciesMax < grade(2,2).speciesMax);
   assert.equal(grade(1,0).grade.name,'极品');
 });
+
+test('红暴新转生与旧档分别评级，跨版本二转不覆盖一转历史', () => {
+  const grade = (transmigration, history) => petGrowth({
+    petId:303, transmigration, level:1, petRank:0, allocPoint:0x21322027,
+    growthData:'1,1,0,0,0,0,'+history
+  });
+  assert.equal(grade(1,1).theoryScore.toFixed(2),'7.03');
+  assert.equal(grade(1,1).grade.name,'卓越');
+  assert.equal(grade(1,1).speciesMax.toFixed(2),'7.15');
+  assert.equal(grade(1,3).speciesMax.toFixed(2),'6.35');
+  assert.equal(new Set([0,1,2,3,4,5].map(h => grade(2,h).ref.avg[1])).size,6);
+});
